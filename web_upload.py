@@ -82513,6 +82513,13 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         except Exception as _cp_e:
             log.error(f"clics_portail register échoué: {_cp_e}")
 
+        # Fenêtres AdsPower du Mac, pilotées depuis /adspower (admins).
+        try:
+            import adspower_web
+            adspower_web.register(app, {"is_auth": is_auth, "is_admin": _is_admin})
+        except Exception as _ap_e:
+            log.error(f"adspower_web register échoué: {_ap_e}")
+
         va_portal.register(app, {
             "pseudo_instagram": _pseudo_instagram,
             "normalize_handle": _normalize_insta_handle,
