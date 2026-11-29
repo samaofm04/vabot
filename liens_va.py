@@ -600,6 +600,14 @@ PAYS_CIBLES = ("US", "CA", "AU", "GB", "NZ", "IE", "BJ", "MG")
 # « pays » {"cibles": [...]} de la config — et effacer d'abord « pays_cibles »
 # des fiches et des pages, sinon _marquer_liste_pays les croit déjà posées.
 FILTRE_PAYS = False
+# Propriétaire, 29/11/2026 : les pays qu'OnlyFans laisse ouverts sur Lia
+# depuis le 11/11 « soient les seuls trucs qui envoient vers les comptes OF »
+# avec le tracking du VA ; tous les autres pays vers le compte de Lia, sans
+# tracking — Bénin et Madagascar compris (« c'est quand même le Bénin sans le
+# tracking link »). La règle est rallumée par la clé « pays » de la config du
+# VPS ({"cibles": PAYS_OF_OUVERTS}), mêmes pays sur les trois TRUST.
+PAYS_OF_OUVERTS = ("US", "CA", "GB", "AU", "NZ", "DE", "CH", "AT", "NL", "BE", "FR",
+                   "IE", "NO", "SE", "DK", "FI", "LU")
 # les territoires du CLDR (babel), relevés le 29/10/2026 : la même liste que
 # celle posée à la main sur les liens existants ce jour-là
 TOUS_LES_PAYS = (
@@ -3104,6 +3112,11 @@ import contextvars as _cv_pays                                # noqa: E402
 from typing import List, Tuple                                # noqa: E402
 
 PAYS_EN_PLUS: Dict[str, Tuple[str, ...]] = {TWITTER_ID: PAYS_EUROPE, AGENCY_IG_ID: PAYS_EUROPE}
+# 29/11/2026 : une seule liste pour les trois TRUST, PAYS_OF_OUVERTS (plus
+# haut) — elle contient déjà l'Europe voulue ; garder ce supplément laissait
+# l'Islande, Monaco, le Liechtenstein et Andorre sur le tracking de Twitter et
+# d'Instagram, alors qu'OnlyFans les bloque sur Lia.
+PAYS_EN_PLUS = {}
 
 #: l'équipe du lien que poser_pays est en train de régler : regles_pays et
 #: cibles_pays n'ont que la model en main, la liste dépend du serveur

@@ -203,9 +203,11 @@ try:
     geo = LIENS["lnk_tw32"].get("geofilters") or []
     f = lv.lien_de(TW, "u32")
     check("pays : les autres pays partent sur le compte de la NOUVELLE model, plus l'ancienne",
-          # l'Europe riche garde le tracking sur Twitter depuis le 06/11 (PAYS_EN_PLUS)
-          len(geo) == len(lv.TOUS_LES_PAYS) - len(lv.cibles_pays(lv.espace(TW)["equipe"]))
-          and "FR" not in {x["country_code"] for x in geo} and {x["destination_url"] for x in geo} == {PROFIL}
+          # chaque pays hors des cibles du serveur, et lui seul (une seule liste
+          # pour les trois TRUST depuis le 29/11/2026 : PAYS_OF_OUVERTS)
+          {x["country_code"] for x in geo} == set(lv.TOUS_LES_PAYS) - lv.cibles_pays(lv.espace(TW)["equipe"])
+          and len(geo) == len(lv.TOUS_LES_PAYS) - len(lv.cibles_pays(lv.espace(TW)["equipe"]))
+          and {x["destination_url"] for x in geo} == {PROFIL}
           and f.get("pays") is True, ({x["destination_url"] for x in geo}, f.get("pays_erreur")))
     check("… sa variante Seren (copie figée) est notée à recopier : « variante.pays » : false",
           (f.get("variante") or {}).get("pays") is False and f["variante"].get("posee") is True, f)

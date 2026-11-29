@@ -154,22 +154,32 @@ try:
     print("4. Clé « pays » de la config")
     CONFIG["pays"] = {"cibles": ["US", "CA"]}
     ct = lv.cibles_pays(EQ[TW])
-    check("{\"cibles\": [...]} remet la règle (l'Europe en plus sur Twitter, comme avant)",
-          lv.cibles_pays() == {"US", "CA"} and {"US", "CA", "FR"} <= ct and "ES" not in ct, ct)
+    # 29/11/2026 : plus d'Europe en plus sur Twitter (PAYS_EN_PLUS vide)
+    check("{\"cibles\": [...]} remet la règle, la même liste sur Twitter",
+          lv.cibles_pays() == {"US", "CA"} and ct == {"US", "CA"}, ct)
     APPELS.clear()
     r = lv.poser_pays("d_tw", EQ[TW])
     base = {x["country_code"] for x in LIENS["d_tw"]["geofilters"]}
     check("… et poser_pays pose de nouveau la liste (les autres pays vers le compte de base)",
-          r.get("ok") and not r.get("coupe") and "ES" in base and not ({"US", "CA", "FR"} & base)
+          r.get("ok") and not r.get("coupe") and base == set(lv.TOUS_LES_PAYS) - {"US", "CA"}
           and ("update", "d_tw", ["geofilters"]) in APPELS, (r, sorted(base)[:5]))
     CONFIG["pays"] = {}
     check("{} coupe la règle", lv.cibles_pays() is None and lv.regles_pays("https://onlyfans.com/x") == [])
     CONFIG.pop("pays")
     _v = lv.FILTRE_PAYS
     lv.FILTRE_PAYS = True
-    check("FILTRE_PAYS remis à vrai : la liste d'avant (8 pays, Europe sur Twitter)",
-          lv.cibles_pays() == set(lv.PAYS_CIBLES) and set(lv.PAYS_EUROPE) <= lv.cibles_pays(EQ[TW]))
+    check("FILTRE_PAYS remis à vrai : la liste d'avant (8 pays), sans Europe en plus",
+          lv.cibles_pays() == set(lv.PAYS_CIBLES) == lv.cibles_pays(EQ[TW]))
     lv.FILTRE_PAYS = _v
+    # 29/11/2026, la règle du VPS : les 17 pays ouverts par OnlyFans sur Lia
+    CONFIG["pays"] = {"cibles": list(lv.PAYS_OF_OUVERTS)}
+    voulu = set(lv.PAYS_OF_OUVERTS)
+    check("les 17 pays ouverts sur Lia : même liste sur Twitter, Threads et Instagram ; "
+          "Bénin, Madagascar, Islande, Espagne dehors",
+          len(voulu) == 17 and all(lv.cibles_pays(EQ[g]) == voulu for g in (TW, TH, AG))
+          and not ({"BJ", "MG", "IS", "ES", "MC"} & voulu)
+          and lv.signature_pays(TW) == lv.signature_pays_avant(), [lv.cibles_pays(EQ[g]) for g in (TW, TH, AG)])
+    CONFIG.pop("pays")
     CONFIG["pays"] = {"cibles": "US"}
     try:
         lv.cibles_pays()

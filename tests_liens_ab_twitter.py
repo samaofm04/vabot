@@ -66,6 +66,10 @@ import tickets_discord as tk           # noqa: E402
 # coupé par défaut le 11/11/2026 (liens_va.FILTRE_PAYS) ; le défaut est
 # vérifié par tests_sans_filtres_trust.py.
 lv.FILTRE_PAYS = True
+# L'Europe en plus sur Twitter et Instagram, telle qu'elle reviendrait :
+# retirée le 29/11/2026 (liens_va.PAYS_EN_PLUS vide, une seule liste
+# PAYS_OF_OUVERTS) ; le défaut est vérifié par tests_sans_filtres_trust.py.
+lv.PAYS_EN_PLUS = {lv.TWITTER_ID: lv.PAYS_EUROPE, lv.AGENCY_IG_ID: lv.PAYS_EUROPE}
 
 OKS, FAILS = [], []
 
