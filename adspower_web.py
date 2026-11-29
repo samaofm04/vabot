@@ -24,7 +24,7 @@ SECRET = Path("data") / "adspower_relais.secret"
 _OPS_GET = {"profils": 30, "onglets": 10, "image": 6, "miniature": 12}
 # /creer crée le profil puis le lance : deux attentes AdsPower à la suite.
 # /rotation demande une nouvelle IP à HexaProxy (proxy commun à tous les profils).
-_OPS_POST = {"rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
+_OPS_POST = {"supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
 
 
@@ -158,7 +158,8 @@ function rendreListe(){
     g[k].forEach(function(p){
       var th=p.ouvert?'<img class="th" src="/adspower/api/miniature?id='+p.id+'&t='+Math.floor(ts/15000)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th"></div>';
       h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(p.ouvert?'Ouvert':'Fermé')+' · '+esc(p.id)+'</div></div>'
-        +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')+'</div>';
+        +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')
+        +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
   });
   h=h||'<p class="vide" style="padding:8px">Aucun profil.</p>';
@@ -167,12 +168,22 @@ function rendreListe(){
 $('liste').addEventListener('click',function(e){
   var l=e.target.closest('[data-lancer]');
   if(l){e.stopPropagation();lancer(l.getAttribute('data-lancer'),l);return;}
+  var d=e.target.closest('[data-suppr]');
+  if(d){e.stopPropagation();supprimer(d.getAttribute('data-suppr'),d);return;}
   var p=e.target.closest('.p');if(p)choisir(p.getAttribute('data-id'));
 });
 function lancer(id,b){
   b.disabled=true;b.textContent='…';msg('Lancement du profil… (jusqu’à une minute)');
   api('lancer',{id:id}).then(function(){msg('Profil lancé.');return charger();}).then(function(){choisir(id);})
    .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='▶';});
+}
+// Supprime le profil AdsPower (fermé d'abord) : ses cookies partent avec, le compte ChatNow reste dans le CRM.
+function supprimer(id,b){
+  var p=S.profils.filter(function(x){return x.id===id})[0];
+  if(!confirm('Supprimer le profil « '+((p&&p.nom)||id)+' » d’AdsPower ? La fenêtre est fermée et le profil retiré.'))return;
+  b.disabled=true;b.textContent='…';
+  api('supprimer',{id:id}).then(function(){msg('Profil supprimé.');if(S.id===id){S.id=null;S.gen++;montrer(null,'Choisissez un profil à gauche.');$('tabs').innerHTML='';S.tabsH='';}return charger();})
+   .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='🗑';});
 }
 function profil(){return S.profils.filter(function(p){return p.id===S.id})[0];}
 
