@@ -23,7 +23,8 @@ SECRET = Path("data") / "adspower_relais.secret"
 # /lancer attend qu'AdsPower ait ouvert le navigateur (jusqu'à ~1 min au premier lancement).
 _OPS_GET = {"profils": 30, "onglets": 10, "image": 6, "miniature": 12}
 # /creer crée le profil puis le lance : deux attentes AdsPower à la suite.
-_OPS_POST = {"creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
+# /rotation demande une nouvelle IP à HexaProxy (proxy commun à tous les profils).
+_OPS_POST = {"rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
 
 
@@ -112,7 +113,7 @@ dialog textarea{width:100%;height:140px;background:#0a0c10;color:var(--tx);borde
 @media(max-width:760px){.wrap{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side{max-height:170px}.top a{display:none}}
 </style></head><body>
 <div class="top"><b>🖥️ Fenêtres AdsPower</b><span id="etat" class="pill">…</span><span style="flex:1"></span>
-<a href="/">← Dashboard</a><button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
+<a href="/">← Dashboard</a><button class="btn" id="b-ip" title="Nouvelle IP pour tous les profils (proxy commun)">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
 <div class="wrap">
  <aside class="side"><button class="btn" id="b-creer" style="width:100%;margin:2px 0 6px;background:var(--acc);border-color:var(--acc)">➕ Nouveau compte ChatNow</button><div id="liste"></div></aside>
  <section class="main">
@@ -278,13 +279,20 @@ $('b-fer').onclick=function(){var p=profil();if(!p||!p.ouvert)return;
   if(!confirm('Fermer le navigateur du profil « '+(p.nom||p.id)+' » ?'))return;
   S.gen++;api('fermer',{id:S.id}).then(function(){msg('Profil fermé.');return charger();}).then(function(){choisir(S.id);}).catch(function(e){msg(e.message,true)});};
 $('maj').onclick=charger;
+// Le proxy est commun : tous les profils ouverts et le lecteur du CRM changent d'IP en même temps.
+$('b-ip').onclick=function(){
+  if(!confirm('Changer l’IP du proxy ? Tous les profils ouverts passent sur la nouvelle IP.'))return;
+  var b=$('b-ip');b.disabled=true;b.textContent='🔄 …';
+  api('rotation',{}).then(function(){msg('Nouvelle IP demandée à HexaProxy.');},function(e){msg(e.message,true);})
+   .then(function(){b.disabled=false;b.textContent='🔄 Changer d’IP';});
+};
 // Même profil que `ads.py "<nom>"` (groupe ChatNow, proxy du CRM, Chrome Windows) : il s'ouvre sur chatnow.fr,
 // prêt pour « 📧 Mail auto ». Le nom proposé suit le plus grand « ChatNow N » existant.
 $('b-creer').onclick=function(){
   var n=1;S.profils.forEach(function(p){var m=/^ChatNow (\d+)$/.exec(p.nom||'');if(m&&+m[1]>=n)n=+m[1]+1;});
   var nom=prompt('Nom du nouveau profil :','ChatNow '+n);if(!nom||!nom.trim())return;
   var b=$('b-creer');b.disabled=true;b.textContent='Création… (jusqu’à une minute)';msg('');
-  api('creer',{nom:nom.trim()}).then(function(j){msg('Profil « '+nom.trim()+' » créé : cliquez sur 📧 Mail auto.');return charger().then(function(){choisir(j.id);});})
+  api('creer',{nom:nom.trim()}).then(function(j){msg('Profil « '+nom.trim()+' » créé : cliquez sur 📧 Mail auto.'+(j.rotation?' Rotation d’IP auto ('+j.crees+' comptes) : '+j.rotation+'.':''),/ratée/.test(j.rotation||''));return charger().then(function(){choisir(j.id);});})
    .catch(function(e){msg(e.message,true);})
    .then(function(){b.disabled=false;b.textContent='➕ Nouveau compte ChatNow';});
 };
