@@ -69,9 +69,10 @@ check("Threads : un lien neuf copie la page de SON équipe, emythreadsb reste la
       t0["gabarit"] == PAGE_TH and t0.get("landing") is True
       and t0["equipe"] == lv.ESPACE_THREADS["equipe"]
       and t0.get("source_variante") == lv.ESPACE_THREADS["source_variante"], t0)
-# Lia seule, sans la marge des 30 % depuis le 10/11/2026 : ni Seren ni « Base Lia »
-check("… Lia seule, sans marge : ni Seren ni 70/30", e0.get("variante") is None
-      and e0.get("base_seule") is None and t0.get("variante") is None and t0.get("base_seule") is None, (e0, t0))
+# Lia seule ; la marge revenue en 80/20 sur Twitter le 02/12/2026, pas sur Threads
+check("… Lia seule : Twitter en 80/20, Threads sans marge, Seren nulle part",
+      e0.get("variante") is None and e0.get("base_seule") == {"controle": 80, "base_modele": 20}
+      and t0.get("variante") is None and t0.get("base_seule") is None, (e0, t0))
 lv.GABARIT_PAGE_TWITTER = lv.GABARIT_PAGE_THREADS = ""
 e0, t0 = lv.espace(lv.TWITTER_ID), lv.espace(lv.THREADS_ID)
 check("interrupteurs vides : le lien direct revient, sur les deux serveurs",
@@ -84,8 +85,8 @@ e = lv.espace(lv.TWITTER_ID)
 check("gabarit = la page modèle, en page", e["gabarit"] == lv.GABARIT_PAGE_TWITTER and e.get("landing") is True, e)
 check("les copies des branches de l'A/B partent de l'ancien gabarit direct", e.get("source_variante") == DIRECT, e)
 check("espace() sans serveur = Twitter, pareil", lv.espace("")["gabarit"] == lv.GABARIT_PAGE_TWITTER)
-check("Lia seule, sans marge, inchangée par les pages", e.get("variante") is None
-      and e.get("base_seule") is None, e)
+check("Lia seule, 80/20, inchangée par les pages", e.get("variante") is None
+      and e.get("base_seule") == {"controle": 80, "base_modele": 20}, e)
 
 print("2. Un lien neuf sur Twitter")
 APPELS = []

@@ -1708,7 +1708,7 @@ _COUPE = __import__("threading").Lock()
 # restent ceux du VA.
 # Clé « lia_seule » de liens_va_config.json : false pour revenir à Seren (puis
 # remettre les variantes : reprendre_variantes, reprendre_bases).
-LIA_SEULE = {"controle": 70, "base_modele": 30}
+LIA_SEULE = {"controle": 80, "base_modele": 20}       # 70/30 jusqu'au 10/11, 80/20 depuis le 02/12
 LIA_SEULE_SERVEURS = {TWITTER_ID, THREADS_ID, AGENCY_IG_ID}
 
 # Propriétaire, 10/11/2026 : « pour TRUST Threads, Twitter, Instagram, tu peux
@@ -1723,6 +1723,14 @@ LIA_SEULE_SERVEURS = {TWITTER_ID, THREADS_ID, AGENCY_IG_ID}
 # (et ses pages leur « bases_page ») : la reprise le sauterait, effacer ces
 # notes d'abord.
 MARGE_SANS_TRACKING = False
+# Propriétaire, 02/12/2026 : « pour Twitter et Instagram […] quand le mec
+# clique sur le lien à 20 %, comme avant », « pour TRUST Twitter et TRUST
+# Instagram », puis « c'est par rapport au clic USA ». La marge revient en
+# 80/20 sur ces deux serveurs seulement ; Threads reste à 100 %. Elle ne joue
+# que sur les pays au tracking : hors des 17 pays, les deux branches mènent
+# déjà à la page de Lia sans tracking. Les VA ont été prévenus par message
+# privé le même jour, avant l'activation.
+MARGE_SERVEURS = {TWITTER_ID, AGENCY_IG_ID}
 
 
 def sans_seren(gid: str = "") -> bool:
@@ -1734,10 +1742,14 @@ def sans_seren(gid: str = "") -> bool:
     return config().get("lia_seule", True) is not False
 
 
-def marge_sans_tracking() -> bool:
-    """La marge des 30 % sans tracking (voir MARGE_SANS_TRACKING), remise par
-    la clé « marge_sans_tracking » : true de la config."""
-    return config().get("marge_sans_tracking", MARGE_SANS_TRACKING) is True
+def marge_sans_tracking(gid: str = "") -> bool:
+    """La marge sans tracking (voir MARGE_SANS_TRACKING) : sur MARGE_SERVEURS
+    (02/12/2026) ; la clé « marge_sans_tracking » de la config la force :
+    true sur les trois TRUST, false nulle part."""
+    v = config().get("marge_sans_tracking")
+    if isinstance(v, bool):
+        return v
+    return MARGE_SANS_TRACKING or (str(gid) or TWITTER_ID) in MARGE_SERVEURS
 
 
 def lia_seule(gid: str = "") -> Optional[Dict[str, float]]:
@@ -1745,7 +1757,7 @@ def lia_seule(gid: str = "") -> Optional[Dict[str, float]]:
     retirée, None sinon — et None tant que la marge sans tracking est retirée
     (10/11/2026) : plus aucune « Base Lia » posée. gid "" : Twitter, comme
     espace()."""
-    if not sans_seren(gid) or not marge_sans_tracking():
+    if not sans_seren(gid) or not marge_sans_tracking(gid):
         return None
     return dict(LIA_SEULE)
 
@@ -2883,6 +2895,7 @@ def poser_base_seule(gid: str, uid: str) -> Dict[str, Any]:
                 avant = f.get("base_seule") if isinstance(f.get("base_seule"), dict) else {}
                 n = 0 if r.get("ok") else int(avant.get("essais") or 0) + (0 if r.get("cookie") else 1)
                 f["base_seule"] = {"ok": bool(r.get("ok")), "pour": str(r.get("base") or ""),
+                                   "parts": lia_seule(gid),
                                    "erreur": str(r.get("erreur") or ""), "essais": n,
                                    "a_verifier": not r.get("ok") and n >= ESSAIS_BASES,
                                    "quand": int(_t.time())}
@@ -2992,6 +3005,7 @@ def reprendre_base_seule(gid: str) -> Dict[str, Any]:
     gid = str(gid)
     bilan: Dict[str, Any] = {"poses": [], "deja": [], "rates": [], "a_verifier": [], "restent": 0}
     liens = _etat().get("liens") or {}
+    parts = lia_seule(gid)
 
     def note(f: Dict[str, Any]) -> Dict[str, Any]:
         return f.get("base_seule") if isinstance(f.get("base_seule"), dict) else {}
@@ -2999,7 +3013,10 @@ def reprendre_base_seule(gid: str) -> Dict[str, Any]:
         (c for c, f in liens.items()
          if c.startswith(f"{gid}:") and isinstance(f, dict) and f.get("link_id")
          and f.get("actif") is not False and not note(f).get("a_verifier")
-         and not (note(f).get("ok") and note(f).get("pour") == base_de(f.get("tracking")))),
+         # « parts » : un lien posé en 70/30 (notes d'avant le 02/12/2026,
+         # sans la clé) est repris pour passer aux parts du moment
+         and not (note(f).get("ok") and note(f).get("pour") == base_de(f.get("tracking"))
+                  and note(f).get("parts") == parts)),
         key=lambda c: (int(note(liens[c]).get("quand") or 0), c))
     if not a_faire:
         return bilan

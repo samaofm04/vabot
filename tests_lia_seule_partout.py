@@ -45,7 +45,11 @@ def check(label, cond, detail=""):
     print(("OK   " if cond else "FAIL ") + label + ("" if cond else f"  [{str(detail)[:300]}]"))
 
 
-import liens_va as lv     # noqa: E402
+import liens_va as lv
+# le mécanisme tel qu'écrit avant le 02/12/2026 : marge éteinte par défaut,
+# 70/30 quand elle est remise (les défauts du 80/20 : tests_marge_80_20.py)
+lv.MARGE_SERVEURS = set()
+lv.LIA_SEULE = {"controle": 70, "base_modele": 30}     # noqa: E402
 import gms                # noqa: E402
 
 TMP = pathlib.Path(tempfile.mkdtemp())

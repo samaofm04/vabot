@@ -2796,8 +2796,10 @@ def poser_bases_en_page(gid: str, seul: str = "") -> Dict[str, Any]:
         lid = str(f.get("link_id") or "")
         if lid and f.get("public_url") and f.get("actif", True) is not False and f.get("tracking"):
             hab = ((d.get("looks_liens") or {}).get(_cle_lien(gid, uid)) or {}).get("habillage")
+            # les parts (02/12/2026, 80/20) dans l'état : une page posée en
+            # 70/30 est refaite aux parts du moment
             etat = _json.dumps(["lien", look_du_lien(gid, uid, d, f), lv.base_de(f.get("tracking"))]
-                               + ([hab] if hab else []))
+                               + ([hab] if hab else []) + [lv.lia_seule(gid)])
             a_faire.append((lid, etat, f"{gid}:lien:{uid}", str(f.get("shortcode") or lid)))
     for cle, pg in (d.get("pages") or {}).items():
         g, _s, u = str(cle).partition(":")
@@ -2805,7 +2807,8 @@ def poser_bases_en_page(gid: str, seul: str = "") -> Dict[str, Any]:
             continue
         if (pg.get("link_id") and pg.get("etat", "prete") == "prete" and pg.get("actif", True) is not False
                 and (pg.get("ab") or {}).get("ok") and pg.get("tracking")):
-            etat = _json.dumps(["page", pg.get("look"), pg.get("champs"), lv.base_de(pg.get("tracking"))],
+            etat = _json.dumps(["page", pg.get("look"), pg.get("champs"), lv.base_de(pg.get("tracking")),
+                                lv.lia_seule(gid)],
                                sort_keys=True, ensure_ascii=False)
             a_faire.append((str(pg["link_id"]), etat, str(cle), str(pg.get("shortcode") or pg["link_id"])))
     faits = 0

@@ -53,7 +53,11 @@ except Exception:
     pass
 
 import gms as vrai_gms                 # noqa: E402
-import liens_va as lv                  # noqa: E402
+import liens_va as lv
+# le mécanisme tel qu'écrit avant le 02/12/2026 : marge éteinte par défaut,
+# 70/30 quand elle est remise (les défauts du 80/20 : tests_marge_80_20.py)
+lv.MARGE_SERVEURS = set()
+lv.LIA_SEULE = {"controle": 70, "base_modele": 30}                  # noqa: E402
 # Les liens Twitter sont des pages depuis le 03/11/2026 (GABARIT_PAGE_TWITTER),
 # ceux de Threads depuis le 15/11/2026 (GABARIT_PAGE_THREADS) ;
 # ce fichier garde les règles du lien direct (tracking d'abord, A/B, variantes),
