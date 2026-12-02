@@ -226,6 +226,9 @@ GRILLE = ((1250, 1.20), (1000, 1.00), (800, 0.90), (500, 0.80), (0, 0.70))
 #: la quinzaine payée à 1 $, sinon « depuis toujours » la recompte à la grille.
 PRIX_UNIQUE: Dict[str, Dict[str, float]] = {
     "2026-11-16": {AGENCY_IG_ID: 1.00, TWITTER_ID: 1.00},
+    # Propriétaire, 02/12/2026 : « est-ce que tu peux les remettre à $1 pour
+    # Twitter et pour Instagram ? » — les VA voyaient 0,70 depuis le 01/12.
+    "2026-12-01": {AGENCY_IG_ID: 1.00, TWITTER_ID: 1.00},
 }
 #: Au plus ce nombre de quinzaines lues pour « Gagné » (une lecture MyPuls par
 #: quinzaine) ; au-delà, « — ».

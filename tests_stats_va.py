@@ -245,14 +245,15 @@ check("une période dans cette quinzaine paie au palier de la quinzaine entière
 # Le prix unique d'une quinzaine (propriétaire, 16/11/2026 : « sur Twitter et sur
 # Instagram, durant cette quinzaine, je vais payer chaque sub $1 [...] tu gardes
 # bien le truc. Si je te dis vas-y remets, tu remets »).
-check("prix unique en place : 1 $ pour la quinzaine du 16/11, TRUST INSTAGRAM et TRUST TWITTER seulement",
-      sv.PRIX_UNIQUE == {"2026-11-16": {sv.AGENCY_IG_ID: 1.0, sv.TWITTER_ID: 1.0}}, sv.PRIX_UNIQUE)
+check("prix unique en place : 1 $ pour les quinzaines du 16/11 et du 01/12, TRUST INSTAGRAM et TRUST TWITTER seulement",
+      sv.PRIX_UNIQUE == {"2026-11-16": {sv.AGENCY_IG_ID: 1.0, sv.TWITTER_ID: 1.0},
+                         "2026-12-01": {sv.AGENCY_IG_ID: 1.0, sv.TWITTER_ID: 1.0}}, sv.PRIX_UNIQUE)
 check("ce prix passe devant la grille, quel que soit le nombre de subs",
       [sv.prix_du_sub(n, sv.TWITTER_ID, "2026-11-16") for n in (0, 499, 800, 1250)] == [1.0] * 4
       and sv.prix_du_sub(10, sv.AGENCY_IG_ID, "2026-11-16") == 1.0)
 check("la quinzaine d'avant et celle d'après restent à la grille, Threads aussi (payé aux clics)",
-      sv.prix_du_sub(10, sv.TWITTER_ID, "2026-11-01") == 0.70 and sv.prix_du_sub(10, sv.TWITTER_ID, "2026-12-01") == 0.70
-      and sv.prix_du_sub(1300, sv.AGENCY_IG_ID, "2026-12-01") == 1.20
+      sv.prix_du_sub(10, sv.TWITTER_ID, "2026-11-01") == 0.70 and sv.prix_du_sub(10, sv.TWITTER_ID, "2026-12-16") == 0.70
+      and sv.prix_du_sub(1300, sv.AGENCY_IG_ID, "2026-12-16") == 1.20
       and sv.prix_du_sub(10, sv.THREADS_ID, "2026-11-16") == 0.70)
 _sauve_pu = sv.PRIX_UNIQUE
 sv.PRIX_UNIQUE = {P["precedente"][0]: {GID: 1.0}}
