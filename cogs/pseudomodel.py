@@ -134,6 +134,29 @@ class PseudoModel(commands.Cog):
         except Exception:
             # sans lui, les boutons 📷 des cartes ne répondraient plus : dit
             traceback.print_exc()
+        try:
+            # le menu du panneau « 🔗 Créer un lien » : sans cet
+            # enregistrement, il ne répond plus après un redémarrage
+            import creer_lien_va as clv
+            self.bot.add_view(clv.vue_panneau())
+        except Exception:
+            traceback.print_exc()
+
+    def _lancer_creer_lien(self, guild) -> None:
+        """Le panneau du staff nomme les membres sans rôle de model : il suit
+        les rôles, les arrivées et les départs. Sur la seule machine de
+        production : les essais font tourner ce cog sur de faux serveurs, et
+        sans cette garde ils écriraient dans le vrai data/."""
+        try:
+            import os
+            import creer_lien_va as clv
+            if os.environ.get("VA_MACHINE_PROD") != "1" or not clv.serveur(guild):
+                return
+            t = asyncio.create_task(clv.assurer(guild))
+            self._taches.add(t)
+            t.add_done_callback(self._taches.discard)
+        except Exception:
+            traceback.print_exc()
 
     @commands.Cog.listener()
     async def on_member_update(self, before, after):
@@ -150,6 +173,7 @@ class PseudoModel(commands.Cog):
                 self._liens_va_ig(guild, after)
                 self._lancer_liens_jb(guild)
                 self._lancer_proxy_plein(guild)
+                self._lancer_creer_lien(guild)
             if not pm.serveur(guild):
                 return
             # Seuls les rôles et le pseudo comptent : l'événement part aussi
@@ -165,6 +189,7 @@ class PseudoModel(commands.Cog):
         try:
             import repartition_va as rv
             rv.planifier(getattr(member, "guild", None))
+            self._lancer_creer_lien(getattr(member, "guild", None))
         except Exception:
             traceback.print_exc()
 
@@ -176,6 +201,7 @@ class PseudoModel(commands.Cog):
             # ses cartes partent avec lui
             import cartes_va_fr as cv
             cv.planifier(getattr(member, "guild", None))
+            self._lancer_creer_lien(getattr(member, "guild", None))
         except Exception:
             traceback.print_exc()
 
@@ -211,6 +237,7 @@ class PseudoModel(commands.Cog):
                 await self._liens_jb(guild)
                 # rattrapage : un rôle Proxy donné pendant un redémarrage
                 self._lancer_proxy_plein(guild)
+                self._lancer_creer_lien(guild)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
             traceback.print_exc()
