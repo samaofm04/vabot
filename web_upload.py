@@ -52306,9 +52306,24 @@ def _menu_twitter(page: str) -> str:
               flush=True)
         return page
     tx = _TW_VIDE_TEXTES.get(_langue_courante(), _TW_VIDE_TEXTES["en"])
+    # « Virtual Assistants » : les comptes Twitter que les VA ajoutent par leur
+    # menu Discord (comptes_x, 03/12/2026 ; stockage a part, jamais
+    # jailbreak.json). La page ne porte que la coquille : les comptes (avec
+    # leurs mots de passe) viennent de /twitter/comptes, qui verifie l'acces
+    # complet — ici le role n'est pas connu, et rien de secret ne doit partir
+    # dans la page servie a tous les roles.
+    def _ecran(nom):
+        if nom == "jailbreak":
+            try:
+                import comptes_x
+                return comptes_x.ecran_complet(tx["aucun_compte"])
+            except Exception as _e_cx:
+                print("[twitter] ecran des comptes des VA : %s: %s"
+                      % (type(_e_cx).__name__, _e_cx), flush=True)
+        return _tw_ecran_vide(nom, tx)
     ecrans = _TW_VIDE_CSS + "".join(
         '<div class="form-section" id="form-tw%s" style="display:none">'
-        '<div class="twv">%s</div></div>\n' % (nom, _tw_ecran_vide(nom, tx))
+        '<div class="twv">%s</div></div>\n' % (nom, _ecran(nom))
         for nom in noms)
     page = page[:s0] + ecrans + page[s0:]
 
@@ -82817,6 +82832,17 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         })
     except Exception as _vp_e:
         log.error(f"va_portal register échoué: {_vp_e}")
+
+    # « 🐦 Tes comptes » des VA Twitter (comptes_x) : la page par jeton, et
+    # /twitter/comptes pour l'ecran Virtual Assistants de Twitter Analytics.
+    try:
+        import comptes_x
+        comptes_x.register(app, {
+            "acces_complet": lambda: bool(is_auth()) and _role_allowed_tabs(_live_role()) is None,
+            "langue": _langue_courante,
+        })
+    except Exception as _cx_e:
+        log.error(f"comptes_x register échoué: {_cx_e}")
 
     return app
 

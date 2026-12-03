@@ -6300,3 +6300,57 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
             return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
         rep = None
     return rep if rep is not None else _traiter_sans_page_pole(p)
+
+
+# ─── « 🐦 Tes comptes » : les comptes Twitter du VA (03/12/2026) ──────────
+# Propriétaire, devant le menu d'un VA de POLE TWITTER FR : un bouton « pour
+# que les VA puissent mettre directement leur lien, un peu comme pour
+# Instagram, mais pour Twitter » ; « uniquement les FR actuellement ». La
+# page est celle de comptes_x (stockage à part, vue du dashboard dans Twitter
+# Analytics) ; ses serveurs sont lus là-bas (comptes_x.SERVEURS). Un bouton
+# lien, comme « Voir ma page » : l'adresse suit l'id Discord et ne change pas.
+# La section porte le nombre de comptes : le menu est redessiné au tour
+# suivant un ajout (son empreinte change).
+_corps_menu_sans_comptes_x = _corps_menu
+
+
+def _section_comptes_x(gid: str, uid: str) -> Optional[Dict[str, Any]]:
+    import comptes_x as cx
+    if gid not in cx.SERVEURS or (_fiche(gid, uid) or {}).get("parti"):
+        return None
+    url = cx.lien(gid, uid)
+    if not url:
+        return None
+    n = cx.nombre(gid, uid)
+    etat = "Pas encore de compte" if not n else f"{n} compte{'s' if n > 1 else ''} enregistré{'s' if n > 1 else ''}"
+    return {"type": 9, "components": [{"type": 10, "content": f"**🐦 Tes comptes Twitter**\n{etat}"}],
+            "accessory": {"type": 2, "style": 5, "label": "Ajouter" if not n else "Voir / ajouter",
+                          "url": url}}
+
+
+def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = "",   # noqa: F811
+                avec_page: Optional[bool] = None) -> List[Dict[str, Any]]:
+    corps = _corps_menu_sans_comptes_x(gid, uid, rangs, extra, avec_page)
+    if _MENU_COMMUN.get():
+        return corps
+    try:
+        section = _section_comptes_x(str(gid), str(uid))
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[comptes-x] menu de {uid} : {type(e).__name__}: {e}", flush=True)
+        section = None
+    if not section or not corps or not isinstance(corps[0].get("components"), list):
+        return corps
+    blocs = corps[0]["components"]
+
+    def titre(b: Dict[str, Any]) -> str:
+        return str(next((x.get("content") for x in [b] + list(b.get("components") or [])
+                         if isinstance(x, dict) and x.get("content")), "") or "")
+    # juste avant 💳 Paiement ; sans lui, avant le trait qui précède les boutons
+    i = next((k for k, b in enumerate(blocs) if isinstance(b, dict)
+              and titre(b).startswith("**💳 Paiement**")), None)
+    if i is None:
+        i = max((k for k, b in enumerate(blocs) if isinstance(b, dict) and b.get("type") == 14),
+                default=len(blocs))
+        i = i if i > 1 else len(blocs)
+    blocs.insert(i, section)
+    return corps
