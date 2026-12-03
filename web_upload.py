@@ -14689,10 +14689,6 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
       Activité VA
     </button>
-    <a class="item" id="tab-organigramme" href="/organigramme" style="text-decoration:none">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>
-      Organigramme
-    </a>
   </div>
 </div>
 
@@ -52082,6 +52078,18 @@ _MENU_EQUIPE_BTN = (
 )
 
 
+#: L'entree « Organigramme » (page /organigramme) suit « Équipe », posee au
+#: rendu elle aussi : ecrite dans le menu source apres « Activité VA », elle
+#: cassait l'ancre du patch VPS « instagram-all-periods ». Un lien, pas un
+#: bouton : la page est a part.
+_MENU_ORGANIGRAMME_LIEN = (
+    '    <a class="item" id="tab-organigramme" href="/organigramme" style="text-decoration:none">\n'
+    '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>\n'
+    '      Organigramme\n'
+    '    </a>\n'
+)
+
+
 def _menu_avec_equipe(page: str) -> str:
     """Ajoute l'entree « Équipe » en fin du groupe Social Analytics.
 
@@ -52098,7 +52106,7 @@ def _menu_avec_equipe(page: str) -> str:
         print("[equipe] groupe Social Analytics introuvable dans le menu : "
               "entree Equipe non ajoutee", flush=True)
         return page
-    return page[:j + 1] + _MENU_EQUIPE_BTN + page[j + 1:]
+    return page[:j + 1] + _MENU_EQUIPE_BTN + _MENU_ORGANIGRAMME_LIEN + page[j + 1:]
 
 
 #: Textes des ecrans vides de Twitter Analytics. Choisis au rendu selon la
