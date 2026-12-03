@@ -52133,6 +52133,16 @@ _MENU_ORGANIGRAMME_LIEN = (
     '    </button>\n'
 )
 
+#: « Recrutement » (page /recrutement), entre les deux : « Équipe » reste la
+#: derniere du groupe. Les recrues à confirmer.
+#: Un lien lui aussi ; la page refuse qui n'est pas admin.
+_MENU_RECRUTEMENT_LIEN = (
+    '    <a class="item" id="tab-recrutement" href="/recrutement" style="text-decoration:none">\n'
+    '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>\n'
+    '      Recrutement\n'
+    '    </a>\n'
+)
+
 
 def _menu_avec_equipe(page: str) -> str:
     """Ajoute l'entree « Équipe » en fin du groupe Social Analytics.
@@ -52150,7 +52160,7 @@ def _menu_avec_equipe(page: str) -> str:
         print("[equipe] groupe Social Analytics introuvable dans le menu : "
               "entree Equipe non ajoutee", flush=True)
         return page
-    return page[:j + 1] + _MENU_ORGANIGRAMME_LIEN + _MENU_EQUIPE_BTN + page[j + 1:]
+    return page[:j + 1] + _MENU_ORGANIGRAMME_LIEN + _MENU_RECRUTEMENT_LIEN + _MENU_EQUIPE_BTN + page[j + 1:]
 
 
 #: Textes des ecrans vides de Twitter Analytics. Choisis au rendu selon la
@@ -60278,6 +60288,7 @@ ROLE_MENU_STRUCTURE = [
         # Après jb2 : le patch local « instagram-all-periods » s'ancre sur
         # jbglobal, jbactivite et jb2 consécutifs.
         {"key": "organigramme", "name": "Organigramme (marché français)", "perms": ["view"]},
+        {"key": "recrutement", "name": "Recrutement (recrues à confirmer)", "perms": ["view"]},
         # Clé == nom d'onglet réel : rien à ajouter dans _PERM_KEY_TO_TABS.
         # Le « rôle » qu'on y écrit est une fiche, pas un droit : il n'ouvre
         # rien ici. L'écriture reste admin-only (/jbequipe/ dans
@@ -63585,6 +63596,16 @@ def create_app():
             _taa_boot.demarrer()
     except Exception as _e:
         log.warning(f"anciens messages de TRUST Agency non repris: {_e}")
+    # La prime de recrutement en deux temps (recrutement_confirme) : 0,05 $ à
+    # l'arrivée, 0,20 $ quand la recrue est vérifiée sur un TRUST et qu'un
+    # BOSS confirme. Même garde. Le prix de l'arrivée est branché plus tôt
+    # (create_app protégé) : ici, seulement le relevé et les cartes.
+    try:
+        if not os.environ.get("VABOT_BANC_ESSAI") and _machine_proprietaire("recrutement-confirme"):
+            import recrutement_confirme as _rc_boot
+            _rc_boot.demarrer()
+    except Exception as _e:
+        log.warning(f"recrutement à confirmer non démarré: {_e}")
     # Entretien sans vérification (entretien_ouvert) : ménage des salons une
     # fois, ✅ Vérifié donné chaque minute aux arrivants. Même garde.
     try:
@@ -63916,6 +63937,18 @@ def create_app():
         except Exception as _e_jp:
             print(f"[journal-primes] route : {type(_e_jp).__name__}: {_e_jp}", flush=True)
             if str((charge.get("data") or {}).get("custom_id") or "").startswith("qui-invite:"):
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
+        # « ✅ Confirmer 0,20 $ » / « Refuser » sous la carte d'une recrue
+        # (recrutement_confirme), dans le salon des BOSS de TRUST Agency.
+        try:
+            import recrutement_confirme as _rcf
+            _rep_rcf = _rcf.traiter(charge)
+            if _rep_rcf is not None:
+                return jsonify(_rep_rcf)
+        except Exception as _e_rcf:
+            print(f"[recrutement] route : {type(_e_rcf).__name__}: {_e_rcf}", flush=True)
+            if str((charge.get("data") or {}).get("custom_id") or "").startswith("recrue:"):
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
         # ▶️ Lever la suspension, sous les cartes ⏸️ de 👋・départs-et-sanctions
@@ -72148,6 +72181,61 @@ def create_app():
             return _outlook_entetes(_R("Rangement refusé : VA ou leader inconnu, ou fichier non écrit.",
                                        status=400, mimetype="text/plain"))
         return redirect("/organigramme?embed=1" if request.form.get("embed") else "/organigramme")
+
+    # ─── Recrutement : les recrues à confirmer (03/12/2026) ───
+    # Propriétaire : « il y a un bouton à confirmer au niveau du panel pour
+    # moi, les boss ». Rendu serveur seul, sans script. Admins, ou rôle dont
+    # la case « Recrutement » est cochée (lecture seule) : la page nomme
+    # chaque recrue et dit ce que touche chaque recruteur.
+    def _recrutement_registre():
+        try:
+            import entretien_parrainage as _ep
+        except ImportError:
+            return None                      # hors VPS : les arrivées ne se comptent pas
+        with _ep.LOCK:
+            return _ep.lire()
+
+    @app.route("/recrutement")
+    def recrutement_page():
+        from flask import Response as _R
+        if not is_auth():
+            return redirect("/")
+        # la case « Recrutement » de l'éditeur de rôles ouvre la page en
+        # lecture ; confirmer ou refuser reste réservé aux admins
+        _tabs = _role_allowed_tabs(_live_role())
+        if _tabs is not None and "recrutement" not in _tabs:
+            return _outlook_entetes(_R("Réservé : la page Recrutement n'est pas cochée pour ton rôle.",
+                                       status=403, mimetype="text/plain"))
+        import recrutement_confirme as _rcf
+        return _outlook_entetes(_R(_rcf.page_html(_rcf.donnees(_recrutement_registre()),
+                                                  request.args.get("m") or "", peut_decider=_tabs is None),
+                                   mimetype="text/html"))
+
+    @app.route("/recrutement/decider", methods=["POST"])
+    def recrutement_decider():
+        """Confirme ou refuse une recrue : les 0,20 $ du recruteur."""
+        from flask import Response as _R
+        from urllib.parse import quote as _q
+        if not (is_auth() and _is_admin()):
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        if (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return _outlook_entetes(_R("Envoi refusé : il ne vient pas de la page.", status=403, mimetype="text/plain"))
+        import recrutement_confirme as _rcf
+        _uid = str(request.form.get("uid") or "")
+        _qui = str(session.get("username") or "admin")
+        _raison = _rcf.decider(_uid, request.form.get("ok") == "1", "site:" + _qui, _qui)
+        if not _raison:
+            # la carte Discord suit tout de suite, sans attendre le relevé
+            import verif_discord as _vd_rc
+
+            def _carte():
+                try:
+                    with _vd_rc.sur_serveur(_rcf.GID):
+                        _rcf.poser_carte(_uid)
+                except Exception as _e:
+                    print(f"[recrutement] carte de {_uid} : {type(_e).__name__}: {_e}", flush=True)
+            threading.Thread(target=_carte, daemon=True, name="recrutement-carte").start()
+        return redirect("/recrutement" + (("?m=" + _q(_raison)) if _raison else ""))
 
     @app.route("/pole-twitter-fr")
     def pole_twitter_fr_page():
@@ -83076,6 +83164,8 @@ _FILS_DISCORD = {
                        ("tour",), 120),
     "entretien_ouvert": ("entretien-ouvert", "✅ Vérifié donné aux arrivants d'Entretien",
                          ("tour",), 60),
+    "recrutement_confirme": ("recrutement-confirme", "recrues vérifiées sur un TRUST, à confirmer",
+                             ("tour",), 300),
 }
 # Un appel Discord peut attendre la fin d'un 429 : trois périodes de 15 s
 # donneraient de fausses alertes. Jamais moins de 3 minutes.
@@ -83231,10 +83321,26 @@ def _brancher_origines() -> None:
         print(f"[origine] branchement impossible : {type(e).__name__}: {e}", flush=True)
 
 
+def _brancher_recrutement() -> None:
+    # La prime de recrutement en deux temps (recrutement_confirme.installer) :
+    # le prix de l'arrivée dans entretien_parrainage (hors git) passe à
+    # 0,05 $. Avant create_app, qui lance son fil : une déclaration écrite
+    # avant porterait encore 0,20 $. Pas sous le banc d'essai : la règle
+    # commencerait à la date d'un simple rendu de page.
+    if os.environ.get("VABOT_BANC_ESSAI"):
+        return
+    try:
+        import recrutement_confirme
+        recrutement_confirme.installer()
+    except Exception as e:
+        print(f"[recrutement] branchement impossible : {type(e).__name__}: {e}", flush=True)
+
+
 def create_app():
     remplacants = _demarrages_proteges()
     _brancher_suspensions()
     _brancher_origines()
+    _brancher_recrutement()
     try:
         app = _create_app_sans_protection()
     finally:

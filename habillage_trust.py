@@ -313,11 +313,21 @@ def recrutement(uid: str, maintenant: Optional[dt.datetime] = None) -> Optional[
     cette = [r for r in siennes if r.get("semaine") == semaine]
     debut = dt.date.fromisoformat(semaine)
     code = ((etat.get("liens") or {}).get(uid) or {}).get("code")
-    return {"lien": f"https://discord.gg/{code}" if code else "",
+    # la prime en deux temps (recrutement_confirme, 03/12) : l'arrivée, puis
+    # le reste quand la recrue est vérifiée sur un TRUST et confirmée
+    try:
+        import recrutement_confirme as rc
+        conf = dict(rc.resume(uid, semaine), prix=rc.dollars(rc.PRIX_CONFIRME))
+    except Exception as ex:                                  # noqa: BLE001
+        print(f"[habillage_trust] confirmations illisibles : {type(ex).__name__}: {ex}", flush=True)
+        conf = None
+    plus_s = conf["centimes_semaine"] if conf else 0
+    plus_t = conf["centimes"] if conf else 0
+    return {"confirme": conf, "lien": f"https://discord.gg/{code}" if code else "",
             "prix": e.euros(e.PRIX_CENTIMES),
             "du": debut.strftime("%d/%m"), "au": (debut + dt.timedelta(days=6)).strftime("%d/%m"),
-            "semaine": (len(cette), e.euros(sum(int(r.get("centimes", 0)) for r in cette))),
-            "total": (len(siennes), e.euros(sum(int(r.get("centimes", 0)) for r in siennes))),
+            "semaine": (len(cette), e.euros(plus_s + sum(int(r.get("centimes", 0)) for r in cette))),
+            "total": (len(siennes), e.euros(plus_t + sum(int(r.get("centimes", 0)) for r in siennes))),
             "attente": sum(1 for r in (etat.get("en_attente") or {}).values() if r.get("parrain") == uid)}
 
 
@@ -332,15 +342,20 @@ def carte_recrutement(d: Optional[Dict[str, Any]]) -> str:
     else:
         lien = '<p class="fil-msg">Ton lien d\'invitation t\'attend sur le serveur de recrutement TRUST Agency.</p>'
     (n_s, m_s), (n_t, m_t) = d["semaine"], d["total"]
+    c = d.get("confirme")
+    regle = (f"<b>{d['prix']}</b> par personne qui arrive, et <b>{c['prix']}</b> de plus quand elle est vérifiée "
+             "sur TRUST Twitter, Threads ou Instagram et confirmée par un BOSS.") if c else (
+        f"<b>{d['prix']}</b> par personne qui se vérifie.")
+    suivi = (f'🟡 {c["a_confirmer"]} à confirmer · ✅ {c["confirmees"]} confirmée(s), dont '
+             f'{c["confirmees_semaine"]} cette semaine · ') if c else f'⏳ {d["attente"]} en attente de vérification · '
     return ("<section><h2>🎙️ Recrutement · TRUST Agency</h2>"
-            f"<p>Invite des personnes sur le serveur de recrutement : <b>{d['prix']}</b> par personne "
-            "qui se vérifie.</p>" + lien
+            f"<p>Invite des personnes sur le serveur de recrutement : {regle}</p>" + lien
             + '<div class="tuiles">'
             f'<div class="tuile"><small>Cette semaine · du {d["du"]} au {d["au"]}</small><b>{n_s}</b>'
-            f'<span>vérifiée(s) · {m_s}</span></div>'
-            f'<div class="tuile"><small>Depuis le début</small><b>{n_t}</b><span>vérifiée(s) · {m_t}</span></div>'
+            f'<span>arrivée(s) · {m_s}</span></div>'
+            f'<div class="tuile"><small>Depuis le début</small><b>{n_t}</b><span>arrivée(s) · {m_t}</span></div>'
             "</div>"
-            f'<p class="fil-note">⏳ {d["attente"]} en attente de vérification · semaine close le dimanche '
+            f'<p class="fil-note">{suivi}semaine close le dimanche '
             "à 23 h 59 (heure de Paris)</p></section>")
 
 

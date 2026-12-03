@@ -173,6 +173,9 @@ _c = ht.carte_recrutement(_d)
 check("carte recrutement : 0,20 $ par personne, les deux tuiles, le bouton « Copier »",
       "🎙️ Recrutement · TRUST Agency" in _c and "<b>0,20 $</b>" in _c and "Cette semaine · du 02/11 au 08/11" in _c
       and 'class="copier-lien" data-lien="https://discord.gg/AbC123"' in _c and "0,55 $" in _c)
+check("carte recrutement : la prime en deux temps et le suivi des recrues à confirmer",
+      "par personne qui arrive" in _c and "confirmée par un BOSS" in _c and "🟡 0 à confirmer" in _c
+      and "arrivée(s) · 0,40 $" in _c, _c)
 check("sans lien : la carte le dit, sans en créer (lecture seule)",
       "t'attend sur le serveur de recrutement" in ht.carte_recrutement(ht.recrutement("99"))
       and "data-lien" not in ht.carte_recrutement(ht.recrutement("99")))

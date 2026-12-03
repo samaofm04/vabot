@@ -366,6 +366,32 @@ try:
           b["label"] == "✍️ Indiquer qui m'a invité" and b["style"] == 3 and b["custom_id"] == jp.BOUTON_ID
           and "0,20 $" in corps["embeds"][0]["description"], corps)
 
+    # ── la prime en deux temps (recrutement_confirme, 03/12) ─────────────────
+    corps = jp.message_panneau(5)
+    check("panneau : 0,05 $ tout de suite, 0,20 $ de plus une fois vérifié sur un TRUST",
+          "**0,05 $** tout de suite" in corps["embeds"][0]["description"]
+          and "**0,20 $** de plus quand tu es vérifié sur TRUST TWITTER" in corps["embeds"][0]["description"],
+          corps["embeds"][0]["description"])
+    _conf = {"cle": "conf:800", "type": "confirmation", "plateforme": "twitter", "filleul": "800",
+             "parrain": "801", "centimes": 20, "semaine": "2026-11-30"}
+    check("confirmation : « ✅ X, invité par Y, est vérifié sur TRUST TWITTER — +0,20 $ », avec le total",
+          jp.texte(_conf, {"800": "Malik", "801": "Abdoul"}, 25)
+          == "✅ **Malik**, invité par **Abdoul**, est vérifié sur **TRUST TWITTER** — +0,20 $ pour lui 💸\n"
+             "Total pour cette semaine : **0,25 $**")
+    _vrai_rc = sys.modules.get("recrutement_confirme")
+    sys.modules["recrutement_confirme"] = types.SimpleNamespace(
+        PRIX_CONFIRME=20, confirmations=lambda sem=None, parrain=None: (
+            [{"centimes": 20}] if (sem, parrain) == ("2026-11-30", "801") else []))
+    check("total de la semaine : arrivées (0,05 $) + recrues confirmées (0,20 $) + paliers",
+          jp.total_semaine("801", "2026-11-30",
+                           {"declarations": {"800": {"parrain": "801", "semaine": "2026-11-30", "centimes": 5},
+                                             "799": {"parrain": "801", "semaine": "2026-11-23", "centimes": 20}}},
+                           {"pal:1:10": {"parrain": "801", "semaine": "2026-11-30", "centimes": 50}}) == 75)
+    if _vrai_rc is None:
+        del sys.modules["recrutement_confirme"]
+    else:
+        sys.modules["recrutement_confirme"] = _vrai_rc
+
     # ── le bouton et la liste des membres ────────────────────────────────────
     import threading
     import datetime as _dt

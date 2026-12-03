@@ -9,9 +9,11 @@ relevé :
 
 - arrivée parrainée : « 🚪 X a rejoint TRUST INSTAGRAM, invité par Y », sur
   le serveur de recrutement (TRUST Agency) et sur les trois TRUST ;
-- recrutement : « X a été invité par Y — +0,20 $ pour lui 💸 » quand une
-  personne invitée sur TRUST Agency se vérifie. Une seule fois par
-  personne : il n'y a qu'un serveur de recrutement, une déclaration par invité ;
+- recrutement : « X a été invité par Y — +0,05 $ pour lui 💸 » à l'arrivée
+  d'une personne invitée sur TRUST Agency, puis « ✅ X […] est vérifié sur
+  TRUST TWITTER — +0,20 $ pour lui 💸 » quand elle est vérifiée sur un TRUST
+  et qu'un BOSS a confirmé (recrutement_confirme, 03/12 : 269 recrues dans
+  la semaine, 14 vérifiées sur un TRUST). Une seule fois par personne ;
 - parrainage : « +0,50 $ » quand un filleul atteint 10 subs, « +10 $ » à 200.
   UNE prime par filleul, comptée sur la plateforme où il a le plus de subs
   (propriétaire, 07/11 : « pas pour les 3 […] ça fait trop », « tu prends
@@ -106,8 +108,9 @@ SALON_VU_S = 900
 #: construction, rien n'est tapé à la main.
 BOUTON_ID = "qui-invite:ouvrir"
 #: à changer avec le texte du panneau : le message déjà posé est réécrit
-#: (2 : 08/11, plus de vérification sur Entretien, la prime compte à l'arrivée)
-PANNEAU_VERSION = 2
+#: (2 : 08/11, plus de vérification sur Entretien, la prime compte à l'arrivée ;
+#: 3 : 03/12, la prime en deux temps)
+PANNEAU_VERSION = 3
 CHOIX_ID = "qui-invite:choix"
 #: au-delà, une arrivée est trop ancienne pour être déclarée ici : le
 #: 08/11, 32 arrivées depuis septembre restaient sans parrain, et les ouvrir
@@ -429,6 +432,9 @@ def texte(e: Dict[str, Any], noms: Dict[str, str], total: int = 0,
         return f"✍️ {f} indique avoir été invité par {p}"
     if e["type"] == "recrutement":
         t = f"{f} a été invité par {p} — {montant(e['centimes'])} pour lui 💸"
+    elif e["type"] == "confirmation":
+        t = (f"✅ {f}, invité par {p}, est vérifié sur **{serveur}** — "
+             f"{montant(e['centimes'])} pour lui 💸")
     else:
         t = (f"{f}, invité par {p}, a atteint **{e['seuil']} subs** sur **{serveur}** — "
              f"{montant(e['centimes'])} pour lui 💸")
@@ -438,9 +444,15 @@ def texte(e: Dict[str, Any], noms: Dict[str, str], total: int = 0,
 def total_semaine(parrain: str, sem: str, entretien: Optional[Dict[str, Any]],
                   gains: Dict[str, Any]) -> int:
     """Ce que `parrain` a gagné la semaine `sem`, en centimes : ses
-    recrutements vérifiés (les déclarations du bilan) et les paliers annoncés
-    ici."""
-    rec = sum(int((r or {}).get("centimes") or 0) for r in ((entretien or {}).get("declarations") or {}).values()
+    recrutements (les déclarations du bilan), ses recrues confirmées sur un
+    TRUST (recrutement_confirme) et les paliers annoncés ici."""
+    try:
+        import recrutement_confirme
+        conf = sum(int(c.get("centimes") or 0) for c in recrutement_confirme.confirmations(sem, parrain))
+    except Exception as e:                                   # noqa: BLE001
+        _dire("confirmations", f"confirmations illisibles : {type(e).__name__}: {e}")
+        conf = 0
+    rec = conf + sum(int((r or {}).get("centimes") or 0) for r in ((entretien or {}).get("declarations") or {}).values()
               if str((r or {}).get("parrain") or "") == parrain and (r or {}).get("semaine") == sem)
     return rec + sum(int(g.get("centimes") or 0) for g in gains.values()
                      if g.get("parrain") == parrain and g.get("semaine") == sem)
@@ -461,7 +473,8 @@ def message_panneau(prix: int = PRIX_RECRUTEMENT) -> Dict[str, Any]:
         "description": ("Bienvenue ! 👋\n\n"
                         "Si quelqu'un t'a fait venir sur **TRUST Agency** et que ton arrivée ne s'est pas "
                         "reliée à lui, clique le bouton ci-dessous et choisis **son @**.\n"
-                        f"Ça lui rapporte **{dollars(prix)}** 💸.\n\n"
+                        f"Ça lui rapporte **{dollars(prix)}** tout de suite, et **{dollars(prix_confirme())}** "
+                        "de plus quand tu es vérifié sur TRUST TWITTER, THREADS ou INSTAGRAM 💸.\n\n"
                         "👉 Clique sur **« Indiquer qui m'a invité »** juste en dessous."),
         "color": 0x57F287}],
         "components": [{"type": 1, "components": [
@@ -521,6 +534,14 @@ def prix_recrutement() -> int:
         return int(e.PRIX_CENTIMES)
     except Exception:                                        # noqa: BLE001
         return PRIX_RECRUTEMENT
+
+
+def prix_confirme() -> int:
+    try:
+        import recrutement_confirme
+        return int(recrutement_confirme.PRIX_CONFIRME)
+    except Exception:                                        # noqa: BLE001
+        return 0
 
 
 def _reponse(texte_: str, composants: Optional[list] = None, maj: bool = False) -> Dict[str, Any]:
@@ -609,7 +630,8 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     print(f"[journal-primes] {uid} déclare avoir été invité par {choisi}", flush=True)
     threading.Thread(target=annoncer_declaration, args=(uid, choisi), daemon=True,
                      name="journal-primes-declaration").start()
-    return _reponse(f"✅ C'est noté : {nom} t'a invité. Ça lui rapporte {dollars(prix_recrutement())}.", maj=True)
+    return _reponse(f"✅ C'est noté : {nom} t'a invité. Ça lui rapporte {dollars(prix_recrutement())}, et "
+                    f"{dollars(prix_confirme())} de plus quand tu es vérifié sur un TRUST.", maj=True)
 
 
 def annoncer_declaration(uid: str, parrain: str) -> str:
@@ -686,6 +708,14 @@ def _tour() -> Dict[str, Any]:
                     noter(e)
                 continue
             neufs += [e for e in evts if e["cle"] not in vus]
+            if plateforme == "entretien":
+                # ses recrues confirmées sur un TRUST : relevées avec lui,
+                # donc jamais repostées en bloc à la mise en route
+                try:
+                    import recrutement_confirme
+                    neufs += [e for e in recrutement_confirme.evenements() if e["cle"] not in vus]
+                except Exception as ex:                      # noqa: BLE001
+                    _dire("confirmations", f"confirmations illisibles : {type(ex).__name__}: {ex}")
             if plateforme != "entretien":
                 for e in evts:
                     par_filleul.setdefault(e["filleul"], []).append(e)
@@ -734,7 +764,7 @@ def _tour() -> Dict[str, Any]:
               "comme référence, sans message", flush=True)
     # les messages hors du verrou, dans l'ordre où les choses sont arrivées ;
     # à heure égale, l'arrivée avant le recrutement avant les paliers
-    rang = {"arrivee": 0, "recrutement": 1, "palier": 2}
+    rang = {"arrivee": 0, "recrutement": 1, "confirmation": 2, "palier": 3}
     neufs.sort(key=lambda e: (e.get("quand") or maintenant, rang[e["type"]], e.get("seuil", 0)))
     bilan["en_attente"] = max(0, len(neufs) - MAX_PAR_TOUR)
     for e in neufs[:MAX_PAR_TOUR]:
