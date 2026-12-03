@@ -1560,13 +1560,22 @@ PANNEAUX_TWITTER = (
 )
 
 
+#: 📋・menu de POLE TWITTER FR (03/12/2026, propriétaire : « il n'y a pas de
+#: bouton Mon menu actuellement », « envoyer le menu qui reste dans le menu ») :
+#: le bouton « Ouvrir mon menu » de TRUST INSTAGRAM, qui rend au cliqueur son
+#: menu en privé. Le salon est dans 📚 RESSOURCES, pas dans 🧰 OUTILS où
+#: assurer_panneaux cherche par nom : son id est donné ici.
+PANNEAU_MENU_POLE = ("menu", "📋・menu", f"{PREFIXE}menu", lambda: corps_panneau("menu"))
+SALON_MENU_POLE = "1575135294704058428"
+
+
 def _panneaux(gid: str) -> List[Tuple[str, str, str, Any]]:
     """Les panneaux des salons communs de ce serveur : (clé, nom, custom_id
     qui reconnaît le panneau, fonction qui rend son corps). TRUST INSTAGRAM :
     PANNEAUX (📱・numéro y est à Rem, pas d'ici)."""
     if str(gid) == POLE_TWITTER_FR_ID:
         return [(c, n, m, (lambda: _corps_numero_twitter(POLE_TWITTER_FR_ID)) if c == "numero" else f)
-                for c, n, m, f in PANNEAUX_TWITTER]
+                for c, n, m, f in PANNEAUX_TWITTER] + [PANNEAU_MENU_POLE]
     if str(gid) == TWITTER_ID:
         return list(PANNEAUX_TWITTER)
     return [(cle, nom, b[2], (lambda c=cle: corps_panneau(c))) for cle, nom, b in PANNEAUX]
@@ -1692,3 +1701,19 @@ def installer_salons_twitter(essai: bool = True, gid: str = TWITTER_ID) -> Dict[
     out["faits"] += [f"panneau {c} posé" for c in b["poses"]]
     out["rates"] += b["rates"]
     return out
+
+
+
+_assurer_panneaux_sans_menu_pole = assurer_panneaux
+
+
+def assurer_panneaux(gid: str, sauf: Tuple[str, ...] = ()) -> Dict[str, Any]:   # noqa: F811
+    """POLE TWITTER FR : le salon 📋・menu est noté d'abord (voir
+    SALON_MENU_POLE), sinon son panneau restait « salon introuvable »."""
+    try:
+        if str(gid) == POLE_TWITTER_FR_ID and not str(
+                ((_etat_salons().get(str(gid)) or {}).get("menu") or {}).get("salon") or ""):
+            _noter_salon(str(gid), "menu", salon=SALON_MENU_POLE)
+    except Exception as e:                                   # noqa: BLE001
+        _log(f"📋・menu du pôle non noté : {type(e).__name__}: {e}")
+    return _assurer_panneaux_sans_menu_pole(gid, sauf=sauf)

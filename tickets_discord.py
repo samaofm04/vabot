@@ -6316,7 +6316,9 @@ _corps_menu_sans_comptes_x = _corps_menu
 
 def _section_comptes_x(gid: str, uid: str) -> Optional[Dict[str, Any]]:
     import comptes_x as cx
-    if gid not in cx.SERVEURS or (_fiche(gid, uid) or {}).get("parti"):
+    # sans ticket (le staff qui ouvre 📋・menu) : pas de page à préparer
+    fiche = _fiche(gid, uid)
+    if gid not in cx.SERVEURS or not fiche or fiche.get("parti"):
         return None
     url = cx.lien(gid, uid)
     if not url:
@@ -6331,8 +6333,6 @@ def _section_comptes_x(gid: str, uid: str) -> Optional[Dict[str, Any]]:
 def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = "",   # noqa: F811
                 avec_page: Optional[bool] = None) -> List[Dict[str, Any]]:
     corps = _corps_menu_sans_comptes_x(gid, uid, rangs, extra, avec_page)
-    if _MENU_COMMUN.get():
-        return corps
     try:
         section = _section_comptes_x(str(gid), str(uid))
     except Exception as e:                                   # noqa: BLE001

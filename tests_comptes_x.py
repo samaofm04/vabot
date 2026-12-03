@@ -119,7 +119,7 @@ check("coquille sans secret", "avecmdp" not in cx.ecran_complet("Aucun") and "tw
 
 # ── menu Discord ──
 import tickets_discord as td    # noqa: E402
-td._fiche = lambda gid, uid: {}
+td._fiche = lambda gid, uid: {"salon": "1"}
 s = td._section_comptes_x(G, U1)
 check("menu : section avec le nombre et un bouton lien",
       s and "6 comptes enregistrés" in s["components"][0]["content"]
