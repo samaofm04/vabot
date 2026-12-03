@@ -1,35 +1,83 @@
 # -*- coding: utf-8 -*-
-"""L'organigramme du marché français : qui est sous qui, combien de VA par model.
+"""L'organigramme de l'agence : qui est sous qui, combien de monde par poste.
 
 POURQUOI (propriétaire, 03/12/2026)
     « Mettre moi à la tête, avoir les managers, le rôle de chaque personne et
-    voir directement il y a combien de VA pour chaque modèle … actuellement
-    juste pour le marché français. » Il parlait d'une application de cartes à
-    remplir à la main ; ici la carte se remplit seule depuis les rôles de
-    POLE IG (ex You FR), là où les VA du marché français sont rangés.
+    voir directement il y a combien de VA pour chaque modèle. » Il parlait
+    d'une application de cartes à remplir à la main (Miro) ; ici le tableau se
+    remplit seul depuis les rôles Discord. Le même jour il a donné la forme :
 
-CE QUE DISCORD DIT, ET CE QU'IL NE DIT PAS
-    Les rôles disent : qui est TEAM LEADER, qui travaille sur quelle model
-    (pseudo_model), qui est sur quel proxy (proxy_plein). Ils ne disent PAS
-    quel VA dépend de quel team leader : c'est rangé à la main sur la page et
-    gardé dans data/organigramme.json ({"equipes": {id du VA: id du leader}}).
+        lui, « You »
+        ├── Andy   isolé : présence des équipes, site, comptabilité, IA
+        └── Enzo   models, scripts, contenu, suivi des VA et des managers
+             ├── Trafic        York et Noum, chacun ses VA (POLE IG)
+             ├── Chatting MYM  mini-boss, managers, chatteurs PAR SHIFT
+             └── Chatting OF   idem
 
-    Personne n'est écarté en silence : un membre sans rôle de model ni rôle
-    de leader est compté et nommé en bas de page, un VA sans leader aussi.
+D'OÙ VIENT CHAQUE CHOSE
+    Trafic      les rôles de POLE IG : TEAM LEADER, rôle de model
+                (pseudo_model), rôle Proxy N (proxy_plein).
+    Chatting    les rôles de YouLab AGENCY, lus comme le planning les lit
+                (planning_roles.lire) : CHETTER MYM / CHATTER OF + un shift.
+                Les managers : le rôle MANAGEW CHETTEW du serveur ET les
+                fiches de la paie (revenus_managers), qui disent leur
+                plateforme et leurs shifts. Les mini-boss : les fiches de la
+                paie seulement — le rôle MINI BOSS du serveur est porté par
+                dix personnes dont la moitié ne supervise aucun chatteur.
+    Direction   Andy et Enzo ne se lisent dans aucun rôle : DIRECTION, plus bas.
 
-Un VA sur deux models apparaît sous chacune, mais compte une fois au total.
+    Discord ne dit pas quel VA dépend de quel team leader : c'est rangé sur la
+    page et gardé dans data/organigramme.json ({"equipes": {VA: leader},
+    "defaut": leader}). « defaut » reçoit tout VA pas rangé (propriétaire :
+    « l'équipe de Noum, c'est Prisca et les autres, tout le reste c'est du
+    Emérick »).
+
+    Personne n'est écarté en silence : chatteur sans shift, VA sans leader,
+    membre sans rôle, MINI BOSS du serveur sans fiche — tous comptés et nommés.
+
+Un VA sur deux models, un chatteur sur deux shifts, apparaît à chaque
+endroit mais compte une fois au total.
 """
 from __future__ import annotations
 
 import html as _h
+import unicodedata
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import safe_json
 
 FICHIER = Path(__file__).resolve().parent / "data" / "organigramme.json"
 #: Le rôle des chefs d'équipe sur POLE IG, sans décor ni casse.
 ROLE_LEADER = "team leader"
+#: Le rôle des managers de chatteurs sur YouLab AGENCY (orthographe du serveur).
+ROLES_MANAGER = ("managew chettew", "manager chatter", "manager chatteur")
+#: Le rôle MINI BOSS du serveur : lu seulement pour dire qui le porte sans fiche.
+ROLES_MINIBOSS = ("mini boss", "miniboss", "mini-boss")
+CRENEAUX = ("02h-08h", "08h-14h", "14h-20h", "20h-02h")
+PLATEFORMES = (("mym", "MYM"), ("of", "OnlyFans"))
+
+#: Les deux personnes qui lui rendent compte (dit par lui le 03/12/2026).
+#: « pseudos » : leurs noms sur les serveurs, pour ne pas les ranger ailleurs.
+DIRECTION = (
+    {"nom": "Andy", "titre": "Site, présence et comptabilité", "isole": True,
+     "pseudos": ("and", "andy", "andeye7", "andy assistant du boss"),
+     "missions": ("Présence des chatteurs, managers et mini-boss",
+                  "Développement et optimisation du site",
+                  "Comptabilité : on gagne ou on perd",
+                  "Vidéos et outils IA")},
+    {"nom": "Enzo", "titre": "Models, trafic et chatting", "isole": False,
+     "pseudos": ("enzo",),
+     "missions": ("Communication avec les models",
+                  "Scripts et demandes de contenu de la semaine",
+                  "Suivi des VA et des managers",
+                  "Stratégies à mettre en place")},
+)
+
+
+def _cle(t: Any) -> str:
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode()
+    return " ".join(t.casefold().split())
 
 
 def etat() -> Dict[str, Any]:
@@ -41,12 +89,15 @@ def etat() -> Dict[str, Any]:
 
 
 def ranger(va: Any, leader: Any) -> bool:
-    """Range un VA sous un leader (leader vide : le sortir de toute équipe)."""
+    """Range un VA sous un leader (leader vide : le sortir de toute équipe).
+    va == "defaut" : le leader qui reçoit tout VA pas rangé."""
     va, leader = str(va or "").strip(), str(leader or "").strip()
-    if not va.isdigit() or (leader and not leader.isdigit()):
+    if (va != "defaut" and not va.isdigit()) or (leader and not leader.isdigit()):
         return False
     d = etat()
-    if leader:
+    if va == "defaut":
+        d["defaut"] = leader
+    elif leader:
         d["equipes"][va] = leader
     else:
         d["equipes"].pop(va, None)
@@ -57,8 +108,13 @@ def _nom(m: Any) -> str:
     return str(getattr(m, "global_name", None) or getattr(m, "name", None) or "?")
 
 
+def _direction(noms: Iterable[Any]) -> bool:
+    cles = {_cle(n) for n in noms if n}
+    return any(cles & set(p["pseudos"]) for p in DIRECTION)
+
+
 def relever(guild: Any) -> Optional[Dict[str, Any]]:
-    """Ce que les rôles du serveur disent, ou None sans serveur (bot pas prêt)."""
+    """Ce que les rôles de POLE IG disent, ou None sans serveur (bot pas prêt)."""
     if guild is None:
         return None
     import pseudo_model as pm
@@ -83,6 +139,8 @@ def relever(guild: Any) -> Optional[Dict[str, Any]]:
         fiche = {"id": str(uid), "nom": _nom(m), "models": mo, "proxy": proxy_de.get(uid)}
         if uid == proprio:
             tete = fiche["nom"]
+        elif _direction((getattr(m, "name", None), getattr(m, "global_name", None))):
+            continue                      # Andy, Enzo : déjà posés au-dessus
         elif ROLE_LEADER in noms_roles:
             leaders.append(fiche)
         elif mo:
@@ -92,6 +150,88 @@ def relever(guild: Any) -> Optional[Dict[str, Any]]:
     return {"serveur": str(getattr(guild, "name", "") or ""), "tete": tete, "models": models,
             "leaders": leaders, "vas": vas, "sans": sans,
             "proxys": len(proxy_plein.porteurs(guild))}
+
+
+def _creneau(plage: Any) -> str:
+    try:
+        a, b = int(plage[0]), int(plage[1])
+    except Exception:                                        # noqa: BLE001
+        return ""
+    c = f"{a:02d}h-{b:02d}h"
+    return c if c in CRENEAUX else ""
+
+
+def relever_chatting(membres: Optional[List[Mapping[str, Any]]],
+                     roles: Optional[List[Mapping[str, Any]]],
+                     fiches: Optional[List[Mapping[str, Any]]] = None,
+                     segments: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
+    """Le chatting, par plateforme puis par shift, ou None si le serveur des
+    chatteurs n'a pas pu être lu.
+
+    membres / roles : ceux de YouLab AGENCY ({username, affiche, roles: [id]},
+    {id, name}). fiches : revenus_managers.personnes(). segments : {identifiant
+    du compte MyPuls: "mym" | "of_fr" | …}, pour savoir de quelle plateforme
+    sont les cases d'un manager."""
+    if membres is None or roles is None:
+        return None
+    import planning_roles as pr
+    lus = pr.lire(membres, roles)
+    nom_role = {str(r.get("id")): _cle(r.get("name")) for r in roles}
+    segments = {str(k): str(v) for k, v in (segments or {}).items()}
+
+    def plateforme_seg(seg: str) -> str:
+        return "mym" if seg == "mym" else "of"
+
+    staff: Dict[str, Dict[str, Any]] = {}          # pseudo -> fiche de manager / mini-boss
+    for f in (fiches or []):
+        pseudo = _cle(f.get("discord")) or "fiche:" + str(f.get("id"))
+        pfs, shifts = set(), set()
+        for cid, plages in (f.get("cases") or {}).items():
+            if plages:
+                pfs.add(plateforme_seg(segments.get(str(cid), "")))
+                shifts |= {_creneau(p) for p in plages}
+        if f.get("role") == "miniboss":
+            portee = f.get("portee") or "tout"
+            pfs = ({"mym", "of"} if portee == "tout" else {portee} if portee in ("mym", "of")
+                   else {plateforme_seg(segments.get(str(c), "")) for c in (f.get("models") or [])})
+        staff[pseudo] = {"nom": str(f.get("nom") or pseudo), "role": f.get("role") or "manager",
+                         "plateformes": sorted(pfs), "shifts": [c for c in CRENEAUX if c in shifts],
+                         "source": "paie"}
+    sans_fiche: List[str] = []
+    for m in membres:
+        pseudo = _cle(m.get("username"))
+        portes = {nom_role.get(str(r), "") for r in (m.get("roles") or [])}
+        lu = lus.get(pseudo) or {}
+        if portes & set(ROLES_MANAGER):
+            s = staff.setdefault(pseudo, {"nom": pr.nom_propre(m.get("affiche")) or pseudo, "role": "manager",
+                                          "affiche": str(m.get("affiche") or pseudo),
+                                          "plateformes": [], "shifts": [], "source": "Discord"})
+            if s["role"] == "manager":
+                # la paie dit ses cases ; sans elle (ou sans case), ses rôles Discord
+                s["plateformes"] = s["plateformes"] or list(lu.get("plateformes") or [])
+                s["shifts"] = s["shifts"] or list(lu.get("shifts") or [])
+        elif (portes & set(ROLES_MINIBOSS)) and pseudo not in staff and not _direction(
+                [m.get("username"), m.get("affiche")]):
+            sans_fiche.append(str(m.get("affiche") or pseudo))
+    out: Dict[str, Any] = {"plateformes": {}, "miniboss_sans_fiche": sorted(sans_fiche, key=_cle),
+                           "staff_sans_plateforme": sorted(
+                               (s.get("affiche") or s["nom"] for s in staff.values() if not s["plateformes"]), key=_cle)}
+    for pf, _titre in PLATEFORMES:
+        chatteurs = {p: v for p, v in lus.items() if pf in v["plateformes"] and p not in staff}
+        par_shift = {c: sorted((pr.nom_propre(v["affiche"]) or p for p, v in chatteurs.items()
+                                if c in v["shifts"]), key=_cle) for c in CRENEAUX}
+        sans_shift = sorted((pr.nom_propre(v["affiche"]) or p for p, v in chatteurs.items()
+                             if not v["shifts"]), key=_cle)
+        managers = [s for s in staff.values() if s["role"] == "manager" and pf in s["plateformes"]]
+        out["plateformes"][pf] = {
+            "miniboss": sorted((s["nom"] for s in staff.values()
+                                if s["role"] == "miniboss" and pf in s["plateformes"]), key=_cle),
+            "managers": {c: sorted((s["nom"] for s in managers if c in s["shifts"]), key=_cle)
+                         for c in CRENEAUX},
+            "managers_sans_shift": sorted((s["nom"] for s in managers if not s["shifts"]), key=_cle),
+            "nb_managers": len(managers),
+            "shifts": par_shift, "sans_shift": sans_shift, "total": len(chatteurs)}
+    return out
 
 
 CSS = """
@@ -153,16 +293,27 @@ min-width:150px;text-align:center;white-space:normal}
 .arbre>li{display:flex;flex-direction:column;align-items:center}
 .arbre ul.rangee{display:flex;justify-content:center;padding-top:26px;position:relative}
 .arbre ul.rangee::before{content:"";position:absolute;top:0;left:50%;width:1px;height:26px;background:#555}
-.arbre ul.rangee>li{padding:26px 14px 0;display:flex;flex-direction:column;align-items:stretch}
+.arbre ul.rangee>li{padding:26px 14px 0;display:flex;flex-direction:column;align-items:center}
 .arbre ul.rangee>li::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:#555}
 .arbre ul.rangee>li:first-child::before{left:50%}
 .arbre ul.rangee>li:last-child::before{right:50%}
 .arbre ul.rangee>li:only-child::before{display:none}
 .arbre ul.rangee>li::after{content:"";position:absolute;top:0;left:50%;width:1px;height:26px;background:#555}
-.arbre ul.pile{text-align:left;padding:14px 0 0 0;border-left:1px solid #555;margin-left:22px}
+.arbre ul.pile{text-align:left;padding:14px 0 0 0;border-left:1px solid #555;align-self:center;min-width:150px}
 .arbre ul.pile>li{padding:0 0 10px 18px;text-align:left}
 .arbre ul.pile>li::before{content:"";position:absolute;left:0;top:20px;width:18px;height:1px;background:#555}
 .arbre ul.pile>li:last-child{padding-bottom:0}
+.noeud.dir{min-width:250px;max-width:270px;border-color:#60a5fa;text-align:left}
+.noeud.dir b,.noeud.dir .role{text-align:center;display:block}
+.mission{display:block;font-size:11.5px;color:#b9b9bc;margin-top:5px;padding-left:10px;position:relative}
+.mission::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:#60a5fa}
+.noeud.groupe{min-width:214px;background:#191b20;border-color:#3b82f6}
+.noeud.shift{min-width:150px;background:#191b20}
+.noeud.mini{min-width:120px;padding:5px 10px;font-size:12px;text-align:left;border-radius:9px}
+.noeud.mini.mgr{border-color:#3b82f6;color:#60a5fa;font-weight:600}
+.arbre ul.pile>li:has(>.mini){padding-bottom:6px}
+.arbre ul.pile>li:has(>.mini)::before{top:14px}
+form.defaut{font-size:13px;color:#9d9d9f;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 """
 
 JS = """
@@ -204,42 +355,36 @@ COULEURS = {"amelia": "#f472b6", "emma": "#a78bfa", "lola": "#f87171", "alicia":
             "lia": "#fbbf24", "sarah": "#60a5fa", "julia": "#fb923c"}
 
 
-def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any]) -> str:
+def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
+              c: Optional[Mapping[str, Any]] = None) -> str:
+    """r : relever() (trafic), c : relever_chatting(), d : etat()."""
     e = _h.escape
-    haut = ('<!doctype html><html lang="fr"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Organigramme — marché français</title><style>' + CSS + '</style></head><body><main>'
-            '<a class="retour" href="/">← Dashboard</a><h1>Organigramme</h1>')
-    if not r:
-        return (haut + '<p class="sous">Marché français</p><div class="carte">Le bot n’a pas encore '
-                'chargé le serveur POLE IG. Recharge la page dans une minute.</div></main></body></html>')
+    out = ['<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+           '<meta name="viewport" content="width=device-width,initial-scale=1">'
+           '<title>Organigramme</title><style>' + CSS + '</style></head><body><main>'
+           '<a class="retour" href="/">← Dashboard</a><h1>Organigramme</h1>'
+           '<p class="sous">Rôles Discord lus en direct : POLE IG pour le trafic, YouLab AGENCY pour le chatting</p>']
     equipes = d.get("equipes") or {}
-    ids_leaders = {l["id"] for l in r["leaders"]}
-    sous: Dict[str, List[Dict[str, Any]]] = {l["id"]: [] for l in r["leaders"]}
+    leaders = list((r or {}).get("leaders") or [])
+    vas = list((r or {}).get("vas") or [])
+    ids_leaders = {l["id"] for l in leaders}
+    defaut = str(d.get("defaut") or "")
+    sous: Dict[str, List[Dict[str, Any]]] = {l["id"]: [] for l in leaders}
     orphelins: List[Dict[str, Any]] = []
-    for v in r["vas"]:
+    for v in vas:
         lid = str(equipes.get(v["id"]) or "")
+        if lid not in ids_leaders:
+            lid = defaut
         (sous[lid] if lid in ids_leaders else orphelins).append(v)
+    pfs = (c or {}).get("plateformes") or {}
 
-    def puce(v: Mapping[str, Any]) -> str:
-        p = f'<i>P{v["proxy"]}</i>' if v.get("proxy") else ""
-        return f'<span class="puce">{e(v["nom"])}{p}</span>'
-
-    kpis = [("VA", len(r["vas"])), ("Team leaders", len(r["leaders"])),
-            ("Models avec VA", sum(1 for m in r["models"] if any(m in v["models"] for v in r["vas"]))),
-            ("Proxys", r["proxys"])]
-    out = [haut, f'<p class="sous">Marché français · rôles du serveur {e(r["serveur"])}, lus en direct</p>',
-           '<div class="kpis">',
-           "".join(f'<div class="carte"><div class="lab">{e(k)}</div><div class="val">{v}</div></div>'
-                   for k, v in kpis),
-           '</div>',
-           '<div class="tableau" id="tableau"><div class="outils">'
-           '<button type="button" id="zmoins" aria-label="Dézoomer">−</button>'
-           '<button type="button" id="zplus" aria-label="Zoomer">+</button>'
-           '<button type="button" id="zcentre">Recentrer</button></div>'
-           '<div class="plan" id="plan"><ul class="arbre"><li>'
-           f'<div class="noeud boss"><b>{e(r["tete"] or "Toi")}</b><span class="role">Boss</span></div>'
-           '<ul class="rangee">']
+    kpis = [("VA", len(vas) if r else "—"), ("Team leaders trafic", len(leaders) if r else "—")]
+    for pf, titre in PLATEFORMES:
+        kpis.append((f"Chatteurs {titre}", pfs[pf]["total"] if pf in pfs else "—"))
+    kpis.append(("Managers chatting", sum(p["nb_managers"] for p in pfs.values()) if c else "—"))
+    out.append('<div class="kpis">' + "".join(
+        f'<div class="carte"><div class="lab">{e(k)}</div><div class="val">{v}</div></div>' for k, v in kpis)
+        + '</div>')
 
     def noeud_va(v: Mapping[str, Any]) -> str:
         tags = "".join(f'<span class="tag" style="background:{COULEURS.get(m, "#d6d6d8")}">{e(m.capitalize())}</span>'
@@ -248,45 +393,130 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any]) -> str:
             tags += f'<span class="tag px">Proxy {v["proxy"]}</span>'
         return f'<li><div class="noeud va"><b>{e(v["nom"])}</b>{tags}</div></li>'
 
-    def pile(eq: List[Dict[str, Any]]) -> str:
-        return ('<ul class="pile">' + "".join(noeud_va(v) for v in eq) + '</ul>') if eq else ""
+    def pile(items: List[str]) -> str:
+        return ('<ul class="pile">' + "".join(items) + '</ul>') if items else ""
 
-    for l in r["leaders"]:
-        eq = sous[l["id"]]
-        out.append(f'<li><div class="noeud chef"><b>{e(l["nom"])}</b><span class="role">Team leader · '
-                   f'{len(eq)} VA</span></div>{pile(eq)}</li>')
-    if orphelins or not r["leaders"]:
-        out.append(f'<li><div class="noeud range"><b>À ranger</b><span class="role">{len(orphelins)} VA sans '
-                   f'team leader</span></div>{pile(orphelins)}</li>')
+    def petit(nom: str, classe: str = "") -> str:
+        return f'<li><div class="noeud mini {classe}">{e(nom)}</div></li>'
+
+    def branche_trafic() -> str:
+        if not r:
+            return ('<li><div class="noeud groupe"><b>Trafic</b><span class="role">POLE IG pas encore chargé '
+                    'par le bot</span></div></li>')
+        b = [f'<li><div class="noeud groupe"><b>Trafic</b><span class="role">{len(vas)} VA · '
+             f'{len(leaders)} team leaders</span></div><ul class="rangee">']
+        for l in leaders:
+            eq = sous[l["id"]]
+            b.append(f'<li><div class="noeud chef"><b>{e(l["nom"])}</b><span class="role">Team leader · '
+                     f'{len(eq)} VA</span></div>{pile([noeud_va(v) for v in eq])}</li>')
+        if orphelins or not leaders:
+            b.append(f'<li><div class="noeud range"><b>À ranger</b><span class="role">{len(orphelins)} VA sans '
+                     f'team leader</span></div>{pile([noeud_va(v) for v in orphelins])}</li>')
+        return "".join(b) + '</ul></li>'
+
+    def branche_chatting(pf: str, titre: str) -> str:
+        if pf not in pfs:
+            return (f'<li><div class="noeud groupe"><b>Chatting {e(titre)}</b><span class="role">serveur des '
+                    'chatteurs illisible pour l’instant</span></div></li>')
+        p = pfs[pf]
+        mb = " · ".join(p["miniboss"]) or "aucun mini-boss"
+        b = [f'<li><div class="noeud groupe"><b>Chatting {e(titre)}</b><span class="role">{p["total"]} chatteurs · '
+             f'{p["nb_managers"]} managers</span></div><ul class="rangee"><li>'
+             f'<div class="noeud chef"><b>{e(mb)}</b><span class="role">Mini-boss {e(titre)}</span></div>'
+             '<ul class="rangee">']
+        for cr in CRENEAUX:
+            noms = p["shifts"][cr]
+            mg = p["managers"][cr]
+            b.append(f'<li><div class="noeud shift"><b>{e(cr)}</b><span class="role">{len(noms)} chatteurs</span>'
+                     '</div>' + pile([petit(n, "mgr") for n in mg] + [petit(n) for n in noms]) + '</li>')
+        if p["sans_shift"] or p["managers_sans_shift"]:
+            b.append(f'<li><div class="noeud range"><b>Sans shift</b><span class="role">{len(p["sans_shift"])} '
+                     'chatteurs sans rôle de shift</span></div>'
+                     + pile([petit(n, "mgr") for n in p["managers_sans_shift"]]
+                            + [petit(n) for n in p["sans_shift"]]) + '</li>')
+        return "".join(b) + '</ul></li></ul></li>'
+
+    out.append('<div class="tableau" id="tableau"><div class="outils">'
+               '<button type="button" id="zmoins" aria-label="Dézoomer">−</button>'
+               '<button type="button" id="zplus" aria-label="Zoomer">+</button>'
+               '<button type="button" id="zcentre">Recentrer</button></div>'
+               '<div class="plan" id="plan"><ul class="arbre"><li>'
+               f'<div class="noeud boss"><b>{e((r or {}).get("tete") or "You")}</b><span class="role">Boss</span></div>'
+               '<ul class="rangee">')
+    for p in DIRECTION:
+        missions = "".join(f'<span class="mission">{e(x)}</span>' for x in p["missions"])
+        out.append(f'<li><div class="noeud dir"><b>{e(p["nom"])}</b><span class="role">{e(p["titre"])}</span>'
+                   f'{missions}</div>')
+        if not p["isole"]:
+            out.append('<ul class="rangee">' + branche_trafic()
+                       + "".join(branche_chatting(pf, t) for pf, t in PLATEFORMES) + '</ul>')
+        out.append('</li>')
     out.append('</ul></li></ul></div></div>')
-    out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. Les équipes se rangent dans '
-               'le tableau « Équipes » plus bas.</p>')
-    out.append('<h2>VA par model</h2><div class="rang">')
-    for m in r["models"]:
-        eq = [v for v in r["vas"] if m in v["models"]]
-        out.append(f'<div class="carte model"><div class="haut"><b>{e(m.capitalize())}</b>'
-                   f'<span class="nb">{len(eq)} VA</span></div>'
-                   f'<div class="puces">{"".join(puce(v) for v in eq) or "<span class=vide>Personne</span>"}'
-                   '</div></div>')
-    out.append('</div><h2>Équipes</h2><div class="carte"><table><tr><th>VA</th><th>Models</th>'
-               '<th>Proxy</th><th>Team leader</th></tr>')
-    for v in r["vas"]:
-        choisi = str(equipes.get(v["id"]) or "")
-        opts = '<option value="">— à ranger —</option>' + "".join(
-            f'<option value="{e(l["id"])}"{" selected" if l["id"] == choisi else ""}>{e(l["nom"])}</option>'
-            for l in r["leaders"])
-        out.append(f'<tr><td>{e(v["nom"])}</td><td>{e(", ".join(x.capitalize() for x in v["models"]))}</td>'
-                   f'<td>{("Proxy " + str(v["proxy"])) if v.get("proxy") else "<span class=alerte>aucun</span>"}</td>'
-                   f'<td><form method="post" action="/organigramme/equipe"><input type="hidden" name="va" '
-                   f'value="{e(v["id"])}"><select name="leader" onchange="this.form.submit()">{opts}</select>'
-                   '</form></td></tr>')
-    out.append('</table>')
-    if orphelins:
-        out.append(f'<p class="note alerte">{len(orphelins)} VA sans team leader : '
-                   f'{e(", ".join(v["nom"] for v in orphelins))}.</p>')
-    if r["sans"]:
-        out.append(f'<p class="note">{len(r["sans"])} membre(s) du serveur sans rôle de model ni de leader, '
-                   f'hors de la carte : {e(", ".join(r["sans"]))}.</p>')
-    out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte une fois au total. '
-               'P3 = Proxy 3.</p></div></main><script>' + JS + '</script></body></html>')
+    out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. En bleu dans un shift : le manager. '
+               'Les équipes de VA se rangent dans le tableau « Équipes » plus bas.</p>')
+
+    if c:
+        out.append('<h2>Chatteurs par shift</h2><div class="carte"><table><tr><th>Plateforme</th>'
+                   + "".join(f'<th>{e(cr)}</th>' for cr in CRENEAUX) + '<th>Sans shift</th><th>Total</th></tr>')
+        for pf, titre in PLATEFORMES:
+            if pf in pfs:
+                p = pfs[pf]
+                out.append(f'<tr><td>{e(titre)}</td>' + "".join(f'<td>{len(p["shifts"][cr])}</td>' for cr in CRENEAUX)
+                           + f'<td class="{"alerte" if p["sans_shift"] else ""}">{len(p["sans_shift"])}</td>'
+                           f'<td>{p["total"]}</td></tr>')
+        out.append('</table>')
+        if c.get("staff_sans_plateforme"):
+            out.append(f'<p class="note alerte">Managers sans plateforme connue (ni case de paie, ni rôle MYM / OF), '
+                       f'hors du tableau : {e(", ".join(c["staff_sans_plateforme"]))}.</p>')
+        if c.get("miniboss_sans_fiche"):
+            out.append(f'<p class="note">{len(c["miniboss_sans_fiche"])} membre(s) portent le rôle MINI BOSS du '
+                       'serveur sans fiche de mini-boss dans la paie, hors du tableau : '
+                       f'{e(", ".join(c["miniboss_sans_fiche"]))}.</p>')
+        out.append('<p class="note">Un chatteur sur deux shifts apparaît dans chacun et compte une fois au total.</p>'
+                   '</div>')
+    else:
+        out.append('<h2>Chatteurs par shift</h2><div class="carte vide">Le serveur des chatteurs n’a pas pu être lu. '
+                   'Recharge la page dans une minute.</div>')
+
+    if not r:
+        out.append('<h2>VA par model</h2><div class="carte vide">Le bot n’a pas encore chargé le serveur POLE IG. '
+                   'Recharge la page dans une minute.</div>')
+    else:
+        out.append('<h2>VA par model</h2><div class="rang">')
+        for m in r["models"]:
+            eq = [v for v in vas if m in v["models"]]
+            puces = "".join(f'<span class="puce">{e(v["nom"])}'
+                            + (f'<i>P{v["proxy"]}</i>' if v.get("proxy") else "") + '</span>' for v in eq)
+            out.append(f'<div class="carte model"><div class="haut"><b>{e(m.capitalize())}</b>'
+                       f'<span class="nb">{len(eq)} VA</span></div>'
+                       f'<div class="puces">{puces or "<span class=vide>Personne</span>"}</div></div>')
+
+        def choix(valeur: str, vide: str) -> str:
+            return f'<option value="">{e(vide)}</option>' + "".join(
+                f'<option value="{e(l["id"])}"{" selected" if l["id"] == valeur else ""}>{e(l["nom"])}</option>'
+                for l in leaders)
+
+        out.append('</div><h2>Équipes de VA</h2><div class="carte">'
+                   '<form method="post" action="/organigramme/equipe" class="defaut">Un VA pas rangé va chez '
+                   '<input type="hidden" name="va" value="defaut"><select name="leader" '
+                   f'onchange="this.form.submit()">{choix(defaut, "— personne (case « À ranger ») —")}</select></form>'
+                   '<table><tr><th>VA</th><th>Models</th><th>Proxy</th><th>Team leader</th></tr>')
+        for v in vas:
+            choisi = str(equipes.get(v["id"]) or "")
+            choisi = choisi if choisi in ids_leaders else ""
+            out.append(f'<tr><td>{e(v["nom"])}</td><td>{e(", ".join(x.capitalize() for x in v["models"]))}</td>'
+                       f'<td>{("Proxy " + str(v["proxy"])) if v.get("proxy") else "<span class=alerte>aucun</span>"}</td>'
+                       f'<td><form method="post" action="/organigramme/equipe"><input type="hidden" name="va" '
+                       f'value="{e(v["id"])}"><select name="leader" onchange="this.form.submit()">'
+                       f'{choix(choisi, "— par défaut —")}</select></form></td></tr>')
+        out.append('</table>')
+        if orphelins:
+            out.append(f'<p class="note alerte">{len(orphelins)} VA sans team leader : '
+                       f'{e(", ".join(v["nom"] for v in orphelins))}.</p>')
+        if r["sans"]:
+            out.append(f'<p class="note">{len(r["sans"])} membre(s) de POLE IG sans rôle de model ni de leader, '
+                       f'hors du tableau : {e(", ".join(r["sans"]))}.</p>')
+        out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte une fois au total. '
+                   'P3 = Proxy 3.</p></div>')
+    out.append('</main><script>' + JS + '</script></body></html>')
     return "".join(out)

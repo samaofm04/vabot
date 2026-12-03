@@ -72067,7 +72067,26 @@ def create_app():
             return _outlook_entetes(_R("Réservé : la page Organigramme n'est pas cochée pour ton rôle.",
                                        status=403, mimetype="text/plain"))
         import organigramme as _og
-        return _outlook_entetes(_R(_og.page_html(_og.relever(_organigramme_guild()), _og.etat()),
+        # le chatting : memes lectures que le planning (gardees en memoire)
+        # et que la paie des managers ; une panne d'un cote n'eteint pas l'autre
+        _chat = None
+        try:
+            import revenus_managers as _rm
+            import revenus_chatteurs as _rc
+            from revenus_segments import creator_segments as _segs
+            _comptes = _rc.comptes()
+            try:
+                import mypuls as _mp
+                _acc = _mp.api_creators_cached() if _mp.api_configured() else []
+            except Exception:
+                _acc = []
+            _par_nom = _segs(_comptes, _acc)
+            _chat = _og.relever_chatting(
+                _membres_chatting_par_rest(), _roles_chatting_par_rest(), _rm.personnes(),
+                {str(_cid): _par_nom.get(_n, "") for _n, _cid in _comptes.items()})
+        except Exception as _e:
+            print(f"[organigramme] chatting illisible ({type(_e).__name__}: {_e})", flush=True)
+        return _outlook_entetes(_R(_og.page_html(_og.relever(_organigramme_guild()), _og.etat(), _chat),
                                    mimetype="text/html"))
 
     @app.route("/organigramme/equipe", methods=["POST"])
