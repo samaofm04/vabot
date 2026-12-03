@@ -254,7 +254,7 @@
         boxes += settleBox('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 12.6l3-3 3.4 3.2 3.2-3.2"/><path d="M3.6 9.4l3.8-3.8 4.6 1.4 4.6-1.4 3.8 3.8-4 6.6-4.4 2.6-4.4-2.6z"/></svg> ' + esc(g.name), g.part, adv, g.reimb, g.pay, '#a5b4fc');
       });
       settleHtml =
-        '<div style="background:#0f0f17;border:1px solid #23232e;border-radius:14px;padding:14px 16px;margin-bottom:16px">' +
+        '<div class="fx-panel fx-settle" style="background:#0f0f17;border:1px solid #23232e;border-radius:14px;padding:14px 16px;margin-bottom:16px">' +
         '<div style="font-size:13px;font-weight:800;margin-bottom:5px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Règlement du mois' + mkTag + '</div>' +
         '<div style="font-size:11.5px;color:#8f8fa8;margin-bottom:10px">' + money(t.rev || 0) + ' revenus − ' + money(t.exp || 0) +
         ' dépenses = <b style="color:' + (t.net >= 0 ? '#4ade80' : '#f87171') + '">' + money(t.net || 0) +
@@ -270,7 +270,9 @@
           ';color:' + (on ? '#fff' : '#9a9aa8') + ';font-size:12.5px;font-weight:700;cursor:pointer;margin:0">' + c[1] + '</button>';
       }).join('');
 
-    var chips = [['all', 'Tout'], ['rev', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.6"/><path d="M7.4 10.6L12 15.2l4.6-4.6"/><path d="M4.4 19.4h15.2"/></svg> Revenus'], ['rev_mym', '💛 MYM'], ['model', '🧜‍♀️ Modèles'],
+    /* Pastilles de plateforme : les memes ronds que le selecteur du Dashboard,
+       pour qu'OF et MYM se reconnaissent d'un ecran a l'autre. */
+    var chips = [['all', 'Tout'], ['rev', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.6"/><path d="M7.4 10.6L12 15.2l4.6-4.6"/><path d="M4.4 19.4h15.2"/></svg> Revenus'], ['rev_of', PLAT.rev_of + ' OF'], ['rev_mym', PLAT.rev_mym + ' MYM'], ['model', '🧜‍♀️ Modèles'],
       ['chatter', '💬 Chatters'], ['va', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.4"/><path d="M5.4 19.4a6.8 6.8 0 0 1 13.2 0"/></svg> VAs'], ['manager', '👔 Managers'], ['app', '📱 Apps'], ['other', '▤ Autres']]
       .map(function (c) {
         var on = S.filter === c[0];
@@ -280,10 +282,6 @@
       }).join('');
 
     var html =
-      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' +
-      '<h2 style="margin:0;font-size:26px;display:flex;align-items:center;gap:10px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Facture <span style="font-size:13px;color:#888;font-weight:500">— YouLab (lead)</span></h2>' +
-      '</div>' +
-      '<p style="margin:0 0 16px;color:#888;font-size:13px">Gestion des revenus + dépenses de l&#39;agence (calculs en USD).</p>' +
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">' +
       '<select id="fx-month" style="width:auto;padding:10px 14px;background:#15151d;border:1px solid #2a2a35;color:#fff;border-radius:10px;font-size:13px;font-weight:700"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="2.6"/><path d="M3.4 10h17.2M8.4 3.4v3.6M15.6 3.4v3.6"/></svg> ' + monthOpts + '</select>' +
       '<div style="flex:1"></div>' +
@@ -295,7 +293,7 @@
       '<span style="width:1px;height:22px;background:#2a2a35;margin:0 4px"></span>' + chips +
       '<div style="flex:1"></div>' +
       '<button id="fx-settings" class="fx-btn2" style="padding:9px 15px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3.6v2.4M12 18v2.4M20.4 12H18M6 12H3.6M18 6l-1.7 1.7M7.7 16.3L6 18M18 18l-1.7-1.7M7.7 7.7L6 6"/></svg>️ Paramètres</button>' +
-      '<button id="fx-add" style="padding:9px 17px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;margin:0">+ Ajouter une ligne</button>' +
+      '<button id="fx-add" class="fx-primary" style="padding:9px 17px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;margin:0">+ Ajouter une ligne</button>' +
       '</div>' +
       renderGroups() +
       '<style>.fx-btn2{background:#15151d;border:1px solid #2a2a35;color:#ddd;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0}.fx-btn2:hover{background:#1d1d28;color:#fff}</style>';
@@ -323,7 +321,7 @@
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">+ ' + esc(l.label || 'Sans nom') + '</span>' +
         '<span style="color:#c0c0d5;flex-shrink:0">' + money(l.usd || 0) + '</span></div>';
     }).join('') : '<div style="font-size:11.5px;color:#55556a;padding:2px 0">Aucune avance ce mois</div>';
-    return '<div style="background:#12121a;border:1px solid #23232e;border-radius:12px;padding:13px 15px">' +
+    return '<div class="fx-inner" style="background:#12121a;border:1px solid #23232e;border-radius:12px;padding:13px 15px">' +
       '<div style="font-size:12.5px;font-weight:800;margin-bottom:8px">' + title + '</div>' +
       '<div style="display:flex;justify-content:space-between;font-size:12px;color:#c0c0d5;padding:2px 0"><span>Part du bénéf</span><b>' + money(part) + '</b></div>' +
       '<div style="font-size:10px;color:#8a8a98;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin:8px 0 3px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="5.4" width="18.8" height="13.2" rx="2.6"/><path d="M2.6 10h18.8"/></svg> Avancé de sa poche</div>' +
@@ -334,13 +332,18 @@
   }
 
   function kpi(label, value, color, sub, grad) {
-    return '<div style="background:#12121a;border:1px solid #23232e;border-radius:14px;padding:16px 18px;position:relative;overflow:hidden">' +
-      '<div style="position:absolute;top:0;left:0;right:0;height:2.5px;background:' + grad + '"></div>' +
-      '<div style="font-size:10.5px;color:#8a8a98;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px">' + label + '</div>' +
-      '<div style="font-size:28px;font-weight:800;color:' + color + ';letter-spacing:-.02em">' + value + '</div>' +
+    return '<div class="fx-panel fx-kpi" style="background:#12121a;border:1px solid #23232e;border-radius:14px;padding:16px 18px;position:relative;overflow:hidden">' +
+      '<div class="fx-kpi-bar" style="position:absolute;top:0;left:0;right:0;height:2.5px;background:' + grad + '"></div>' +
+      '<div class="fx-kpi-lab" style="font-size:10.5px;color:#8a8a98;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px">' + label + '</div>' +
+      '<div class="fx-kpi-val" style="font-size:28px;font-weight:800;color:' + color + ';letter-spacing:-.02em">' + value + '</div>' +
       '<div style="font-size:11.5px;color:#77778a;margin-top:6px">' + sub + '</div>' +
       '</div>';
   }
+
+  var PLAT = {
+    rev_of: '<span class="fx-plat" aria-hidden="true">OF</span>',
+    rev_mym: '<span class="fx-plat fx-plat-mym" aria-hidden="true">M</span>'
+  };
 
   function lineMatchesFilter(l) {
     if (S.market !== 'all' && (l.market || 'us') !== S.market) return false;
@@ -376,10 +379,10 @@
       var paidBadge = expLines.length
         ? '<span style="background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.35);color:#4ade80;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px">' + paidN + '/' + expLines.length + ' payées</span>'
         : '';
-      html += '<div style="background:#10101a;border:1px solid #22222e;border-radius:14px;margin-bottom:14px;overflow:hidden">' +
+      html += '<div class="fx-panel" style="background:#10101a;border:1px solid #22222e;border-radius:14px;margin-bottom:14px;overflow:hidden">' +
         '<div class="fx-ghead" data-cat="' + cat + '" style="display:flex;align-items:center;gap:10px;padding:13px 16px;cursor:pointer;user-select:none">' +
         '<span style="color:#666;font-size:11px;transform:rotate(' + (collapsed ? '-90deg' : '0deg') + ');transition:transform .15s;display:inline-block">▼</span>' +
-        '<span style="font-size:16px">' + meta.icon + '</span>' +
+        '<span style="font-size:16px;display:inline-flex">' + (PLAT[cat] || meta.icon) + '</span>' +
         '<span style="font-weight:800;font-size:14.5px">' + esc(meta.label) + '</span>' +
         '<span style="background:#23232e;color:#9a9aa8;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">' + lines.length + '</span>' +
         paidBadge +
@@ -505,7 +508,7 @@
     var linkBtn = l.link
       ? '<a href="' + esc(l.link) + '" target="_blank" title="Ouvrir le lien de paiement" style="color:#818cf8;font-size:13px;text-decoration:none;padding:4px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.6.4l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.6-.4l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4"/></svg></a>'
       : '';
-    return '<div style="background:#14141f;border:1px solid #23232e;border-left:3px solid ' + accent + ';border-radius:10px;padding:12px 14px">' +
+    return '<div class="fx-inner fx-line" style="background:#14141f;border:1px solid #23232e;border-left:3px solid ' + accent + ';border-radius:10px;padding:12px 14px">' +
       '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
       '<div style="flex:1;min-width:200px">' +
       '<div style="font-weight:700;font-size:13.5px;color:#fff">' + ((l.market || 'us') === 'fr' ? '🇫🇷 ' : '🇺🇸 ') + esc(l.label) + '</div>' +
@@ -808,7 +811,7 @@
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 19.4l.9-3.6L15.2 6.1a2 2 0 0 1 2.8 2.8L8.2 18.5z"/><path d="M4.6 19.4h14.8"/></svg> Notes (optionnel)', '<textarea id="fxm-notes" style="' + INP + ';min-height:60px;resize:vertical" placeholder="Ex: contrat 12 mois, paiement le 1er, etc.">' + esc(line.notes || '') + '</textarea>') +
       '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px">' +
       '<button class="fx-close" class="fx-btn2" style="padding:10px 18px">Annuler</button>' +
-      '<button id="fxm-save" style="padding:10px 22px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-weight:800;cursor:pointer;margin:0">💾 Sauvegarder</button>' +
+      '<button id="fxm-save" class="fx-primary" style="padding:10px 22px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-weight:800;cursor:pointer;margin:0">💾 Sauvegarder</button>' +
       '</div>', true);
 
     var phases = (line.phases || []).slice();
@@ -980,7 +983,7 @@
       '<div style="background:#0d0d16;border:1px solid #26263a;border-radius:9px;padding:10px 13px;font-size:11.5px;color:#8f8fa8;margin:10px 0 18px">Le <b style="color:#c0c0d5">lead</b> récupère <b style="color:#c0c0d5">100% − associés</b>. Un associé rattaché à <b style="color:#c0c0d5">🇺🇸 US</b> (ou 🇫🇷 FR) ne touche que le net de <b style="color:#c0c0d5">ce marché</b> ; « Tous » = % du net global.</div>' +
       '<div style="display:flex;gap:10px;justify-content:flex-end">' +
       '<button class="fx-close" class="fx-btn2" style="padding:10px 18px">Annuler</button>' +
-      '<button id="fxs-save" style="padding:10px 22px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-weight:800;cursor:pointer;margin:0">💾 Sauvegarder</button>' +
+      '<button id="fxs-save" class="fx-primary" style="padding:10px 22px;background:linear-gradient(135deg,#818cf8,#a78bfa);border:0;color:#0d0d18;border-radius:10px;font-weight:800;cursor:pointer;margin:0">💾 Sauvegarder</button>' +
       '</div>');
     function rebind() {
       document.getElementById('fxs-assoc').innerHTML = assocRows();

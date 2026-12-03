@@ -4285,6 +4285,73 @@ body.light [style*="color:#4ade80"]{color:#16a34a!important}   /* vert -> lisibl
 body.light [style*="color:#f87171"]{color:#dc2626!important}   /* rouge -> lisible sur blanc */
 body.light [style*="color:#a5b4fc"]{color:#4f46e5!important}   /* indigo -> lisible sur blanc */
 
+/* --- FACTURE : meme direction artistique que le Dashboard ---------------
+   La page avait ses propres teintes (bleu nuit, barres degradees, violet,
+   chiffres tous colores) et tranchait avec le reste du site. On la ramene
+   aux surfaces du Dashboard. Comme pour le theme clair ci-dessus, on remappe
+   les teintes inline de facture_app.js au lieu de les reecrire : le bloc
+   clair les reconnait a leur valeur, les changer dans le script le casserait.
+   Les couleurs sont limitees a body:not(.light) ; la forme (rayons, libelles,
+   boutons, pastilles) vaut pour tous les themes. */
+:is(#facture-root,#fx-modal) .fx-kpi-bar{display:none!important}
+:is(#facture-root,#fx-modal) .fx-panel{border-radius:16px!important}
+:is(#facture-root,#fx-modal) .fx-inner{border-radius:12px!important}
+#facture-root .fx-kpi-lab{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:500!important}
+#facture-root .fx-kpi-val{font-size:26px!important;font-weight:650!important}
+#facture-root .fx-ghead span[style*="font-weight:800"]{font-weight:700!important}
+#facture-root :is(.fx-mkt,.fx-chip){border-radius:10px!important;font-weight:600!important;display:inline-flex;align-items:center;gap:6px}
+:is(#facture-root,#fx-modal) .fx-primary{background:var(--ui-accent)!important;color:var(--ui-on-accent)!important;font-weight:600!important;border-radius:8px!important}
+:is(#facture-root,#fx-modal) .fx-primary:hover{background:var(--ui-accent-hover)!important}
+#facture-root b[style*="color:#a78bfa"]{color:var(--ui-accent-text)!important}
+/* pastilles OF / MYM : celles du selecteur de plateforme du Dashboard */
+.fx-plat{width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#00afe8;color:#fff;font-size:8px;font-weight:700;line-height:1;flex-shrink:0;letter-spacing:0}
+.fx-plat-mym{background:#347dff;font-size:11px}
+.fx-ghead .fx-plat{width:22px;height:22px;font-size:10px}
+.fx-ghead .fx-plat-mym{font-size:13px}
+/* surfaces sombres : gris neutres du Dashboard */
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="background:#0d0d16"],[style*="background:#0e0e16"],[style*="background:#0f0f17"],[style*="background:#10101a"],[style*="background:#12121a"],[style*="background:#12121c"]){background:#252525!important;border-color:#252525!important}
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="background:#14141f"],[style*="background:#15151d"],[style*="background:#161a26"]),
+body:not(.light) :is(#facture-root,#fx-modal) .fx-inner{background:#191b20!important;border-color:#2b2e35!important}
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="background:#1d1d28"],[style*="background:#1d1d2c"],[style*="background:#23232e"],[style*="background:#2a2a35"]){background:#363636!important}
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="solid #22222e"],[style*="solid #23232e"],[style*="solid #26263a"],[style*="solid #2a2a35"],[style*="solid #2c2c3d"],[style*="solid #33333f"],[style*="solid #33334a"],[style*="dashed #2a2a35"],[style*="dashed #2c2c3d"]){border-color:#2a2a2a!important}
+/* les champs de saisie d'une fenetre restent en creux, pas au ton du panneau.
+   [style] en plus : sans lui la regle des surfaces ci-dessus (1,2,1) l'emporte
+   et le champ prend la couleur du panneau. */
+body:not(.light) #fx-modal :is(input,select,textarea)[style]{background:#141414!important;border-color:#2a2a2a!important}
+/* theme clair : le texte sans couleur propre heritait du blanc casse du theme
+   sombre (titres de groupe illisibles sur blanc), et les champs gardaient
+   leur color:#fff inline sur un fond devenu blanc. */
+body.light :is(#facture-root,#fx-modal){color:#1c1c1e}
+body.light #fx-modal :is(input,select,textarea)[style]{background:#fff!important;border-color:rgba(60,60,67,.14)!important;color:#1c1c1e!important}
+/* le trait de couleur a gauche de chaque ligne : le montant dit deja + ou - */
+:is(#facture-root,#fx-modal) .fx-line{border-left-width:1px!important}
+body:not(.light) #facture-root .fx-line{border-left-color:#2b2e35!important}
+body.light #facture-root .fx-line{border-left-color:rgba(60,60,67,.14)!important}
+/* textes */
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="color:#77778a"],[style*="color:#8a8a98"],[style*="color:#8f8fa8"],[style*="color:#9a9aa8"],[style*="color:#55556a"],[style*="color:#66667a"]){color:#9d9d9f!important}
+body:not(.light) :is(#facture-root,#fx-modal) :is([style*="color:#c0c0d5"],[style*="color:#c8c8da"]){color:#d6d6d8!important}
+/* chiffres du haut : blancs comme sur le Dashboard, seul le benefice porte
+   l'accent (et reste rouge quand il est negatif) */
+body:not(.light) #facture-root .fx-kpi-val{color:#f2f2f3!important}
+body.light #facture-root .fx-kpi-val{color:#1c1c1e!important}
+#facture-root .fx-kpi:nth-child(3) .fx-kpi-val{color:var(--ui-accent)!important}
+body:not(.light) #facture-root .fx-kpi:nth-child(3) .fx-kpi-val[style*="color:#f87171"]{color:#f87171!important}
+body.light #facture-root .fx-kpi:nth-child(3) .fx-kpi-val[style*="color:#f87171"]{color:#dc2626!important}
+body:not(.light) #facture-root .fx-settle b[style*="font-size:16px"]{color:#f2f2f3!important}
+body.light #facture-root .fx-settle b[style*="font-size:16px"]{color:#1c1c1e!important}
+/* filtres : le controle segmente « Today / This week » du Dashboard */
+body:not(.light) #facture-root :is(.fx-mkt,.fx-chip){border-color:#2a2a2a!important;background:rgba(255,255,255,.04)!important;color:#9d9d9f!important}
+body:not(.light) #facture-root :is(.fx-mkt,.fx-chip)[style*="color:#fff"]{background:#363636!important;border-color:#363636!important;color:var(--ui-accent)!important}
+body.light #facture-root :is(.fx-mkt,.fx-chip){border-color:rgba(60,60,67,.14)!important;background:#fff!important;color:rgba(60,60,67,.62)!important}
+body.light #facture-root :is(.fx-mkt,.fx-chip)[style*="color:#fff"]{background:rgba(var(--ui-accent-rgb),.12)!important;border-color:transparent!important;color:var(--ui-accent-text)!important}
+/* boutons secondaires : .fx-btn2 tient son fond d'une regle du script, aucun
+   selecteur [style*=] ne l'atteignait — il restait noir en theme clair */
+body:not(.light) :is(#facture-root,#fx-modal) .fx-btn2{background:rgba(255,255,255,.04)!important;border-color:#2a2a2a!important;font-weight:600!important}
+body:not(.light) :is(#facture-root,#fx-modal) .fx-btn2:hover{background:#363636!important}
+body.light :is(#facture-root,#fx-modal) .fx-btn2{background:#fff!important;border-color:rgba(60,60,67,.14)!important;color:#1c1c1e!important;font-weight:600!important}
+body.light :is(#facture-root,#fx-modal) .fx-btn2:hover{background:#f2f2f7!important}
+body:not(.light) #facture-root #fx-month{background:#1a1a1a!important;border-color:#2a2a2a!important;font-weight:600!important}
+
 /* --- Classes a fond sombre : variante claire ---------------------------
    Ces composants tiennent leur fond d'une REGLE CSS, pas d'un style
    inline : aucun selecteur [style*=…] ne pouvait les atteindre, ils
