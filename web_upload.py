@@ -359,17 +359,19 @@ def _chatting_par_rest():
     return trouve
 
 
-def _membres_chatting_par_rest():
+def _membres_chatting_par_rest(age_max: int = 600):
     """Les membres du serveur de chatting : [{id, username, affiche, pseudos,
     avatar_url}], ou None si aucun bot sans programme ne le voit.
 
-    Garde 10 minutes. Les bots sont ecartes : ce ne sont pas des chatteurs.
+    Garde 10 minutes (age_max : moins pour l'organigramme, qui se resynchronise
+    seul et doit montrer un role change a l'instant). Les bots sont ecartes :
+    ce ne sont pas des chatteurs.
     """
     serveur = _chatting_par_rest()
     if not serveur:
         return None
     with _VERROU_CHATTING:
-        if _CHATTING_REST["membres"] is not None and time.time() - _CHATTING_REST["membres_ts"] < 600:
+        if _CHATTING_REST["membres"] is not None and time.time() - _CHATTING_REST["membres_ts"] < age_max:
             return _CHATTING_REST["membres"]
     membres, apres = [], ""
     try:
@@ -72158,8 +72160,14 @@ def create_app():
             except Exception:
                 _acc = []
             _par_nom = _segs(_comptes, _acc)
+            # La page se resynchronise toutes les 30 s : la liste des membres
+            # a au plus 1 minute (10 s apres le bouton « Synchroniser »), pas
+            # les 10 minutes du planning. Une relecture ratee retombe sur la
+            # derniere liste connue plutot que d'effacer tout le chatting.
+            _frais = bool(request.args.get("frais"))
+            _ms = _membres_chatting_par_rest(age_max=10 if _frais else 60) or _CHATTING_REST["membres"]
             _chat = _og.relever_chatting(
-                _membres_chatting_par_rest(), _roles_chatting_par_rest(), _rm.personnes(),
+                _ms, _roles_chatting_par_rest(frais=_frais) or _CHATTING_REST["roles"], _rm.personnes(),
                 {str(_cid): _par_nom.get(_n, "") for _n, _cid in _comptes.items()})
         except Exception as _e:
             print(f"[organigramme] chatting illisible ({type(_e).__name__}: {_e})", flush=True)

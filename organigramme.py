@@ -26,7 +26,11 @@ D'OÙ VIENT CHAQUE CHOSE
                 dix personnes dont la moitié ne supervise aucun chatteur.
     Direction   Andy et Enzo ne se lisent dans aucun rôle : DIRECTION, plus bas.
 
-    Discord ne dit pas quel VA dépend de quel team leader : c'est rangé sur la
+    L'équipe d'un VA : d'abord son RÔLE D'ÉQUIPE sur POLE IG — un rôle qui
+    porte le nom d'un team leader (« York », « Noum », créés le 03/12/2026 :
+    « comme ça, tu sais directement la différence »). York est le pseudo
+    d'Emérick (york_emeric) : le rôle est reconnu s'il est un mot d'un des
+    noms du leader. Sans rôle d'équipe, c'est rangé sur la
     page et gardé dans data/organigramme.json ({"equipes": {VA: leader},
     "defaut": leader}). « defaut » reçoit tout VA pas rangé (propriétaire :
     « l'équipe de Noum, c'est Prisca et les autres, tout le reste c'est du
@@ -110,6 +114,15 @@ def _nom(m: Any) -> str:
     return str(getattr(m, "global_name", None) or getattr(m, "name", None) or "?")
 
 
+def _mots(m: Any) -> set:
+    """Les mots des noms d'un membre (pseudo, nom affiché, surnom du serveur)."""
+    import re
+    mots: set = set()
+    for n in (getattr(m, "name", None), getattr(m, "global_name", None), getattr(m, "nick", None)):
+        mots |= {x for x in re.split(r"[^a-z0-9]+", _cle(n)) if len(x) >= 3}
+    return mots
+
+
 def _direction(noms: Iterable[Any]) -> bool:
     cles = {_cle(n) for n in noms if n}
     return any(cles & set(p["pseudos"]) for p in DIRECTION)
@@ -138,7 +151,8 @@ def relever(guild: Any) -> Optional[Dict[str, Any]]:
         noms_roles = {str(getattr(r, "name", "") or "").strip().casefold()
                       for r in (getattr(m, "roles", None) or [])}
         mo = pm.models_du_membre(m, models)
-        fiche = {"id": str(uid), "nom": _nom(m), "models": mo, "proxy": proxy_de.get(uid)}
+        fiche = {"id": str(uid), "nom": _nom(m), "models": mo, "proxy": proxy_de.get(uid),
+                 "_mots": _mots(m), "_roles": noms_roles}
         if uid == proprio:
             tete = fiche["nom"]
         elif _direction((getattr(m, "name", None), getattr(m, "global_name", None))):
@@ -149,8 +163,33 @@ def relever(guild: Any) -> Optional[Dict[str, Any]]:
             vas.append(fiche)
         else:
             sans.append(fiche["nom"])
+    # Les rôles d'équipe : un rôle du serveur dont le nom est un mot du nom
+    # d'UN SEUL team leader. Les rôles de model, de proxy et TEAM LEADER n'en
+    # sont jamais, même si un leader s'appelait comme une model.
+    roles_equipe: Dict[str, Dict[str, str]] = {}
+    for ro in list(getattr(guild, "roles", None) or []):
+        nom_role = str(getattr(ro, "name", "") or "").strip()
+        k = _cle(nom_role)
+        if not k or k in models or k == ROLE_LEADER or proxy_plein._RE.match(nom_role):
+            continue
+        chefs = [l for l in leaders if k in l["_mots"]]
+        if len(chefs) == 1:
+            roles_equipe[nom_role.casefold()] = {"role": nom_role, "leader": chefs[0]["id"]}
+    deux_equipes: List[str] = []
+    for v in vas:
+        portes = [x for k, x in roles_equipe.items() if k in v["_roles"]]
+        if len({x["leader"] for x in portes}) == 1:
+            v["chef"], v["chef_role"] = portes[0]["leader"], portes[0]["role"]
+        elif portes:
+            # deux rôles d'équipe : on ne choisit pas à sa place, c'est dit
+            deux_equipes.append(v["nom"])
+    for f in leaders + vas:
+        f.pop("_mots", None)
+        f.pop("_roles", None)
     return {"serveur": str(getattr(guild, "name", "") or ""), "tete": tete, "models": models,
             "leaders": leaders, "vas": vas, "sans": sans,
+            "roles_equipe": sorted(x["role"] for x in roles_equipe.values()),
+            "deux_equipes": deux_equipes,
             "proxys": len(proxy_plein.porteurs(guild))}
 
 
@@ -294,6 +333,11 @@ body.cadre{background:transparent}
 .outils button{background:#252525;color:#f2f2f3;border:1px solid #2a2a2a;border-radius:10px;min-width:36px;height:36px;
 font-size:15px;cursor:pointer;padding:0 10px}
 .outils button:hover{background:#363636}
+.outils.synchro{right:auto;bottom:auto;left:12px;top:12px;align-items:center}
+.setat{background:#252525;border:1px solid #2a2a2a;border-radius:10px;height:36px;line-height:34px;padding:0 12px;
+font-size:13px;color:#9d9d9f;font-variant-numeric:tabular-nums}
+.setat.ok{color:#34d399;border-color:#34d399}
+.setat.rate{color:#fbbf24;border-color:#fbbf24}
 .noeud{display:inline-block;background:#252525;border:1px solid #3a3a3a;border-radius:12px;padding:10px 14px;
 min-width:150px;text-align:center;white-space:normal}
 .noeud b{display:block;font-size:14px;font-weight:650}
@@ -380,6 +424,44 @@ JS = """
   }
   window.addEventListener("resize",centrer);
   centrer();
+  // RESYNCHRO (proprietaire, 03/12/2026 : il change un role sur Discord et
+  // veut le voir ici sans recharger, avec un compte a rebours). La page se
+  // redemande elle-meme et ne remplace que le contenu : la position et le
+  // zoom du tableau ne bougent pas, le plein ecran non plus.
+  var PAS=30,reste=PAS,occupe=false,flash=0,se=document.getElementById("setat"),sb=document.getElementById("sbouton");
+  function heure(){var d=new Date();function n(v){return (v<10?"0":"")+v;}return n(d.getHours())+":"+n(d.getMinutes())+":"+n(d.getSeconds());}
+  function dire(txt,cl){se.textContent=txt;se.className="setat"+(cl?" "+cl:"");}
+  function synchro(force){
+    if(occupe)return;occupe=true;dire("Synchronisation…");
+    var u=location.pathname+location.search;
+    if(force)u+=(u.indexOf("?")<0?"?":"&")+"frais=1";
+    fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){
+      if(!r.ok||r.redirected)throw new Error("HTTP "+r.status);return r.text();
+    }).then(function(html){
+      var d=new DOMParser().parseFromString(html,"text/html"),np=d.getElementById("plan");
+      if(!np)throw new Error("page inattendue");
+      p.innerHTML=np.innerHTML;
+      ["kpis","bas"].forEach(function(id){
+        var a=document.getElementById(id),b=d.getElementById(id);
+        // une liste de choix ouverte ne se fait pas remplacer sous le doigt
+        if(a&&b&&!a.contains(document.activeElement))a.innerHTML=b.innerHTML;
+      });
+      dire("✓ Resynchronisé à "+heure(),"ok");flash=4;
+    }).catch(function(){
+      // session finie ou serveur qui redemarre : on le dit, on reessaie
+      dire("Synchro ratée, nouvel essai…","rate");flash=4;
+    }).then(function(){occupe=false;reste=PAS;});
+  }
+  sb.onclick=function(){synchro(true);};
+  setInterval(function(){
+    if(document.hidden||occupe)return;
+    if(flash>0){flash--;reste--;return;}
+    reste--;
+    if(reste<=0){synchro(false);return;}
+    dire("Synchro dans "+reste+" s");
+  },1000);
+  document.addEventListener("visibilitychange",function(){if(!document.hidden&&reste<=0)synchro(false);});
+  dire("Synchro dans "+PAS+" s");
 })();
 """
 
@@ -405,11 +487,13 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     leaders = list((r or {}).get("leaders") or [])
     vas = list((r or {}).get("vas") or [])
     ids_leaders = {l["id"] for l in leaders}
+    nom_leader = {l["id"]: l["nom"] for l in leaders}
     defaut = str(d.get("defaut") or "")
     sous: Dict[str, List[Dict[str, Any]]] = {l["id"]: [] for l in leaders}
     orphelins: List[Dict[str, Any]] = []
     for v in vas:
-        lid = str(equipes.get(v["id"]) or "")
+        # le rôle d'équipe de Discord passe avant le rangement fait sur la page
+        lid = str(v.get("chef") or equipes.get(v["id"]) or "")
         if lid not in ids_leaders:
             lid = defaut
         (sous[lid] if lid in ids_leaders else orphelins).append(v)
@@ -423,7 +507,7 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     for pf, titre in PLATEFORMES:
         kpis.append((f"Chatteurs {titre}", pfs[pf]["total"] if pf in pfs else "—"))
     kpis.append(("Managers chatting", sum(p["nb_managers"] for p in pfs.values()) if c else "—"))
-    out.append('<div class="kpis">' + "".join(
+    out.append('<div class="kpis" id="kpis">' + "".join(
         f'<div class="carte"><div class="lab">{e(k)}</div><div class="val">{v}</div></div>' for k, v in kpis)
         + '</div>')
 
@@ -516,6 +600,8 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                '<button type="button" id="zplus" aria-label="Zoomer">+</button>'
                '<button type="button" id="zcentre">Recentrer</button>'
                '<button type="button" id="zplein">Plein écran</button></div>'
+               '<div class="outils synchro"><span id="setat" class="setat">Synchronisé</span>'
+               '<button type="button" id="sbouton">Synchroniser</button></div>'
                '<div class="plan" id="plan"><ul class="arbre"><li>'
                f'<div class="noeud boss"><b>{e((r or {}).get("tete") or "You")}</b><span class="role">Boss</span></div>'
                '<ul class="rangee">')
@@ -527,7 +613,7 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
             out.append('<ul class="rangee">' + branche_trafic()
                        + "".join(branche_chatting(pf, t) for pf, t in PLATEFORMES) + '</ul>')
         out.append('</li>')
-    out.append('</ul></li></ul></div></div>')
+    out.append('</ul></li></ul></div></div><div id="bas">')
     out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. '
                'Les équipes de VA se rangent dans le tableau « Équipes » plus bas.</p>')
 
@@ -582,10 +668,18 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
             choisi = choisi if choisi in ids_leaders else ""
             out.append(f'<tr><td>{e(v["nom"])}</td><td>{e(", ".join(x.capitalize() for x in v["models"]))}</td>'
                        f'<td>{("Proxy " + str(v["proxy"])) if v.get("proxy") else "<span class=alerte>aucun</span>"}</td>'
-                       f'<td><form method="post" action="/organigramme/equipe">' + champ_cadre + '<input type="hidden" name="va" '
-                       f'value="{e(v["id"])}"><select name="leader" onchange="this.form.submit()">'
-                       f'{choix(choisi, "— par défaut —")}</select></form></td></tr>')
+                       + (f'<td>{e(nom_leader.get(v["chef"], "?"))} <span class="vide">· rôle {e(v["chef_role"])}</span></td></tr>'
+                          if v.get("chef") in ids_leaders else
+                          f'<td><form method="post" action="/organigramme/equipe">' + champ_cadre + '<input type="hidden" name="va" '
+                          f'value="{e(v["id"])}"><select name="leader" onchange="this.form.submit()">'
+                          f'{choix(choisi, "— par défaut —")}</select></form></td></tr>'))
         out.append('</table>')
+        if r.get("roles_equipe"):
+            out.append(f'<p class="note">Rôles d’équipe lus sur POLE IG : {e(", ".join(r["roles_equipe"]))}. '
+                       'Un VA qui en porte un est rangé d’après lui ; les autres se rangent ici.</p>')
+        if r.get("deux_equipes"):
+            out.append(f'<p class="note alerte">{len(r["deux_equipes"])} VA portent deux rôles d’équipe, '
+                       f'rangés comme s’ils n’en avaient pas : {e(", ".join(r["deux_equipes"]))}.</p>')
         if orphelins:
             out.append(f'<p class="note alerte">{len(orphelins)} VA sans team leader : '
                        f'{e(", ".join(v["nom"] for v in orphelins))}.</p>')
@@ -594,5 +688,5 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                        f'hors du tableau : {e(", ".join(r["sans"]))}.</p>')
         out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte pour deux. '
                    'P3 = Proxy 3.</p></div>')
-    out.append('</main><script>' + JS + '</script></body></html>')
+    out.append('</div></main><script>' + JS + '</script></body></html>')
     return "".join(out)
