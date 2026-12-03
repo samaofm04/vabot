@@ -89,6 +89,22 @@ class PseudoModel(commands.Cog):
         except Exception:
             traceback.print_exc()
 
+    def _lancer_proxy_plein(self, guild) -> None:
+        """Un rôle « Proxy N » a pu bouger : plus de 4 VA sur un proxy, et le
+        staff est prévenu (proxy_plein). Dans un fil : l'envoi Telegram est du
+        réseau. Sur la seule machine de production, pour qu'un bot lancé sur
+        le Mac n'écrive pas au staff."""
+        try:
+            import os
+            import proxy_plein as pp
+            if os.environ.get("VA_MACHINE_PROD") != "1" or not pp.serveur(guild):
+                return
+            t = asyncio.create_task(asyncio.to_thread(pp.passer, guild))
+            self._taches.add(t)
+            t.add_done_callback(self._taches.discard)
+        except Exception:
+            traceback.print_exc()
+
     def _liens_va_ig(self, guild, membre) -> None:
         """Un rôle de model changé ici (You FR) : les liens FR du VA sur Va IG
         suivent tout de suite (cogs/welcome._liens_suivent, qui lit les rôles
@@ -133,6 +149,7 @@ class PseudoModel(commands.Cog):
                 cv.planifier(guild)
                 self._liens_va_ig(guild, after)
                 self._lancer_liens_jb(guild)
+                self._lancer_proxy_plein(guild)
             if not pm.serveur(guild):
                 return
             # Seuls les rôles et le pseudo comptent : l'événement part aussi
@@ -192,6 +209,8 @@ class PseudoModel(commands.Cog):
                 if cv.serveur(guild) or cv.cartes_posees(guild):
                     await cv.assurer(guild)
                 await self._liens_jb(guild)
+                # rattrapage : un rôle Proxy donné pendant un redémarrage
+                self._lancer_proxy_plein(guild)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
             traceback.print_exc()
