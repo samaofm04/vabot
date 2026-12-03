@@ -14689,6 +14689,10 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
       Activité VA
     </button>
+    <a class="item" id="tab-organigramme" href="/organigramme" style="text-decoration:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>
+      Organigramme
+    </a>
   </div>
 </div>
 
@@ -60221,6 +60225,7 @@ ROLE_MENU_STRUCTURE = [
         {"key": "jb2", "name": "Jailbreak 2", "perms": ["view"]},
         # Après jb2 : le patch local « instagram-all-periods » s'ancre sur
         # jbglobal, jbactivite et jb2 consécutifs.
+        {"key": "organigramme", "name": "Organigramme (marché français)", "perms": ["view"]},
         # Clé == nom d'onglet réel : rien à ajouter dans _PERM_KEY_TO_TABS.
         # Le « rôle » qu'on y écrit est une fiche, pas un droit : il n'ouvre
         # rien ici. L'écriture reste admin-only (/jbequipe/ dans
@@ -72031,6 +72036,46 @@ def create_app():
                 f"<p>Tous les subs de la quinzaine au prix du palier atteint : {_h.escape(grille)}. "
                 "Les primes du jour et de la semaine s'ajoutent, annoncées dans les salons.</p>"
                 + "".join(blocs) + "</section>")
+
+    def _organigramme_guild():
+        try:
+            import liens_you_fr as _lyf
+            return _BOT_REF.get_guild(_lyf.GUILD_YOU_FR) if _BOT_REF is not None else None
+        except Exception:
+            return None
+
+    @app.route("/organigramme")
+    def organigramme_page():
+        """L'organigramme du marché français (organigramme.py) : le
+        propriétaire, les team leaders, les VA par model, lus dans les rôles
+        de POLE IG. Admin seulement : la page nomme tout le monde."""
+        from flask import Response as _R
+        if not is_auth():
+            return redirect("/")
+        # la case « Organigramme » de l'éditeur de rôles ouvre la page en
+        # lecture ; ranger un VA sous un leader reste réservé aux admins
+        _tabs = _role_allowed_tabs(_live_role())
+        if _tabs is not None and "organigramme" not in _tabs:
+            return _outlook_entetes(_R("Réservé : la page Organigramme n'est pas cochée pour ton rôle.",
+                                       status=403, mimetype="text/plain"))
+        import organigramme as _og
+        return _outlook_entetes(_R(_og.page_html(_og.relever(_organigramme_guild()), _og.etat()),
+                                   mimetype="text/html"))
+
+    @app.route("/organigramme/equipe", methods=["POST"])
+    def organigramme_equipe():
+        """Range un VA sous un team leader : Discord ne le dit pas, c'est
+        gardé dans data/organigramme.json."""
+        from flask import Response as _R
+        if not (is_auth() and _is_admin()):
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        if (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return _outlook_entetes(_R("Envoi refusé : il ne vient pas de la page.", status=403, mimetype="text/plain"))
+        import organigramme as _og
+        if not _og.ranger(request.form.get("va"), request.form.get("leader")):
+            return _outlook_entetes(_R("Rangement refusé : VA ou leader inconnu, ou fichier non écrit.",
+                                       status=400, mimetype="text/plain"))
+        return redirect("/organigramme")
 
     @app.route("/pole-twitter-fr")
     def pole_twitter_fr_page():
