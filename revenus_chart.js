@@ -5,9 +5,14 @@
     var hourly = source.days.length === 1;
     var labels = hourly ? Array.from({length:24}, function (_, h) { return String(h).padStart(2,'0') + 'h'; }) : source.labels.slice();
     var buckets = {};
+    // sh : un shift [debut, fin], ou plusieurs [[debut, fin], ...]
+    function dans(h, un) {
+      if (typeof un[0] !== 'number') return un.some(function (x) { return dans(h, x); });
+      return un[0] <= un[1] ? h >= un[0] && h < un[1] : h >= un[0] || h < un[1];
+    }
     if (hourly || sh) txs.forEach(function (t) {
       var h = t.t;
-      if (!t.day || h < 0 || (sh && !(sh[0] <= sh[1] ? h >= sh[0] && h < sh[1] : h >= sh[0] || h < sh[1]))) return;
+      if (!t.day || h < 0 || (sh && !dans(h, sh))) return;
       if (hourly && t.day !== source.days[0]) return;
       var key = JSON.stringify([t.c, hourly ? h : t.day]);
       buckets[key] = (buckets[key] || 0) + Math.round(Number(t.a || 0) * 100);

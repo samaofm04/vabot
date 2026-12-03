@@ -36737,13 +36737,16 @@ body.light .mypuls-bar{background:#e5e7eb}
         + "<button type='submit' class='mypuls-period-btn'>Filtrer</button>"
         + "</form>"
         + "<span style='font-size:11px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin:0 6px 0 14px'>Shift :</span>"
-        + "<select id='mp-shift-select' onchange='mpSetShift(this.value)' title='Ventes réalisées pendant ce créneau (paie manager)' style='font-size:12px;padding:5px 8px;background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;border-radius:5px;width:auto;cursor:pointer'>"
-        + "<option value=''>Tous</option>"
-        + "<option value='2-8'>2h → 8h</option>"
-        + "<option value='8-14'>8h → 14h</option>"
-        + "<option value='14-20'>14h → 20h</option>"
-        + "<option value='20-2'>20h → 2h</option>"
-        + "</select>"
+        # Plusieurs shifts a la fois (proprietaire, 03/12/2026 : « c'est pour les
+        # managers tres souvent ») : un manager tient deux creneaux, 20h-2h + 2h-8h
+        # ou 8h-14h + 14h-20h. Des boutons a bascule, plus une liste a un seul choix.
+        + "<span id='mp-shift-boutons' title='Ventes réalisées pendant ces créneaux (paie manager) : plusieurs à la fois' style='display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center'>"
+        + "<button type='button' class='mypuls-period-btn mp-shift-btn' data-shift='' onclick='mpToggleShift(this.dataset.shift)'>Tous</button>"
+        + "<button type='button' class='mypuls-period-btn mp-shift-btn' data-shift='2-8' onclick='mpToggleShift(this.dataset.shift)'>2h → 8h</button>"
+        + "<button type='button' class='mypuls-period-btn mp-shift-btn' data-shift='8-14' onclick='mpToggleShift(this.dataset.shift)'>8h → 14h</button>"
+        + "<button type='button' class='mypuls-period-btn mp-shift-btn' data-shift='14-20' onclick='mpToggleShift(this.dataset.shift)'>14h → 20h</button>"
+        + "<button type='button' class='mypuls-period-btn mp-shift-btn' data-shift='20-2' onclick='mpToggleShift(this.dataset.shift)'>20h → 2h</button>"
+        + "</span>"
         + "</div>"
     )
 
@@ -37506,21 +37509,59 @@ function mpToggleEdit(chatterName){
 }
 window.__mpExcluded = window.__mpExcluded || new Set();
 window.__mpShift = window.__mpShift || null;
-function mpSetShift(val){
-  if(!val){ window.__mpShift = null; }
-  else { var p = val.split('-'); window.__mpShift = [parseInt(p[0],10), parseInt(p[1],10)]; }
-  try{ localStorage.setItem('mpShiftSel', val || ''); }catch(_e){}
+// __mpShift : null (tous), [debut, fin] pour UN shift (forme d'origine, la
+// comparaison avec la periode d'avant s'en sert), ou [[debut, fin], ...] pour
+// plusieurs. mpHeureDansShift accepte les deux formes.
+var MP_SHIFTS_ORDRE = ['2-8', '8-14', '14-20', '20-2'];
+function mpHeureDansShift(h, sh){
+  if(!sh) return true;
+  if(h < 0) return false;
+  if(typeof sh[0] !== 'number'){
+    for(var i = 0; i < sh.length; i++) if(mpHeureDansShift(h, sh[i])) return true;
+    return false;
+  }
+  return sh[0] <= sh[1] ? (h >= sh[0] && h < sh[1]) : (h >= sh[0] || h < sh[1]);
+}
+function mpShiftsChoisis(){
+  var out = [];
+  document.querySelectorAll('.mp-shift-btn.mp-shift-on').forEach(function(b){
+    if(b.dataset.shift) out.push(b.dataset.shift);
+  });
+  return out;
+}
+function mpPeindreShifts(vals){
+  document.querySelectorAll('.mp-shift-btn').forEach(function(b){
+    var on = b.dataset.shift ? vals.indexOf(b.dataset.shift) >= 0 : vals.length === 0;
+    b.classList.toggle('mp-shift-on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    // la classe des periodes actives : deja reglee pour le theme clair
+    b.classList.toggle('mypuls-period-btn-active', on);
+  });
+}
+function mpAppliquerShifts(vals){
+  // tous coches = aucun filtre : meme chose que « Tous »
+  vals = MP_SHIFTS_ORDRE.filter(function(v){ return vals.indexOf(v) >= 0; });
+  if(vals.length === MP_SHIFTS_ORDRE.length) vals = [];
+  var paires = vals.map(function(v){ var p = v.split('-'); return [parseInt(p[0],10), parseInt(p[1],10)]; });
+  window.__mpShift = !paires.length ? null : (paires.length === 1 ? paires[0] : paires);
+  mpPeindreShifts(vals);
+  try{ localStorage.setItem('mpShiftSel', vals.join(',')); }catch(_e){}
   if(typeof mpRecompute === 'function') mpRecompute();
 }
-// Restaure le shift mémorisé au chargement (après que les transactions soient en place)
+function mpToggleShift(val){
+  if(!val) return mpAppliquerShifts([]);
+  var vals = mpShiftsChoisis(), k = vals.indexOf(val);
+  if(k >= 0) vals.splice(k, 1); else vals.push(val);
+  mpAppliquerShifts(vals);
+}
+// l'ancien nom, pour ce qui l'appellerait encore : un seul shift
+function mpSetShift(val){ mpAppliquerShifts(val ? [val] : []); }
+// Restaure les shifts mémorisés au chargement (après que les transactions soient en place)
 document.addEventListener('DOMContentLoaded', function(){
   try{
-    var sv = localStorage.getItem('mpShiftSel') || '';
-    if(!sv) return;
-    var sel = document.getElementById('mp-shift-select');
-    if(sel) sel.value = sv;
-    var p = sv.split('-'); window.__mpShift = [parseInt(p[0],10), parseInt(p[1],10)];
-    if(typeof mpRecompute === 'function') mpRecompute();
+    var sv = (localStorage.getItem('mpShiftSel') || '').split(',').filter(function(v){ return MP_SHIFTS_ORDRE.indexOf(v) >= 0; });
+    if(!sv.length){ mpPeindreShifts([]); return; }
+    mpAppliquerShifts(sv);
   }catch(_e){}
 });
 
@@ -37558,12 +37599,8 @@ function mpRecompute(){
   var perfCa = window.__mpPerfCa || {};
   var filtered = txs.filter(function(t){
     if(excluded.has(t.c)) return false;
-    if(sh){
-      var h = (typeof t.t === 'number') ? t.t : -1;
-      if(h < 0) return false;
-      if(sh[0] <= sh[1]){ if(!(h >= sh[0] && h < sh[1])) return false; }
-      else { if(!(h >= sh[0] || h < sh[1])) return false; }  // shift qui passe minuit (20→2)
-    }
+    // un shift, ou plusieurs ; 20→2 passe minuit (mpHeureDansShift)
+    if(sh && !mpHeureDansShift((typeof t.t === 'number') ? t.t : -1, sh)) return false;
     return true;
   });
   // Agréger par chatteur

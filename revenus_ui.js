@@ -149,7 +149,10 @@
   });
 
   /* ---------- Les ventes, filtrees comme le reste de la page ---------- */
+  // sh : [debut, fin] pour un shift, ou [[debut, fin], ...] pour plusieurs
+  // (les managers en tiennent deux).
   function dansLeShift(heure, sh) {
+    if (typeof sh[0] !== 'number') return sh.some(function (un) { return dansLeShift(heure, un); });
     return heure >= 0 && (sh[0] <= sh[1] ? heure >= sh[0] && heure < sh[1] : heure >= sh[0] || heure < sh[1]);
   }
   function transactions(name) {
@@ -205,22 +208,28 @@
   // Les posts (case « Posts » du bloc du haut) : lus a part, apres la page.
   // {segment: [net, brut]} en dollars, le meme chiffre que le Dashboard.
   var posts = null, postsLus = false, postsErreur = '', postsPartiel = false;
-  function shiftChoisi() {
+  // Les rangs des shifts choisis dans la periode d'avant : [] sans filtre,
+  // null si l'un d'eux y est inconnu (pas de comparaison).
+  function shiftsChoisis() {
     var sh = window.__mpShift;
-    if (!sh || !complement || !complement.creneaux) return -1;
-    for (var i = 0; i < complement.creneaux.length; i++) if (complement.creneaux[i][0] === sh[0] && complement.creneaux[i][1] === sh[1]) return i;
-    return -2;   // un shift que la periode d'avant ne connait pas : pas de comparaison
+    if (!sh || !complement || !complement.creneaux) return [];
+    var rangs = [];
+    (typeof sh[0] === 'number' ? [sh] : sh).forEach(function (un) {
+      for (var i = 0; i < complement.creneaux.length; i++) if (complement.creneaux[i][0] === un[0] && complement.creneaux[i][1] === un[1]) { rangs.push(i); return; }
+      rangs.push(-2);
+    });
+    return rangs.indexOf(-2) >= 0 ? null : rangs;
   }
   // Ventes de la periode d'avant, sous les MEMES filtres. name null = tout le monde.
   function sommerAvant(name) {
     if (!complement || !complement.ventes_avant) return null;
-    var excluded = window.__mpExcluded || new Set(), rang = shiftChoisi(), qui = name === null ? null : cle(name);
-    if (rang === -2) return null;
+    var excluded = window.__mpExcluded || new Set(), rangs = shiftsChoisis(), qui = name === null ? null : cle(name);
+    if (rangs === null) return null;
     var s = {v:0, p:0, t:0, np:0, connu:false};
     complement.ventes_avant.forEach(function (l) {
       if (qui !== null && l[0] !== qui) return;
       s.connu = true;
-      if (excluded.has(l[1]) || (window.__mpShift && l[2] !== rang)) return;
+      if (excluded.has(l[1]) || (window.__mpShift && rangs.indexOf(l[2]) < 0)) return;
       s.v += base(l[4], !!l[3]); s.p += base(l[5], !!l[3]); s.t += base(l[6], !!l[3]); s.np += l[7];
     });
     return s;
