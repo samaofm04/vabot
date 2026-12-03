@@ -17004,6 +17004,13 @@ document.addEventListener('keydown', function(e){
 <div class="form-section" id="form-jbequipe" style="display:none">
 {jbequipe_html}
 </div>
+
+<!-- ORGANIGRAMME : la page /organigramme dans un cadre, pour ne pas sortir du
+     site (proprietaire, 03/12/2026). loading=lazy : rien n'est lu tant que
+     l'onglet n'est pas ouvert. Le plein ecran est un bouton du tableau. -->
+<div class="form-section" id="form-organigramme" style="display:none">
+<iframe src="/organigramme?embed=1" title="Organigramme" loading="lazy" allowfullscreen style="width:100%;height:calc(100vh - 150px);min-height:560px;border:0;border-radius:16px;background:#0f0f0f;display:block"></iframe>
+</div>
 <!-- SETTINGS - TOKEN -->
 <div class="form-section" id="form-stoken" style="display:none">
 <form method="POST" action="/settings/admin_token" class="box">
@@ -52115,15 +52122,15 @@ _MENU_EQUIPE_BTN = (
 )
 
 
-#: L'entree « Organigramme » (page /organigramme) suit « Équipe », posee au
-#: rendu elle aussi : ecrite dans le menu source apres « Activité VA », elle
-#: cassait l'ancre du patch VPS « instagram-all-periods ». Un lien, pas un
-#: bouton : la page est a part.
+#: L'entree « Organigramme » se pose au rendu elle aussi, juste AVANT « Équipe »
+#: (qui doit rester la derniere du groupe) : ecrite dans le menu source apres
+#: « Activité VA », elle cassait l'ancre du patch VPS « instagram-all-periods ».
+#: Un onglet du site, plus un lien : le proprietaire ne veut pas en sortir.
 _MENU_ORGANIGRAMME_LIEN = (
-    '    <a class="item" id="tab-organigramme" href="/organigramme" style="text-decoration:none">\n'
+    '    <button class="item" id="tab-organigramme" onclick="showTab(\'jailbreak\',\'organigramme\',\'Organigramme\',\'Qui est sous qui : direction, trafic, chatting par shift\')">\n'
     '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>\n'
     '      Organigramme\n'
-    '    </a>\n'
+    '    </button>\n'
 )
 
 
@@ -52143,7 +52150,7 @@ def _menu_avec_equipe(page: str) -> str:
         print("[equipe] groupe Social Analytics introuvable dans le menu : "
               "entree Equipe non ajoutee", flush=True)
         return page
-    return page[:j + 1] + _MENU_EQUIPE_BTN + _MENU_ORGANIGRAMME_LIEN + page[j + 1:]
+    return page[:j + 1] + _MENU_ORGANIGRAMME_LIEN + _MENU_EQUIPE_BTN + page[j + 1:]
 
 
 #: Textes des ecrans vides de Twitter Analytics. Choisis au rendu selon la
@@ -72123,7 +72130,8 @@ def create_app():
                 {str(_cid): _par_nom.get(_n, "") for _n, _cid in _comptes.items()})
         except Exception as _e:
             print(f"[organigramme] chatting illisible ({type(_e).__name__}: {_e})", flush=True)
-        return _outlook_entetes(_R(_og.page_html(_og.relever(_organigramme_guild()), _og.etat(), _chat),
+        return _outlook_entetes(_R(_og.page_html(_og.relever(_organigramme_guild()), _og.etat(), _chat,
+                                                 cadre=bool(request.args.get("embed"))),
                                    mimetype="text/html"))
 
     @app.route("/organigramme/equipe", methods=["POST"])
@@ -72139,7 +72147,7 @@ def create_app():
         if not _og.ranger(request.form.get("va"), request.form.get("leader")):
             return _outlook_entetes(_R("Rangement refusé : VA ou leader inconnu, ou fichier non écrit.",
                                        status=400, mimetype="text/plain"))
-        return redirect("/organigramme")
+        return redirect("/organigramme?embed=1" if request.form.get("embed") else "/organigramme")
 
     @app.route("/pole-twitter-fr")
     def pole_twitter_fr_page():

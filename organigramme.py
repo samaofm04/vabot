@@ -285,6 +285,10 @@ select{background:#141414;color:#f2f2f3;border:1px solid #2a2a2a;border-radius:8
 background-color:#161616;background-image:radial-gradient(#333 1px,transparent 1px);background-size:22px 22px;
 cursor:grab;touch-action:none;user-select:none}
 .tableau.prise{cursor:grabbing}
+.tableau:fullscreen{height:100vh;border:0;border-radius:0}
+.tableau:-webkit-full-screen{height:100vh;border:0;border-radius:0}
+body.cadre main{padding:0 0 30px;max-width:none}
+body.cadre{background:transparent}
 .plan{position:absolute;left:0;top:0;transform-origin:0 0;padding:40px;white-space:nowrap}
 .outils{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;z-index:2}
 .outils button{background:#252525;color:#f2f2f3;border:1px solid #2a2a2a;border-radius:10px;min-width:36px;height:36px;
@@ -361,6 +365,19 @@ JS = """
   document.getElementById("zplus").onclick=function(){zoomer(1.2,t.clientWidth/2,t.clientHeight/2);};
   document.getElementById("zmoins").onclick=function(){zoomer(1/1.2,t.clientWidth/2,t.clientHeight/2);};
   document.getElementById("zcentre").onclick=centrer;
+  // Plein ecran : le tableau seul remplit l ecran (Echap pour sortir). Sans
+  // l API (vieux Safari iPhone), le bouton disparait plutot que de ne rien faire.
+  var bp=document.getElementById("zplein"),demander=t.requestFullscreen||t.webkitRequestFullscreen;
+  function enPlein(){return (document.fullscreenElement||document.webkitFullscreenElement)===t;}
+  if(!demander){bp.style.display="none";}
+  else{
+    bp.onclick=function(){
+      if(enPlein()){(document.exitFullscreen||document.webkitExitFullscreen).call(document);}
+      else{demander.call(t);}
+    };
+    var change=function(){bp.textContent=enPlein()?"Quitter le plein écran":"Plein écran";setTimeout(centrer,60);};
+    document.addEventListener("fullscreenchange",change);document.addEventListener("webkitfullscreenchange",change);
+  }
   window.addEventListener("resize",centrer);
   centrer();
 })();
@@ -372,14 +389,18 @@ COULEURS = {"amelia": "#f472b6", "emma": "#a78bfa", "lola": "#f87171", "alicia":
 
 
 def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
-              c: Optional[Mapping[str, Any]] = None) -> str:
-    """r : relever() (trafic), c : relever_chatting(), d : etat()."""
+              c: Optional[Mapping[str, Any]] = None, cadre: bool = False) -> str:
+    """r : relever() (trafic), c : relever_chatting(), d : etat().
+    cadre : la page est montrée dans l'onglet du site (pas de titre ni de
+    lien de retour, et les formulaires y reviennent)."""
     e = _h.escape
     out = ['<!doctype html><html lang="fr"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-           '<title>Organigramme</title><style>' + CSS + '</style></head><body><main>'
-           '<a class="retour" href="/">← Dashboard</a><h1>Organigramme</h1>'
-           '<p class="sous">Rôles Discord lus en direct : POLE IG pour le trafic, YouLab AGENCY pour le chatting</p>']
+           '<title>Organigramme</title><style>' + CSS + '</style></head><body'
+           + (' class="cadre"' if cadre else '') + '><main>'
+           + ('' if cadre else '<a class="retour" href="/">← Dashboard</a><h1>Organigramme</h1>')
+           + '<p class="sous">Rôles Discord lus en direct : POLE IG pour le trafic, YouLab AGENCY pour le chatting</p>']
+    champ_cadre = '<input type="hidden" name="embed" value="1">' if cadre else ''
     equipes = d.get("equipes") or {}
     leaders = list((r or {}).get("leaders") or [])
     vas = list((r or {}).get("vas") or [])
@@ -493,7 +514,8 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     out.append('<div class="tableau" id="tableau"><div class="outils">'
                '<button type="button" id="zmoins" aria-label="Dézoomer">−</button>'
                '<button type="button" id="zplus" aria-label="Zoomer">+</button>'
-               '<button type="button" id="zcentre">Recentrer</button></div>'
+               '<button type="button" id="zcentre">Recentrer</button>'
+               '<button type="button" id="zplein">Plein écran</button></div>'
                '<div class="plan" id="plan"><ul class="arbre"><li>'
                f'<div class="noeud boss"><b>{e((r or {}).get("tete") or "You")}</b><span class="role">Boss</span></div>'
                '<ul class="rangee">')
@@ -552,7 +574,7 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
 
         out.append('</div><h2>Équipes de VA</h2><div class="carte">'
                    '<form method="post" action="/organigramme/equipe" class="defaut">Un VA pas rangé va chez '
-                   '<input type="hidden" name="va" value="defaut"><select name="leader" '
+                   '' + champ_cadre + '<input type="hidden" name="va" value="defaut"><select name="leader" '
                    f'onchange="this.form.submit()">{choix(defaut, "— personne (case « À ranger ») —")}</select></form>'
                    '<table><tr><th>VA</th><th>Models</th><th>Proxy</th><th>Team leader</th></tr>')
         for v in vas:
@@ -560,7 +582,7 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
             choisi = choisi if choisi in ids_leaders else ""
             out.append(f'<tr><td>{e(v["nom"])}</td><td>{e(", ".join(x.capitalize() for x in v["models"]))}</td>'
                        f'<td>{("Proxy " + str(v["proxy"])) if v.get("proxy") else "<span class=alerte>aucun</span>"}</td>'
-                       f'<td><form method="post" action="/organigramme/equipe"><input type="hidden" name="va" '
+                       f'<td><form method="post" action="/organigramme/equipe">' + champ_cadre + '<input type="hidden" name="va" '
                        f'value="{e(v["id"])}"><select name="leader" onchange="this.form.submit()">'
                        f'{choix(choisi, "— par défaut —")}</select></form></td></tr>')
         out.append('</table>')
