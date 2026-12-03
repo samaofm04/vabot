@@ -421,6 +421,12 @@ def _sans_desactives(r: Dict[str, Any]) -> Dict[str, Any]:
     liens = r.get("liens") or []
     actifs = [l for l in liens if not (isinstance(l, Mapping)
                                        and str(l.get("status") or "").lower() == "inactive")]
+    # TOUS désactivés (les 4 liens de YouCham, le 02/12/2026 à 19h30) : la
+    # page n'avait plus personne et annonçait « GetMySocial n'a pas répondu () »
+    # alors qu'il avait répondu. Les chiffres déjà faits restent à lire : les
+    # liens sont gardés, et la page dit qu'ils sont coupés.
+    if liens and not actifs:
+        return dict(r, liens=list(liens), desactives=len(liens), desactives_gardes=True)
     return dict(r, liens=actifs, desactives=len(liens) - len(actifs))
 
 
@@ -2080,6 +2086,7 @@ def construire(liens_infloww: List[Any], liens_gms_: List[Any],
                repli_gms: str = "", erreur: str = "", us_pause: str = "",
                source: str = "Infloww", illisibles: int = 0,
                periode: Optional[Mapping[str, Any]] = None, desactives: int = 0,
+               desactives_gardes: bool = False,
                partenaire: Optional[Mapping[str, Any]] = None,
                bornes: Optional[Tuple[str, str]] = None,
                fins: Optional[Mapping[str, Mapping[str, Any]]] = None,
@@ -2306,6 +2313,8 @@ def construire(liens_infloww: List[Any], liens_gms_: List[Any],
         "source": source, "periode": dict(periode or {}),
         "erreur": str(erreur or ""), "repli_gms": str(repli_gms or ""),
         "desactives": int(desactives or 0),
+        # tous désactivés : affichés quand même (voir _sans_desactives)
+        "desactives_gardes": bool(desactives_gardes),
         # GetMySocial a coupé pour la journée : les clics US attendent la reprise
         "us_pause": str(us_pause or ""),
         "lu_a": float(lu_a or time.time()),
@@ -2567,7 +2576,8 @@ def tableau(us: str = "page") -> Dict[str, Any]:
                    illisibles=int(i.get("illisibles") or 0),
                    depuis=str(i.get("depuis") or ""), repli_gms=g["repli"], erreur=erreur,
                    us_pause=("quota du jour épuisé" + _reprise_gms()) if _pause_gms() else "",
-                   desactives=int(g.get("desactives") or 0), partenaire=part,
+                   desactives=int(g.get("desactives") or 0),
+                   desactives_gardes=bool(g.get("desactives_gardes")), partenaire=part,
                    clics_cvr=cc)
     if raison_cc:
         t["cvr_panne"] = raison_cc
@@ -2618,7 +2628,8 @@ def tableau_periode(du: str, au: str, us: str = "page") -> Dict[str, Any]:
                            "autre_compte": int(m.get("autre_compte") or 0)}
     commun = dict(lu_a=m.get("lu_a"), tronque=m.get("tronque"), repli_gms=g["repli"], erreur=erreur,
                   source="Infloww" if infloww_seul else "MyPuls", illisibles=int(m.get("illisibles") or 0),
-                  desactives=int(g.get("desactives") or 0))
+                  desactives=int(g.get("desactives") or 0),
+                  desactives_gardes=bool(g.get("desactives_gardes")))
     liens = m.get("liens") or []
     if not erreur:
         try:
@@ -5291,7 +5302,10 @@ def _avertissements(t: Mapping[str, Any], lignes: List[Mapping[str, Any]], cle: 
     if t.get("gms_sans_id"):
         h.append(f'<div class="avert">{_nb(t["gms_sans_id"])} lien(s) GetMySocial sans identifiant : '
                  "non comptés.</div>")
-    if t.get("desactives"):
+    if t.get("desactives") and t.get("desactives_gardes"):
+        h.append(f'<div class="avert">Les {_nb(t["desactives"])} liens sont désactivés sur GetMySocial : '
+                 "plus aucun clic n'y passe. Les chiffres déjà faits restent affichés.</div>")
+    elif t.get("desactives"):
         h.append(f'<div class="avert">{_nb(t["desactives"])} lien(s) désactivé(s) sur GetMySocial : '
                  "non affiché(s).</div>")
     if t.get("identites_panne"):

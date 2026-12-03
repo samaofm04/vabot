@@ -559,6 +559,33 @@ try:
 finally:
     il.profil = _sauve
 
+print("7 bis. Tous les liens désactivés sur GetMySocial")
+# 02/12/2026, 19h30 : VA 1..4 désactivés ensemble. La page les cachait tous
+# puis disait « GetMySocial n'a pas répondu () » : il avait répondu.
+_liens_avant = list(LIENS)
+try:
+    LIENS[:] = [dict(l, status="inactive") for l in _liens_avant]
+    m.GMS_COPIE.unlink(missing_ok=True)
+    _g = m.liens_gms()
+    check("tous désactivés : les 4 liens restent, comptés et signalés",
+          len(_g["liens"]) == 4 and _g.get("desactives") == 4 and _g.get("desactives_gardes") is True, _g)
+    _t = m.tableau(us="cache")
+    _h = m.page_html(_t)
+    check("tous désactivés : pas d'erreur, les 4 personnes et leurs subs toujours là",
+          not _t["erreur"] and sorted(x["cle"] for x in _t["lignes"]) == ["VA 1", "VA 2", "VA 3", "VA 4"]
+          and _t["totaux"].get("subs") == 4, (_t["erreur"], _t["totaux"]))
+    check("tous désactivés : la page le dit, sans « Lecture impossible »",
+          "Les 4 liens sont désactivés sur GetMySocial" in html.unescape(_h)
+          and "Lecture impossible" not in _h and "pas répondu" not in html.unescape(_h))
+    LIENS[:] = [dict(l, status="inactive") if l["id"] == "lnk_d" else l for l in _liens_avant]
+    m.GMS_COPIE.unlink(missing_ok=True)
+    _g = m.liens_gms()
+    check("un seul désactivé : toujours caché, comme avant",
+          len(_g["liens"]) == 3 and _g.get("desactives") == 1 and not _g.get("desactives_gardes"), _g)
+finally:
+    LIENS[:] = _liens_avant
+    m.GMS_COPIE.unlink(missing_ok=True)
+
 print("8. Isolation")
 check("rien écrit ni modifié dans le vrai data/ (fichiers de la page)", _instantane() == AVANT,
       set(_instantane().items()) ^ set(AVANT.items()))
