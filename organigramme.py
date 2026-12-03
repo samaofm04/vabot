@@ -35,8 +35,10 @@ D'OÙ VIENT CHAQUE CHOSE
     Personne n'est écarté en silence : chatteur sans shift, VA sans leader,
     membre sans rôle, MINI BOSS du serveur sans fiche — tous comptés et nommés.
 
-Un VA sur deux models, un chatteur sur deux shifts, apparaît à chaque
-endroit mais compte une fois au total.
+Un VA sur deux models apparaît sous chacune ET compte pour deux (propriétaire,
+03/12/2026 : « il est mis plusieurs fois, et ça compte comme plusieurs VA ») ;
+le nombre de personnes est dit à côté. Un chatteur sur deux shifts apparaît
+dans chacun mais compte une fois.
 """
 from __future__ import annotations
 
@@ -318,6 +320,7 @@ min-width:150px;text-align:center;white-space:normal}
 .noeud.dir b,.noeud.dir .role{text-align:center;display:block}
 .mission{display:block;font-size:11.5px;color:#b9b9bc;margin-top:5px;padding-left:10px;position:relative}
 .mission::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:#60a5fa}
+.noeud.model{min-width:150px;background:#191b20}
 .noeud.groupe{min-width:214px;background:#191b20;border-color:#3b82f6}
 .noeud.shift{min-width:150px;background:#191b20}
 .noeud.mini{min-width:120px;padding:5px 10px;font-size:12px;text-align:left;border-radius:9px}
@@ -391,7 +394,11 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
         (sous[lid] if lid in ids_leaders else orphelins).append(v)
     pfs = (c or {}).get("plateformes") or {}
 
-    kpis = [("VA", len(vas) if r else "—"), ("Team leaders trafic", len(leaders) if r else "—")]
+    # un VA sur deux models = deux VA (voir l'en-tête)
+    def postes(liste) -> int:
+        return sum(len(v["models"]) for v in liste)
+
+    kpis = [("VA", postes(vas) if r else "—"), ("Team leaders trafic", len(leaders) if r else "—")]
     for pf, titre in PLATEFORMES:
         kpis.append((f"Chatteurs {titre}", pfs[pf]["total"] if pf in pfs else "—"))
     kpis.append(("Managers chatting", sum(p["nb_managers"] for p in pfs.values()) if c else "—"))
@@ -399,9 +406,12 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
         f'<div class="carte"><div class="lab">{e(k)}</div><div class="val">{v}</div></div>' for k, v in kpis)
         + '</div>')
 
-    def noeud_va(v: Mapping[str, Any]) -> str:
-        tags = "".join(f'<span class="tag" style="background:{COULEURS.get(m, "#d6d6d8")}">{e(m.capitalize())}</span>'
-                       for m in v["models"])
+    def noeud_va(v: Mapping[str, Any], colonne: str = "") -> str:
+        # dans la colonne d'une model, on ne répète pas son étiquette :
+        # il ne reste que l'autre model du VA, s'il en a une
+        tags = "".join(f'<span class="tag" style="background:{COULEURS.get(m, "#d6d6d8")}">'
+                       f'{"+ " if colonne else ""}{e(m.capitalize())}</span>'
+                       for m in v["models"] if m != colonne)
         if v.get("proxy"):
             tags += f'<span class="tag px">Proxy {v["proxy"]}</span>'
         return f'<li><div class="noeud va"><b>{e(v["nom"])}</b>{tags}</div></li>'
@@ -412,19 +422,34 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     def petit(nom: str, classe: str = "") -> str:
         return f'<li><div class="noeud mini {classe}">{e(nom)}</div></li>'
 
+    def par_model(eq: List[Dict[str, Any]]) -> str:
+        """Les VA d'un leader en mini-équipes, une colonne par model
+        (propriétaire, 03/12/2026 : « il y a 2 VA sur Lola, tu les mets les
+        deux à côté, par colonne, par mini-équipe »). Un VA sur deux models
+        est dans les deux colonnes et compte pour deux."""
+        cols = []
+        for m in (r or {}).get("models") or []:
+            groupe = [v for v in eq if m in v["models"]]
+            if groupe:
+                cols.append(f'<li><div class="noeud model" style="border-color:{COULEURS.get(m, "#3a3a3a")}">'
+                            f'<b style="color:{COULEURS.get(m, "#f2f2f3")}">{e(m.capitalize())}</b>'
+                            f'<span class="role">{len(groupe)} VA</span></div>'
+                            + pile([noeud_va(v, m) for v in groupe]) + '</li>')
+        return ('<ul class="rangee">' + "".join(cols) + '</ul>') if cols else ""
+
     def branche_trafic() -> str:
         if not r:
             return ('<li><div class="noeud groupe"><b>Trafic</b><span class="role">POLE IG pas encore chargé '
                     'par le bot</span></div></li>')
-        b = [f'<li><div class="noeud groupe"><b>Trafic</b><span class="role">{len(vas)} VA · '
+        b = [f'<li><div class="noeud groupe"><b>Trafic</b><span class="role">{postes(vas)} VA ({len(vas)} personnes) · '
              f'{len(leaders)} team leaders</span></div><ul class="rangee">']
         for l in leaders:
             eq = sous[l["id"]]
             b.append(f'<li><div class="noeud chef"><b>{e(l["nom"])}</b><span class="role">Team leader · '
-                     f'{len(eq)} VA</span></div>{pile([noeud_va(v) for v in eq])}</li>')
+                     f'{postes(eq)} VA</span></div>{par_model(eq)}</li>')
         if orphelins or not leaders:
             b.append(f'<li><div class="noeud range"><b>À ranger</b><span class="role">{len(orphelins)} VA sans '
-                     f'team leader</span></div>{pile([noeud_va(v) for v in orphelins])}</li>')
+                     f'team leader</span></div>{par_model(orphelins)}</li>')
         return "".join(b) + '</ul></li>'
 
     def branche_chatting(pf: str, titre: str) -> str:
@@ -545,7 +570,7 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
         if r["sans"]:
             out.append(f'<p class="note">{len(r["sans"])} membre(s) de POLE IG sans rôle de model ni de leader, '
                        f'hors du tableau : {e(", ".join(r["sans"]))}.</p>')
-        out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte une fois au total. '
+        out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte pour deux. '
                    'P3 = Proxy 3.</p></div>')
     out.append('</main><script>' + JS + '</script></body></html>')
     return "".join(out)
