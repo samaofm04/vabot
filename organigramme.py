@@ -207,9 +207,14 @@ def relever_chatting(membres: Optional[List[Mapping[str, Any]]],
                                           "affiche": str(m.get("affiche") or pseudo),
                                           "plateformes": [], "shifts": [], "source": "Discord"})
             if s["role"] == "manager":
-                # la paie dit ses cases ; sans elle (ou sans case), ses rôles Discord
+                # plateforme : les cases de la paie, sinon ses rôles MYM / OF.
+                # shifts : ceux de la paie ET ceux de ses rôles Discord — Ghost
+                # a 08h-14h + 14h-20h dans la paie et 14h-20h + 20h-02h en
+                # rôles (03/12/2026) : on montre les trois plutôt que d'en
+                # écarter un sans savoir lequel est périmé.
                 s["plateformes"] = s["plateformes"] or list(lu.get("plateformes") or [])
-                s["shifts"] = s["shifts"] or list(lu.get("shifts") or [])
+                tous = set(s["shifts"]) | set(lu.get("shifts") or [])
+                s["shifts"] = [c for c in CRENEAUX if c in tous]
         elif (portes & set(ROLES_MINIBOSS)) and pseudo not in staff and not _direction(
                 [m.get("username"), m.get("affiche")]):
             sans_fiche.append(str(m.get("affiche") or pseudo))
@@ -229,6 +234,12 @@ def relever_chatting(membres: Optional[List[Mapping[str, Any]]],
             "managers": {c: sorted((s["nom"] for s in managers if c in s["shifts"]), key=_cle)
                          for c in CRENEAUX},
             "managers_sans_shift": sorted((s["nom"] for s in managers if not s["shifts"]), key=_cle),
+            # dans l'ordre de leurs shifts : le tableau les pose entre le
+            # mini-boss et les shifts qu'ils tiennent
+            "liste_managers": sorted(({"nom": s["nom"], "shifts": list(s["shifts"])} for s in managers),
+                                     key=lambda x: (not x["shifts"],
+                                                    CRENEAUX.index(x["shifts"][0]) if x["shifts"] else 0,
+                                                    _cle(x["nom"]))),
             "nb_managers": len(managers),
             "shifts": par_shift, "sans_shift": sans_shift, "total": len(chatteurs)}
     return out
@@ -310,7 +321,9 @@ min-width:150px;text-align:center;white-space:normal}
 .noeud.groupe{min-width:214px;background:#191b20;border-color:#3b82f6}
 .noeud.shift{min-width:150px;background:#191b20}
 .noeud.mini{min-width:120px;padding:5px 10px;font-size:12px;text-align:left;border-radius:9px}
-.noeud.mini.mgr{border-color:#3b82f6;color:#60a5fa;font-weight:600}
+.noeud.mgr{min-width:200px;border-color:#3b82f6}
+.noeud.mgr b{color:#60a5fa}
+.noeud.range{max-width:240px}
 .arbre ul.pile>li:has(>.mini){padding-bottom:6px}
 .arbre ul.pile>li:has(>.mini)::before{top:14px}
 form.defaut{font-size:13px;color:#9d9d9f;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -424,16 +437,32 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
              f'{p["nb_managers"]} managers</span></div><ul class="rangee"><li>'
              f'<div class="noeud chef"><b>{e(mb)}</b><span class="role">Mini-boss {e(titre)}</span></div>'
              '<ul class="rangee">']
-        for cr in CRENEAUX:
+        def shift(cr: str) -> str:
             noms = p["shifts"][cr]
-            mg = p["managers"][cr]
-            b.append(f'<li><div class="noeud shift"><b>{e(cr)}</b><span class="role">{len(noms)} chatteurs</span>'
-                     '</div>' + pile([petit(n, "mgr") for n in mg] + [petit(n) for n in noms]) + '</li>')
-        if p["sans_shift"] or p["managers_sans_shift"]:
-            b.append(f'<li><div class="noeud range"><b>Sans shift</b><span class="role">{len(p["sans_shift"])} '
-                     'chatteurs sans rôle de shift</span></div>'
-                     + pile([petit(n, "mgr") for n in p["managers_sans_shift"]]
-                            + [petit(n) for n in p["sans_shift"]]) + '</li>')
+            return (f'<li><div class="noeud shift"><b>{e(cr)}</b><span class="role">{len(noms)} chatteurs</span>'
+                    '</div>' + pile([petit(n) for n in noms]) + '</li>')
+
+        # mini-boss -> managers -> les shifts que chacun tient (propriétaire,
+        # 03/12/2026 : « 8h-14h et 14h-20h se rejoignent au niveau d'Esdras,
+        # de l'autre côté au niveau d'Enzo, et après au niveau de Boya »)
+        tenus = set()
+        for mg in p["liste_managers"]:
+            tenus |= set(mg["shifts"])
+            sous_titre = " · ".join(mg["shifts"]) or "aucun shift connu"
+            b.append(f'<li><div class="noeud mgr"><b>{e(mg["nom"])}</b><span class="role">Manager · '
+                     f'{e(sous_titre)}</span></div>'
+                     + ('<ul class="rangee">' + "".join(shift(cr) for cr in mg["shifts"]) + '</ul>'
+                        if mg["shifts"] else "") + '</li>')
+        libres = [cr for cr in CRENEAUX if cr not in tenus]
+        if libres:
+            b.append('<li><div class="noeud range"><b>Sans manager</b><span class="role">'
+                     f'{len(libres)} shift(s) que personne ne tient</span></div><ul class="rangee">'
+                     + "".join(shift(cr) for cr in libres) + '</ul></li>')
+        if p["sans_shift"]:
+            # à droite, à part : ce rôle a pu rester sur quelqu'un qui ne chatte plus
+            b.append(f'<li><div class="noeud range"><b>Shift pas assigné</b><span class="role">'
+                     f'{len(p["sans_shift"])} avec le rôle {e(titre)} sans shift : chatteur, ou rôle oublié ?'
+                     '</span></div>' + pile([petit(n) for n in p["sans_shift"]]) + '</li>')
         return "".join(b) + '</ul></li></ul></li>'
 
     out.append('<div class="tableau" id="tableau"><div class="outils">'
@@ -452,12 +481,12 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                        + "".join(branche_chatting(pf, t) for pf, t in PLATEFORMES) + '</ul>')
         out.append('</li>')
     out.append('</ul></li></ul></div></div>')
-    out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. En bleu dans un shift : le manager. '
+    out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. '
                'Les équipes de VA se rangent dans le tableau « Équipes » plus bas.</p>')
 
     if c:
         out.append('<h2>Chatteurs par shift</h2><div class="carte"><table><tr><th>Plateforme</th>'
-                   + "".join(f'<th>{e(cr)}</th>' for cr in CRENEAUX) + '<th>Sans shift</th><th>Total</th></tr>')
+                   + "".join(f'<th>{e(cr)}</th>' for cr in CRENEAUX) + '<th>Shift pas assigné</th><th>Total</th></tr>')
         for pf, titre in PLATEFORMES:
             if pf in pfs:
                 p = pfs[pf]
