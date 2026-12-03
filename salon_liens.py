@@ -13,11 +13,12 @@ CE QUE PORTE LE SALON
     d'un message, jamais dans un embed :
 
         ### 🩷 AMELIA
-        @dioplucky https://getmysocial.com/ameliabunny
-        @eniassy_83352 https://getmysocial.com/ameliakitty
+        @fenoainir https://getmysocial.com/ameliadreamy
+        @faxx103_64638 https://getmysocial.com/ameliapeachy
 
-    Les VA sont ceux de liens_jb_fr.vas_du_serveur (un rôle de model au
-    moins), leurs liens ceux de l'équipe VA JB FR (liens_jb_fr.lien_public).
+    Sous une model, seuls les VA qui portent SON rôle (depuis le 03/12/2026 ;
+    avant, tous les VA sous chacune, et « (LOLA) » se lisait sous AMELIA).
+    Leurs liens sont ceux de l'équipe VA JB FR (liens_jb_fr.lien_public).
     Aperçus de liens retirés : quarante cartes GetMySocial noieraient la liste.
 
 LA NOTIFICATION, UNE FOIS
@@ -65,12 +66,27 @@ def en_tete(model: str) -> str:
     return f"### {rv.EMOJIS.get(model, rv.EMOJI_AUTRE)} {model.upper()}"
 
 
+def porteurs(guild, model: str) -> set:
+    """Les ids des membres qui portent le rôle de cette model."""
+    import pseudo_model as pm
+    return {int(m.id) for m in list(getattr(guild, "members", None) or [])
+            if not getattr(m, "bot", False) and pm.models_du_membre(m, (model,))}
+
+
 def texte_model(guild, model: str) -> str:
     """Le message d'une model : son en-tête, puis « <@VA> lien » par VA qui
-    en a un, triés par nom. Coupé en « … +N » avant 2000 signes."""
+    PORTE SON RÔLE et a son lien, triés par nom. Coupé en « … +N » avant
+    2000 signes."""
     import liens_jb_fr as lj
     lignes = [en_tete(model)]
-    vas = [(uid, lj.lien_public(uid, model)) for uid, _nom in lj.vas_du_serveur(guild)]
+    # Chaque VA a un lien pour les quatre models, mais son pseudo affiche son
+    # rôle : listé partout, « @ecksy (LOLA) » se lisait sous AMELIA avec un
+    # lien amelia… (propriétaire, 03/12/2026 : « pas cohérent par rapport à
+    # leur rôle »). Le lien des autres models existe toujours, il n'est
+    # simplement plus montré ici.
+    du_role = porteurs(guild, model)
+    vas = [(uid, lj.lien_public(uid, model)) for uid, _nom in lj.vas_du_serveur(guild)
+           if uid in du_role]
     vas = [(uid, url) for uid, url in vas if url]
     for i, (uid, url) in enumerate(vas):
         ligne = f"<@{uid}> {url}"

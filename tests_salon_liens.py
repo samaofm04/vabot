@@ -156,8 +156,15 @@ reset()
 registre(TOUS)
 g = Guilde()
 t = sl.texte_model(g, "amelia")
-check("en-tête puis « <@VA> lien », triés par nom (faxx103 avant york)",
-      t == "### 🩷 AMELIA\n<@2> https://getmysocial.com/amelia2\n<@1> https://getmysocial.com/amelia1", t)
+check("sous AMELIA, le seul VA au rôle Amelia (york, rôle Emma, a un lien amelia mais n'y est pas)",
+      t == "### 🩷 AMELIA\n<@2> https://getmysocial.com/amelia2", t)
+g2 = Guilde()
+g2.members[1].roles.append(ns(name="Amelia"))
+t2 = sl.texte_model(g2, "amelia")
+check("deux rôles : listé sous les deux, triés par nom (faxx103 avant york)",
+      t2 == "### 🩷 AMELIA\n<@2> https://getmysocial.com/amelia2\n<@1> https://getmysocial.com/amelia1"
+      and "<@1>" in sl.texte_model(g2, "emma"), t2)
+check("lien présent mais rôle absent : « — »", sl.texte_model(g, "lola") == "### 🧡 LOLA\n—")
 check("ni bot ni membre sans rôle de model", "<@3>" not in t and f"<@{RYUK}>" not in t)
 registre([])
 check("aucun lien : « — »", sl.texte_model(g, "lola") == "### 🧡 LOLA\n—")
@@ -166,6 +173,7 @@ lj.vas_du_serveur = (lambda vrai: (lambda guild: [(i, f"va{i:03d}") for i in ran
 registre([(i, "emma") for i in range(200)])
 gb = Guilde()
 gb.beaucoup = True
+gb.members = [ns(id=i, name=f"va{i:03d}", bot=False, roles=[ns(name="Emma")]) for i in range(200)]
 tb = sl.texte_model(gb, "emma")
 check("200 VA : coupé en « … +N » sous 2000 signes", len(tb) <= 2000 and tb.splitlines()[-1].startswith("… +"),
       len(tb))
@@ -204,8 +212,9 @@ check("second passage : rien d'envoyé ni de réécrit", not b["envoyes"] and no
 g.members.append(ns(id=4, name="nouvelle", bot=False, roles=[ns(name="Lola")]))
 registre(TOUS + [(4, m) for m in ("amelia", "emma", "lola", "alicia")])
 b = run(sl.assurer(g))
-check("nouveau VA et ses liens : les 4 messages MODIFIÉS (pas d'envoi, pas de notification)",
-      b["maj"] == ["amelia", "emma", "lola", "alicia"] and not b["envoyes"] and len(canal.envois) == 4
+check("nouveau VA au rôle Lola : le seul message de Lola MODIFIÉ (pas d'envoi, pas de notification)",
+      b["maj"] == ["lola"] and not b["envoyes"] and len(canal.envois) == 4
+      and "<@4>" not in canal.messages[0].content
       and "<@4> https://getmysocial.com/lola4" in canal.messages[2].content
       and canal.messages[2].supprime_aperçus is True, b)
 lola = canal.messages[2]
