@@ -489,6 +489,27 @@
     return html;
   }
 
+  /* Détail des frais CRM MyPuls : une rangée par compte (« Lola ღ ·
+     OnlyFans »), en euros comme sur la facture et en dollars comme le reste
+     de la page. Un mois figé avant ce détail n'a que son total : c'est dit. */
+  function crmDetail(l) {
+    if (l.form !== 'mypuls_crm') return '';
+    var det = l.crm_detail || [];
+    if (!det.length) {
+      return (l.usd || 0) > 0
+        ? '<div style="font-size:11.5px;color:#77778a;margin-top:8px">Détail par compte indisponible pour ce mois : seul le total a été gardé.</div>'
+        : '';
+    }
+    return '<div class="fx-inner" style="background:#0e0e16;border:1px solid #26263a;border-radius:10px;padding:8px 12px;margin-top:8px">' +
+      det.map(function (x) {
+        return '<div style="display:flex;align-items:center;gap:10px;font-size:12px;padding:3px 0">' +
+          '<span style="color:#c0c0d5;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.compte) + '</span>' +
+          '<span style="color:#77778a;flex-shrink:0">' + x.n + ' facture' + (x.n > 1 ? 's' : '') + '</span>' +
+          '<span style="color:#77778a;width:78px;text-align:right;flex-shrink:0">' + x.eur.toFixed(2).replace('.', ',') + ' €</span>' +
+          '<b style="width:78px;text-align:right;flex-shrink:0">' + money(x.usd || 0) + '</b></div>';
+      }).join('') + '</div>';
+  }
+
   function renderLine(l) {
     var d = S.data;
     var isRev = l.type === 'rev';
@@ -604,6 +625,7 @@
       '<div style="font-weight:700;font-size:13.5px;color:#fff">' + ((l.market || 'us') === 'fr' ? '🇫🇷 ' : '🇺🇸 ') + esc(l.label) + '</div>' +
       '<div style="font-size:11.5px;color:#77778a;margin-top:3px">' + origin + ' <span style="color:#55556a">/ mois</span></div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + badges + '</div>' +
+      crmDetail(l) +
       phasesHtml +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:9px;margin-left:auto">' +

@@ -65,6 +65,12 @@ def _ranger_managers(d: dict) -> int:
             if isinstance(l, dict) and l.get("cat") == "manager":
                 l["cat"], l["role"] = "va", "manager"
                 n += 1
+            # les frais du CRM sont un outil (même demande, 04/12/2026 : « dans
+            # les frais, dans les outils ») ; la ligne était née dans « Autres »
+            if (isinstance(l, dict) and l.get("form") == "mypuls_crm"
+                    and l.get("cat") == "other"):
+                l["cat"] = "app"
+                n += 1
     return n
 # Bases % « catégorie » (héritées) + on ajoute dynamiquement chaque LIGNE de revenu
 # (clé "line:<id>") pour lier un % à un revenu précis.
@@ -586,6 +592,48 @@ def _mypuls_crm_fees(month: str) -> float:
         return 0.0
 
 
+def _mypuls_crm_detail(month: str) -> list:
+    """Les factures CRM MyPuls du mois, compte par compte : [{"compte",
+    "eur", "n"}], du plus cher au moins cher (propriétaire, 04/12/2026 :
+    « mets le détail dans les frais, pour Lola sur OF, sur toutes les
+    modèles »). « compte » est le libellé de MyPuls : « Lola ღ · OnlyFans ».
+
+    Mois clos : figé à côté du total (clé '<mois>|__crm_detail__'), parce que
+    la page de MyPuls ne montre que les 50 dernières factures — sans ça le
+    détail d'un mois disparaîtrait trois mois plus tard. Un mois figé AVANT ce
+    détail (juillet à septembre 2026) n'en a pas : liste vide, et l'écran dit
+    que seul le total est connu au lieu d'afficher un détail amputé."""
+    cur = _cur_month()
+    key = f"{month}|__crm_detail__"
+    if month < cur:
+        v = _pcache_get(key)
+        if isinstance(v, list) and v:
+            return v
+    try:
+        import mypuls
+        res = mypuls.fetch_invoices()
+        if not res.get("ok"):
+            return []
+        par: dict = {}
+        for i in (res.get("invoices") or []):
+            if (i.get("date_iso") or "")[:7] != month:
+                continue
+            c = " ".join(str(i.get("creator") or "").split()) or "Compte inconnu"
+            e = par.setdefault(c, {"compte": c, "eur": 0.0, "n": 0})
+            e["eur"] = round(e["eur"] + float(i.get("amount") or 0), 2)
+            e["n"] += 1
+        det = sorted(par.values(), key=lambda x: (-x["eur"], x["compte"]))
+        # Le détail ne vaut que s'il retombe sur le total compté : un mois à
+        # cheval sur la limite des 50 factures donnerait un détail trop petit.
+        if abs(sum(x["eur"] for x in det) - _mypuls_crm_fees(month)) > 0.01:
+            return []
+        if month < cur and det:
+            _pcache_set(key, det)
+        return det
+    except Exception:
+        return []
+
+
 VA_CLICK_RATE = 0.07  # $/clic éligible — taux « expert » appliqué à plat (pour être large)
 _VA_CLICKS_CACHE: dict = {}  # month -> (ts, clicks)
 
@@ -978,6 +1026,8 @@ def compute_state(month: str) -> dict:
         elif (l.get("form") or "") == "mypuls_crm":
             # dépense AUTO : total des factures CRM MyPuls du mois (EUR->USD)
             usd = round(_to_usd(_mypuls_crm_fees(month), "EUR", settings), 2)
+            extra["crm_detail"] = [dict(x, usd=round(_to_usd(x["eur"], "EUR", settings), 2))
+                                   for x in _mypuls_crm_detail(month)]
         elif (l.get("form") or "") == "va_clicks":
             # dépense AUTO : clics éligibles des VAs Discord x 0.07$ (déjà en USD)
             clicks = _va_clicks_month(month)
@@ -1426,7 +1476,7 @@ def _seed_frais_crm_20260709():
         if not any((l.get("form") or "") == "mypuls_crm" for l in lines):
             lines.append({
                 "id": uuid.uuid4().hex[:12],
-                "label": "Frais CRM MyPuls", "type": "exp", "cat": "other",
+                "label": "Frais CRM MyPuls", "type": "exp", "cat": "app",
                 "form": "mypuls_crm", "market": "fr",
                 "currency": "USD", "freq": "monthly",
                 "start": "", "end": "", "link": "",
