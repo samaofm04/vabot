@@ -163,8 +163,12 @@ GMS = {"2024-01-01": {"US": 500, "FR": 400, "DE": 100}, "2026-11-03": {"US": 10,
 GMS_MUET = set()
 
 
-def _clics_du_va(g, u, periodes):
+PAYS_DEMANDES = {}
+
+
+def _clics_du_va(g, u, periodes, pays=None):
     APPELS["clics"] += 1
+    PAYS_DEMANDES[str(g)] = pays          # la colonne « US » du bouchon reste US : seuls les pays demandés sont notés
     out = []
     for a, _b in periodes:
         pays = GMS.get(a.isoformat())
@@ -389,8 +393,8 @@ check("aucun autre VA", "autre_va_secret" not in h and "VA 63" not in h)
 check("la ligne de la page Lia : @ du VA, son numéro dessous",
       re.search(r'<td class="nom">@duc_duchesse<span class="det">Instagram VA 108</span></td>', h))
 check("les colonnes de la page Lia, sans Paiement ni Gain / perte",
-      re.findall(r"<th[^>]*>([^<]*)</th>", h) == ["Personne", "Clics US GMS", "Clics globaux GMS", "Clics Infloww",
-                                                  "Subs", "CVR", "$ / sub", "Gagné", "Adresse USDC"]
+      re.findall(r"<th[^>]*>([^<]*)</th>", h) == ["Personne", "Clics comptés GMS", "Clics globaux GMS", "Clics Infloww",
+                                                  "Subs", "CVR", "Conversion", "$ / sub", "Gagné", "Adresse USDC"]
       and "Paiement" not in h and "Gain" not in h, re.findall(r"<th[^>]*>([^<]*)</th>", h))
 check("CVR et $ / sub colorés comme la page Lia (rouge sous la moitié du seuil)",
       '<span class="nv r">1,94 %</span>' in h and '<span class="nv v1">2,35 $</span>' in h,
@@ -564,7 +568,7 @@ check("droits rendus : l'adresse revient", "<b>9WzD…AWWM</b>" in _case(c.get(f
 print("5. « 📈 Mes stats »")
 r_ = subs_va.subs_du_va(GID, U108, JOUR)
 _cv = pod.clics_du_va
-pod.clics_du_va = lambda g, u, p: [(1, 2) for _x in p]
+pod.clics_du_va = lambda g, u, p, pays=None: [(1, 2) for _x in p]
 txt = subs_va._texte_stats(GID, U108, r_)
 check("TRUST INSTAGRAM : le lien sous les chiffres, entre < > (pas d'aperçu)",
       f"<https://trust-ofm.com/mes-stats?t={t108}>" in txt and txt.index("Clics de ton lien") < txt.index("mes-stats"),

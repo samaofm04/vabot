@@ -179,7 +179,7 @@ CLICS = {(dt.date(2026, 10, 16), dt.date(2026, 10, 31)): 450, (dt.date(2026, 11,
 DEMANDES = []
 
 
-def _clics(g, u, periodes):
+def _clics(g, u, periodes, pays=None):
     DEMANDES.append((g, list(periodes)))
     return [None if p not in CLICS else (CLICS[p], CLICS[p] * 3) for p in periodes]
 
@@ -210,7 +210,8 @@ check("Twitter : toujours la grille aux subs", stats_va.chiffres(TW, VA, "2026-1
 html = stats_va.page_html(ch, "t")
 check("en-tête de colonne « Clics US·UK·CA GMS » sur Threads", "Clics US·UK·CA GMS" in html and "11,00" in html
       or "11.00" in html, html[html.find("<table"):html.find("<table") + 400])
-check("Instagram garde « Clics US GMS »", "Clics US GMS" in stats_va.page_html(dict(ch, gid=AG), "t"))
+# 04/12/2026 : Instagram et Twitter comptent les pays du tracking, plus les seuls US
+check("Instagram : « Clics comptés GMS »", "Clics comptés GMS" in stats_va.page_html(dict(ch, gid=AG), "t"))
 stats_va._subs, stats_va._clics_infloww, stats_va._somme_mypuls, stats_va._gagne = _sub
 pod._aujourdhui, pod.clics_du_va = _auj, _cdv
 

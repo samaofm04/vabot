@@ -63030,6 +63030,40 @@ def _start_podium_semaine_daemon() -> bool:
     return True
 
 
+def _start_conversion_va_daemon() -> bool:
+    """Tient data/conversion_va.json : quels abonnés des liens de suivi ont
+    écrit à la model (colonne « Conversion » des pages de stats TRUST).
+
+    Un passage par heure, lu chez MyPuls à 20 requêtes par minute au plus
+    (conversion_va.PAUSE_S) : la page ne lit que le fichier, jamais MyPuls.
+    Seule la machine propriétaire tourne : le poste de dev n'a pas de clé
+    MyPuls, et deux machines videraient deux fois le quota.
+    """
+    import threading as _th_cv
+    if not _machine_proprietaire("conversion-va"):
+        return False
+    if getattr(_start_conversion_va_daemon, "_on", False):
+        return False
+    _start_conversion_va_daemon._on = True
+
+    def _boucle():
+        import time as _t_cv
+        _t_cv.sleep(300)                    # laisser le site et les autres relevés se lever
+        while True:
+            try:
+                import conversion_va as _cv
+                print(f"[conversion-va] {_cv.passage()}", flush=True)
+                _pause = _cv.PASSAGE_S
+            except Exception as e:
+                print(f"[conversion-va] boucle : {type(e).__name__}: {e}", flush=True)
+                _pause = 3600
+            _t_cv.sleep(_pause)
+
+    _th_cv.Thread(target=_boucle, daemon=True, name="conversion-va").start()
+    print("[conversion-va] relevé des abonnés qui parlent armé (un passage par heure)", flush=True)
+    return True
+
+
 def _start_infloww_liens_daemon() -> bool:
     """Les liens de suivi de Jessye, par personne : clics US et salon Discord.
 
@@ -63647,6 +63681,11 @@ def create_app():
         _start_infloww_liens_daemon()
     except Exception as _e:
         log.warning(f"liens Infloww non démarrés: {_e}")
+    # Colonne « Conversion » des stats TRUST : quels abonnés ont écrit.
+    try:
+        _start_conversion_va_daemon()
+    except Exception as _e:
+        log.warning(f"conversion des VA non démarrée: {_e}")
     # Salon « all-banger » : chaque banger dont la video est descendue, poste
     # des qu'il est detecte. Lance ici aussi pour reprendre, apres un
     # redemarrage, les videos pretes qui n etaient pas encore parties.

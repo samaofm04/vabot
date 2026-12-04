@@ -85,9 +85,13 @@ ESSAI_S = 300
 #: Les tris : clé dans l'adresse -> (libellé de colonne, sens par défaut).
 TRIS: Dict[str, Tuple[str, str]] = {
     "nom": ("VA", "asc"),
-    "us": ("Clics US GMS", "desc"), "glob": ("Clics globaux GMS", "desc"),
+    "us": ("Clics comptés GMS", "desc"), "glob": ("Clics globaux GMS", "desc"),
     "infloww": ("Clics Infloww", "desc"), "subs": ("Subs", "desc"),
-    "cvr": ("CVR", "desc"), "ltv": ("LTV", "desc"), "gagne": ("Gagné", "desc"),
+    "cvr": ("CVR", "desc"),
+    # 04/12/2026 : part des abonnés qui ont écrit à la model (conversion_va) ;
+    # croissant = les VA aux abonnés muets d'abord, ceux à regarder
+    "conversion": ("Conversion", "asc"),
+    "ltv": ("LTV", "desc"), "gagne": ("Gagné", "desc"),
     "cout": ("Coût / sub", "asc"), "marge": ("Marge / sub", "desc"),
     "gain": ("Gain / perte", "desc"),
     # 17/11/2026 : croissant = les « à renseigner » d'abord, ceux à relancer
@@ -412,7 +416,7 @@ def _ligne(p: Mapping[str, Any], d: Optional[Mapping[str, Any]],
             "numero": int(num) if num.isdigit() else None,
             "pseudo": str(d.get("pseudo") or p.get("pseudo") or ""),
             "lu": bool(d), "us": d.get("us"), "glob": d.get("glob"), "infloww": d.get("infloww"),
-            "subs": subs, "cvr": d.get("cvr"), "ltv": ltv, "gagne": gagne, "cout": cout,
+            "subs": subs, "cvr": d.get("cvr"), "conversion": d.get("conversion"), "ltv": ltv, "gagne": gagne, "cout": cout,
             "paye_sans_sub": paye_sans_sub, "revenu": revenu, "gain": gain,
             "revenu_partiel": bool(d.get("revenu_partiel")),
             "paiement": paiement,
@@ -656,7 +660,7 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     corps_t.append('<tr class="total"><td class="rang"></td><td class="nom"><b>Total</b>'
                    f'<span class="det">{_e(det_tot)}</span></td>'
                    f'<td>{nb(tot["us"])}</td><td>{nb(tot["glob"])}</td><td>{nb(tot["infloww"])}</td>'
-                   f'<td class="subs">{nb(tot["subs"])}</td><td></td>'
+                   f'<td class="subs">{nb(tot["subs"])}</td><td></td><td></td>'
                    f'<td>{_argent(tot["ltv"])}</td><td>{_argent(tot["gagne"])}</td>'
                    + ('<td class="neg">payé, 0 sub</td><td class="neg">payé, 0 sub</td>' if tot["paye_sans_sub"]
                       else th_td(tot["cout"], False, tot["th_groupe"]) + th_td(tot["marge"], True, tot["th_groupe"]))
@@ -671,7 +675,7 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
         corps_t.append(f'<tr{cls_tr}><td class="rang">{i}</td>'
                        f'<td class="nom">{qui}{det}</td>'
                        f'<td>{nb(x["us"])}</td><td>{nb(x["glob"])}</td><td>{nb(x["infloww"])}</td>'
-                       f'<td class="subs">{nb(x["subs"])}</td><td>{cvr}</td><td>{ltv}</td>'
+                       f'<td class="subs">{nb(x["subs"])}</td><td>{cvr}</td><td>{il._pct(x.get("conversion"))}</td><td>{ltv}</td>'
                        f'<td>{_argent(x["gagne"])}</td>'
                        + ('<td class="neg">payé, 0 sub</td><td class="neg">payé, 0 sub</td>'
                           if x.get("paye_sans_sub")
@@ -680,7 +684,7 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
                        + sv.cellule_adresse(x["paiement"], lien_modifier(x)) + '</tr>')
     tableau = ('<div class="boite"><table><thead><tr><th></th>'
                + "".join(entete(t) for t in ("nom", "us", "glob", "infloww", "subs", "cvr",
-                                             "ltv", "gagne", "cout", "marge", "gain", "adr"))
+                                             "conversion", "ltv", "gagne", "cout", "marge", "gain", "adr"))
                + '</tr></thead><tbody>' + "".join(corps_t) + '</tbody></table></div>')
 
     if verrou and echec.startswith(ARRET):

@@ -150,7 +150,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import safe_json
 
@@ -5028,8 +5028,8 @@ def _alltime_clics(gid: str, cl: Dict[str, Any], etiquette: str) -> None:
                                         indent=1, sort_keys=True))
 
 
-def clics_du_va(gid: str, uid: str,
-                periodes: List[Tuple[dt.date, dt.date]]) -> Optional[List[Optional[Tuple[int, int]]]]:
+def clics_du_va(gid: str, uid: str, periodes: List[Tuple[dt.date, dt.date]],
+                pays: Optional[Iterable[str]] = None) -> Optional[List[Optional[Tuple[int, int]]]]:
     """« 📈 Mes stats » : (US, GBL) des clics uniques des liens de ce VA, pour
     chaque période, comptés comme sa ligne de la quinzaine (gms_bouton,
     « pays_subs » : US + UK + CA ; GBL : tous pays). Ses liens : ceux de son
@@ -5065,7 +5065,10 @@ def clics_du_va(gid: str, uid: str,
         print(f"[podium] pages de {uid} illisibles pour ses stats : {type(e).__name__}: {e}", flush=True)
     if not ids:
         return None
-    pays_q = tuple(pf.get("pays_subs") or pf["pays"])
+    # `pays` : la page de stats compte les pays qui gardent le tracking du VA
+    # (stats_va._pays_comptes) ; sans lui, les pays du classement — ceux de la
+    # paie aux clics de Threads, à ne pas élargir
+    pays_q = tuple(pays) if pays else tuple(pf.get("pays_subs") or pf["pays"])
     directs = _directs(liens)
     out: List[Optional[Tuple[int, int]]] = []
     for d0, d1 in periodes:

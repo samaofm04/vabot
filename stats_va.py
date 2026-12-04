@@ -432,6 +432,34 @@ def _revenu_partiel(of: List[str], d0: str, d1: str, toujours: bool) -> bool:
     return False
 
 
+def _pays_comptes(gid: Any) -> Optional[Tuple[str, ...]]:
+    """Les pays de la première colonne de clics. Propriétaire, 04/12/2026 :
+    « pas juste les clics US, mais les clics qui sont comptabilisés sur le Get
+    My Social, la liste de pays » — ceux qui gardent le tracking du VA
+    (liens_va.cibles_pays, 17 pays depuis le 29/11). Threads : None, les pays
+    de sa paie aux clics (US, UK, CA), la colonne doit rester celle du Gagné."""
+    if str(gid) in GRILLE_CLICS_ICI:
+        return None
+    import liens_va
+    try:
+        c = liens_va.cibles_pays()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[stats-va] pays cibles illisibles : {type(e).__name__}: {e}", flush=True)
+        c = None
+    return tuple(sorted(c)) if c else tuple(liens_va.PAYS_OF_OUVERTS)
+
+
+def _conversion(of: List[str], d0: str, d1: str) -> Optional[float]:
+    """La part de ses abonnés de la période qui ont écrit à la model
+    (conversion_va, liens de Lia) ; None tant que ce n'est pas lisible."""
+    try:
+        import conversion_va
+        return conversion_va.taux(_codes(of, CREATRICE_INFLOWW), d0, d1)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[stats-va] conversion illisible : {type(e).__name__}: {e}", flush=True)
+        return None
+
+
 def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
     """{numero, pseudo, du, au, us, glob, infloww, subs, communs,
     lu_a} sur [du, au] (jours de Paris, bornes incluses) ; sans du : depuis
@@ -450,7 +478,8 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
     d1 = au or pod._aujourdhui().isoformat()
     ts = subs_va.trackings_du_va(gid, uid)
     try:
-        c = (pod.clics_du_va(str(gid), str(uid), [(dt.date.fromisoformat(d0), dt.date.fromisoformat(d1))])
+        c = (pod.clics_du_va(str(gid), str(uid), [(dt.date.fromisoformat(d0), dt.date.fromisoformat(d1))],
+                             pays=_pays_comptes(gid))
              or [None])[0]
     except Exception as e:                                   # noqa: BLE001
         print(f"[stats-va] clics GetMySocial illisibles : {type(e).__name__}: {e}", flush=True)
@@ -519,6 +548,8 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
             "infloww": i["n"], "subs": subs,
             "cvr": (subs * 100.0 / visites) if subs is not None and visites else None,
             "par_sub": (net / 100.0 / subs) if net is not None and subs else None,
+            # part de ses abonnés qui ont écrit à la model (repérer les faux abonnés)
+            "conversion": _conversion(of, d0, d1),
             # le revenu net MyPuls de ses liens, en dollars : lu par la page de la
             # direction (stats_trust, Gain / perte), JAMAIS affiché sur la page du VA
             # (None sans tracking à lui ; revenu_partiel : une page retirée y manque)
@@ -950,14 +981,14 @@ def page_html(d: Dict[str, Any], t: str = "", jour: Optional[dt.date] = None) ->
     corps = (f'<h1>📈 Tes stats · {_e(nom)}</h1><p class="sous">{sous}</p>'
              + _formulaire(t, du, au, jour)
              + '<div class="boite"><table><thead><tr><th class="g">Personne</th>'
-             f'<th>Clics {"FR" if pole else "US·UK·CA" if str(d.get("gid") or "") in GRILLE_CLICS_ICI else "US"} GMS</th>'
+             f'<th>Clics {"FR" if pole else "US·UK·CA" if str(d.get("gid") or "") in GRILLE_CLICS_ICI else "comptés"} GMS</th>'
              f'<th>Clics globaux GMS</th><th>{"Visites MyPuls" if pole else "Clics Infloww"}</th>'
-             '<th>Subs</th><th>CVR</th><th>$ / sub</th>'
+             '<th>Subs</th><th>CVR</th><th>Conversion</th><th>$ / sub</th>'
              '<th>Gagné</th><th>Adresse USDC</th></tr></thead><tbody><tr>'
              f'<td class="nom">{("@" + _e(d["pseudo"])) if d.get("pseudo") else _e(nom)}'
              + (f'<span class="det">{_e(nom)}</span>' if d.get("pseudo") else "") + '</td>'
              f'<td>{_nb(d.get("us"))}</td><td>{_nb(d.get("glob"))}</td><td>{infl}</td>'
-             f'<td class="subs">{_nb(d.get("subs"))}</td><td>{cvr}</td><td>{par_sub}</td>'
+             f'<td class="subs">{_nb(d.get("subs"))}</td><td>{cvr}</td><td>{il._pct(d.get("conversion"))}</td><td>{par_sub}</td>'
              f'<td>{il._dollars(d.get("gagne"))}</td>{cellule_adresse(d.get("paiement"))}'
              '</tr></tbody></table></div>'
              + pied + SCRIPT_ADRESSE)
