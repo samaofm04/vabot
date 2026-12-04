@@ -176,10 +176,23 @@ check("is_youl4b : Youl4b seul",
 # guild_features (tests_you_us_fr.py les couvre).
 YOU_US, YOU_FR = gf.YOU_US_GUILD_ID, gf.YOU_FR_GUILD_ID
 check("une seule liste : US_GUILD_IDS = clés de US_GUILDS",
-      gf.US_GUILD_IDS == set(gf.US_GUILDS) == {str(YOUL4B), str(YOUCHAM), YOU_US, YOU_FR},
+      gf.US_GUILD_IDS == set(gf.US_GUILDS) == {str(YOUL4B), str(YOUCHAM), YOU_US, YOU_FR, gf.ELITE_IG_GUILD_ID},
       gf.US_GUILDS)
 check("libellé des refus : « Youl4b, YouCham, You US, You FR »",
-      gf.noms_us() == "Youl4b, YouCham, You US, You FR", gf.noms_us())
+      gf.noms_us() == "Youl4b, YouCham, You US, You FR, ELITE INSTAGRAM", gf.noms_us())
+# ELITE INSTAGRAM (04/12/2026) : le dossier privé de Youl4b, jamais un salon
+# commun -- un salon commun montrerait les VA les uns aux autres.
+check("ELITE INSTAGRAM : serveur US, sans outils communs, sans marché ni copie de bangers",
+      gf.is_us_guild(gf.ELITE_IG_GUILD_ID)
+      and not gf.outils_communs(gf.ELITE_IG_GUILD_ID)
+      and not gf.clics_et_subs(gf.ELITE_IG_GUILD_ID)
+      and gf.marche_serveur(gf.ELITE_IG_GUILD_ID) is None
+      and gf.ELITE_IG_GUILD_ID not in gf.BANGERS_MIROIR
+      and not gf.is_youl4b(gf.ELITE_IG_GUILD_ID))
+check("ELITE INSTAGRAM : bridé par le code, tickets oui, ronds « statut » non",
+      gf.FONCTIONS_PAR_DEFAUT.get(gf.ELITE_IG_GUILD_ID) is not None
+      and "tickets" in gf.FONCTIONS_PAR_DEFAUT[gf.ELITE_IG_GUILD_ID]
+      and "statut" not in gf.FONCTIONS_PAR_DEFAUT[gf.ELITE_IG_GUILD_ID])
 
 # Aucun module ne recopie l'id de YouCham : il ne vit que dans guild_features.
 _copies = []
@@ -346,7 +359,8 @@ import cogs.telechargement as tl  # noqa: E402
 
 # Les quatre serveurs US, dans l'ordre de leurs ids (You US et You FR depuis
 # le 10/11/2026) : la liste est lue dans guild_features, jamais recopiée.
-US_TOUS = tuple(sorted((YOUL4B, YOUCHAM, int(YOU_US), int(YOU_FR))))
+US_TOUS = tuple(sorted((YOUL4B, YOUCHAM, int(YOU_US), int(YOU_FR),
+                        int(gf.ELITE_IG_GUILD_ID))))
 check("téléchargement : tous les serveurs US (Youl4b, YouCham, You US, You FR)",
       tl.SERVEURS_IDS == US_TOUS, tl.SERVEURS_IDS)
 _gids_cmd = sorted(getattr(tl.Telechargement.menudownload, "_guild_ids", None) or [])
@@ -455,7 +469,8 @@ import alertes_echeances as ae  # noqa: E402
 
 check("500 salons : YouCham, You US et You FR surveillés, Youl4b garde son nom « Spam »",
       ae.SERVEURS_SALONS == {str(YOUL4B): "Spam", str(YOUCHAM): "YouCham",
-                             YOU_US: "You US", YOU_FR: "You FR"}, ae.SERVEURS_SALONS)
+                             YOU_US: "You US", YOU_FR: "You FR",
+                             gf.ELITE_IG_GUILD_ID: "ELITE INSTAGRAM"}, ae.SERVEURS_SALONS)
 check("500 salons : pas d'amorce pour YouCham", str(YOUCHAM) not in ae.AMORCE_SALONS)
 etat = {"envoyees": {}, "historique": {}}
 mes = {"serveurs": {str(YOUL4B): {"nom": "Youl4b ( Spam )", "salons": 432},

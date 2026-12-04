@@ -143,9 +143,19 @@ YOUCHAM_GUILD_ID = "1565640097146347533"
 # celui de You FR est « fr » (MARCHE_SERVEUR).
 YOU_US_GUILD_ID = "1569560765961207909"
 YOU_FR_GUILD_ID = "1569560463887442022"
+# ELITE INSTAGRAM (04/12/2026, propriétaire : « un serveur où les VA c'est que
+# des VA d'élite … pas de général, rien … le VA, quand il arrive, il a
+# uniquement ce dont il a besoin pour travailler … ça ressemble à YouLab Spam
+# … ils ne voient pas il y a qui dans le serveur »). Serveur US SANS outils
+# communs : chaque VA a le dossier de cinq salons de Youl4b, privé. Ne PAS le
+# mettre dans OUTILS_COMMUNS : un salon commun, même en lecture seule, montre
+# dans la liste des membres tous ceux qui le voient. Aucun salon commun n'est
+# créé par le code ; « général » et le vocal ont été retirés à la main.
+ELITE_IG_GUILD_ID = "1578356194911715410"
 #: id -> nom court, pour les textes (« serveurs US : Youl4b, YouCham »).
 US_GUILDS = {YOUL4B_GUILD_ID: "Youl4b", YOUCHAM_GUILD_ID: "YouCham",
-             YOU_US_GUILD_ID: "You US", YOU_FR_GUILD_ID: "You FR"}
+             YOU_US_GUILD_ID: "You US", YOU_FR_GUILD_ID: "You FR",
+             ELITE_IG_GUILD_ID: "ELITE INSTAGRAM"}
 US_GUILD_IDS = set(US_GUILDS)
 
 
@@ -279,7 +289,7 @@ NUMEROS_COMPTE_TRUST = {YOU_FR_GUILD_ID: "You FR", YOU_US_GUILD_ID: "You US"}
 #: devant celle-ci (get_features).
 FONCTIONS_PAR_DEFAUT = {
     g: ("contenu", "onboarding", "clics", "liens", "tickets", "rappels")
-    for g in (YOU_US_GUILD_ID, YOU_FR_GUILD_ID)}
+    for g in (YOU_US_GUILD_ID, YOU_FR_GUILD_ID, ELITE_IG_GUILD_ID)}
 
 
 #: Serveurs ou le bot admin (Rem) ne sert QUE le numero : le panneau du
