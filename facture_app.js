@@ -125,6 +125,64 @@
     return sub;
   }
 
+  /* PARTS ET RÈGLEMENT ÉTEINTS (propriétaire, 04/12/2026 : « retire Part
+     Laboule et retire Part Sama, on utilise un autre système pour récupérer
+     l'argent et faire la compta » — et Laboule ne s'occupe plus du marché US).
+     Les cartes « Part … », le « Règlement du mois » et le bandeau des avances
+     ne s'affichent plus. Rien n'est effacé : associés des Paramètres, « payé
+     par » des lignes et calculs du serveur restent, il suffit de repasser à
+     true pour tout revoir. */
+  var PARTS = false;
+
+  /* CAMEMBERTS (même demande) : où part l'argent, d'où il vient. Par
+     catégorie, sur le marché choisi — pas sur la pastille de filtre, sinon le
+     camembert d'une seule catégorie est un rond plein qui n'apprend rien. */
+  var TEINTES = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#fb923c', '#22d3ee', '#f87171', '#a3e635', '#e879f9'];
+  function parts(estRevenu) {
+    var d = S.data, out = [];
+    d.cat_order.forEach(function (cat, i) {
+      var tot = 0;
+      d.lines.forEach(function (l) {
+        if (l.cat !== cat || (l.type === 'rev') !== estRevenu) return;
+        if (S.market !== 'all' && (l.market || 'us') !== S.market) return;
+        tot += (l.usd || 0);
+      });
+      if (tot > 0) out.push({label: (d.cats[cat] || {}).label || cat, usd: tot, teinte: TEINTES[i % TEINTES.length]});
+    });
+    out.sort(function (a, b) { return b.usd - a.usd; });
+    return out;
+  }
+  function camembert(titre, liste) {
+    var total = liste.reduce(function (s, x) { return s + x.usd; }, 0);
+    var R = 54, C = 2 * Math.PI * R, pos = 0;
+    var arcs = liste.map(function (x) {
+      var lg = total ? C * x.usd / total : 0;
+      /* 1,5 px de jour entre deux parts, sauf si la part est plus fine que ça */
+      var vu = Math.max(lg - (liste.length > 1 ? 1.5 : 0), Math.min(lg, 0.6));
+      var a = '<circle cx="70" cy="70" r="' + R + '" fill="none" stroke="' + x.teinte + '" stroke-width="20" stroke-dasharray="' +
+        vu.toFixed(2) + ' ' + (C - vu).toFixed(2) + '" stroke-dashoffset="' + (-pos).toFixed(2) + '"/>';
+      pos += lg;
+      return a;
+    }).join('');
+    var legende = liste.length ? liste.map(function (x) {
+      return '<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;padding:3px 0">' +
+        '<span style="width:10px;height:10px;border-radius:3px;flex-shrink:0;background:' + x.teinte + '"></span>' +
+        '<span style="color:#c0c0d5;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.label) + '</span>' +
+        '<b style="flex-shrink:0">' + moneyShort(x.usd) + '</b>' +
+        '<span style="color:#77778a;width:38px;text-align:right;flex-shrink:0">' + Math.round(100 * x.usd / total) + ' %</span></div>';
+    }).join('') : '<div style="font-size:12.5px;color:#77778a">Aucune ligne ce mois</div>';
+    return '<div class="fx-panel" style="background:#12121a;border:1px solid #23232e;border-radius:14px;padding:16px 18px">' +
+      '<div style="font-size:13px;font-weight:800;margin-bottom:12px">' + titre + '</div>' +
+      '<div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">' +
+      '<div style="position:relative;width:140px;height:140px;flex-shrink:0">' +
+      '<svg viewBox="0 0 140 140" width="140" height="140" style="transform:rotate(-90deg);display:block">' +
+      '<circle cx="70" cy="70" r="' + R + '" fill="none" stroke="rgba(128,128,128,.18)" stroke-width="20"/>' + arcs + '</svg>' +
+      '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+      '<b style="font-size:17px;letter-spacing:-.02em">' + moneyShort(total) + '</b>' +
+      '<span style="font-size:10.5px;color:#77778a">total</span></div></div>' +
+      '<div style="flex:1;min-width:190px">' + legende + '</div></div></div>';
+  }
+
   function render() {
     var d = S.data, t = d.totals;
     // Filtre marché actif -> les KPI basculent sur les totaux de CE marché
@@ -142,7 +200,7 @@
     (t.assoc_parts || []).forEach(function (a) { apNames['#' + a.name] = 1; });
     var ra = t.reimb_assoc || {};
     var raKeys = Object.keys(ra).filter(function (k) { return ra[k] > 0 && !apNames['#' + k]; });
-    var raBar = raKeys.length
+    var raBar = (PARTS && raKeys.length)
       ? '<div style="background:rgba(129,140,248,.06);border:1px solid rgba(129,140,248,.25);border-radius:12px;padding:10px 16px;margin-bottom:16px;font-size:12.5px;color:#c8c8da"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="5.4" width="18.8" height="13.2" rx="2.6"/><path d="M2.6 10h18.8"/></svg> Avances à rembourser : ' +
         raKeys.map(function (k) { return '<b style="color:#a5b4fc">' + esc(k) + '</b> ' + moneyShort(ra[k]); }).join(' <span style="color:#55556a">·</span> ') + '</div>'
       : '';
@@ -190,7 +248,8 @@
     var kpis =
       kpi('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.6"/><path d="M7.4 10.6L12 15.2l4.6-4.6"/><path d="M4.4 19.4h15.2"/></svg> Revenus / mois' + mkTag, moneyShort(t.rev), '#22c55e', t.rev_count + ' ligne(s)', 'linear-gradient(90deg,#22c55e,#3b82f6)') +
       kpi('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.4V8.8"/><path d="M7.4 13.4L12 8.8l4.6 4.6"/><path d="M4.4 4.6h15.2"/></svg> Dépenses / mois' + mkTag, moneyShort(t.exp), '#f87171', t.exp_count + ' ligne(s)', 'linear-gradient(90deg,#ef4444,#f59e0b)') +
-      kpi('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 6.8v10.4M14.7 9.4a2.7 2.7 0 0 0-2.7-1.4c-1.7 0-2.7 1-2.7 2.2 0 2.7 5.4 1.6 5.4 4.3 0 1.2-1 2.3-2.7 2.3a2.9 2.9 0 0 1-2.8-1.6"/></svg> Bénéfice net / mois' + mkTag, moneyShort(t.net), t.net >= 0 ? '#22c55e' : '#f87171', 'Revenus − Dépenses', 'linear-gradient(90deg,#22c55e,#a855f7)') +
+      kpi('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 6.8v10.4M14.7 9.4a2.7 2.7 0 0 0-2.7-1.4c-1.7 0-2.7 1-2.7 2.2 0 2.7 5.4 1.6 5.4 4.3 0 1.2-1 2.3-2.7 2.3a2.9 2.9 0 0 1-2.8-1.6"/></svg> Bénéfice net / mois' + mkTag, moneyShort(t.net), t.net >= 0 ? '#22c55e' : '#f87171', 'Revenus − Dépenses', 'linear-gradient(90deg,#22c55e,#a855f7)');
+    if (PARTS) kpis +=
       kpi('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17.6h16M4.4 7l4 3.4L12 5l3.6 5.4 4-3.4-1.6 8.2H6z"/></svg> Part ' + esc(leadName()) + mkTag, moneyShort(t.lead_pay != null ? t.lead_pay : t.lead), '#facc15', leadSub(t, d, S.market === 'all'), 'linear-gradient(90deg,#facc15,#f97316)');
 
     // Associés regroupés par PERSONNE (un même nom peut avoir une entrée par
@@ -210,7 +269,7 @@
 
     // une carte par personne : sa part du split + ses avances éventuelles.
     // Un « tous » est servi APRÈS les associés de marché -> « du net restant ».
-    people.forEach(function (g) {
+    if (PARTS) people.forEach(function (g) {
       if (S.market !== 'all' && !g.part && !g.reimb) return;   // hors de son marché
       var sub;
       if (g.entries.length === 1) {
@@ -244,7 +303,7 @@
     var hasAdv = setLines.some(function (l) {
       return l.paid_by === 'lead' || String(l.paid_by || '').indexOf('assoc:') === 0;
     });
-    if (people.length || hasAdv) {
+    if (PARTS && (people.length || hasAdv)) {
       var leadAdv = setLines.filter(function (l) { return l.paid_by === 'lead'; });
       var boxes = settleBox('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17.6h16M4.4 7l4 3.4L12 5l3.6 5.4 4-3.4-1.6 8.2H6z"/></svg> ' + esc(leadName()) + ' (toi)', t.lead || 0, leadAdv,
         t.reimb || 0, t.lead_pay != null ? t.lead_pay : (t.lead || 0), '#facc15');
@@ -288,6 +347,8 @@
       '<button id="fx-next" class="fx-btn2" style="padding:10px 16px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Démarrer mois suivant</button>' +
       '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:16px">' + kpis + '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:16px">' +
+      camembert('Dépenses par catégorie' + mkTag, parts(false)) + camembert('Revenus par source' + mkTag, parts(true)) + '</div>' +
       settleHtml + raBar + orphBar +
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px">' + mktChips +
       '<span style="width:1px;height:22px;background:#2a2a35;margin:0 4px"></span>' + chips +

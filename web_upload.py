@@ -14730,7 +14730,7 @@ document.addEventListener('click',function(e){
     <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
   </button>
   <div class="items">
-    <button class="item" id="tab-facture" onclick="showTab('finances','facture','Facture','Compta mensuelle : revenus, dépenses, part lead')">
+    <button class="item" id="tab-facture" onclick="showTab('finances','facture','Facture','Compta mensuelle : revenus, dépenses, bénéfice')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
       Facture
     </button>
