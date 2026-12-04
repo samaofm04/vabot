@@ -152,7 +152,13 @@
     out.sort(function (a, b) { return b.usd - a.usd; });
     return out;
   }
-  function camembert(titre, liste) {
+  /* Le rôle d'une ligne du Marketing (manager, team leader, VA). Une ligne
+     d'avant le bouton n'en a pas : c'est un VA. */
+  function roleDe(l) {
+    var r = (S.data.roles_marketing || {});
+    return Object.prototype.hasOwnProperty.call(r, l.role) ? l.role : 'va';
+  }
+  function camembert(titre, liste, centre) {
     var total = liste.reduce(function (s, x) { return s + x.usd; }, 0);
     var R = 54, C = 2 * Math.PI * R, pos = 0;
     var arcs = liste.map(function (x) {
@@ -178,8 +184,8 @@
       '<svg viewBox="0 0 140 140" width="140" height="140" style="transform:rotate(-90deg);display:block">' +
       '<circle cx="70" cy="70" r="' + R + '" fill="none" stroke="rgba(128,128,128,.18)" stroke-width="20"/>' + arcs + '</svg>' +
       '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
-      '<b style="font-size:17px;letter-spacing:-.02em">' + moneyShort(total) + '</b>' +
-      '<span style="font-size:10.5px;color:#77778a">total</span></div></div>' +
+      (centre || '<b style="font-size:17px;letter-spacing:-.02em">' + moneyShort(total) + '</b>' +
+      '<span style="font-size:10.5px;color:#77778a">total</span>') + '</div></div>' +
       '<div style="flex:1;min-width:190px">' + legende + '</div></div></div>';
   }
 
@@ -321,6 +327,16 @@
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">' + boxes + '</div></div>';
     }
 
+    /* Le bénéfice est une part du camembert, à côté de ce que coûte chaque
+       poste : le rond entier vaut alors le revenu. En perte il n'y a pas de
+       part à dessiner — le centre le dit en rouge, et le rond ne montre que
+       les dépenses. */
+    var partsEtBenef = parts(false), netC = t.net || 0;
+    if (netC > 0) partsEtBenef.push({label: 'Bénéfice', usd: netC, teinte: '#22c55e'});
+    var centreBenef = '<b style="font-size:17px;letter-spacing:-.02em;color:' + (netC >= 0 ? '#4ade80' : '#f87171') + '">' +
+      (netC < 0 ? '−' : '') + moneyShort(Math.abs(netC)) + '</b>' +
+      '<span style="font-size:10.5px;color:#77778a">' + (netC >= 0 ? 'bénéfice' : 'perte') + '</span>';
+
     var mktChips = [['all', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2"/><path d="M12 3.4a13 13 0 0 1 0 17.2a13 13 0 0 1 0-17.2z"/></svg> Tous'], ['fr', '🇫🇷 France'], ['us', '🇺🇸 US']]
       .map(function (c) {
         var on = S.market === c[0];
@@ -332,7 +348,7 @@
     /* Pastilles de plateforme : les memes ronds que le selecteur du Dashboard,
        pour qu'OF et MYM se reconnaissent d'un ecran a l'autre. */
     var chips = [['all', 'Tout'], ['rev', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.6"/><path d="M7.4 10.6L12 15.2l4.6-4.6"/><path d="M4.4 19.4h15.2"/></svg> Revenus'], ['rev_of', PLAT.rev_of + ' OF'], ['rev_mym', PLAT.rev_mym + ' MYM'], ['model', '🧜‍♀️ Modèles'],
-      ['chatter', '💬 Chatters'], ['va', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.4"/><path d="M5.4 19.4a6.8 6.8 0 0 1 13.2 0"/></svg> VAs'], ['manager', '👔 Managers'], ['app', '📱 Apps'], ['other', '▤ Autres']]
+      ['chatter', '💬 Chatting'], ['va', '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.4"/><path d="M5.4 19.4a6.8 6.8 0 0 1 13.2 0"/></svg> Marketing'], ['app', '📱 Outils'], ['other', '▤ Autres']]
       .map(function (c) {
         var on = S.filter === c[0];
         return '<button class="fx-chip" data-f="' + c[0] + '" style="padding:8px 15px;border-radius:999px;border:1px solid ' +
@@ -348,7 +364,7 @@
       '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:16px">' + kpis + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:16px">' +
-      camembert('Dépenses par catégorie' + mkTag, parts(false)) + camembert('Revenus par source' + mkTag, parts(true)) + '</div>' +
+      camembert('Où part le revenu' + mkTag, partsEtBenef, centreBenef) + camembert('Revenus par source' + mkTag, parts(true)) + '</div>' +
       settleHtml + raBar + orphBar +
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px">' + mktChips +
       '<span style="width:1px;height:22px;background:#2a2a35;margin:0 4px"></span>' + chips +
@@ -414,6 +430,18 @@
     return l.cat === S.filter;
   }
 
+  /* En-tête du Marketing : ce que coûtent les managers, les team leaders et
+     les VA, chacun à part. */
+  function parRole(cat, lignes) {
+    if (cat !== 'va') return '';
+    var noms = S.data.roles_marketing || {}, tot = {};
+    lignes.forEach(function (l) { var r = roleDe(l); tot[r] = (tot[r] || 0) + (l.usd || 0); });
+    return Object.keys(noms).filter(function (r) { return tot[r] > 0; }).map(function (r) {
+      return '<span style="background:#23232e;color:#c0c0d5;font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px">' +
+        esc(noms[r]) + ' ' + moneyShort(tot[r]) + '</span>';
+    }).join('');
+  }
+
   function renderGroups() {
     var d = S.data;
     var html = '';
@@ -446,7 +474,7 @@
         '<span style="font-size:16px;display:inline-flex">' + (PLAT[cat] || meta.icon) + '</span>' +
         '<span style="font-weight:800;font-size:14.5px">' + esc(meta.label) + '</span>' +
         '<span style="background:#23232e;color:#9a9aa8;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">' + lines.length + '</span>' +
-        paidBadge +
+        paidBadge + parRole(cat, expLines) +
         '<div style="flex:1"></div>' +
         '<span style="font-weight:800;font-size:14.5px;color:' + (positif ? '#22c55e' : '#f87171') + '">' +
         (positif ? '+ ' : '− ') + money(Math.abs(subtotal)) + ' <span style="font-size:10.5px;color:#77778a;font-weight:600">/ mois</span></span>' +
@@ -533,6 +561,7 @@
         ? '<span style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.45);color:#fca5a5;font-size:10.5px;font-weight:800;padding:4px 10px;border-radius:8px">' + pbb.badge + '</span>'
         : '<span style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#fcd34d;font-size:10.5px;font-weight:800;padding:4px 10px;border-radius:8px">' + pbb.badge + '</span>';
     }
+    if (l.cat === 'va' && !isRev) badges += badge('', (S.data.roles_marketing || {})[roleDe(l)] || 'VA');
     if (l.hors_periode) {
       badges += '<span style="background:rgba(148,163,184,.12);border:1px solid rgba(148,163,184,.45);color:#cbd5e1;font-size:10.5px;font-weight:800;padding:4px 10px;border-radius:8px">⏸ hors période' +
         (l.start ? ' · début ' + esc(frDate(l.start) + ' ' + String(l.start).slice(0, 4)) : '') +
@@ -797,6 +826,11 @@
       : new Date().toISOString().slice(0, 10);
     line = line || {type: 'exp', cat: 'va', form: 'fixed', currency: 'USD', freq: 'monthly',
                     start: _debutParDefaut, phases: []};
+    var roleChoisi = line.cat === 'va' ? roleDe(line) : 'va';
+    var roleBtns = Object.keys(d.roles_marketing || {}).map(function (r) {
+      return '<button type="button" class="fxm-role" data-r="' + r + '" style="flex:1;padding:9px 10px;border-radius:9px;border:1px solid #2a2a35;' +
+        'background:transparent;color:#9a9aa8;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">' + esc(d.roles_marketing[r]) + '</button>';
+    }).join('');
     var catOpts = d.cat_order.map(function (c) {
       return '<option value="' + c + '"' + (line.cat === c ? ' selected' : '') + '>' + d.cats[c].icon + ' ' + d.cats[c].label + '</option>';
     }).join('');
@@ -830,6 +864,7 @@
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v14.8M15.4 8a3 3 0 0 0-3-1.6c-1.9 0-3 1.1-3 2.4 0 3 6 1.7 6 4.7 0 1.3-1.1 2.5-3 2.5a3.2 3.2 0 0 1-3.1-1.7"/></svg> Forme', '<select id="fxm-form" style="' + INP + '"><option value="fixed"' + (line.form !== 'pct' && line.form !== 'mypuls' ? ' selected' : '') + '>▤ Montant fixe</option><option value="pct"' + (line.form === 'pct' ? ' selected' : '') + '>％ Pourcentage d&#39;un revenu</option><option value="mypuls"' + (line.form === 'mypuls' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.6a8 8 0 1 1-2.4-5.4"/><path d="M20 4v4.6h-4.6"/></svg> CA MyPuls (auto)</option><option value="mypuls_crm"' + (line.form === 'mypuls_crm' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Frais CRM MyPuls (auto)</option><option value="va_clicks"' + (line.form === 'va_clicks' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V6.4a1.8 1.8 0 1 1 3.6 0V13"/><path d="M12.6 9.6a1.7 1.7 0 0 1 3.4 0v1.2"/><path d="M16 10.6a1.7 1.7 0 0 1 3.4 0v3.6a5.6 5.6 0 0 1-5.6 5.6h-1.6a5 5 0 0 1-3.6-1.6L5 14.4a1.8 1.8 0 0 1 2.6-2.4L9 13.4"/></svg> Clics VA × 0.07$ (auto)</option></select>') +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.6a8 8 0 0 1 13.6-5.6"/><path d="M17.6 2.6V7h-4.4"/><path d="M20 12.4a8 8 0 0 1-13.6 5.6"/><path d="M6.4 21.4V17h4.4"/></svg> Fréquence', '<select id="fxm-freq" style="' + INP + '"><option value="monthly"' + (line.freq === 'monthly' ? ' selected' : '') + '>Mensuel</option><option value="biweekly"' + (line.freq === 'biweekly' ? ' selected' : '') + '>Quinzaine (×2)</option><option value="weekly"' + (line.freq === 'weekly' ? ' selected' : '') + '>Hebdo (×4)</option><option value="once"' + (line.freq === 'once' ? ' selected' : '') + '>Une seule fois</option></select>') +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2"/><path d="M12 3.4a13 13 0 0 1 0 17.2a13 13 0 0 1 0-17.2z"/></svg> Marché', '<select id="fxm-market" style="' + INP + '"><option value="fr"' + (line.market === 'fr' ? ' selected' : '') + '>🇫🇷 France</option><option value="us"' + (line.market !== 'fr' ? ' selected' : '') + '>🇺🇸 US</option></select>') +
+      '<div id="fxm-role-wrap" style="display:none">' + fld('Rôle dans le marketing', '<div style="display:flex;gap:6px">' + roleBtns + '</div>') + '</div>' +
       '<div id="fxm-paidby-wrap" style="display:' + (line.type === 'rev' ? 'none' : 'block') + '">' +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="5.4" width="18.8" height="13.2" rx="2.6"/><path d="M2.6 10h18.8"/></svg> Payée par', '<select id="fxm-paidby" style="' + INP + '">' + paidByOpts(line) + '</select>') +
       '</div>' +
@@ -951,6 +986,22 @@
       else phases = [{date: mk(last), paid: false}];
       document.getElementById('fxm-phases').innerHTML = renderPhaseChips(phases);
     });
+    function peindreRole() {
+      document.getElementById('fxm-role-wrap').style.display =
+        (document.getElementById('fxm-cat').value === 'va' && document.getElementById('fxm-type').value !== 'rev') ? 'block' : 'none';
+      Array.prototype.forEach.call(document.querySelectorAll('.fxm-role'), function (b) {
+        var on = b.dataset.r === roleChoisi;
+        b.style.borderColor = on ? '#6366f1' : '#2a2a35';
+        b.style.background = on ? 'rgba(99,102,241,.18)' : 'transparent';
+        b.style.color = on ? '#fff' : '#9a9aa8';
+      });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.fxm-role'), function (b) {
+      b.addEventListener('click', function () { roleChoisi = b.dataset.r; peindreRole(); });
+    });
+    document.getElementById('fxm-cat').addEventListener('change', peindreRole);
+    document.getElementById('fxm-type').addEventListener('change', peindreRole);
+    peindreRole();
     document.getElementById('fxm-save').addEventListener('click', function () {
       // Multi-sélection : la base % = 'lines:<id1>,<id2>,...' des revenus cochés
       var pctofVal = document.getElementById('fxm-pctof').value;
@@ -967,6 +1018,7 @@
         label: document.getElementById('fxm-label').value,
         type: document.getElementById('fxm-type').value,
         cat: document.getElementById('fxm-cat').value,
+        role: roleChoisi,
         form: document.getElementById('fxm-form').value,
         market: document.getElementById('fxm-market').value,
         paid_by: (document.getElementById('fxm-paidby') || {value: 'agence'}).value,

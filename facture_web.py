@@ -37,14 +37,35 @@ CATS = {
     "rev_of":    {"label": "Revenue OF",   "icon": "💎", "type": "rev"},
     "rev_mym":   {"label": "Revenue MYM",  "icon": "💛", "type": "rev"},
     "rev_other": {"label": "Autre revenu", "icon": "💵", "type": "rev"},
-    "model":     {"label": "Paye modèle",  "icon": "🧜‍♀️", "type": "exp"},
-    "chatter":   {"label": "Chatter",      "icon": "💬", "type": "exp"},
-    "va":        {"label": "VA",           "icon": "👤", "type": "exp"},
-    "manager":   {"label": "Manager",      "icon": "👔", "type": "exp"},
-    "app":       {"label": "App / Outil",  "icon": "📱", "type": "exp"},
+    "model":     {"label": "Modèles",      "icon": "🧜‍♀️", "type": "exp"},
+    "chatter":   {"label": "Chatting",     "icon": "💬", "type": "exp"},
+    "va":        {"label": "Marketing",    "icon": "👤", "type": "exp"},
+    "app":       {"label": "Outils",       "icon": "📱", "type": "exp"},
     "other":     {"label": "Autres",       "icon": "📁", "type": "exp"},
 }
-CAT_ORDER = ["rev_of", "rev_mym", "rev_other", "model", "chatter", "va", "manager", "app", "other"]
+CAT_ORDER = ["rev_of", "rev_mym", "rev_other", "model", "chatter", "va", "app", "other"]
+# Les postes de coût sont nommés par ce qu'ils coûtent (propriétaire,
+# 04/12/2026 : « combien me coûte le chatting, combien me coûte le marketing,
+# combien me coûtent juste les modèles »). Les clés ne bougent pas : « va » est
+# le Marketing (le trafic), « chatter » le Chatting.
+# La catégorie « manager » a disparu le même jour : « les managers, ça va dans
+# le trafic aussi ». Une ligne du Marketing porte à la place un RÔLE, choisi
+# par un bouton à trois positions : manager, team leader, VA.
+ROLES_MARKETING = {"manager": "Manager", "leader": "Team leader", "va": "VA"}
+
+
+def _ranger_managers(d: dict) -> int:
+    """Passe les lignes de l'ancienne catégorie « manager » dans le Marketing,
+    rôle manager. Fait à la lecture, dans tous les mois : sans ça une ligne
+    restée « manager » n'aurait plus de groupe où s'afficher et sortirait du
+    total à l'écran sans un mot. Renvoie le nombre de lignes déplacées."""
+    n = 0
+    for m in (d.get("months") or {}).values():
+        for l in (m or {}).get("lines") or []:
+            if isinstance(l, dict) and l.get("cat") == "manager":
+                l["cat"], l["role"] = "va", "manager"
+                n += 1
+    return n
 # Bases % « catégorie » (héritées) + on ajoute dynamiquement chaque LIGNE de revenu
 # (clé "line:<id>") pour lier un % à un revenu précis.
 PCT_BASES = {"rev_total": "de TOUS les revenus", "rev_of": "de Revenue OF", "rev_mym": "de Revenue MYM"}
@@ -71,6 +92,7 @@ def _load() -> dict:
         if isinstance(d, dict):
             d.setdefault("settings", {})
             d.setdefault("months", {})
+            _ranger_managers(d)
             return d
         print(f"[facture] {FACTURE_FILE.name} n'est pas un objet JSON "
               f"({type(d).__name__}) — base vide servie", flush=True)
@@ -1137,6 +1159,7 @@ def compute_state(month: str) -> dict:
         },
         "cats": CATS,
         "cat_order": CAT_ORDER,
+        "roles_marketing": ROLES_MARKETING,
         "pct_bases": PCT_BASES,
         "markets": MARKETS,
         "market_order": MARKET_ORDER,
@@ -1171,7 +1194,9 @@ def _sanitize_line(raw: dict) -> dict:
         "id": s("id", 24) or uuid.uuid4().hex[:12],
         "label": s("label", 120) or "Sans nom",
         "type": "rev" if raw.get("type") == "rev" else "exp",
-        "cat": raw.get("cat") if raw.get("cat") in CATS else "other",
+        # un vieux formulaire resté ouvert peut encore envoyer « manager »
+        "cat": ("va" if raw.get("cat") == "manager"
+                else raw.get("cat") if raw.get("cat") in CATS else "other"),
         "form": raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks") else "fixed",
         "mypuls_model": s("mypuls_model", 80),
         # ID API épinglé : une fois renseigné, plus aucun appariement par nom
@@ -1191,6 +1216,10 @@ def _sanitize_line(raw: dict) -> dict:
         # 'assoc:Nom' (l'agence doit rembourser cet associé). Revenu -> 'agence'.
         "paid_by": _clean_paid_by(raw),
     }
+    # le rôle n'existe que dans le Marketing ; sans choix, c'est un VA
+    if line["cat"] == "va":
+        line["role"] = ("manager" if raw.get("cat") == "manager"
+                        else raw.get("role") if raw.get("role") in ROLES_MARKETING else "va")
     try:
         line["amount"] = round(float(raw.get("amount") or 0), 2)
     except Exception:
