@@ -152,6 +152,14 @@ YOU_FR_GUILD_ID = "1569560463887442022"
 # dans la liste des membres tous ceux qui le voient. Aucun salon commun n'est
 # créé par le code ; « général » et le vocal ont été retirés à la main.
 ELITE_IG_GUILD_ID = "1578356194911715410"
+#: Les serveurs où un membre DÉJÀ LÀ sans dossier en reçoit un, sans attendre
+#: une arrivée ni /ticketsall (cogs/welcome.dossiers_des_presents).
+#: Propriétaire, 04/12/2026, devant ELITE INSTAGRAM vide : « crée un salon par
+#: personne présente dans le serv, à son arrivée ». Lui-même y était avant le
+#: bot, et une arrivée pendant un redémarrage (une minute par déploiement)
+#: restait sans rien. Une fois par membre : un dossier supprimé à la main
+#: n'est pas refait.
+DOSSIERS_DES_PRESENTS = {ELITE_IG_GUILD_ID}
 #: id -> nom court, pour les textes (« serveurs US : Youl4b, YouCham »).
 US_GUILDS = {YOUL4B_GUILD_ID: "Youl4b", YOUCHAM_GUILD_ID: "YouCham",
              YOU_US_GUILD_ID: "You US", YOU_FR_GUILD_ID: "You FR",

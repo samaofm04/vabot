@@ -808,6 +808,58 @@ check("vasort : Va IG, un seul appel groupé, aucun séparateur créé",
       len(g8._state.http.appels) == 1 and not g8.crees, (g8._state.http.appels, g8.crees))
 check("vasort : hors Va IG, aucun fichier de subs lu", _lus8_us == [], _lus8_us)
 
+# ══════════════════════════════ 9. dossiers des membres déjà là ══
+print("9. Dossiers des présents (ELITE INSTAGRAM)")
+import tempfile  # noqa: E402
+import json  # noqa: E402
+import pathlib as _pl9  # noqa: E402
+
+ELITE9 = int(gf.ELITE_IG_GUILD_ID)
+g9 = Guilde(ELITE9, "ELITE INSTAGRAM")
+g9.members = [g9.me, Membre(10, "yous1m", g9), Membre(11, "va.un", g9),
+              Membre(12, "vadeux", g9), Membre(13, "vatrois", g9),
+              Membre(14, "vaquatre", g9)]
+g9.text_channels = [types.SimpleNamespace(id=900, name="vadeux-content")]
+autre9 = Guilde(YOUL4B, "Youl4b")
+autre9.members = [Membre(20, "ailleurs", autre9)]
+check("présents : les humains sans -content, pas le bot, pas celui déjà servi",
+      [m.name for m in w.presents_sans_dossier(g9, {"13"})] == ["yous1m", "va.un", "vaquatre"])
+
+_appels9 = []
+
+
+async def _faux_create9(guild, member, bot=None):
+    _appels9.append((guild.id, member.name))
+    if member.name == "va.un" and len(_appels9) < 3:
+        return [], ["panne"]
+    guild.text_channels.append(types.SimpleNamespace(
+        id=1000 + member.id, name=w._us_ticket_name(member, "content")))
+    return ["x"] * 5, []
+
+_vrais9 = (w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR)
+_tmp9 = _pl9.Path(tempfile.mkdtemp()) / "dossiers.json"
+w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR = _faux_create9, _tmp9, 2
+try:
+    _bot9 = types.SimpleNamespace(guilds=[g9, autre9])
+    f1 = asyncio.run(w.dossiers_des_presents(_bot9))
+    check("présents : 2 par tour, ELITE seul, l'échec n'est pas noté",
+          f1 == {str(ELITE9): ["yous1m"]} and _appels9 == [(ELITE9, "yous1m"), (ELITE9, "va.un")]
+          and sorted(json.loads(_tmp9.read_text())[str(ELITE9)]) == ["10", "12"], (f1, _appels9))
+    asyncio.run(w.dossiers_des_presents(_bot9))
+    asyncio.run(w.dossiers_des_presents(_bot9))
+    check("présents : l'échec est repris, tout le monde finit servi une fois",
+          sorted(n for _, n in _appels9) == ["va.un", "va.un", "vaquatre", "vatrois", "yous1m"],
+          _appels9)
+    # un dossier supprimé à la main n'est pas refait
+    g9.text_channels = []
+    _n9 = len(_appels9)
+    asyncio.run(w.dossiers_des_presents(_bot9))
+    check("présents : un dossier supprimé à la main n'est pas refait", len(_appels9) == _n9, _appels9)
+finally:
+    w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR = _vrais9
+check("présents : ELITE INSTAGRAM seul dans la table",
+      gf.DOSSIERS_DES_PRESENTS == {gf.ELITE_IG_GUILD_ID})
+
 # ═════════════════════════════════════════════════════ isolation ══
 check("isolation : rien écrit ni modifié dans data/", _instantane() == AVANT)
 

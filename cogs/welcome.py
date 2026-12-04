@@ -2619,6 +2619,60 @@ async def create_us_tickets(guild, member, bot=None):
     return created, errors
 
 
+#: Qui a deja recu son dossier par le rattrapage, par serveur : {gid: [uid]}.
+DOSSIERS_PRESENTS_FILE = DATA_DIR / "dossiers_des_presents.json"
+#: Dossiers crees par passage et par serveur : six salons et quatre panneaux
+#: chacun, on menage l'API Discord.
+DOSSIERS_PRESENTS_PAR_TOUR = 3
+
+
+def presents_sans_dossier(guild, deja) -> list:
+    """Les membres humains de `guild` qui n'ont pas de dossier et n'en ont
+    jamais recu par le rattrapage (`deja` : leurs ids, en str). Le dossier se
+    reconnait a son -content, comme dans completer_dossiers_us. Un dossier
+    supprime a la main n'est pas refait : son membre est dans `deja`."""
+    noms = {nom_sans_decor(c.name) for c in guild.text_channels}
+    return [m for m in sorted(guild.members, key=lambda m: m.id)
+            if not getattr(m, "bot", False)
+            and str(m.id) not in deja
+            and _us_ticket_name(m, "content") not in noms]
+
+
+async def dossiers_des_presents(bot) -> dict:
+    """Donne son dossier a chaque membre deja la qui n'en a pas, sur les
+    serveurs de guild_features.DOSSIERS_DES_PRESENTS. -> {gid: [pseudos]}."""
+    import guild_features as _gf
+    faits = {}
+    registre = safe_json.load_or_prev(DOSSIERS_PRESENTS_FILE) \
+        if DOSSIERS_PRESENTS_FILE.exists() else {}
+    if not isinstance(registre, dict):
+        registre = {}
+    for guild in list(bot.guilds):
+        gid = str(guild.id)
+        if gid not in _gf.DOSSIERS_DES_PRESENTS or not _gf.is_us_guild(guild):
+            continue
+        deja = set(registre.get(gid) or [])
+        # Celui qui a deja son dossier (arrivee, /ticketsall) est note aussi :
+        # s'il le supprime plus tard, on ne le lui refait pas.
+        noms = {nom_sans_decor(c.name) for c in guild.text_channels}
+        vus = {str(m.id) for m in guild.members if not getattr(m, "bot", False)
+               and _us_ticket_name(m, "content") in noms}
+        for m in presents_sans_dossier(guild, deja)[:DOSSIERS_PRESENTS_PAR_TOUR]:
+            crees, erreurs = await create_us_tickets(guild, m, bot=bot)
+            if erreurs:
+                # pas note : il sera repris au tour suivant
+                log.error(f"dossiers des presents : {erreurs} (member={m.id})")
+                continue
+            vus.add(str(m.id))
+            faits.setdefault(gid, []).append(m.name)
+            log.info(f"dossiers des presents : {len(crees)} salon(s) crees "
+                     f"pour {m.name} sur {guild.name}")
+        if vus - deja:
+            registre[gid] = sorted(deja | vus)
+            safe_json.write(DOSSIERS_PRESENTS_FILE, registre)
+    return faits
+
+
 async def setup_va_ticket(guild, member, bot=None, isoler=True):
     """Cree le ticket d'un VA: assignation identite + salon + intro.
 
@@ -2873,6 +2927,7 @@ class Welcome(commands.Cog):
         self.auto_sort_channels.start()
         self.auto_secure_general_channels.start()
         self.ouvrir_numeros.start()
+        self.rattraper_presents.start()
         # une bascule de liens a la fois, dans l'ordre des evenements : un
         # ticket deplace fait passer _apres_roles_models deux fois (role
         # ajoute, puis l'ancien retire) -- le premier passage, s'il finissait
@@ -2888,6 +2943,7 @@ class Welcome(commands.Cog):
         self.auto_sort_channels.cancel()
         self.auto_secure_general_channels.cancel()
         self.ouvrir_numeros.cancel()
+        self.rattraper_presents.cancel()
         self.liens_suivent_roles.cancel()
         self.lignes_rattrapage.cancel()
         self.lignes_redessin.cancel()
@@ -3577,6 +3633,21 @@ class Welcome(commands.Cog):
             await ouvrir_numeros_au_bot_admin(self.bot)
         except Exception as e:                              # noqa: BLE001
             log.warning("ouvrir_numeros : %s: %s", type(e).__name__, e)
+
+    @tasks.loop(minutes=10)
+    async def rattraper_presents(self):
+        """Au demarrage puis toutes les 10 min : un membre deja la sans
+        dossier recoit le sien (ELITE INSTAGRAM). Sans ca, le proprietaire,
+        arrive avant le bot, et toute arrivee pendant un redemarrage
+        restaient devant un serveur vide."""
+        try:
+            await dossiers_des_presents(self.bot)
+        except Exception as e:                              # noqa: BLE001
+            log.warning("rattraper_presents : %s: %s", type(e).__name__, e)
+
+    @rattraper_presents.before_loop
+    async def _avant_rattraper_presents(self):
+        await self.bot.wait_until_ready()
 
     @ouvrir_numeros.before_loop
     async def _avant_ouvrir_numeros(self):
