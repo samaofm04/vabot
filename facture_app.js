@@ -619,8 +619,9 @@
     var linkBtn = l.link
       ? '<a href="' + esc(l.link) + '" target="_blank" title="Ouvrir le lien de paiement" style="color:#818cf8;font-size:13px;text-decoration:none;padding:4px"><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.6.4l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.6-.4l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4"/></svg></a>'
       : '';
-    return '<div class="fx-inner fx-line" style="background:#14141f;border:1px solid #23232e;border-left:3px solid ' + accent + ';border-radius:10px;padding:12px 14px">' +
+    return '<div class="fx-inner fx-line" data-id="' + esc(l.id) + '" data-cat="' + esc(l.cat) + '" style="background:#14141f;border:1px solid #23232e;border-left:3px solid ' + accent + ';border-radius:10px;padding:12px 14px">' +
       '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
+      '<span class="fx-grip" draggable="true" title="Glisser pour changer l&#39;ordre" style="cursor:grab;color:#77778a;font-size:15px;line-height:20px;padding:0 2px;user-select:none;flex-shrink:0">⠿</span>' +
       '<div style="flex:1;min-width:200px">' +
       '<div style="font-weight:700;font-size:13.5px;color:#fff">' + ((l.market || 'us') === 'fr' ? '🇫🇷 ' : '🇺🇸 ') + esc(l.label) + '</div>' +
       '<div style="font-size:11.5px;color:#77778a;margin-top:3px">' + origin + ' <span style="color:#55556a">/ mois</span></div>' +
@@ -723,7 +724,55 @@
     return [y + '-' + S.month.slice(5, 7) + '-01', y + '-' + S.month.slice(5, 7) + '-' + last];
   }
 
+  /* ORDRE À LA MAIN (propriétaire, 04/12/2026 : « que je puisse glisser pour
+     ordonner comme je veux »). On attrape une ligne par sa poignée ⠿ et on la
+     lâche au-dessus ou au-dessous d'une autre du MÊME groupe. Seule la
+     poignée est « draggable » : sur la carte entière, on ne pourrait plus
+     sélectionner un montant ni cliquer un bouton sans la déplacer. L'ordre
+     est gardé par le serveur dans le mois, et suit au mois suivant. */
+  var GLISSE = null;
+  function bindOrdre() {
+    function nettoyer() {
+      Array.prototype.forEach.call(root().querySelectorAll('.fx-line'), function (c) {
+        c.style.boxShadow = ''; c.style.opacity = '';
+      });
+    }
+    Array.prototype.forEach.call(root().querySelectorAll('.fx-grip'), function (g) {
+      var carte = g.closest('.fx-line');
+      g.addEventListener('dragstart', function (e) {
+        GLISSE = {id: carte.dataset.id, cat: carte.dataset.cat};
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', carte.dataset.id); e.dataTransfer.setDragImage(carte, 14, 14); } catch (x) {}
+        setTimeout(function () { carte.style.opacity = '.4'; }, 0);
+      });
+      g.addEventListener('dragend', function () { GLISSE = null; nettoyer(); });
+    });
+    Array.prototype.forEach.call(root().querySelectorAll('.fx-line'), function (c) {
+      function avant(e) { var r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }
+      c.addEventListener('dragover', function (e) {
+        if (!GLISSE || GLISSE.cat !== c.dataset.cat || GLISSE.id === c.dataset.id) return;
+        e.preventDefault();
+        c.style.boxShadow = avant(e) ? '0 -3px 0 #6366f1' : '0 3px 0 #6366f1';
+      });
+      c.addEventListener('dragleave', function () { c.style.boxShadow = ''; });
+      c.addEventListener('drop', function (e) {
+        if (!GLISSE || GLISSE.cat !== c.dataset.cat || GLISSE.id === c.dataset.id) return;
+        e.preventDefault();
+        var ids = Array.prototype.map.call(c.parentNode.querySelectorAll('.fx-line'), function (x) { return x.dataset.id; })
+          .filter(function (x) { return x !== GLISSE.id; });
+        ids.splice(ids.indexOf(c.dataset.id) + (avant(e) ? 0 : 1), 0, GLISSE.id);
+        GLISSE = null; nettoyer();
+        var fd = new FormData();
+        fd.append('month', S.month); fd.append('ids', JSON.stringify(ids));
+        fetch('/facture/line/order', {method: 'POST', body: fd}).then(function (r) { return r.json(); })
+          .then(function (j) { if (j.ok) load(S.month); else toast(j.error || 'Ordre non enregistré', 'error'); })
+          .catch(function () { toast('Ordre non enregistré (réseau)', 'error'); });
+      });
+    });
+  }
+
   function bindGroupEvents() {
+    bindOrdre();
     Array.prototype.forEach.call(root().querySelectorAll('.fx-ghead'), function (h) {
       h.addEventListener('click', function () {
         S.collapsed[h.dataset.cat] = !S.collapsed[h.dataset.cat];

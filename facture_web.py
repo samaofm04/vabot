@@ -1923,6 +1923,36 @@ def register(app, is_auth):
         return jsonify({"ok": True, "deleted": before - len(m["lines"]),
                         "sans_base": sans_base, "reduites": reduites})
 
+    @app.route("/facture/line/order", methods=["POST"])
+    def facture_line_order():
+        """Ordre des lignes choisi à la main (glisser-déposer). `ids` : les
+        lignes d'UN groupe, dans le nouvel ordre. Elles reprennent, dans cet
+        ordre, les places qu'elles occupaient déjà dans le mois : les lignes
+        des autres groupes — et celles que le filtre cachait — ne bougent pas."""
+        if not is_auth():
+            return jsonify({"ok": False, "error": "unauth"}), 401
+        month = (request.form.get("month") or _cur_month())[:7]
+        try:
+            ids = [str(x) for x in json.loads(request.form.get("ids") or "[]")][:500]
+        except Exception:
+            return jsonify({"ok": False, "error": "ordre illisible"})
+        d = _load()
+        lines = (d["months"].get(month) or {}).get("lines") or []
+        par_id = {l.get("id"): l for l in lines if isinstance(l, dict)}
+        # une ligne supprimée entre-temps dans un autre onglet est ignorée
+        ordre, vus = [], set()
+        for i in ids:
+            if i in par_id and i not in vus:
+                ordre.append(i)
+                vus.add(i)
+        if len(ordre) < 2:
+            return jsonify({"ok": False, "error": "rien à ordonner"})
+        places = [k for k, l in enumerate(lines) if isinstance(l, dict) and l.get("id") in vus]
+        for k, i in zip(places, ordre):
+            lines[k] = par_id[i]
+        _save(d)
+        return jsonify({"ok": True, "n": len(ordre)})
+
     @app.route("/facture/line/pay", methods=["POST"])
     def facture_line_pay():
         """Toggle payé — ligne entière, ou une phase précise (phase_idx)."""
