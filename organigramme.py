@@ -114,6 +114,19 @@ def _nom(m: Any) -> str:
     return str(getattr(m, "global_name", None) or getattr(m, "name", None) or "?")
 
 
+#: Rôle « x2 » de POLE IG : le VA tient 2 téléphones (propriétaire, 04/12/2026 :
+#: « un rôle par téléphone, x1, x2, comme ça je sais si leur paiement est
+#: multiplié »). Rôles x1, x2, x3 créés ce jour-là ; c'est lui qui les pose.
+import re as _re
+_RE_TEL = _re.compile(r"^\s*[x×]\s*(\d{1,2})\s*$", _re.I)
+
+
+def _telephones(noms_roles: Iterable[str]) -> List[int]:
+    """Les nombres de téléphones que disent les rôles d'un membre (0, 1 ou
+    plusieurs rôles « xN »)."""
+    return sorted({int(m.group(1)) for m in (_RE_TEL.match(n) for n in noms_roles) if m and int(m.group(1)) > 0})
+
+
 def _mots(m: Any) -> set:
     """Les mots des noms d'un membre (pseudo, nom affiché, surnom du serveur)."""
     import re
@@ -151,7 +164,10 @@ def relever(guild: Any) -> Optional[Dict[str, Any]]:
         noms_roles = {str(getattr(r, "name", "") or "").strip().casefold()
                       for r in (getattr(m, "roles", None) or [])}
         mo = pm.models_du_membre(m, models)
+        tels = _telephones(noms_roles)
+        # deux rôles « xN » : on garde le plus grand, et la page le signale
         fiche = {"id": str(uid), "nom": _nom(m), "models": mo, "proxy": proxy_de.get(uid),
+                 "tel": tels[-1] if tels else None, "tel_double": len(tels) > 1,
                  "_mots": _mots(m), "_roles": noms_roles}
         if uid == proprio:
             tete = fiche["nom"]
@@ -333,6 +349,8 @@ body.cadre{background:transparent}
 .outils button{background:#252525;color:#f2f2f3;border:1px solid #2a2a2a;border-radius:10px;min-width:36px;height:36px;
 font-size:15px;cursor:pointer;padding:0 10px}
 .outils button:hover{background:#363636}
+.tag.tel{background:#2b2e35;color:#d6d6d8}
+.tag.tel.plus{background:#fbbf24;color:#1c1c1e}
 .outils.synchro{right:auto;bottom:auto;left:12px;top:12px;align-items:center}
 .setat{background:#252525;border:1px solid #2a2a2a;border-radius:10px;height:36px;line-height:34px;padding:0 12px;
 font-size:13px;color:#9d9d9f;font-variant-numeric:tabular-nums}
@@ -503,7 +521,10 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     def postes(liste) -> int:
         return sum(len(v["models"]) for v in liste)
 
-    kpis = [("VA", postes(vas) if r else "—"), ("Team leaders trafic", len(leaders) if r else "—")]
+    kpis = [("VA", postes(vas) if r else "—"),
+            # un VA sans rôle « xN » compte pour un téléphone
+            ("Téléphones", sum(v.get("tel") or 1 for v in vas) if r else "—"),
+            ("Team leaders trafic", len(leaders) if r else "—")]
     for pf, titre in PLATEFORMES:
         kpis.append((f"Chatteurs {titre}", pfs[pf]["total"] if pf in pfs else "—"))
     kpis.append(("Managers chatting", sum(p["nb_managers"] for p in pfs.values()) if c else "—"))
@@ -519,6 +540,8 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                        for m in v["models"] if m != colonne)
         if v.get("proxy"):
             tags += f'<span class="tag px">Proxy {v["proxy"]}</span>'
+        if v.get("tel"):
+            tags += f'<span class="tag tel{" plus" if v["tel"] > 1 else ""}">×{v["tel"]}</span>'
         return f'<li><div class="noeud va"><b>{e(v["nom"])}</b>{tags}</div></li>'
 
     def pile(items: List[str]) -> str:
@@ -662,12 +685,13 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                    '<form method="post" action="/organigramme/equipe" class="defaut">Un VA pas rangé va chez '
                    '' + champ_cadre + '<input type="hidden" name="va" value="defaut"><select name="leader" '
                    f'onchange="this.form.submit()">{choix(defaut, "— personne (case « À ranger ») —")}</select></form>'
-                   '<table><tr><th>VA</th><th>Models</th><th>Proxy</th><th>Team leader</th></tr>')
+                   '<table><tr><th>VA</th><th>Models</th><th>Proxy</th><th>Téléphones</th><th>Team leader</th></tr>')
         for v in vas:
             choisi = str(equipes.get(v["id"]) or "")
             choisi = choisi if choisi in ids_leaders else ""
             out.append(f'<tr><td>{e(v["nom"])}</td><td>{e(", ".join(x.capitalize() for x in v["models"]))}</td>'
                        f'<td>{("Proxy " + str(v["proxy"])) if v.get("proxy") else "<span class=alerte>aucun</span>"}</td>'
+                       f'<td>{("×" + str(v["tel"])) if v.get("tel") else "<span class=vide>× 1 (pas de rôle)</span>"}</td>'
                        + (f'<td>{e(nom_leader.get(v["chef"], "?"))} <span class="vide">· rôle {e(v["chef_role"])}</span></td></tr>'
                           if v.get("chef") in ids_leaders else
                           f'<td><form method="post" action="/organigramme/equipe">' + champ_cadre + '<input type="hidden" name="va" '
@@ -680,6 +704,14 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
         if r.get("deux_equipes"):
             out.append(f'<p class="note alerte">{len(r["deux_equipes"])} VA portent deux rôles d’équipe, '
                        f'rangés comme s’ils n’en avaient pas : {e(", ".join(r["deux_equipes"]))}.</p>')
+        _sans_tel = [v["nom"] for v in vas if not v.get("tel")]
+        if _sans_tel:
+            out.append(f'<p class="note">{len(_sans_tel)} VA sans rôle de téléphone (x1, x2, x3), comptés pour un : '
+                       f'{e(", ".join(_sans_tel))}.</p>')
+        _deux_tel = [v["nom"] for v in vas if v.get("tel_double")]
+        if _deux_tel:
+            out.append(f'<p class="note alerte">{len(_deux_tel)} VA portent deux rôles de téléphone, le plus grand '
+                       f'est retenu : {e(", ".join(_deux_tel))}.</p>')
         if orphelins:
             out.append(f'<p class="note alerte">{len(orphelins)} VA sans team leader : '
                        f'{e(", ".join(v["nom"] for v in orphelins))}.</p>')
@@ -687,6 +719,6 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
             out.append(f'<p class="note">{len(r["sans"])} membre(s) de POLE IG sans rôle de model ni de leader, '
                        f'hors du tableau : {e(", ".join(r["sans"]))}.</p>')
         out.append('<p class="note">Un VA sur deux models apparaît sous chacune et compte pour deux. '
-                   'P3 = Proxy 3.</p></div>')
+                   'P3 = Proxy 3. ×2 = deux téléphones (rôle x2 de POLE IG) : sa paie se multiplie.</p></div>')
     out.append('</div></main><script>' + JS + '</script></body></html>')
     return "".join(out)
