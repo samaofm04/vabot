@@ -634,6 +634,50 @@ def _mypuls_crm_detail(month: str) -> list:
         return []
 
 
+def _eclater_frais_crm(d: dict, month: str) -> bool:
+    """Une ligne de frais CRM PAR COMPTE (propriétaire, 04/12/2026 : « comme
+    pour les modèles, chaque truc a son propre truc »). La ligne unique
+    « Frais CRM MyPuls » est remplacée par autant de lignes que de comptes
+    facturés ce mois-ci (« CRM MyPuls · Lola ღ · OnlyFans »), chacune avec son
+    montant, son « payé », son marché, sa place.
+
+    - Un compte qui reçoit sa première facture en cours de mois gagne sa ligne.
+    - Un compte facturé 0 € n'en reçoit pas : le total ne change pas.
+    - Sans détail (mois figé avant lui, MyPuls injoignable) rien ne bouge : la
+      ligne unique reste, avec son total — on ne remplace jamais un total
+      connu par des lignes qu'on ne sait pas chiffrer.
+    Rend True s'il faut enregistrer."""
+    lines = (d.get("months", {}).get(month) or {}).get("lines") or []
+    crm = [l for l in lines if isinstance(l, dict)
+           and (l.get("form") or "") == "mypuls_crm" and l.get("type") != "rev"]
+    if not crm:
+        return False
+    det = [x for x in _mypuls_crm_detail(month) if x["eur"] > 0]
+    if not det:
+        return False
+    connus = {l.get("crm_compte") for l in crm if l.get("crm_compte")}
+    unique = next((l for l in crm if not l.get("crm_compte")), None)
+    modele = unique or crm[-1]
+    neuves = []
+    for x in det:
+        if x["compte"] in connus:
+            continue
+        nl = dict(modele)
+        nl.update({"id": uuid.uuid4().hex[:12], "label": f"CRM MyPuls · {x['compte']}"[:120],
+                   "crm_compte": x["compte"], "paid": False, "paid_at": "", "phases": [],
+                   "notes": "auto : factures CRM MyPuls de ce compte (EUR→USD)"})
+        neuves.append(nl)
+    if unique is not None:
+        i = lines.index(unique)
+        lines[i:i + 1] = neuves           # la ligne unique laisse sa place aux comptes
+        return True
+    if neuves:
+        i = lines.index(crm[-1]) + 1
+        lines[i:i] = neuves
+        return True
+    return False
+
+
 VA_CLICK_RATE = 0.07  # $/clic éligible — taux « expert » appliqué à plat (pour être large)
 _VA_CLICKS_CACHE: dict = {}  # month -> (ts, clicks)
 
@@ -883,6 +927,11 @@ def _freeze_month_rate(month: str, rate: float) -> None:
 def compute_state(month: str) -> dict:
     """État complet du mois : settings + lignes (montants USD résolus) + totaux."""
     d = _load()
+    try:
+        if _eclater_frais_crm(d, month):
+            _save(d)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[facture] frais CRM par compte : {type(e).__name__}: {e}", flush=True)
     settings = {
         "eur_usd": _month_rate(d, month),
         # BRUT : 0 = mode auto (taux BCE live). Le champ du modal doit afficher
@@ -1025,9 +1074,17 @@ def compute_state(month: str) -> dict:
             usd = resolved_rev[l["id"]]
         elif (l.get("form") or "") == "mypuls_crm":
             # dépense AUTO : total des factures CRM MyPuls du mois (EUR->USD)
-            usd = round(_to_usd(_mypuls_crm_fees(month), "EUR", settings), 2)
-            extra["crm_detail"] = [dict(x, usd=round(_to_usd(x["eur"], "EUR", settings), 2))
-                                   for x in _mypuls_crm_detail(month)]
+            if l.get("crm_compte"):
+                # ligne d'UN compte : ses factures à lui
+                _x = next((x for x in _mypuls_crm_detail(month)
+                           if x["compte"] == l["crm_compte"]), None)
+                usd = round(_to_usd(_x["eur"] if _x else 0.0, "EUR", settings), 2)
+                extra["crm_n"] = _x["n"] if _x else 0
+                extra["crm_eur"] = _x["eur"] if _x else 0.0
+            else:
+                usd = round(_to_usd(_mypuls_crm_fees(month), "EUR", settings), 2)
+                extra["crm_detail"] = [dict(x, usd=round(_to_usd(x["eur"], "EUR", settings), 2))
+                                       for x in _mypuls_crm_detail(month)]
         elif (l.get("form") or "") == "va_clicks":
             # dépense AUTO : clics éligibles des VAs Discord x 0.07$ (déjà en USD)
             clicks = _va_clicks_month(month)
@@ -1252,6 +1309,8 @@ def _sanitize_line(raw: dict) -> dict:
                 else raw.get("cat") if raw.get("cat") in CATS else "other"),
         "form": raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks") else "fixed",
         "mypuls_model": s("mypuls_model", 80),
+        # le compte MyPuls d'une ligne de frais CRM (posé par _eclater_frais_crm)
+        "crm_compte": s("crm_compte", 120),
         # ID API épinglé : une fois renseigné, plus aucun appariement par nom
         "mypuls_creator_id": (int(raw["mypuls_creator_id"])
                               if str(raw.get("mypuls_creator_id") or "").isdigit() else 0),
@@ -1821,6 +1880,10 @@ def register(app, is_auth):
                 if "paid" not in raw:
                     line["paid"] = l.get("paid", False)
                     line["paid_at"] = l.get("paid_at", "")
+                # la fenêtre de modification ne connaît pas ce champ : sans ça,
+                # changer le marché d'une ligne de frais la ramenait au total
+                if "crm_compte" not in raw:
+                    line["crm_compte"] = l.get("crm_compte", "")
                 lines[i] = line
                 break
         else:

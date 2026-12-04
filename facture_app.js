@@ -564,6 +564,10 @@
       }
     } else if (l.form === 'mypuls_crm') {
       origin = '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Factures CRM MyPuls du mois <span style="color:#4ade80">(auto)</span>';
+      if (l.crm_compte) {
+        origin += ' <span style="color:#55556a">·</span> ' + (l.crm_n || 0) + ' facture' + ((l.crm_n || 0) > 1 ? 's' : '') +
+          ' <span style="color:#55556a">·</span> ' + (l.crm_eur || 0).toFixed(2).replace('.', ',') + ' €';
+      }
     } else if (l.form === 'va_clicks') {
       origin = '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V6.4a1.8 1.8 0 1 1 3.6 0V13"/><path d="M12.6 9.6a1.7 1.7 0 0 1 3.4 0v1.2"/><path d="M16 10.6a1.7 1.7 0 0 1 3.4 0v3.6a5.6 5.6 0 0 1-5.6 5.6h-1.6a5 5 0 0 1-3.6-1.6L5 14.4a1.8 1.8 0 0 1 2.6-2.4L9 13.4"/></svg> ' + (l.va_clicks || 0).toLocaleString('en-US') + ' clics éligibles × $0.07 <span style="color:#4ade80">(auto)</span>';
     } else {
