@@ -567,7 +567,10 @@ def _mypuls_crm_fees(month: str) -> float:
     key = f"{month}|__crm__"
     if month < cur:
         v = _pcache_get(key)
-        if v is not None:
+        # Un 0 gardé ne fait pas foi : octobre et novembre 2026 ont été figés
+        # à 0 pendant que la lecture des factures était cassée (colonnes
+        # échangées chez MyPuls). On relit, et le vrai total remplace le 0.
+        if v:
             return float(v)
     try:
         import mypuls
@@ -576,8 +579,8 @@ def _mypuls_crm_fees(month: str) -> float:
             return 0.0
         tot = round(sum(float(i.get("amount") or 0) for i in (res.get("invoices") or [])
                         if (i.get("date_iso") or "")[:7] == month), 2)
-        if month < cur:
-            _pcache_set(key, tot)
+        if month < cur and tot > 0:
+            _pcache_set(key, tot)      # jamais un 0 : voir plus haut
         return tot
     except Exception:
         return 0.0

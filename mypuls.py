@@ -3366,10 +3366,22 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
         # la table des factures est celle dont un entête contient "facture"
         if not any("facture" in (h or "").lower() for h in headers):
             continue
+        # Les colonnes se repèrent à leur ENTÊTE, pas à leur rang : MyPuls a
+        # échangé « Statut » et « Montant » (vu le 04/12/2026). Le montant se
+        # lisait alors dans « Payée » et valait 0 : la ligne « Frais CRM
+        # MyPuls » de la Facture affichait 0 $ sans une erreur.
+        ent = [(h or "").strip().lower() for h in headers]
+
+        def _col(mot: str, defaut: int) -> int:
+            return next((i for i, h in enumerate(ent) if mot in h), defaut)
+
+        i_date, i_crea, i_num = _col("date", 0), _col("compte", 1), _col("facture", 2)
+        i_mont, i_stat = _col("montant", 3), _col("statut", 4)
+        besoin = max(i_date, i_crea, i_num, i_mont, i_stat) + 1
         for row in rows:
-            if len(row) < 5:
+            if len(row) < besoin:
                 continue
-            d = (row[0] or "").strip()  # "07/07/2026 15:17"
+            d = (row[i_date] or "").strip()  # "07/07/2026 15:17"
             iso = ""
             try:
                 parts = d.split(" ")[0].split("/")
@@ -3380,10 +3392,10 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
             invoices.append({
                 "date": d,
                 "date_iso": iso,
-                "creator": row[1],
-                "number": row[2],
-                "amount": _parse_amount(row[3]),
-                "status": row[4],
+                "creator": row[i_crea],
+                "number": row[i_num],
+                "amount": _parse_amount(row[i_mont]),
+                "status": row[i_stat],
             })
     if not invoices:
         return {"ok": False, "error": "Tableau des factures introuvable sur /profil"}
