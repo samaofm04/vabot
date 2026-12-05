@@ -3379,3 +3379,50 @@ def rebrancher(gid: str, uid: str) -> Dict[str, Any]:    # noqa: F811 — voir p
     _ecrire(d)
     return {"ok": True, "public_url": l.get("public_url", ""), "tracking": t["url"],
             "code": t["code"], "erreur": ""}
+
+
+# ─── ELITE INSTAGRAM : les liens des VA d'élite (05/12/2026) ─────────────
+# Propriétaire : « mets ce menu [le 📋 Ton menu de TRUST] […] dans le serv
+# […] sync avec Lia ». Un lien par VA comme sur TRUST INSTAGRAM (une page,
+# le bouton vers SON tracking chez Lia), mais dans une équipe GetMySocial À
+# PART et sous un autre nom, « Elite VA n @pseudo ». Dans « EMY IG » avec le
+# nom « Instagram VA n @pseudo », un VA des deux serveurs aurait repris le
+# tracking de son lien TRUST (_creer_ou_reprendre retrouve un tracking au
+# nom identique) : ses subs comptés deux fois, payés deux fois, et ses clics
+# d'élite dans le podium de TRUST INSTAGRAM, qui lit toute l'équipe.
+# L'équipe et son gabarit (une page au bouton vers le profil de Lia, créée
+# DANS cette équipe : GetMySocial refuse de copier d'une équipe à l'autre) se
+# posent dans data/liens_va_config.json, clé « elite_ig » : {"equipe":
+# "tm_…", "gabarit": "lnk_…"}. Tant qu'elle manque, RIEN n'est créé (manque) :
+# sans cette branche, espace() rendait l'équipe de TWITTER pour tout serveur
+# inconnu. Ni Seren ni marge sans tracking : 100 % sur le tracking du VA.
+ELITE_IG_ID = "1578356194911715410"
+SERVEURS.add(ELITE_IG_ID)
+LIA_SEULE_SERVEURS.add(ELITE_IG_ID)
+
+_espace_sans_elite = espace
+
+
+def espace(gid: str = "") -> Dict[str, Any]:    # noqa: F811 — voir plus haut
+    if str(gid) != ELITE_IG_ID:
+        return _espace_sans_elite(gid)
+    c = config()
+    sur = c.get("elite_ig") if isinstance(c.get("elite_ig"), dict) else {}
+    return {"equipe": str(sur.get("equipe") or ""), "gabarit": str(sur.get("gabarit") or ""),
+            "landing": True, "sans_prenom": True, "plateforme": "Elite",
+            "base_shortcode": str(c.get("base_shortcode") or c.get("modele") or "lia"),
+            "tracking": mypuls_actif(), "variante": None}
+
+
+_manque_sans_elite = manque
+
+
+def manque(gid: str = "") -> str:    # noqa: F811 — voir plus haut
+    if str(gid) == ELITE_IG_ID:
+        e = espace(gid)
+        if not e["equipe"] or not e["gabarit"]:
+            return ("l'équipe GetMySocial des liens d'élite n'est pas encore posée "
+                    "(data/liens_va_config.json, clé « elite_ig » : equipe et gabarit).")
+        if not e["tracking"]:
+            return "suivi MyPuls fermé : un lien d'élite sans tracking ne serait rattaché à personne."
+    return _manque_sans_elite(gid)

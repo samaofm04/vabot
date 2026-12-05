@@ -1136,7 +1136,13 @@ US_TICKET_SUFFIXES = ("menu", "spoofer", "download", "numero-mail", "content",
 #: Salons ou le VA ne fait que CLIQUER (les composants marchent sans le droit
 #: d'ecrire) : le bot y pose son panneau et ses messages, rien d'autre ne
 #: doit les recouvrir.
-US_LECTURE_SEULE = ("menu", "generateur-de-lien")
+US_LECTURE_SEULE = ("menu", "generateur-de-lien", "lien")
+
+#: Le salon du « 📋 Ton menu » de TRUST (lien, page, stats, paiement), en
+#: tete du dossier sur les serveurs de guild_features.SALON_LIEN. HORS de
+#: US_TICKET_SUFFIXES : Youl4b et les autres n'en ont pas, et /ticketsall,
+#: le site et le generateur de lien lisent cette liste-la.
+SUFFIXE_LIEN = "lien"
 
 #: Le salon perso d'un VA sur un serveur aux OUTILS COMMUNS (YouCham,
 #: guild_features.OUTILS_COMMUNS) : le -content seul. Menu, spoofer, download
@@ -2543,6 +2549,29 @@ async def completer_dossiers_us(guild, suffixes=("spoofer",)) -> dict:
     return bilan
 
 
+async def _assurer_salon_lien(guild, member, cat, created):
+    """Le <pseudo>-lien du dossier : cree s'il manque (lecture seule pour le
+    VA, il n'y fait que cliquer), et son menu demande a elite_ig. Rend le
+    salon."""
+    nom = _us_ticket_name(member, SUFFIXE_LIEN)
+    ch = discord.utils.find(lambda c: nom_sans_decor(c.name) == nom, guild.text_channels)
+    if ch is None:
+        ch = await guild.create_text_channel(
+            nom, category=cat, overwrites=_us_droits_ticket(guild, [member], SUFFIXE_LIEN),
+            reason="Dossier US : salon -lien (menu du lien, de la page et des stats)")
+        created.append(ch)
+    try:
+        import elite_ig
+        # appels REST bloquants (Wario) : hors de la boucle du bot
+        asyncio.get_running_loop().run_in_executor(
+            None, elite_ig.salon_pret, str(guild.id), str(member.id), str(ch.id), member.name)
+    except Exception as e:                                   # noqa: BLE001
+        # dit, pas tu : le salon existe mais reste vide jusqu'au tour suivant
+        log.warning("salon -lien de %s : menu non demande (%s: %s)",
+                    member.name, type(e).__name__, e)
+    return ch
+
+
 async def create_us_tickets(guild, member, bot=None):
     """Garantit l'état cible d'un membre : UN dossier (catégorie) à son pseudo
     contenant ses salons dans l'ordre de US_TICKET_SUFFIXES, le menu
@@ -2587,7 +2616,17 @@ async def create_us_tickets(guild, member, bot=None):
             chans[suffix] = ch
         except Exception as e:
             errors.append(f"{name}: {e}")
-    await _us_ranger(cat, [chans[s] for s in US_TICKET_SUFFIXES if chans.get(s) is not None])
+    # ELITE INSTAGRAM : le -lien en TETE du dossier, avant le -menu. Range
+    # avec les autres : hors de cette liste, _us_ranger remettait le -menu
+    # devant lui.
+    lien_ch = None
+    if _gf.salon_lien(guild):
+        try:
+            lien_ch = await _assurer_salon_lien(guild, member, cat, created)
+        except Exception as e:                               # noqa: BLE001
+            errors.append(f"{_us_ticket_name(member, SUFFIXE_LIEN)}: {type(e).__name__}: {e}")
+    await _us_ranger(cat, ([lien_ch] if lien_ch is not None else [])
+                     + [chans[s] for s in US_TICKET_SUFFIXES if chans.get(s) is not None])
     menu_ch, content_ch = chans.get("menu"), chans.get("content")
     # Le menu Jailbreak US vit dans -menu, en permanence.
     if menu_ch is not None:
@@ -2670,6 +2709,43 @@ async def dossiers_des_presents(bot) -> dict:
         if vus - deja:
             registre[gid] = sorted(deja | vus)
             safe_json.write(DOSSIERS_PRESENTS_FILE, registre)
+        # Le -lien (05/12/2026) : les dossiers faits avant lui en recoivent
+        # un, une fois (registre « <gid>:lien »), et ceux qui l'ont sont
+        # tenus a jour par elite_ig.
+        if _gf.salon_lien(guild):
+            cle_l = gid + ":lien"
+            deja_l = set(registre.get(cle_l) or [])
+            noms = {nom_sans_decor(c.name) for c in guild.text_channels}
+            ont = {str(m.id) for m in guild.members if not getattr(m, "bot", False)
+                   and _us_ticket_name(m, SUFFIXE_LIEN) in noms}
+            sans = [m for m in sorted(guild.members, key=lambda m: m.id)
+                    if not getattr(m, "bot", False) and str(m.id) not in (deja_l | ont)
+                    and _us_ticket_name(m, "content") in noms]
+            for m in sans[:DOSSIERS_PRESENTS_PAR_TOUR]:
+                crees, erreurs = await create_us_tickets(guild, m, bot=bot)
+                if erreurs:
+                    log.error(f"salon -lien des presents : {erreurs} (member={m.id})")
+                    continue
+                ont.add(str(m.id))
+                log.info(f"salon -lien cree pour {m.name} sur {guild.name}")
+            if ont - deja_l:
+                registre[cle_l] = sorted(deja_l | ont)
+                safe_json.write(DOSSIERS_PRESENTS_FILE, registre)
+            try:
+                import elite_ig
+                salons = {}
+                for m in guild.members:
+                    if getattr(m, "bot", False):
+                        continue
+                    n = _us_ticket_name(m, SUFFIXE_LIEN)
+                    c = discord.utils.find(lambda c, n=n: nom_sans_decor(c.name) == n,
+                                           guild.text_channels)
+                    if c is not None:
+                        salons[str(m.id)] = (str(c.id), m.name)
+                await asyncio.get_running_loop().run_in_executor(
+                    None, elite_ig.suivre, gid, salons)
+            except Exception as e:                           # noqa: BLE001
+                log.warning("elite_ig.suivre : %s: %s", type(e).__name__, e)
     return faits
 
 

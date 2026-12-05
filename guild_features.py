@@ -160,6 +160,13 @@ ELITE_IG_GUILD_ID = "1578356194911715410"
 #: restait sans rien. Une fois par membre : un dossier supprimé à la main
 #: n'est pas refait.
 DOSSIERS_DES_PRESENTS = {ELITE_IG_GUILD_ID}
+#: Les serveurs dont chaque dossier de VA porte, AVANT le -menu, un salon
+#: <pseudo>-lien : le « 📋 Ton menu » des serveurs TRUST (son lien, sa page,
+#: ses stats, son paiement), posé par Wario (elite_ig.py). Propriétaire,
+#: 05/12/2026, capture du menu de TRUST à l'appui : « mets ce menu sur un truc
+#: de plus […] dans le serv, mais avant menu, sync avec Lia » ; nom choisi par
+#: lui : « pseudo-lien ».
+SALON_LIEN = {ELITE_IG_GUILD_ID}
 #: id -> nom court, pour les textes (« serveurs US : Youl4b, YouCham »).
 US_GUILDS = {YOUL4B_GUILD_ID: "Youl4b", YOUCHAM_GUILD_ID: "YouCham",
              YOU_US_GUILD_ID: "You US", YOU_FR_GUILD_ID: "You FR",
@@ -323,6 +330,12 @@ NUMERO_SEUL_GARDE = frozenset({"contenu"})
 def numero_seul(guild_or_id) -> bool:
     """True si le bot ne sert que le numero sur ce serveur."""
     return _gid(guild_or_id) in NUMERO_SEUL
+
+
+def salon_lien(guild_or_id) -> bool:
+    """True si les dossiers de ce serveur ont le salon -lien (ELITE INSTAGRAM)."""
+    g = _gid(guild_or_id)
+    return g in SALON_LIEN and g in US_GUILD_IDS
 
 
 def outils_communs(guild_or_id) -> bool:

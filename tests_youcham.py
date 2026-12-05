@@ -834,8 +834,19 @@ async def _faux_create9(guild, member, bot=None):
         return [], ["panne"]
     guild.text_channels.append(types.SimpleNamespace(
         id=1000 + member.id, name=w._us_ticket_name(member, "content")))
-    return ["x"] * 5, []
+    # le vrai create_us_tickets pose aussi le -lien : sans lui ici, le
+    # rattrapage du -lien rappellerait la creation dans le meme tour
+    guild.text_channels.append(types.SimpleNamespace(
+        id=2000 + member.id, name=w._us_ticket_name(member, w.SUFFIXE_LIEN)))
+    return ["x"] * 6, []
 
+# elite_ig.suivre poserait des fiches dans data/tickets.json et appellerait
+# Discord : ici on note seulement ce qu'il recoit.
+_suivis9 = []
+_vrai_elite9 = sys.modules.get("elite_ig")
+sys.modules["elite_ig"] = types.SimpleNamespace(
+    suivre=lambda gid, salons: _suivis9.append((gid, dict(salons))),
+    salon_pret=lambda *a, **k: "ok")
 _vrais9 = (w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR)
 _tmp9 = _pl9.Path(tempfile.mkdtemp()) / "dossiers.json"
 w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR = _faux_create9, _tmp9, 2
@@ -843,12 +854,21 @@ try:
     _bot9 = types.SimpleNamespace(guilds=[g9, autre9])
     f1 = asyncio.run(w.dossiers_des_presents(_bot9))
     check("présents : 2 par tour, ELITE seul, l'échec n'est pas noté",
-          f1 == {str(ELITE9): ["yous1m"]} and _appels9 == [(ELITE9, "yous1m"), (ELITE9, "va.un")]
+          f1 == {str(ELITE9): ["yous1m"]}
+          and _appels9[:2] == [(ELITE9, "yous1m"), (ELITE9, "va.un")]
           and sorted(json.loads(_tmp9.read_text())[str(ELITE9)]) == ["10", "12"], (f1, _appels9))
+    # vadeux avait son dossier d'avant le -lien : il le recoit au meme tour
+    check("présents : le dossier d'avant le -lien reçoit le sien, une fois",
+          _appels9[2:] == [(ELITE9, "vadeux")]
+          and sorted(json.loads(_tmp9.read_text())[str(ELITE9) + ":lien"]) == ["10", "12"],
+          _appels9)
+    check("présents : elite_ig suit ceux qui ont un -lien, par id de salon",
+          _suivis9 and _suivis9[-1][0] == str(ELITE9)
+          and _suivis9[-1][1] == {"10": ("2010", "yous1m"), "12": ("2012", "vadeux")}, _suivis9)
     asyncio.run(w.dossiers_des_presents(_bot9))
     asyncio.run(w.dossiers_des_presents(_bot9))
     check("présents : l'échec est repris, tout le monde finit servi une fois",
-          sorted(n for _, n in _appels9) == ["va.un", "va.un", "vaquatre", "vatrois", "yous1m"],
+          sorted(n for _, n in _appels9) == ["va.un", "va.un", "vadeux", "vaquatre", "vatrois", "yous1m"],
           _appels9)
     # un dossier supprimé à la main n'est pas refait
     g9.text_channels = []
@@ -857,6 +877,10 @@ try:
     check("présents : un dossier supprimé à la main n'est pas refait", len(_appels9) == _n9, _appels9)
 finally:
     w.create_us_tickets, w.DOSSIERS_PRESENTS_FILE, w.DOSSIERS_PRESENTS_PAR_TOUR = _vrais9
+    if _vrai_elite9 is None:
+        sys.modules.pop("elite_ig", None)
+    else:
+        sys.modules["elite_ig"] = _vrai_elite9
 check("présents : ELITE INSTAGRAM seul dans la table",
       gf.DOSSIERS_DES_PRESENTS == {gf.ELITE_IG_GUILD_ID})
 

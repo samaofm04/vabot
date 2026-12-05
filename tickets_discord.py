@@ -6354,3 +6354,60 @@ def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = ""
         i = i if i > 1 else len(blocs)
     blocs.insert(i, section)
     return corps
+
+
+# ─── ELITE INSTAGRAM : le 📋 Ton menu dans le <pseudo>-lien (05/12/2026) ──
+# Propriétaire, capture du menu de TRUST TWITTER à l'appui : « mets ce menu
+# sur un truc de plus […] dans le serv, mais avant menu, sync avec Lia ». Le
+# salon est créé par Ryuk dans le dossier du VA (cogs/welcome), sa fiche et
+# son menu par elite_ig. Servi par Nasse, le bot par défaut (verif_discord.
+# bot_du_serveur) : Wario exige un « code grant » et ne s'invite pas.
+# JAMAIS dans SERVEURS_TICKETS : ni ticket créé, ni manager, ni niveau, ni
+# pastille, ni tri -- le dossier est celui de Youl4b. Le menu ne descend pas
+# (MENU_FIXE) : rien d'autre n'est écrit dans ce salon.
+ELITE_IG_ID = "1578356194911715410"
+MENU_V2.add(ELITE_IG_ID)
+MENU_FIXE.add(ELITE_IG_ID)
+USDC_RESEAUX_ICI.add(ELITE_IG_ID)
+_PLATEFORME[ELITE_IG_ID] = "Elite"
+_ACCENT_MENU[ELITE_IG_ID] = 0xE1306C
+
+_boutons_va_sans_elite = boutons_va
+
+
+def boutons_va(uid: str, confirme: bool = False, a_un_lien: Optional[bool] = None,   # noqa: F811
+               gid: str = "", lien_actif: Optional[bool] = None):
+    rangs = _boutons_va_sans_elite(uid, confirme=confirme, a_un_lien=a_un_lien,
+                                   gid=gid, lien_actif=lien_actif)
+    if str(gid) == ELITE_IG_ID and not any(
+            str(b.get("custom_id") or "").startswith("subs:total:")
+            for r in rangs or [] for b in r.get("components") or []):
+        # le patch du VPS ne pose « 📈 » que sur Twitter et Threads, et le
+        # dépôt que sur TRUST INSTAGRAM (plus haut)
+        b = {"type": 2, "style": 3, "label": "Mes stats",
+             "custom_id": f"subs:total:{uid}", "emoji": {"name": "📈"}}
+        rangs = list(rangs or [])
+        if rangs and len(rangs[-1].get("components") or []) < 5:
+            rangs[-1].setdefault("components", []).append(b)
+        else:
+            rangs.append({"type": 1, "components": [b]})
+    return rangs
+
+
+# Sans accueil épinglé, rien ne redessinait le menu après « Créer son lien »,
+# « Désactiver » ou « Réactiver » : le lien neuf n'apparaissait qu'au tour
+# suivant, et le bouton restait à l'envers.
+_poser_lien_accueil_sans_elite = _poser_lien_dans_accueil
+_marquer_lien_accueil_sans_elite = _marquer_lien_dans_accueil
+
+
+def _poser_lien_dans_accueil(gid: str, uid: str, salon: str, r: Dict[str, Any]) -> None:   # noqa: F811
+    _poser_lien_accueil_sans_elite(gid, uid, salon, r)
+    if str(gid) == ELITE_IG_ID:
+        redessiner_accueil(gid, uid)
+
+
+def _marquer_lien_dans_accueil(gid: str, uid: str, salon: str, actif: bool) -> None:   # noqa: F811
+    _marquer_lien_accueil_sans_elite(gid, uid, salon, actif)
+    if str(gid) == ELITE_IG_ID:
+        _EN_FOND(lambda: redessiner_accueil(gid, uid))

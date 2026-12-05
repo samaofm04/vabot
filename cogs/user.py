@@ -374,6 +374,11 @@ def _subs_ici(guild) -> bool:
     Va IG (subs_va.SERVEURS) : leurs trackings sont dans les fiches du site."""
     try:
         import subs_va
+        import guild_features as _gf_subs
+        # ELITE INSTAGRAM : ses subs sont dans le « 📋 Ton menu » du -lien
+        # (Nasse) ; le -menu de Ryuk reste celui de Youl4b, sans bouton en plus
+        if _gf_subs.salon_lien(guild):
+            return False
         return subs_va.disponible(getattr(guild, "id", ""))
     except Exception:                                        # noqa: BLE001
         return False

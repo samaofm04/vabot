@@ -5028,6 +5028,9 @@ def _alltime_clics(gid: str, cl: Dict[str, Any], etiquette: str) -> None:
                                         indent=1, sort_keys=True))
 
 
+ELITE_IG_ID = "1578356194911715410"
+
+
 def clics_du_va(gid: str, uid: str, periodes: List[Tuple[dt.date, dt.date]],
                 pays: Optional[Iterable[str]] = None) -> Optional[List[Optional[Tuple[int, int]]]]:
     """« 📈 Mes stats » : (US, GBL) des clics uniques des liens de ce VA, pour
@@ -5041,7 +5044,14 @@ def clics_du_va(gid: str, uid: str, periodes: List[Tuple[dt.date, dt.date]],
     n = liens_va.lien_de(str(gid), str(uid)).get("numero")
     if not str(n or "").isdigit():
         return None
-    if _source(gid) == "tracking":
+    if str(gid) == ELITE_IG_ID:
+        # ELITE INSTAGRAM (05/12/2026) : SON lien, celui de sa fiche, et rien
+        # d'autre. Ce serveur n'a pas de profil ici (aucun classement n'y est
+        # posté) : _profil rend celui de Twitter, et sans cette branche le VA
+        # d'élite n recevait les clics du « Twitter VA n » -- la table des
+        # numéros est commune. Son lien est une page : rien à dire « direct ».
+        liens, ids = [], []
+    elif _source(gid) == "tracking":
         # Twitter : ses liens, anciens (JESSY LE RETOUR, nom Infloww sans
         # « @ ») comme récents, rattachés à son numéro par leur tracking
         liens, _frais = _liens_twitter(ETIQUETTE_QUINZAINE)

@@ -1030,3 +1030,19 @@ def page(t: Any, args: Any = None) -> Tuple[int, str]:
     except Exception as e:                                   # noqa: BLE001
         return 200, _gabarit("Tes stats", f'<h1>📈 Tes stats</h1><div class="err"><b>La page n\'a pas '
                              f'pu être construite.</b><br>{_e(type(e).__name__)} : {_e(str(e)[:200])}</div>', gid)
+
+
+# ─── ELITE INSTAGRAM (05/12/2026) ────────────────────────────────────────
+# Les VA d'élite ont la même page, payée « comme TRUST INSTAGRAM » (choix du
+# propriétaire) : le prix d'un sub y est LU chez TRUST INSTAGRAM, jamais
+# recopié — une quinzaine à 1 $ ajoutée pour Instagram vaut aussi pour eux.
+ELITE_IG_ID = "1578356194911715410"
+SERVEURS.add(ELITE_IG_ID)
+MARQUES[ELITE_IG_ID] = ("ELITE INSTAGRAM", "Elite")
+PRIX_COMME = {ELITE_IG_ID: AGENCY_IG_ID}
+
+_prix_du_sub_par_serveur = prix_du_sub
+
+
+def prix_du_sub(n: int, gid: Any = "", q0: Any = "") -> float:   # noqa: F811
+    return _prix_du_sub_par_serveur(n, PRIX_COMME.get(str(gid), gid), q0)
