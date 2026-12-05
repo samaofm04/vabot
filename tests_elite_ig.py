@@ -134,6 +134,64 @@ check("salon refait : l'ancien menu est oublié",
       and etat["tickets"][f"{E}:7"]["salon"] == "200")
 check("un autre serveur : refusé", elite_ig.salon_pret(AG, "7", "1") == "echec")
 
+print("6. « 📄 Ta page · ✏️ Modifier »")
+import gms                           # noqa: E402
+import pages_va as pv                # noqa: E402
+import tempfile, pathlib             # noqa: E402,E401
+_vrais6 = (lv.lien_de, gms.get_link, gms.update_link, pv.envoyer_images, elite_ig._fichier_pages,
+           tk._droit_usdc)
+_tmp6 = pathlib.Path(tempfile.mkdtemp()) / "elite_pages.json"
+_page6 = {"display_name": "Elite VA 3 @bob", "name_user": "{{color:#ffffff}}*Lia  ♡*{{/color}}",
+          "bio": "{{color:#ffffff}}Come chat{{/color}}",
+          "buttons": [{"label": "MY FREE 0F 🔗", "url": "https://onlyfans.com/liasxcret/c9"},
+                      {"label": "MY TELEGRAM", "url": "https://t.me/m/x"}]}
+_ecrits6 = []
+
+
+def _maj6(lid, champs):
+    _ecrits6.append((lid, champs))
+    _page6.update(champs)
+    return {"ok": True}
+
+
+try:
+    elite_ig._fichier_pages = lambda: _tmp6
+    gms.get_link = lambda lid: {"ok": True, "link": dict(_page6)}
+    gms.update_link = _maj6
+    pv.envoyer_images = lambda equipe, photo=None, fond=None: {"ok": True, "photo": "", "fond": ""}
+    lv.lien_de = lambda g, u: {}
+    check("sans lien : pas de ligne « Ta page », et la modification est refusée",
+          tk._sections_page(E, "7") == [] and not elite_ig.modifier_ma_page("7", nom="x")["ok"])
+    lv.lien_de = lambda g, u: ({"link_id": "lnk_1", "public_url": "https://getmysocial.com/x",
+                                "numero": 3, "pseudo": "bob"} if g == E else {})
+    sec = tk._sections_page(E, "7")
+    check("avec lien : une ligne « 📄 Ta page » et son ✏️ Modifier",
+          len(sec) == 1 and sec[0]["accessory"]["custom_id"] == "epg:o:7"
+          and "Ta page" in str(tk._corps_menu(E, "7", tk.boutons_va("7", confirme=True, gid=E))), sec)
+    check("TRUST INSTAGRAM : sa ligne de page ne passe pas par ici",
+          "epg:" not in str(tk._sections_page(AG, "7")))
+    tk._droit_usdc = lambda g, u, p: True
+    f = tk.traiter({"type": 3, "guild_id": E, "data": {"custom_id": "epg:o:7"}})
+    check("✏️ ouvre la fenêtre « Ma page » (5 cases), à renvoyer sur epg:f",
+          f and f["type"] == 9 and f["data"]["custom_id"] == "epg:f:7"
+          and len(f["data"]["components"]) == 5, f)
+    check("un autre serveur ne peut pas s'en servir",
+          "inconnue" in str(tk.traiter({"type": 3, "guild_id": AG, "data": {"custom_id": "epg:o:7"}})))
+    r = elite_ig.modifier_ma_page("7", nom="Mia", bouton="CLICK HERE")
+    b6 = _ecrits6[-1][1]["buttons"]
+    check("nom et bouton changés ; tracking et Telegram intacts, couleur du modèle gardée",
+          r["ok"] and b6[0]["label"] == "CLICK HERE" and b6[0]["url"].endswith("/c9")
+          and b6[1] == {"label": "MY TELEGRAM", "url": "https://t.me/m/x"}
+          and "Mia" in _ecrits6[-1][1]["name_user"] and "#ffffff" in _ecrits6[-1][1]["name_user"], _ecrits6)
+    check("ce qu'il a écrit préremplit la fenêtre suivante",
+          elite_ig.champs_de_page("7") == {"nom": "Mia", "bouton": "CLICK HERE"})
+    gms.update_link = lambda lid, champs: {"ok": True}      # GetMySocial dit oui mais n'écrit rien
+    check("écriture non relue chez GetMySocial : dit, pas passé sous silence",
+          not elite_ig.modifier_ma_page("7", nom="Zoé")["ok"])
+finally:
+    (lv.lien_de, gms.get_link, gms.update_link, pv.envoyer_images, elite_ig._fichier_pages,
+     tk._droit_usdc) = _vrais6
+
 print("=" * 70)
 print(f"RESULTAT : {len(OKS)} OK / {len(FAILS)} ECHEC(S)")
 if FAILS:
