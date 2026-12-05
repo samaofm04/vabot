@@ -22,6 +22,7 @@ import recrutement_confirme as rc  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="recrutement_"))
 rc.FICHIER = TMP / "recrutement_confirme.json"
+rc.CLE_FICHIER = TMP / "recrutement_cle.json"
 OK, KO = [], []
 
 
@@ -171,15 +172,19 @@ try:
           c100["embeds"][0]["title"] == "🟡 Recrue à confirmer" and "**Abdoul**" in c100["embeds"][0]["description"]
           and "✅ **TRUST TWITTER** · vérifié · depuis le 03/12" in c100["embeds"][0]["description"]
           and "Déjà compté : 0,05 $ · reste à débloquer : **0,20 $**" in c100["embeds"][0]["description"]
-          and [x["custom_id"] for x in c100["components"][0]["components"]] == ["recrue:ok:100", "recrue:non:100"]
+          and [x.get("custom_id") for x in c100["components"][0]["components"]] == ["recrue:ok:100", "recrue:non:100", None]
           and c100["allowed_mentions"] == {"parse": []}, c100)
+    check("carte : un bouton ouvre la page des BOSS sur trust-ofm.com",
+          c100["components"][0]["components"][2] == {"type": 2, "style": 5, "url": rc.lien(), "label": "Ouvrir la page"}
+          and rc.lien().startswith("https://trust-ofm.com/trust/recrutement?k="), c100["components"])
     c101 = next(p for p in D.posts if "Sarah" in p["embeds"][0]["description"])
     check("carte : une recrue déjà sur le TRUST avant son arrivée est signalée",
           "⚠️ avant son arrivée ici" in c101["embeds"][0]["description"], c101)
     c102 = next(p for p in D.posts if "Yanis" in p["embeds"][0]["description"])
     check("carte pas encore vérifiée : 0,20 $ bloqué, pas de bouton",
           c102["embeds"][0]["title"] == "⏳ Recrue pas encore vérifiée" and "bloqué : **0,20 $**"
-          in c102["embeds"][0]["description"] and c102["components"] == [], c102)
+          in c102["embeds"][0]["description"]
+          and [x.get("custom_id") for x in c102["components"][0]["components"]] == [None], c102)
     b = rc.tour()
     check("tour suivant sans changement : rien de reposté ni réécrit",
           b["cartes"] == 0 and len(D.posts) == 3 and not D.patchs, (b, D.patchs))
@@ -210,7 +215,8 @@ try:
     r = clic("recrue:ok:100", roles=[rc.BOSS])
     e = rc._etat()["recrues"]["100"]
     check("un BOSS confirme : 0,20 $ dans la semaine de la confirmation, la carte se réécrit sans bouton",
-          r["type"] == 7 and r["data"]["embeds"][0]["title"] == "✅ Recrue confirmée" and r["data"]["components"] == []
+          r["type"] == 7 and r["data"]["embeds"][0]["title"] == "✅ Recrue confirmée"
+          and [x.get("custom_id") for x in r["data"]["components"][0]["components"]] == [None]
           and "0,05 $ + **0,20 $** · confirmée par Sama" in r["data"]["embeds"][0]["description"]
           and (e["statut"], e["centimes"], e["semaine"], e["decide_par"]) == (rc.CONFIRMEE, 20, SEM, "Sama"), (r, e))
     r = clic("recrue:non:100", perms="8")
@@ -280,6 +286,24 @@ try:
           "<script>" not in rc.page_html(dict(v, noms=dict(v["noms"], **{"102": "<script>x"}))))
     check("page hors VPS : les tuiles qui dépendent du registre disent « — »",
           rc.page_html(rc.donnees(None, SEM)).count('<div class="val">—</div>') == 2)
+    # ── le lien des BOSS (trust-ofm.com) ─────────────────────────────────────
+    k = rc.cle()
+    check("clé : créée une fois, toujours la même, fichier à part",
+          len(k) >= 20 and rc.cle() == k and rc.CLE_FICHIER.exists() and k not in rc.FICHIER.read_text("utf-8"))
+    check("clé : la bonne ouvre ; une fausse, une vide, une tronquée n'ouvrent pas",
+          rc.cle_ok(k) and not rc.cle_ok(k[:-1] + "x") and not rc.cle_ok("") and not rc.cle_ok(k[:10])
+          and not rc.cle_ok(None))
+    pk = rc.page_html(v, cle_=k)
+    check("page par le lien : les boutons renvoient la clé à /trust/recrutement/decider",
+          pk.count('action="/trust/recrutement/decider"') == pk.count("<form") > 0
+          and pk.count(f'name="k" value="{k}"') == pk.count("<form") and 'action="/recrutement/decider"' not in pk)
+    check("page par le lien : rien ne mène au dashboard, et le lien n'y est pas réaffiché",
+          "Dashboard" not in pk and "lienmgr\">" not in pk and "Dashboard" in page)
+    pa = rc.page_html(v, lien_boss=rc.lien())
+    check("page de l'admin : montre le lien à donner aux BOSS", f"<code>{rc.lien()}</code>" in pa and k not in page)
+    check("page : le look des liens TRUST (feuille de Tes stats, marque, tableaux en boîte)",
+          "--acc:#f97341" in page and '<div class="marque">TRUST · Recrutement</div>' in page
+          and page.count('<div class="boite"><table>') == page.count("</table></div>") == page.count("<table>") > 0)
     rc.decider("101", True, "site:admin", "admin")
     check("site : confirmer après un refus", rc._etat()["recrues"]["101"]["statut"] == rc.CONFIRMEE)
 

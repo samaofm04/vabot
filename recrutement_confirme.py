@@ -30,8 +30,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import hmac
 import html as _h
 import json
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -56,6 +58,13 @@ VOIR, ECRIRE, LIENS, HISTORIQUE = 1024, 2048, 16384, 65536
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 FICHIER = DATA_DIR / "recrutement_confirme.json"
+#: La clé du lien des BOSS, dans son propre fichier (0600) : celle des managers
+#: (stats_trust) ne doit pas ouvrir une page où l'on débloque une prime.
+CLE_FICHIER = DATA_DIR / "recrutement_cle.json"
+#: Propriétaire, 05/12/2026 : « met plutôt un lien trust ». La page des BOSS
+#: est sur trust-ofm.com, ouverte par un lien à clé, sans compte du dashboard
+#: (la connexion du dashboard n'existe pas sur ce domaine).
+CHEMIN_TRUST = "/trust/recrutement"
 PERIODE_S = 300
 #: au plus autant de cartes posées ou réécrites par tour ; le reste au suivant
 MAX_PAR_TOUR = 10
@@ -68,6 +77,47 @@ LOCK = threading.RLock()
 _TOUR = threading.Lock()
 _DEMARRE = False
 _DIT: Dict[str, str] = {}
+
+
+def cle() -> str:
+    """La clé du lien des BOSS, créée au premier appel puis toujours la même.
+    Lève OSError si elle n'a pas pu être écrite : un lien dont la clé change à
+    chaque lecture ne marcherait qu'une fois."""
+    with LOCK:
+        d = safe_json.load(CLE_FICHIER, {})
+        d = dict(d) if isinstance(d, dict) else {}
+        k = str(d.get("cle") or "")
+        if len(k) >= 20:
+            return k
+        d["cle"], d["cree"] = secrets.token_urlsafe(24), int(time.time())
+        if not safe_json.write(CLE_FICHIER, d):
+            raise OSError(f"clé du lien de recrutement non écrite ({CLE_FICHIER})")
+        try:
+            CLE_FICHIER.chmod(0o600)
+        except Exception:
+            pass
+        return d["cle"]
+
+
+def cle_ok(k: Any) -> bool:
+    """La clé donnée est-elle celle du lien des BOSS ? Temps constant ; sans
+    clé créée, rien n'ouvre. Ne lève pas."""
+    s_ = str(k or "").encode("utf-8")
+    if len(s_) < 20:
+        return False
+    try:
+        d = safe_json.load(CLE_FICHIER, {})
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[recrutement] clé illisible : {type(e).__name__}: {e}", flush=True)
+        return False
+    b = str((d or {}).get("cle") or "").encode("utf-8") if isinstance(d, dict) else b""
+    return len(b) >= 20 and hmac.compare_digest(s_, b)
+
+
+def lien() -> str:
+    """Le lien des BOSS sur trust-ofm.com. Lève OSError sans clé écrite."""
+    import domaines
+    return f"{domaines.SITE_TRUST}{CHEMIN_TRUST}?k={cle()}"
 
 
 def _dire(cle: str, texte: str) -> None:
@@ -397,6 +447,16 @@ def carte(uid: str, r: Dict[str, Any], noms: Dict[str, str]) -> Dict[str, Any]:
         boutons = [{"type": 1, "components": [
             {"type": 2, "style": 3, "custom_id": f"{PREFIXE}ok:{uid}", "label": f"✅ Confirmer {dollars(PRIX_CONFIRME)}"},
             {"type": 2, "style": 4, "custom_id": f"{PREFIXE}non:{uid}", "label": "Refuser"}]}]
+    # Le lien des BOSS sous chaque carte : le salon n'est vu que d'eux. Sans
+    # clé écrite, la carte part sans ce bouton plutôt que de ne pas partir.
+    try:
+        ouvrir = {"type": 2, "style": 5, "url": lien(), "label": "Ouvrir la page"}
+        if boutons:
+            boutons[0]["components"].append(ouvrir)
+        else:
+            boutons = [{"type": 1, "components": [ouvrir]}]
+    except Exception as e:                                   # noqa: BLE001
+        _dire("cle", f"lien des BOSS absent des cartes : {type(e).__name__}: {e}")
     return {"embeds": [{"title": titre, "description": "\n".join(corps), "color": couleur}],
             "components": boutons, "allowed_mentions": {"parse": []}}
 
@@ -601,32 +661,30 @@ def demarrer() -> bool:
 
 
 # ─── la page /recrutement (BOSS) ─────────────────────────────────────────────
+#: Propriétaire, 05/12/2026 : « même design que les trucs pour les liens ».
+#: La page prend la feuille de « Tes stats » / /trust/liens (stats_va._STYLE) ;
+#: ici, seulement ce qu'elle n'a pas. Les colonnes sont du texte, pas des
+#: chiffres : alignées à gauche, en graisse normale.
 CSS = """
-*{box-sizing:border-box}
-body{margin:0;background:#0f0f0f;color:#f2f2f3;-webkit-font-smoothing:antialiased;letter-spacing:-.01em;
-font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
-main{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
-h1{font-size:22px;font-weight:650;margin:0}
-h2{font-size:15px;font-weight:650;margin:30px 0 10px}
-.sous{color:#9d9d9f;font-size:13px;margin:4px 0 22px}
-a.retour{color:#60a5fa;font-size:13px;text-decoration:none}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:10px}
-.carte{background:#252525;border:1px solid #2a2a2a;border-radius:16px;padding:16px 18px}
-.kpis .lab{font-size:13px;font-weight:500;color:#9d9d9f}
-.kpis .val{font-size:26px;font-weight:650;margin-top:2px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:9px 10px;border-bottom:1px solid #2a2a2a;text-align:left;vertical-align:middle}
-th{color:#9d9d9f;font-weight:500}
-td small{display:block;color:#9d9d9f;font-size:12px}
-.pill{display:inline-block;border-radius:999px;padding:3px 9px;font-size:12px;margin:1px 4px 1px 0;white-space:nowrap}
-.ok{background:#12351f;color:#7ee2a0}.non{background:#2b2e35;color:#c9c9cc}.av{background:#3a2f10;color:#f5d06b}
-.ko{background:#3b1717;color:#f59a9a}
+h2{font-size:14px;font-weight:700;margin:26px 0 8px}
+a.retour{color:var(--acc);font-size:12px;text-decoration:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 6px}
+.carte{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:12px 14px}
+.kpis .lab{font-size:12px;font-weight:600;color:var(--faible)}
+.kpis .val{font-size:24px;font-weight:700;margin-top:2px;color:var(--acc)}
+th,td{text-align:left;vertical-align:middle}
+td{font-size:13px;font-weight:500;white-space:normal}
+td small{display:block;color:var(--faible);font-size:11.5px;font-weight:400;margin-top:2px}
+.pill{display:inline-block;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;margin:1px 4px 1px 0;white-space:nowrap}
+.ok{background:rgba(74,222,128,.14);color:#4ade80}.non{background:rgba(161,161,170,.14);color:var(--faible)}
+.av{background:rgba(245,158,11,.14);color:var(--ambre)}.ko{background:rgba(239,68,68,.14);color:#f87171}
 form{display:inline}
-button{border:1px solid #2f7d4a;background:#17482a;color:#eafff1;border-radius:9px;padding:7px 12px;font-size:13px;
-font-weight:600;cursor:pointer}
-button.refus{border-color:#3a3a3a;background:#1c1c1c;color:#c9c9cc;font-weight:500}
-details{margin-top:8px}summary{cursor:pointer;color:#9d9d9f;font-size:13px}
-.vide{color:#9d9d9f;font-size:13px}
+button{background:var(--acc);color:#1c0a02;border:0;border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+button.refus{background:none;border:1px solid var(--bord);color:var(--faible);font-weight:600}
+details{margin-top:18px}summary{cursor:pointer;color:var(--faible);font-size:13px;margin-bottom:8px}
+.vide{color:var(--faible);font-size:13px}
+.lienmgr{background:var(--carte);border:1px dashed var(--bord);border-radius:10px;padding:8px 12px;margin:0 0 14px;font-size:12px;color:var(--faible);overflow-wrap:anywhere}
+.lienmgr code{color:var(--texte);user-select:all;-webkit-user-select:all}
 """
 
 
@@ -689,8 +747,31 @@ def _pastilles(r: Dict[str, Any]) -> str:
     return "".join(out) or '<span class="vide">Sur aucun des 3 serveurs</span>'
 
 
-def page_html(v: Dict[str, Any], message: str = "", peut_decider: bool = True) -> str:
-    """`peut_decider` faux : la page se lit, sans aucun bouton (rôle non admin)."""
+def _style_trust() -> str:
+    """La feuille des pages TRUST. Si stats_va ne se charge pas, la page sort
+    sans son habillage plutôt que de ne pas sortir, et on le dit."""
+    try:
+        import stats_va
+        return stats_va._STYLE
+    except Exception as e:                                   # noqa: BLE001
+        _dire("style", f"feuille TRUST illisible : {type(e).__name__}: {e}")
+        return ""
+
+
+def _icone() -> str:
+    try:
+        import domaines
+        return domaines.ICONE_LIEN
+    except Exception:                                        # noqa: BLE001
+        return ""
+
+
+def page_html(v: Dict[str, Any], message: str = "", peut_decider: bool = True,
+              cle_: str = "", lien_boss: str = "") -> str:
+    """`peut_decider` faux : la page se lit, sans aucun bouton (rôle non admin).
+    `cle_` : la page est ouverte par le lien des BOSS (trust-ofm.com) ; ses
+    boutons renvoient la clé, et rien n'y mène au dashboard, qui n'existe pas
+    sur ce domaine. `lien_boss` : le lien à donner, montré à l'admin connecté."""
     e = _h.escape
     noms = v["noms"]
 
@@ -704,20 +785,29 @@ def page_html(v: Dict[str, Any], message: str = "", peut_decider: bool = True) -
     def formulaire(uid: str, ok: bool, libelle: str) -> str:
         if not peut_decider:
             return ""
-        return (f'<form method="post" action="/recrutement/decider"><input type="hidden" name="uid" value="{e(uid)}">'
+        action, champ = "/recrutement/decider", ""
+        if cle_:
+            action, champ = CHEMIN_TRUST + "/decider", f'<input type="hidden" name="k" value="{e(cle_)}">'
+        return (f'<form method="post" action="{action}">{champ}<input type="hidden" name="uid" value="{e(uid)}">'
                 f'<input type="hidden" name="ok" value="{1 if ok else 0}">'
                 + ('<button>' if ok else '<button class="refus">') + f'{e(libelle)}</button></form>')
     sem = dt.date.fromisoformat(v["semaine"])
     out = ['<!doctype html><html lang="fr"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-           '<title>Recrutement</title><style>' + CSS + '</style></head><body><main>'
-           '<a class="retour" href="/">← Dashboard</a><h1>Recrutement · TRUST Agency</h1>'
+           '<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">'
+           '<meta name="color-scheme" content="dark">'
+           '<title>Recrutement · TRUST</title>' + _icone() + '<style>' + _style_trust() + CSS + '</style></head><body>'
+           '<div class="marque">TRUST · Recrutement</div>'
+           '<h1>Recrues à confirmer</h1>'
            f'<p class="sous">{e(dollars(PRIX_ARRIVEE))} à l\'arrivée, {e(dollars(PRIX_CONFIRME))} de plus quand la '
            'recrue est vérifiée sur TRUST Twitter, Threads ou Instagram et que tu confirmes · semaine du '
            f'{sem.strftime("%d/%m")} au {(sem + dt.timedelta(days=6)).strftime("%d/%m")}'
            + (f' · règle en place depuis le {e(_jour(v["debut"]))}' if v["debut"] else "") + '</p>']
     if message:
         out.append(f'<p class="pill av">{e(message)}</p>')
+    if lien_boss and not cle_:
+        out.append('<div class="lienmgr">Lien des BOSS, ouvre cette page et ses boutons sans compte : '
+                   f'<code>{e(lien_boss)}</code></div>')
     kpis = [("Arrivées cette semaine", v["arrivees"] if v["connu"] else "—"),
             ("À confirmer", len(v["a_confirmer"])),
             ("Confirmées cette semaine", v["confirmees_semaine"]),
@@ -780,5 +870,10 @@ def page_html(v: Dict[str, Any], message: str = "", peut_decider: bool = True) -
             for u, r in v["nulle_part"][:300]) + '</table>')
         if n > 300:
             out.append(f'<p class="vide">… et {n - 300} autres.</p>')
-    out.append('</details></main></body></html>')
-    return "".join(out)
+    out.append('</details>')
+    if not cle_:
+        out.append('<p class="pied"><a class="retour" href="/">← Dashboard</a></p>')
+    out.append('</body></html>')
+    # chaque tableau dans sa boîte, comme /trust/liens : sur un téléphone,
+    # c'est la boîte qui défile, pas la page. Les noms sont déjà échappés.
+    return "".join(out).replace("<table>", '<div class="boite"><table>').replace("</table>", "</table></div>")

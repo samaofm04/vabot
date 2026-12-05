@@ -64400,6 +64400,10 @@ def create_app():
         # impossible » sans qu'aucune alerte parte. Le jeton signe suffit.
         if path.startswith("/verif/"):
             return None
+        # Le lien des BOSS (recrutement_confirme) : la clé du formulaire
+        # décide, pas le rôle de qui serait connecté dans le même navigateur.
+        if path.startswith("/trust/recrutement"):
+            return None
         is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
         if not is_write:
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
@@ -72269,9 +72273,69 @@ def create_app():
             return _outlook_entetes(_R("Réservé : la page Recrutement n'est pas cochée pour ton rôle.",
                                        status=403, mimetype="text/plain"))
         import recrutement_confirme as _rcf
+        # le lien trust-ofm.com à donner aux BOSS : montré aux admins seuls
+        _lien_boss = ""
+        if _tabs is None:
+            try:
+                _lien_boss = _rcf.lien()
+            except Exception as _e:
+                # la page reste lisible ; seul le lien à donner manque
+                print(f"[recrutement] clé non écrite : {type(_e).__name__}: {_e}", flush=True)
         return _outlook_entetes(_R(_rcf.page_html(_rcf.donnees(_recrutement_registre()),
-                                                  request.args.get("m") or "", peut_decider=_tabs is None),
+                                                  request.args.get("m") or "", peut_decider=_tabs is None,
+                                                  lien_boss=_lien_boss),
                                    mimetype="text/html"))
+
+    def _recrutement_carte(_uid):
+        # la carte Discord suit tout de suite, sans attendre le relevé
+        import recrutement_confirme as _rcf
+        import verif_discord as _vd_rc
+
+        def _carte():
+            try:
+                with _vd_rc.sur_serveur(_rcf.GID):
+                    _rcf.poser_carte(_uid)
+            except Exception as _e:
+                print(f"[recrutement] carte de {_uid} : {type(_e).__name__}: {_e}", flush=True)
+        threading.Thread(target=_carte, daemon=True, name="recrutement-carte").start()
+
+    # Propriétaire, 05/12/2026 : « met plutôt un lien trust ». La même page
+    # sur trust-ofm.com, ouverte par la clé des BOSS, sans compte : il avait
+    # demandé « un lien qui puisse confirmer à leur niveau ». La clé ouvre la
+    # page ET ses boutons ; une clé fausse est refusée même à un admin.
+    @app.route("/trust/recrutement")
+    def trust_recrutement_page():
+        from flask import Response as _R
+        import recrutement_confirme as _rcf
+        _k = str(request.args.get("k") or "")
+        if not _k:
+            if is_auth() and _is_admin():
+                return redirect("/recrutement")
+            return _outlook_entetes(_R("Lien invalide.", status=403, mimetype="text/plain"))
+        if not _rcf.cle_ok(_k):
+            return _outlook_entetes(_R("Lien invalide.", status=403, mimetype="text/plain"))
+        return _outlook_entetes(_R(_rcf.page_html(_rcf.donnees(_recrutement_registre()),
+                                                  request.args.get("m") or "", cle_=_k),
+                                   mimetype="text/html"))
+
+    @app.route("/trust/recrutement/decider", methods=["POST"])
+    def trust_recrutement_decider():
+        """Confirme ou refuse par le lien des BOSS. La clé part dans le
+        formulaire : un envoi forgé ailleurs ne la connaît pas."""
+        from flask import Response as _R
+        from urllib.parse import quote as _q
+        import recrutement_confirme as _rcf
+        _k = str(request.form.get("k") or "")
+        if not _rcf.cle_ok(_k):
+            return _outlook_entetes(_R("Lien invalide.", status=403, mimetype="text/plain"))
+        if (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return _outlook_entetes(_R("Envoi refusé : il ne vient pas de la page.", status=403, mimetype="text/plain"))
+        _uid = str(request.form.get("uid") or "")
+        _raison = _rcf.decider(_uid, request.form.get("ok") == "1", "lien:boss", "un BOSS (lien)")
+        if not _raison:
+            _recrutement_carte(_uid)
+        return _outlook_entetes(redirect("/trust/recrutement?k=" + _q(_k, safe="")
+                                         + (("&m=" + _q(_raison)) if _raison else ""), code=303))
 
     @app.route("/recrutement/decider", methods=["POST"])
     def recrutement_decider():
@@ -72287,16 +72351,7 @@ def create_app():
         _qui = str(session.get("username") or "admin")
         _raison = _rcf.decider(_uid, request.form.get("ok") == "1", "site:" + _qui, _qui)
         if not _raison:
-            # la carte Discord suit tout de suite, sans attendre le relevé
-            import verif_discord as _vd_rc
-
-            def _carte():
-                try:
-                    with _vd_rc.sur_serveur(_rcf.GID):
-                        _rcf.poser_carte(_uid)
-                except Exception as _e:
-                    print(f"[recrutement] carte de {_uid} : {type(_e).__name__}: {_e}", flush=True)
-            threading.Thread(target=_carte, daemon=True, name="recrutement-carte").start()
+            _recrutement_carte(_uid)
         return redirect("/recrutement" + (("?m=" + _q(_raison)) if _raison else ""))
 
     @app.route("/pole-twitter-fr")

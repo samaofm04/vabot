@@ -64,6 +64,10 @@ for g in (TW, IG, TH):
     check(f"page perso {g[-4:]} sur trust-ofm.com",
           sv.lien(g, U) == f"https://trust-ofm.com/mes-stats?t={sv.jeton(g, U)}", sv.lien(g, U))
 check("hors TRUST, pas de page perso (inchangé)", sv.lien(VA_IG, U) == "")
+check("/trust/recrutement : la page des BOSS et son bouton sont servis sur trust-ofm.com, pas /recrutement",
+      dm.chemin_trust("/trust/recrutement") and dm.chemin_trust("/trust/recrutement/decider")
+      and not dm.chemin_trust("/recrutement") and not dm.chemin_trust("/recrutement/decider")
+      and not dm.chemin_trust("/trust/recrutementX"))
 check("/trust/liens : le lien des managers sur trust-ofm.com",
       st.lien().startswith("https://trust-ofm.com/trust/liens?k="), st.lien())
 

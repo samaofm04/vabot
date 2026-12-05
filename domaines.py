@@ -43,6 +43,8 @@ CHEMINS_TRUST = (
     "/affiliation/mon-espace",    # affiliation_site (VPS) : l'espace du parrain
     "/affiliation/affiche.png",   # l'affiche de cet espace
     "/trust/liens",               # stats_trust : la page de direction, clé des managers
+    "/trust/recrutement",         # recrutement_confirme : la page des BOSS, à clé
+    "/trust/recrutement/decider", # son bouton Confirmer / Refuser
     "/mes-comptes/",              # va_portal : la page des comptes d'un VA (📷 Mes comptes)
     "/static/",
     "/favicon.svg", "/favicon.ico",
