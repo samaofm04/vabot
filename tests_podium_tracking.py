@@ -496,6 +496,22 @@ try:
     cl4d = pd.classement(LUN, MAR, gid=TW)
     check("… même quand l'autre n'a pas encore de numéro",
           "VA 34" in cl4d["illisibles"] and cl4d["conflits"] == ["jessyewdiference/c126"])
+    # le code sert à autre chose (emy.brw/cN recréés pour Amy) : « cede » le
+    # sort du classement sans couper le lien
+    _reg = safe_json.load(pd._fichier_trackings(), default={})
+    _reg["trackings"]["jessyewdiference/c126"]["cede"] = "2026-10-05"
+    safe_json.write(pd._fichier_trackings(), _reg)
+    frais()
+    cl4g = pd.classement(LUN, MAR, gid=TW)
+    _e = registre()["jessyewdiference/c126"]
+    check("un tracking cédé : plus d'alerte, plus personne sans relevé, plus compté",
+          cl4g["conflits"] == [] and "VA 34" not in cl4g["illisibles"]
+          and "doute" not in _e and _e["actif"] is False and _e["vu"] == "2026-10-05"
+          and "jessyewdiference/c126" not in attente(),
+          (cl4g["conflits"], cl4g["illisibles"], _e))
+    _reg = safe_json.load(pd._fichier_trackings(), default={})
+    _reg["trackings"]["jessyewdiference/c126"].pop("cede")
+    safe_json.write(pd._fichier_trackings(), _reg)
     LIENS[EQ_TW1].pop()
     frais()
     cl4e = pd.classement(LUN, MAR, gid=TW)

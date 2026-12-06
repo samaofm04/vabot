@@ -1812,6 +1812,21 @@ def _suivre_trackings(reg: Dict[str, Any], liens: List[Dict[str, Any]],
 
     conflits: Dict[str, List[int]] = {}
     for t, e in regs.items():
+        cede = str(e.get("cede") or "")
+        if cede:
+            # « cede » : "AAAA-MM-JJ", posé à la main dans podium_trackings.json.
+            # Le code sert maintenant à autre chose (les emy.brw/cN de
+            # l'ancienne Emy, recréés pour Amy le 09/11/2026 : 12 trackings
+            # « changés de mains » et leurs VA sans relevé pendant des
+            # semaines, sans qu'aucun lien soit à corriger). Il ne compte
+            # plus après ce jour, ne met personne en doute, et ses liens
+            # restent allumés. Retirer la clé le rend au classement.
+            if len(cede) == 10 and cede[:2] == "20":
+                e.update(actif=False, vu=min(str(e.get("vu") or cede), cede))
+                e.pop("doute", None)
+                continue
+            print(f"[podium] tracking {t} : « cede » illisible ({cede[:40]}), ignoré — "
+                  "attendu AAAA-MM-JJ", flush=True)
         if t in derriere:
             e.update(actif=True, vu=jour,
                      ids=sorted({lid for lid, _ in derriere[t]} | set(e.get("ids") or []))[-12:],
