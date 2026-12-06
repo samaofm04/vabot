@@ -1765,7 +1765,13 @@ def _suivre_trackings(reg: Dict[str, Any], liens: List[Dict[str, Any]],
         if glob in noms and not _cp.commence_par_gabarit(noms[glob]):
             nom_l = noms[glob]
         ts = trackings_du_lien(l)
-        if not ts:
+        # « Gabarit Twitter (page de base) », « Gabarit lien Twitter (page
+        # General) » : nos pages modèles, sans tracking par nature. Elles
+        # laissaient « 2 liens sans tracking » en permanence sous le
+        # classement, une alerte que rien ne pouvait lever (06/12/2026).
+        # commence_par_gabarit ne connaît que « template » : ne pas l'élargir,
+        # la paie et les identités US s'en servent aussi.
+        if not ts and not _norme(nom_l).startswith("gabarit"):
             sans.append(nom_l)
         for t in ts:
             if (lid, nom_l) not in derriere.setdefault(t, []):

@@ -667,7 +667,12 @@ try:
     installer()
     VISITES.update({"emy.brw/c42": {"2026-10-06": 12}, "emy.brw/c6": {"2026-10-06": 3}})
     LIENS[EQ_TW1].append(page("l21", "Quelqu un", OF + "emy.brw/c71"))   # VA neuf, pas dans MyPuls
+    # nos pages modèles n'ont pas de tracking par nature : pas une alerte
+    LIENS[EQ_TW1].append(page("l22", "Gabarit Twitter (page de base)"))
     cl7 = pd.classement(LUN, MAR, gid=TW)
+    check("une page « Gabarit … » sans tracking n'est pas comptée parmi les liens sans tracking",
+          not any("Gabarit" in x for x in cl7["sans_tracking"]) and len(cl7["sans_tracking"]) == 1,
+          cl7["sans_tracking"])
     e = pd.embed_podium(cl7, LUN, MAR, en_cours=True, gid=TW)
     check("podium Twitter : au format du bonus, « subs », plus « clics US »",
           " subs** → " in e["description"] and "clics **US**" not in e["description"])
