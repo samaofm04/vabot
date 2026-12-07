@@ -1205,8 +1205,8 @@ try:
           and len(post) == 1 and post[0][1] == "/channels/T9/messages", (r, dem, POSTS))
     corps_dem = post[0][2]
     did = dem.get("id", "")
-    check("le message : « 📄 Demande de page — <@VA> … », ✅ / ❌ avec l'id de la demande",
-          corps_dem["content"] == f"📄 **Demande de page** — <@{VI}> demande une nouvelle page."
+    check("le message : « 🔗 Demande de lien — <@VA> … », ✅ / ❌ avec l'id de la demande",
+          corps_dem["content"] == f"🔗 **Demande de lien** — <@{VI}> demande un lien de plus."
           and ids(corps_dem["components"]) == [f"pgd:ok:{VI}:{did}", f"pgd:non:{VI}:{did}"]
           and len(did) >= 8, corps_dem)
     check("… sans pinger de rôle (le VA seul), et pas pris pour une copie du menu par le ménage",
@@ -1215,7 +1215,7 @@ try:
           and not tk.est_copie_du_menu({"author": {"id": "B"}, "type": 0, "content": corps_dem["content"],
                                         "components": corps_dem["components"]}, {"B"}), corps_dem)
     check("… le VA est prévenu, son menu remis à jour, l'id du message noté",
-          SUITES[-1].startswith("📄 Demande envoyée") and VI in MAJ
+          SUITES[-1].startswith("🔗 Demande envoyée") and VI in MAJ
           and pv.demande_en_attente(AG, VI).get("message") == "M1", (SUITES[-1:], MAJ))
     check("registre : clé « demandes » à part, aucune fiche « uid#4 » dans « pages »",
           did in (pv._lire().get("demandes") or {}) and f"{AG}:{VI}#4" not in pv._lire()["pages"])
@@ -1440,11 +1440,19 @@ try:
     check("un VA coupé n'a pas de création automatique", not dups(n_dup) and bl["ignores"]["coupe"] == 2, bl)
     try:
         eph = tk.menu_ephemere(AG, VI)["data"]["components"]
-        check("📋・menu du salon commun : ni « 📄 Tes pages » ni ✏️ / ➕ (le ticket seul les porte) ; "
-              "le menu du ticket, juste après, les garde",
-              not [c for c in ids(eph) if c.startswith(("page:", "pgd:"))]
-              and not any(x.startswith("**📄") for x in textes(eph))
+        # 07/12/2026 : « tu peux ajouter l'option ajouter un lien en bas »
+        check("📋・menu du salon commun : « 📄 Tes pages », ses ✏️, et ➕ Ajouter un lien tout en bas "
+              "(dernier bouton) ; le menu du ticket garde le sien",
+              any(x.startswith("**📄 Tes pages**") for x in textes(eph))
+              and [c for c in ids(eph) if c.startswith("page:")]
+              and ids(eph)[-1] == f"pgd:new:{VI}" and ids(eph).count(f"pgd:new:{VI}") == 1
               and f"pgd:new:{VI}" in ids(tk._corps_menu(AG, VI, [])), ids(eph))
+        _vsd = pv.sur_demande
+        pv.sur_demande = lambda g: False
+        eph0 = tk.menu_ephemere(AG, VI)["data"]["components"]
+        pv.sur_demande = _vsd
+        check("… sur un serveur sans liens à la demande : ce menu reste sans pages",
+              not [c for c in ids(eph0) if c.startswith(("page:", "pgd:"))], ids(eph0))
     except Exception as e:                                   # noqa: BLE001
         check("📋・menu du salon commun : construit", False, f"{type(e).__name__}: {e}")
     # ── 7d. Relectures du 06/11 : ce que trois relecteurs ont trouvé ───────

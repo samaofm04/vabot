@@ -11,6 +11,7 @@ registre temporaire.
 """
 from __future__ import annotations
 
+import copy
 import io
 import json
 import os
@@ -436,7 +437,7 @@ try:
     txt = s[0]["content"]
     check("« Page 1 · ton lien 🔗 (newyy) », sans répéter l'adresse ; plus de page 2 ni 3",
           txt == "**📄 Tes pages**\nPage 1 · ton lien 🔗 (newyy)", txt)
-    check("… ✏️ Page 1 (le choix du look) puis ➕ Demander une page",
+    check("… ✏️ Page 1 (le choix du look) puis ➕ Ajouter un lien",
           ids(s) == [f"page:o:{VA}", f"pgd:new:{VA}"], ids(s))
     s = sections(VA4, FICHES[f"{AG}:{VA4}"])
     check("avec une page acceptée : Page 1 = le lien, Page 2 = son adresse, ✏️ sur les deux",
@@ -462,19 +463,77 @@ try:
         return [(b.get("custom_id"), b.get("style")) for row in (rep.get("data") or {}).get("components") or []
                 for b in row.get("components") or []]
     r = tk.traiter(clic(f"page:o:{VA}"))
-    check("✏️ Page 1 : les 3 looks, la brune en vert, sans « Modifier moi-même »",
+    check("✏️ Page 1 : les 3 looks, la brune en vert, puis « Modifier moi-même » (07/12)",
           r.get("type") == 4 and boutons(r) == [(f"page:lbrune:{VA}", 3), (f"page:lblonde:{VA}", 2),
-                                                (f"page:lgeneral:{VA}", 2)]
+                                                (f"page:lgeneral:{VA}", 2), (f"page:m:{VA}", 1)]
           and "Ta page 1 (ton lien)" in r["data"]["content"], r)
     SUITES.clear()
     r = tk.traiter(clic(f"page:lblonde:{VA}"))
     check("un look : en fond, « ✅ Look « Blonde » posé sur ta page 1 (ton lien). », sur le lien principal",
           r == {"type": 5, "data": {"flags": 64}} and SUITES == ["✅ Look « Blonde » posé sur ta page 1 (ton lien)."]
           and LIENS["lnk_m1b"]["profile_picture"] == BLONDE[3] and pv.look_du_lien(AG, VA) == "blonde", (r, SUITES))
-    for cid in (f"page:m:{VA}", f"page:new:{VA}"):
-        r = tk.traiter(clic(cid))
-        check(f"{cid.split(':')[1]} sur la page 1 : refusé (« elle change par un look »)",
-              r["type"] == 4 and "change par un look" in r["data"]["content"], r)
+    r = tk.traiter(clic(f"page:new:{VA}"))
+    check("new sur la page 1 : refusé (c'est son lien, rien à créer)",
+          r["type"] == 4 and "c'est ton lien" in r["data"]["content"], r)
+    # 07/12/2026 : « que les liens puissent être modifiables à nouveau,
+    # complètement […] la photo, le fond, et les écritures »
+    r = tk.traiter(clic(f"page:m:{VA}"))
+    check("« Modifier moi-même » sur la page 1 : la fenêtre « Ma page 1 » (photo, nom, bio, bouton, fond)",
+          r.get("type") == 9 and r["data"]["title"] == "Ma page 1" and r["data"]["custom_id"] == f"page:f:{VA}"
+          and [b["component"]["custom_id"] for b in r["data"]["components"]]
+          == ["photo", "nom", "bio", "bouton", "fond"], r)
+
+    def fen(nom="", bio="", bouton=""):
+        return [{"type": 18, "component": {"type": 19, "custom_id": "photo", "values": []}},
+                {"type": 18, "component": {"type": 4, "custom_id": "nom", "value": nom}},
+                {"type": 18, "component": {"type": 4, "custom_id": "bio", "value": bio}},
+                {"type": 18, "component": {"type": 4, "custom_id": "bouton", "value": bouton}},
+                {"type": 18, "component": {"type": 19, "custom_id": "fond", "values": []}}]
+
+    def envoi(comps, qui=VA):
+        p = clic(f"page:f:{VA}", qui=qui, typ=5)
+        p["data"]["components"] = comps
+        return p
+    r = tk.traiter(envoi(fen()))
+    check("la fenêtre renvoyée vide : « Rien n'a changé. »", r["type"] == 4
+          and r["data"]["content"] == "Rien n'a changé.", r)
+    r = tk.traiter(envoi(fen(nom="Moi"), qui=AUTRE))
+    check("la fenêtre d'un autre VA : refusée", r["type"] == 4 and "Seul ce VA" in r["data"]["content"], r)
+    _av = copy.deepcopy(LIENS["lnk_m1b"])
+    _of = lambda l: [(b.get("url"), len(b.get("geofilters") or [])) for b in l["buttons"]   # noqa: E731
+                     if lv._RE_OF.search(str(b.get("url") or ""))]
+    _autres = lambda l: [b for b in l["buttons"] if not lv._RE_OF.search(str(b.get("url") or ""))]   # noqa: E731
+    SUITES.clear()
+    r = tk.traiter(envoi(fen(nom="Bunny", bio="come say hi", bouton="MY LINK")))
+    _ap = LIENS["lnk_m1b"]
+    check("nom, bio, bouton écrits SUR le lien principal ; « ✅ Ta page 1 est à jour. »",
+          r == {"type": 5, "data": {"flags": 64}} and SUITES == ["✅ Ta page 1 est à jour."]
+          and pv.sans_balisage(_ap["name_user"]) == "Bunny" and pv.sans_balisage(_ap["bio"]) == "come say hi"
+          and all(b["label"] == "MY LINK" for b in _ap["buttons"] if lv._RE_OF.search(str(b.get("url") or ""))),
+          (r, SUITES, _ap.get("name_user"), _ap.get("bio")))
+    check("… adresse, tracking, pays, Telegram, photo et fond inchangés",
+          _of(_ap) == _of(_av) and _autres(_ap) == _autres(_av) and _ap.get("shortcode") == _av.get("shortcode")
+          and _ap.get("profile_picture") == _av.get("profile_picture")
+          and _ap.get("background_image") == _av.get("background_image"), (_of(_av), _of(_ap)))
+    _reg = pv._lire()
+    check("… rangé avec le look du lien, AUCUNE fiche dans « pages » (la reprise y verrait une page à créer)",
+          pv.champs_du_lien(AG, VA) == {"nom": "Bunny", "bio": "come say hi", "bouton": "MY LINK"}
+          and f"{AG}:{VA}" not in (_reg.get("pages") or {}) and f"{AG}:lien:{VA}" not in (_reg.get("pages") or {})
+          and pv.look_du_lien(AG, VA) == "blonde", _reg.get("looks_liens"))
+    r = tk.traiter(clic(f"page:m:{VA}"))
+    check("la fenêtre rouverte : préremplie de ce qu'il a écrit",
+          [b["component"].get("value") for b in r["data"]["components"][1:4]] == ["Bunny", "come say hi", "MY LINK"], r)
+    SUITES.clear()
+    tk.traiter(clic(f"page:lgeneral:{VA}"))
+    check("un look ensuite : photo et fond changent, son nom et sa bio restent (pas d'habillage par-dessus)",
+          SUITES and SUITES[0].startswith("✅ Look") and pv.sans_balisage(LIENS["lnk_m1b"]["name_user"]) == "Bunny"
+          and pv.sans_balisage(LIENS["lnk_m1b"]["bio"]) == "come say hi"
+          and LIENS["lnk_m1b"]["profile_picture"] == pv.looks(TW)[2][3]
+          and pv.look_du_lien(AG, VA) == "general", (SUITES, LIENS["lnk_m1b"].get("name_user")))
+    SUITES.clear()
+    tk.traiter(clic(f"page:lblonde:{VA}"))
+    check("pv.modifier_page refuse toujours la page 1 (elle passe par modifier_lien)",
+          pv.modifier_page(AG, VA, nom="x", n=1).get("ok") is False)
     r = tk.traiter(clic(f"page:lbrune:{VA}", qui=AUTRE))
     check("le look d'un autre VA : refusé", r["type"] == 4 and "Seul ce VA" in r["data"]["content"], r)
     r = tk.traiter(clic(f"page:lrousse:{VA}"))

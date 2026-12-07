@@ -1185,7 +1185,10 @@ def modifier_page(gid: str, uid: str, nom: Optional[str] = None, bio: Optional[s
         return _modifier(gid, uid, pg, lid, equipe, nom, bio, bouton, couleur, photo, fond)
 
 
-def _modifier(gid, uid, pg, lid, equipe, nom, bio, bouton, couleur, photo, fond=None) -> Dict[str, Any]:
+def _modifier(gid, uid, pg, lid, equipe, nom, bio, bouton, couleur, photo, fond=None,
+              noter=None) -> Dict[str, Any]:
+    """`noter` : où ranger ce que le VA a écrit (par défaut la fiche de la
+    page ; le lien principal a la sienne, voir modifier_lien)."""
     import gms
     imgs = envoyer_images(equipe, photo=photo, fond=fond or (image_unie(couleur) if couleur else None))
     if not imgs.get("ok"):
@@ -1243,11 +1246,15 @@ def _modifier(gid, uid, pg, lid, equipe, nom, bio, bouton, couleur, photo, fond=
     if rates:
         _log(f"page {lid} de {gid}:{uid} relue autrement : {rates}")
         return {"ok": False, "faits": faits, "erreur": "relu autrement chez GetMySocial : " + ", ".join(rates)}
-    _noter(gid, uid, champs={k: v for k, v in (
+    ecrits = {k: v for k, v in (
         ("nom", nettoyer(champs["name_user"], MAX_NOM) if "name_user" in champs else None),
         ("bio", nettoyer(champs["bio"], MAX_BIO, lignes=4) if "bio" in champs else None),
         ("bouton", nettoyer(bouton, MAX_BOUTON) if bouton is not None else None),
-        ("couleur", couleur or None)) if v is not None}, modifiee=int(time.time()))
+        ("couleur", couleur or None)) if v is not None}
+    if noter is not None:
+        noter(ecrits)
+    else:
+        _noter(gid, uid, champs=ecrits, modifiee=int(time.time()))
     _log(f"page {lid} de {gid}:{uid} modifiée : {faits}")
     return {"ok": True, "faits": faits, "erreur": ""}
 
@@ -2366,8 +2373,13 @@ def _look_sur_lien(gid: str, uid: str, cle: str, refaire_base: bool = True) -> D
         r = _poser_look_lien(lid, _equipe(gid), photo, fond)
         if r.get("ok"):
             # le nom en blanc et le bouton OnlyFans du gabarit (HABILLAGE)
-            h = _habiller_lien(gid, lid)
             x = (_lire().get("looks_liens") or {}).get(_cle_lien(gid, vrai)) or {}
+            if x.get("champs") and str(x.get("link_id") or "") == lid and x.get("habillage") == HABILLAGE_VERSION:
+                # il a écrit son nom, sa bio ou son bouton (modifier_lien) :
+                # l'habillage reposerait ceux du gabarit par-dessus
+                h = {"ok": True}
+            else:
+                h = _habiller_lien(gid, lid)
             if h.get("ok"):
                 _noter_look_lien(gid, vrai, cle=cle, link_id=lid, quand=int(time.time()), essais=0, erreur="",
                                  habillage=HABILLAGE_VERSION, essais_habillage=0)
@@ -2999,3 +3011,51 @@ def imposer_looks(gid: str) -> Dict[str, Any]:
         _log(f"look « {cle} » imposé sur {gid} : {len(bilan['poses'])} lien(s)/page(s)"
              + (f", ratés : {'; '.join(bilan['rates'][:5])}" if bilan["rates"] else ""))
     return bilan
+
+
+# ─── Le lien principal modifiable en entier (07/12/2026) ───────────────────
+# Propriétaire, devant le 📋 menu d'un VA de TRUST INSTAGRAM : « j'aimerais
+# bien que les liens puissent être modifiables à nouveau, complètement […]
+# changer la photo, le fond, et les écritures […] et puis ça avec le 2e et le
+# 3e ». La page 1 (LIEN_PAGE_1) ne changeait que par un look : elle prend la
+# même fenêtre que les pages demandées. Ce qu'il a écrit est rangé avec le
+# look du lien (« looks_liens »), jamais dans « pages » : la reprise y
+# verrait une page sans link_id à créer.
+def champs_du_lien(gid: Any, uid: Any) -> Dict[str, Any]:
+    """Ce que le VA a écrit sur son lien principal (nom, bio, bouton) : la
+    fenêtre s'en préremplit. Rien si le lien a été refait depuis."""
+    import liens_va as lv
+    x = (_lire().get("looks_liens") or {}).get(_cle_lien(gid, uid))
+    if not isinstance(x, dict) or not isinstance(x.get("champs"), dict):
+        return {}
+    lid = str((lv.lien_de(str(gid), _vrai_uid(uid)) or {}).get("link_id") or "")
+    return dict(x["champs"]) if lid and str(x.get("champs_link_id") or "") == lid else {}
+
+
+def modifier_lien(gid: str, uid: str, nom: Optional[str] = None, bio: Optional[str] = None,
+                  bouton: Optional[str] = None, photo: Optional[bytes] = None,
+                  fond: Optional[bytes] = None) -> Dict[str, Any]:
+    """modifier_page, sur le lien principal du VA (LIEN_PAGE_1) : adresse,
+    tracking, pays et Telegram relus inchangés (_modifier). Rend {ok, faits,
+    erreur}."""
+    import liens_va as lv
+    gid, vrai = str(gid), _vrai_uid(uid)
+    if not lien_page_1(gid):
+        return {"ok": False, "erreur": "pas de page 1 sur le lien ici"}
+    # le verrou du look (_look_sur_lien) : un look et la fenêtre envoyés
+    # ensemble sur le même lien ne s'écrasent pas
+    with _verrou_page(f"{gid}:lien:{vrai}"):
+        f = lv.lien_de(gid, vrai) or {}
+        lid = str(f.get("link_id") or "")
+        if not (lid and f.get("public_url")):
+            return {"ok": False, "erreur": "pas de lien"}
+        if f.get("actif", True) is False:
+            return {"ok": False, "erreur": "lien désactivé pour le moment"}
+
+        def noter(ecrits: Dict[str, Any]) -> None:
+            avant = champs_du_lien(gid, vrai)
+            _noter_look_lien(gid, vrai, champs=dict(avant, **ecrits), champs_link_id=lid,
+                             modifiee=int(time.time()))
+        return _modifier(gid, f"lien:{vrai}", f, lid, _equipe(gid), nom, bio, bouton, "", photo, fond,
+                         noter=noter)
+

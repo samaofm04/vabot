@@ -5410,7 +5410,7 @@ def _sections_pages_fixes(gid: str, uid: str, l: Dict[str, Any], compact: bool =
             bouton = {"type": 2, "style": 2, "label": "Demande en attente", "emoji": {"name": "⏳"},
                       "custom_id": f"{DEMANDE_PREFIXE}att:{uid}", "disabled": True}
         else:
-            bouton = {"type": 2, "style": 1, "label": "Demander une page", "emoji": {"name": "➕"},
+            bouton = {"type": 2, "style": 1, "label": "Ajouter un lien", "emoji": {"name": "➕"},
                       "custom_id": f"{DEMANDE_PREFIXE}new:{uid}"}
         out.append({"type": 1, "components": [bouton]})
     return out
@@ -5422,13 +5422,25 @@ def _section_page(gid: str, uid: str) -> Optional[Dict[str, Any]]:
     return s[0] if s else None
 
 
+def _pages_dans_menu_commun(gid: Any) -> bool:
+    """Le 📋・menu du salon commun porte « 📄 Tes pages », ses ✏️ et ➕ là où
+    le VA demande ses liens (TRUST INSTAGRAM) — propriétaire, 07/12/2026,
+    capture de ce menu : « tu peux ajouter l'option ajouter un lien en bas
+    […] il demande un lien, moi j'ai une requête, et puis j'accepte ». La
+    demande reste postée et tranchée dans son ticket. Ailleurs (Twitter), ce
+    menu reste celui du 05/11 : lien, stats, 💳, 🎬."""
+    import pages_va as pv
+    return pv.sur_demande(gid)
+
+
 _corps_menu_sans_page = _corps_menu
 
 
 def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = "",   # noqa: F811
                 avec_page: Optional[bool] = None) -> List[Dict[str, Any]]:
     corps = _corps_menu_sans_page(gid, uid, rangs, extra, avec_page)
-    if _MENU_COMMUN.get():
+    commun = bool(_MENU_COMMUN.get())
+    if commun and not _pages_dans_menu_commun(gid):
         return corps                    # le 📋・menu du salon commun : sans les pages (voir menu_ephemere)
     try:
         sections = _sections_page(str(gid), str(uid))
@@ -5439,6 +5451,19 @@ def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = ""
         return corps
     sections = _sections_dans_la_limite(str(gid), str(uid), corps, sections)
     blocs = corps[0]["components"]
+    if commun and sections:
+        # « ajouter l'option ajouter un lien en bas » : dans ce menu, ➕ (ou
+        # ⏳) quitte le bloc 📄 et rejoint la dernière rangée, après 🎬 et 📷
+        dernier = sections[-1]
+        bts = dernier.get("components") or [] if dernier.get("type") == 1 else []
+        if len(bts) == 1 and str(bts[0].get("custom_id") or "").startswith(DEMANDE_PREFIXE):
+            sections = sections[:-1]
+            bas = blocs[-1] if blocs and isinstance(blocs[-1], dict) else {}
+            if bas.get("type") == 1 and 0 < len(bas.get("components") or []) < 5 \
+                    and all(x.get("type") == 2 for x in bas["components"]):
+                bas["components"].append(bts[0])
+            else:
+                blocs.append(dernier)
 
     def lien(b: Dict[str, Any]) -> bool:
         textes = [b.get("content")] + [x.get("content") for x in b.get("components") or []
@@ -5478,14 +5503,17 @@ def _sections_dans_la_limite(gid: str, uid: str, corps: List[Dict[str, Any]],
     return []
 
 
-def fenetre_page(gid: str, uid: str, n: int = 1) -> Dict[str, Any]:
+def fenetre_page(gid: str, uid: str, n: int = 1,
+                 champs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """La fenêtre « Ma page » : photo (facultative), nom, bio, texte du
     bouton, image de fond (facultative) — cinq composants, le maximum d'une
     fenêtre (la couleur du fond a laissé sa case à l'image, 06/11).
     Un texte prérempli trop long ferait refuser la fenêtre entière : il n'est
     prérempli que s'il tient."""
     import pages_va as pv
-    c = pv.page_de(gid, pv.place(uid, n)).get("champs") or {}
+    # `champs` : ce que le VA a déjà écrit, quand ce n'est pas une page de
+    # pages_va (la page 1 de TRUST INSTAGRAM, son lien principal)
+    c = champs if champs is not None else (pv.page_de(gid, pv.place(uid, n)).get("champs") or {})
 
     def texte(cid: str, label: str, longueur: int, style: int) -> Dict[str, Any]:
         comp: Dict[str, Any] = {"type": 4, "custom_id": cid, "style": style, "max_length": longueur,
@@ -5495,7 +5523,7 @@ def fenetre_page(gid: str, uid: str, n: int = 1) -> Dict[str, Any]:
             comp["value"] = v
         return {"type": 18, "label": label, "component": comp}
     # « Ma page 2 » sur TRUST INSTAGRAM, dont les pages_max (sans VA) valent 1
-    titre = "Ma page" if pv.pages_max(gid) <= 1 and int(n) <= 1 else f"Ma page {n}"
+    titre = "Ma page" if pv.pages_max(gid) <= 1 and int(n) <= 1 and not pv.lien_page_1(gid) else f"Ma page {n}"
     return {"type": 9, "data": {"custom_id": _bouton_page("f", n, uid), "title": titre, "components": [
         {"type": 18, "label": "Photo de profil", "description": "Vide : tu gardes la tienne",
          "component": {"type": 19, "custom_id": "photo", "min_values": 0, "max_values": 1,
@@ -5527,20 +5555,71 @@ def _telecharger_image(url: str, plafond: int) -> Tuple[Optional[bytes], str]:
     return bytes(buf), ""
 
 
+def _saisie_fenetre(p: Dict[str, Any], avant: Dict[str, Any]):
+    """Ce que la fenêtre « Ma page » envoie, comparé à `avant` (ce qui était
+    prérempli) : (refus, nom, bio, bouton, pièces). `refus` : la réponse à
+    rendre telle quelle (image illisible, rien de changé), sinon None. Une
+    seule lecture pour les pages et pour le lien principal."""
+    import outils_tickets as ot
+    import pages_va as pv
+    data = p.get("data") or {}
+    champs = ot._champs(data.get("components"))
+    jointes = ((data.get("resolved") or {}).get("attachments") or {})
+    pieces: Dict[str, Any] = {}
+    for cle_img in ("photo", "fond"):
+        ids = [str(x) for x in (champs.get(cle_img) or []) if x] if isinstance(champs.get(cle_img), list) else []
+        piece = jointes.get(ids[0]) if ids else None
+        if ids and not (isinstance(piece, dict) and piece.get("url")):
+            return _ephemere("📎 Image non reçue, renvoie-la."), None, None, None, {}
+        if piece and not str(piece.get("content_type") or "").startswith("image/"):
+            return _ephemere("📎 Ce n'est pas une image."), None, None, None, {}
+        if piece and int(piece.get("size") or 0) > pv.PHOTO_MAX:
+            return _ephemere(f"📎 Image trop lourde ({pv.PHOTO_MAX // (1024 * 1024)} Mo au plus)."), None, None, None, {}
+        if piece:
+            pieces[cle_img] = piece
+    nom = pv.nettoyer(champs.get("nom"), pv.MAX_NOM)
+    bouton = pv.nettoyer(champs.get("bouton"), pv.MAX_BOUTON)
+    bio = pv.nettoyer(champs.get("bio"), pv.MAX_BIO, lignes=4) if "bio" in champs else None
+    # vide : on garde (un nom ou un bouton vide n'a pas de sens) ; la bio
+    # vidée est voulue (le champ était prérempli)
+    nom = nom if nom and nom != avant.get("nom") else None
+    bouton = bouton if bouton and bouton != avant.get("bouton") else None
+    bio = bio if bio is not None and bio != (avant.get("bio") or "") else None
+    if bio == "" and len(str(avant.get("bio") or "")) > pv.MAX_BIO:
+        bio = None                  # pas préremplie (trop longue) : vide ≠ effacée
+    if not (pieces or nom or bouton or bio is not None):
+        return _ephemere("Rien n'a changé."), None, None, None, {}
+    return None, nom, bio, bouton, pieces
+
+
+def _images_de_la_fenetre(pieces: Dict[str, Any]) -> Tuple[Dict[str, Optional[bytes]], str]:
+    """Les images déposées, téléchargées et préparées : ({photo, fond}, erreur)."""
+    import pages_va as pv
+    images: Dict[str, Optional[bytes]] = {"photo": None, "fond": None}
+    for cle_img, piece_img in pieces.items():
+        octets, err = _telecharger_image(str(piece_img["url"]), pv.PHOTO_MAX)
+        if not err:
+            preparer = pv.preparer_photo if cle_img == "photo" else pv.preparer_fond
+            images[cle_img], err = preparer(octets or b"")
+        if err:
+            return images, f"✕ {'Photo' if cle_img == 'photo' else 'Fond'} : {err}"
+    return images, ""
+
+
 def _choix_look(gid: str, uid: str, n: int = 1) -> Dict[str, Any]:
     """✏️ sur un serveur à looks : un look (photo + fond d'un gabarit) ou la
     fenêtre. Le look en place est en vert."""
     import pages_va as pv
     # la page 1 de TRUST INSTAGRAM est le lien principal : son look est noté
-    # à part, et elle ne change que par un look (pas de « Modifier moi-même »)
+    # à part ; « Modifier moi-même » y est depuis le 07/12/2026 (propriétaire :
+    # « que les liens puissent être modifiables à nouveau, complètement »)
     lien = pv.lien_page_1(gid) and int(n) <= 1
     actuel = pv.look_du_lien(gid, uid) if lien else str(pv.page_de(gid, pv.place(uid, n)).get("look") or "")
     bts = [{"type": 2, "style": 3 if cle == actuel else 2, "label": libelle, "emoji": {"name": emo},
             "custom_id": _bouton_page("l" + cle, n, uid)} for cle, emo, libelle, _ph, _fd in pv.looks(gid)][:4]
-    if not lien:
-        bts.append({"type": 2, "style": 1, "label": "Modifier moi-même", "emoji": {"name": "✏️"},
-                    "custom_id": _bouton_page("m", n, uid)})
-    texte = ("**🎨 Ta page 1 (ton lien)**\nChoisis un look (photo + fond).\n"
+    bts.append({"type": 2, "style": 1, "label": "Modifier moi-même", "emoji": {"name": "✏️"},
+                "custom_id": _bouton_page("m", n, uid)})
+    texte = ("**🎨 Ta page 1 (ton lien)**\nChoisis un look (photo + fond), ou modifie-la toi-même.\n"
              "-# Ton adresse, ton tracking et ton Telegram ne bougent pas.") if lien else \
             ("**🎨 Ta page**\nChoisis un look (photo + fond), ou modifie-la toi-même.\n"
              "-# Ton lien, ton tracking et ton Telegram ne bougent pas.")
@@ -5550,23 +5629,47 @@ def _choix_look(gid: str, uid: str, n: int = 1) -> Dict[str, Any]:
 
 def _page_lien(p: Dict[str, Any], gid: str, uid: str, action: str) -> Dict[str, Any]:
     """La page 1 d'un serveur LIEN_PAGE_1, le lien principal du VA : ✏️ ouvre
-    le choix du look ; un look se pose en fond ; rien d'autre (ni fenêtre, ni
-    création)."""
+    le choix du look ; un look se pose en fond ; « Modifier moi-même » ouvre
+    la fenêtre des autres pages (photo, nom, bio, bouton, fond), posée sur le
+    lien lui-même (pages_va.modifier_lien). Jamais de création ici."""
     import pages_va as pv
     import liens_va as lv
     if not _droit_usdc(gid, uid, p):
         return _ephemere("Seul ce VA ou son manager peut s'en servir.")
-    if p.get("type") != 3 or not (action == "o" or action.startswith("l")) or not pv.looks(gid):
-        return _ephemere("🔗 Ta page 1, c'est ton lien : elle change par un look (✏️ Page 1).")
+    if action in ("new", "sel"):
+        return _ephemere("🔗 Ta page 1, c'est ton lien : elle se modifie par ✏️ Page 1.")
     f = lv.lien_de(gid, uid)
     if not (f.get("link_id") and f.get("public_url")):
         return _ephemere("Pas encore de lien.")
+    if f.get("actif", True) is False:
+        return _ephemere("🚫 Ton lien est désactivé pour le moment.")
+    jeton = str(p.get("token") or "")
+    if p.get("type") == 5:
+        if action != "f":
+            return _ephemere("Action inconnue.")
+        refus, nom, bio, bouton, pieces = _saisie_fenetre(p, pv.champs_du_lien(gid, uid))
+        if refus is not None:
+            return refus
+
+        def modifier():
+            images, err = _images_de_la_fenetre(pieces)
+            if err:
+                _suite(jeton, err, p)
+                return
+            r = pv.modifier_lien(gid, uid, nom=nom, bio=bio, bouton=bouton,
+                                 photo=images["photo"], fond=images["fond"])
+            _suite(jeton, "✅ Ta page 1 est à jour." if r.get("ok") else f"✕ {r.get('erreur')}", p)
+        _EN_FOND(modifier)
+        return _differer()
+    if action == "m" or (action == "o" and not pv.looks(gid)):
+        return fenetre_page(gid, uid, 1, champs=pv.champs_du_lien(gid, uid))
+    if action == "f" or not pv.looks(gid):
+        return _ephemere("Action inconnue.")
     if action == "o":
         return _choix_look(gid, uid, 1)
     cle_look = action[1:]
     if cle_look not in {x[0] for x in pv.looks(gid)}:
         return _ephemere("Look inconnu.")
-    jeton = str(p.get("token") or "")
 
     def poser_look():
         r = pv.appliquer_look(gid, uid, cle_look, n=1)
@@ -5657,46 +5760,16 @@ def _page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         _EN_FOND(creer)
         return _differer()
     if p.get("type") == 5 and action == "f":
-        import outils_tickets as ot
-        data = p.get("data") or {}
-        champs = ot._champs(data.get("components"))
-        jointes = ((data.get("resolved") or {}).get("attachments") or {})
-        pieces: Dict[str, Any] = {}
-        for cle_img in ("photo", "fond"):
-            ids = [str(x) for x in (champs.get(cle_img) or []) if x] if isinstance(champs.get(cle_img), list) else []
-            piece = jointes.get(ids[0]) if ids else None
-            if ids and not (isinstance(piece, dict) and piece.get("url")):
-                return _ephemere("📎 Image non reçue, renvoie-la.")
-            if piece and not str(piece.get("content_type") or "").startswith("image/"):
-                return _ephemere("📎 Ce n'est pas une image.")
-            if piece and int(piece.get("size") or 0) > pv.PHOTO_MAX:
-                return _ephemere(f"📎 Image trop lourde ({pv.PHOTO_MAX // (1024 * 1024)} Mo au plus).")
-            if piece:
-                pieces[cle_img] = piece
-        avant = pv.page_de(gid, pv.place(uid, n)).get("champs") or {}
-        nom = pv.nettoyer(champs.get("nom"), pv.MAX_NOM)
-        bouton = pv.nettoyer(champs.get("bouton"), pv.MAX_BOUTON)
-        bio = pv.nettoyer(champs.get("bio"), pv.MAX_BIO, lignes=4) if "bio" in champs else None
-        # vide : on garde (un nom ou un bouton vide n'a pas de sens) ; la bio
-        # vidée est voulue (le champ était prérempli)
-        nom = nom if nom and nom != avant.get("nom") else None
-        bouton = bouton if bouton and bouton != avant.get("bouton") else None
-        bio = bio if bio is not None and bio != (avant.get("bio") or "") else None
-        if bio == "" and len(str(avant.get("bio") or "")) > pv.MAX_BIO:
-            bio = None                  # pas préremplie (trop longue) : vide ≠ effacée
-        if not (pieces or nom or bouton or bio is not None):
-            return _ephemere("Rien n'a changé.")
+        refus, nom, bio, bouton, pieces = _saisie_fenetre(
+            p, pv.page_de(gid, pv.place(uid, n)).get("champs") or {})
+        if refus is not None:
+            return refus
 
         def modifier():
-            images: Dict[str, Optional[bytes]] = {"photo": None, "fond": None}
-            for cle_img, piece_img in pieces.items():
-                octets, err = _telecharger_image(str(piece_img["url"]), pv.PHOTO_MAX)
-                if not err:
-                    preparer = pv.preparer_photo if cle_img == "photo" else pv.preparer_fond
-                    images[cle_img], err = preparer(octets or b"")
-                if err:
-                    _suite(jeton, f"✕ {'Photo' if cle_img == 'photo' else 'Fond'} : {err}", p)
-                    return
+            images, err = _images_de_la_fenetre(pieces)
+            if err:
+                _suite(jeton, err, p)
+                return
             r = pv.modifier_page(gid, uid, nom=nom, bio=bio, bouton=bouton,
                                  photo=images["photo"], fond=images["fond"], n=n)
             _suite(jeton, "✅ Ta page est à jour." if r.get("ok") else f"✕ {r.get('erreur')}", p)
@@ -5729,7 +5802,7 @@ _ETAT_DEMANDE_DIT = {"acceptee": "acceptée", "refusee": "refusée", "annulee": 
 def _tete_demande(uid: str) -> str:
     # pas « 📋 **Menu** » ni « ## 📋 Ton menu » en tête : le ménage horaire
     # des tickets retire les copies du menu (est_copie_du_menu)
-    return f"📄 **Demande de page** — <@{uid}> demande une nouvelle page."
+    return f"🔗 **Demande de lien** — <@{uid}> demande un lien de plus."
 
 
 #: ➕ refusé, selon pages_va.en_service.
@@ -5841,7 +5914,7 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 code, rep = 0, f"{type(e).__name__}: {e}"
             if code in (200, 201) and isinstance(rep, dict) and rep.get("id"):
                 pv.noter_message_demande(did, salon, str(rep["id"]))
-                _suite(jeton, "📄 Demande envoyée : un manager va te répondre dans ton ticket.", p)
+                _suite(jeton, "🔗 Demande envoyée : réponse dans ton ticket.", p)
             else:
                 # sans message, personne ne pourrait répondre : la demande est
                 # annulée (sinon « ⏳ en attente » à vie)
@@ -5916,10 +5989,11 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _ephemere("Action inconnue.")
 
 
-# Le menu éphémère du salon commun 📋・menu (TRUST INSTAGRAM) garde ce que le
-# propriétaire y a validé (lien, page de stats, 💳, 🎬 — « rien d'autre »,
-# 05/11) : « 📄 Tes pages », ses ✏️ et ➕ vivent dans le menu du TICKET, où
-# la demande est postée et tranchée. Une variable de contexte et pas un
+# Le menu éphémère du salon commun 📋・menu garde ce que le propriétaire y a
+# validé (lien, page de stats, 💳, 🎬 — « rien d'autre », 05/11) ; depuis le
+# 07/12/2026, sur TRUST INSTAGRAM, il porte aussi « 📄 Tes pages », ses ✏️ et
+# « ➕ Ajouter un lien » en bas (_pages_dans_menu_commun) — la demande reste
+# postée et tranchée dans le TICKET. Une variable de contexte et pas un
 # argument : le corps de menu_ephemere reste tel quel.
 import contextvars as _contextvars  # noqa: E402
 _MENU_COMMUN: _contextvars.ContextVar = _contextvars.ContextVar("menu_commun_sans_pages", default=False)

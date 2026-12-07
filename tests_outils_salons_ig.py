@@ -252,8 +252,13 @@ check("🔗 son lien, 📊 sa page, 💳 son paiement",
       (urls(d["components"]), textes(d["components"])))
 # 05/11/2026 : « remove ici mes stat » — plus de 📈 Mes stats (📊 Voir ma page reste)
 # 08/11/2026 : « 📷 Mes comptes » s'y ajoute (comptes_tickets)
-check("boutons : 💳 (Modifier), 🎬 Contenu, 📷 Mes comptes — rien d'autre, plus de 📈 Mes stats",
-      sorted(cids) == sorted([f"usdc:set:{VA}", f"cnt:o:{VA}", f"cpt:o:{VA}"]), cids)
+# 07/12/2026 : « ajouter l'option ajouter un lien en bas » + pages modifiables
+# — ✏️ Page 1 sous le lien, ➕ Ajouter un lien en dernier
+check("boutons : 💳 (Modifier), 🎬 Contenu, 📷 Mes comptes, ✏️ / ➕ des liens — plus de 📈 Mes stats",
+      sorted(c for c in cids if not c.startswith(("page:", "pgd:")))
+      == sorted([f"usdc:set:{VA}", f"cnt:o:{VA}", f"cpt:o:{VA}"])
+      and not [c for c in cids if c.startswith("pgd:")][:-1]
+      and (not [c for c in cids if c.startswith("pgd:")] or cids[-1].startswith("pgd:")), cids)
 check("ni 📤 ⬇️ 📱 (leurs salons), ni boutons de manager",
       not any(c.startswith(("outk:", "numx:", "essai:", "lien:")) for c in cids), cids)
 check("chaque custom_id une seule fois (sinon Discord refuse le message)", len(cids) == len(set(cids)), cids)
