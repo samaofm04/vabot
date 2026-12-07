@@ -1215,7 +1215,7 @@ try:
           and not tk.est_copie_du_menu({"author": {"id": "B"}, "type": 0, "content": corps_dem["content"],
                                         "components": corps_dem["components"]}, {"B"}), corps_dem)
     check("… le VA est prévenu, son menu remis à jour, l'id du message noté",
-          SUITES[-1].startswith("🔗 Demande envoyée") and VI in MAJ
+          SUITES[-1] == "🔗 Demande envoyée : réponse dans <#T9>." and VI in MAJ
           and pv.demande_en_attente(AG, VI).get("message") == "M1", (SUITES[-1:], MAJ))
     check("registre : clé « demandes » à part, aucune fiche « uid#4 » dans « pages »",
           did in (pv._lire().get("demandes") or {}) and f"{AG}:{VI}#4" not in pv._lire()["pages"])

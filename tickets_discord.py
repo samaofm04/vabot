@@ -5914,7 +5914,9 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 code, rep = 0, f"{type(e).__name__}: {e}"
             if code in (200, 201) and isinstance(rep, dict) and rep.get("id"):
                 pv.noter_message_demande(did, salon, str(rep["id"]))
-                _suite(jeton, "🔗 Demande envoyée : réponse dans ton ticket.", p)
+                # le salon en lien : depuis 📋・menu, il ne retrouvait pas son ticket
+                # (propriétaire, 07/12 : « il faudrait mettre le lien du salon »)
+                _suite(jeton, f"🔗 Demande envoyée : réponse dans <#{salon}>.", p)
             else:
                 # sans message, personne ne pourrait répondre : la demande est
                 # annulée (sinon « ⏳ en attente » à vie)
