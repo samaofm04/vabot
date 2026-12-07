@@ -5778,22 +5778,147 @@ def _page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _ephemere("Action inconnue.")
 
 
+_CACHE_BOSS: Dict[str, Dict[str, Any]] = {}
+
+
+def roles_boss(gid: str) -> set:
+    """Les rôles BOSS du serveur (« boss » dans le nom, comme _sans_boss).
+    Gardés CACHE_HELPER_S ; Discord muet : ceux d'avant, sinon aucun."""
+    gid = str(gid or "")
+    hit = _CACHE_BOSS.get(gid)
+    if hit and time.time() - hit["ts"] < CACHE_HELPER_S:
+        return set(hit["v"])
+    code, rep_ = _api("GET", f"/guilds/{gid}/roles")
+    if code != 200 or not isinstance(rep_, list):
+        return set(hit["v"]) if hit else set()
+    v = {str(r.get("id")) for r in rep_ if "boss" in str(r.get("name", "")).lower()}
+    _CACHE_BOSS[gid] = {"ts": time.time(), "v": v}
+    return set(v)
+
+
 def _manager_des_pages(gid: str, uid: str, membre: Dict[str, Any]) -> bool:
-    """Accepter ou refuser une demande de page : un MANAGER seulement — le
-    rôle Manager du serveur ou le bit administrateur. Pas _droit_usdc (il
-    laisse passer le VA), pas _est_manager_brut (il laisse passer les
-    Helpers) ; et jamais le VA lui-même, même s'il a le rôle."""
+    """Accepter ou refuser une demande de lien : le STAFF — administrateur,
+    Manager, Helper ou BOSS (propriétaire, 07/12/2026 : « manager peut
+    accepter, ou boss ou helper » ; c'était le Manager seul). Pas
+    _droit_usdc (il laisse passer le VA) ; et jamais le VA lui-même, même
+    s'il a un de ces rôles."""
     qui = str(((membre.get("user") or {}).get("id")) or "")
     if not qui or qui == str(uid):
         return False
-    try:
-        perms = int(str(membre.get("permissions") or "0") or 0)
-    except ValueError:
-        perms = 0
-    if perms & 0x8:
+    if _est_manager_brut(gid, membre):
         return True
-    rid = role_manager(gid)
-    return bool(rid) and rid in {str(r) for r in (membre.get("roles") or [])}
+    return bool(roles_boss(gid) & {str(r) for r in (membre.get("roles") or [])})
+
+
+# ─── Le salon du staff où tombent les demandes de lien (07/12/2026) ───────
+# Propriétaire : « il faudrait un truc pour [les] demandes de lien
+# additionnel » — quatre demandes attendaient depuis des jours dans des
+# tickets que personne n'ouvrait. Chaque demande est posée dans le ticket du
+# VA (comme avant) ET dans ce salon, avec les mêmes ✅ / ❌ : tranchée d'un
+# côté, l'autre message suit. Le salon est créé au premier besoin, fermé à
+# @everyone, ouvert au Manager, au Helper et aux BOSS ; retrouvé par son id
+# (noté dans le registre des pages), sinon par son nom.
+SALON_DEMANDES_NOM = "🔗・demandes-de-lien"
+SALON_DEMANDES_CLE = "demandes-de-lien"
+RATTRAPAGE_STAFF_PAR_PASSE = 10
+
+
+def salon_demandes(gid: str, creer: bool = True) -> str:
+    """L'id du salon des demandes de ce serveur, « » s'il n'a pu être ni
+    retrouvé ni créé (dit au journal)."""
+    import pages_va as pv
+    gid = str(gid)
+    sid = pv.salon_demandes_note(gid)
+    if sid:
+        return sid
+    code, salons = _api("GET", f"/guilds/{gid}/channels")
+    if code != 200 or not isinstance(salons, list):
+        print(f"[page] salon des demandes de {gid} : salons illisibles (HTTP {code})", flush=True)
+        return ""
+    sid = next((str(c.get("id")) for c in salons if isinstance(c, dict) and c.get("type") == 0
+                and SALON_DEMANDES_CLE in str(c.get("name") or "").lower()), "")
+    if not sid and creer:
+        droits = [{"id": gid, "type": 0, "allow": "0", "deny": str(VOIR)}]
+        droits += _droits_staff(role_manager(gid), role_helper(gid))
+        droits += [{"id": r, "type": 0, "allow": str(MANAGER), "deny": "0"} for r in sorted(roles_boss(gid))]
+        code, rep_ = _api("POST", f"/guilds/{gid}/channels", json={
+            "name": SALON_DEMANDES_NOM, "type": 0, "permission_overwrites": droits})
+        if code not in (200, 201) or not isinstance(rep_, dict) or not rep_.get("id"):
+            print(f"[page] salon des demandes de {gid} non créé (HTTP {code}) {str(rep_)[:120]}", flush=True)
+            return ""
+        sid = str(rep_["id"])
+        print(f"[page] salon des demandes de {gid} créé : {sid}", flush=True)
+    if sid:
+        pv.noter_salon_demandes(gid, sid)
+    return sid
+
+
+def _boutons_demande(uid: str, did: str) -> List[Dict[str, Any]]:
+    return [{"type": 1, "components": [
+        {"type": 2, "style": 3, "label": "Accepter", "emoji": {"name": "✅"},
+         "custom_id": f"{DEMANDE_PREFIXE}ok:{uid}:{did}"},
+        {"type": 2, "style": 4, "label": "Refuser", "emoji": {"name": "❌"},
+         "custom_id": f"{DEMANDE_PREFIXE}non:{uid}:{did}"}]}]
+
+
+def poster_demande_staff(gid: str, uid: str, did: str, salon_ticket: str) -> bool:
+    """La copie de la demande dans le salon du staff. Ne lève pas : la
+    demande du ticket vit sans elle (rattraper_demandes_staff la refera)."""
+    import pages_va as pv
+    try:
+        for essai in (1, 2):
+            sid = salon_demandes(gid)
+            if not sid:
+                return False
+            code, rep_ = _api_reseau("POST", f"/channels/{sid}/messages", json={
+                "content": _tete_demande(uid) + (f" · <#{salon_ticket}>" if salon_ticket else ""),
+                "components": _boutons_demande(uid, did), "allowed_mentions": {"parse": []}})
+            if code in (200, 201) and isinstance(rep_, dict) and rep_.get("id"):
+                pv.noter_message_staff(did, sid, str(rep_["id"]))
+                return True
+            if code == 404 and essai == 1:
+                # le salon noté a été supprimé : oublié, recherché ou recréé
+                pv.noter_salon_demandes(gid, "")
+                continue
+            print(f"[page] demande {did} : copie du staff non posée (HTTP {code}) {str(rep_)[:120]}", flush=True)
+            return False
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[page] demande {did} : copie du staff non posée : {type(e).__name__}: {e}", flush=True)
+    return False
+
+
+def rattraper_demandes_staff(gid: str) -> int:
+    """Les demandes en attente sans copie dans le salon du staff : posées,
+    RATTRAPAGE_STAFF_PAR_PASSE au plus. Rend le nombre posé."""
+    import pages_va as pv
+    n = 0
+    for x in pv.demandes_sans_copie_staff(gid)[:RATTRAPAGE_STAFF_PAR_PASSE]:
+        if poster_demande_staff(str(gid), str(x.get("uid") or ""), str(x["id"]), str(x.get("salon") or "")):
+            n += 1
+    if n:
+        print(f"[page] {n} demande(s) de {gid} recopiée(s) dans le salon du staff", flush=True)
+    return n
+
+
+def _autres_messages(did: str, salon: str, mid: str) -> List[Dict[str, str]]:
+    """Les messages de cette demande AUTRES que celui cliqué (le ticket, le
+    salon du staff) : à mettre au même état."""
+    import pages_va as pv
+    x = pv.demande(did)
+    paires = [(str(x.get("salon") or ""), str(x.get("message") or "")),
+              (str(x.get("staff_salon") or ""), str(x.get("staff_message") or ""))]
+    return [{"salon": s_, "message": m_} for s_, m_ in paires if s_ and m_ and m_ != str(mid)]
+
+
+def _clore_autres_messages(did: str, salon: str, mid: str, texte: str) -> None:
+    for x in _autres_messages(did, salon, mid):
+        try:
+            code, _r = _api_reseau("PATCH", f"/channels/{x['salon']}/messages/{x['message']}", json={
+                "content": texte, "components": [], "allowed_mentions": {"parse": []}})
+            if code != 200:
+                print(f"[page] demande {did} : autre message non mis à jour (HTTP {code})", flush=True)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[page] demande {did} : autre message non mis à jour : {type(e).__name__}: {e}", flush=True)
 
 
 _ETAT_DEMANDE_DIT = {"acceptee": "acceptée", "refusee": "refusée", "annulee": "annulée"}
@@ -5903,17 +6028,14 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             try:
                 code, rep = _api_reseau("POST", f"/channels/{salon}/messages", json={
                     "content": _tete_demande(uid),
-                    "components": [{"type": 1, "components": [
-                        {"type": 2, "style": 3, "label": "Accepter", "emoji": {"name": "✅"},
-                         "custom_id": f"{DEMANDE_PREFIXE}ok:{uid}:{did}"},
-                        {"type": 2, "style": 4, "label": "Refuser", "emoji": {"name": "❌"},
-                         "custom_id": f"{DEMANDE_PREFIXE}non:{uid}:{did}"}]}],
+                    "components": _boutons_demande(uid, did),
                     # le VA seul est mentionné : aucun rôle pingé
                     "allowed_mentions": {"parse": [], "users": [str(uid)]}})
             except Exception as e:                           # noqa: BLE001
                 code, rep = 0, f"{type(e).__name__}: {e}"
             if code in (200, 201) and isinstance(rep, dict) and rep.get("id"):
                 pv.noter_message_demande(did, salon, str(rep["id"]))
+                poster_demande_staff(gid, uid, did, salon)
                 # le salon en lien : depuis 📋・menu, il ne retrouvait pas son ticket
                 # (propriétaire, 07/12 : « il faudrait mettre le lien du salon »)
                 _suite(jeton, f"🔗 Demande envoyée : réponse dans <#{salon}>.", p)
@@ -5932,7 +6054,7 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             and re.fullmatch(r"[0-9a-f]{4,32}", morceaux[3]):
         uid, did = morceaux[2], morceaux[3]
         if not _manager_des_pages(gid, uid, membre):
-            return _ephemere("Seul un manager peut accepter ou refuser une page.")
+            return _ephemere("Seul le staff peut accepter ou refuser un lien.")
         if action == "ok" and pv.demande(did).get("etat") == "attente":
             # ✅ créerait une page pour un VA parti (15-20 appels GetMySocial
             # pour une page née coupée) ou sans tracking (« ⏳ » à vie) : rien
@@ -5952,9 +6074,12 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "components": [], "allowed_mentions": {"parse": []}}}
         if not r.get("ok"):
             return _ephemere("✕ " + str(r.get("erreur") or "rien décidé"))
+        salon_clic = str(p.get("channel_id") or "")
+        mid_clic = str(((p.get("message") or {}).get("id")) or "")
         if r.get("etat") == "refusee":
-            _EN_FOND(lambda: _maj_menu_v2(gid, uid))
-            return {"type": 7, "data": {"content": tete + f"\n❌ Refusée par <@{qui}>.",
+            refus = tete + f"\n❌ Refusée par <@{qui}>."
+            _EN_FOND(lambda: (_clore_autres_messages(did, salon_clic, mid_clic, refus), _maj_menu_v2(gid, uid)))
+            return {"type": 7, "data": {"content": refus,
                                         "components": [], "allowed_mentions": {"parse": []}}}
         n = int(r["place"])
         salon = str(p.get("channel_id") or "")
@@ -5972,11 +6097,17 @@ def _demande_page(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             # par le salon et pas @original : le jeton d'interaction expire
             # au bout de 15 min, et une copie GetMySocial peut traîner
             try:
-                if salon and mid:
-                    x = {"salon": salon, "message": mid, "decide_par": qui}
+                # le message cliqué, puis l'autre (ticket ou salon du staff) :
+                # le même texte des deux côtés. « message_maj » ne suit que
+                # celui du ticket, que la reprise sait refaire.
+                ticket_mid = str(pv.demande(did).get("message") or "")
+                cibles = ([{"salon": salon, "message": mid}] if salon and mid else []) \
+                    + _autres_messages(did, salon, mid)
+                for cible in cibles:
+                    x = dict(cible, decide_par=qui)
                     if rc.get("ok"):
                         code = maj_message_demande(uid, x, n, str(rc.get("url") or ""))
-                        if code == 200:
+                        if code == 200 and str(cible["message"]) in (ticket_mid, "" if ticket_mid else mid):
                             pv.noter_message_maj(did)
                     else:
                         code = maj_message_demande(uid, x, n, "", erreur=str(rc.get("erreur") or "?"))

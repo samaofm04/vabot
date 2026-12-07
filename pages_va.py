@@ -542,6 +542,42 @@ def noter_message_demande(did: str, salon: str, mid: str) -> None:
             _ecrire(d)
 
 
+def noter_message_staff(did: str, salon: str, mid: str) -> None:
+    """La copie de la demande posée dans le salon du staff (tickets_discord.
+    salon_demandes) : même ✅ / ❌, tranchée d'un côté ou de l'autre."""
+    with _VERROU:
+        d = _lire()
+        x = _demandes(d).get(str(did))
+        if isinstance(x, dict):
+            x.update(staff_salon=str(salon), staff_message=str(mid))
+            _ecrire(d)
+
+
+def salon_demandes_note(gid: Any) -> str:
+    """Le salon du staff où tombent les demandes de ce serveur, ou « »."""
+    x = _lire().get("salons_demandes")
+    return str((x or {}).get(str(gid)) or "") if isinstance(x, dict) else ""
+
+
+def noter_salon_demandes(gid: Any, salon: str) -> None:
+    with _VERROU:
+        d = _lire()
+        x = d.get("salons_demandes")
+        if not isinstance(x, dict):
+            x = d["salons_demandes"] = {}
+        x[str(gid)] = str(salon or "")
+        _ecrire(d)
+
+
+def demandes_sans_copie_staff(gid: Any) -> List[Dict[str, Any]]:
+    """Les demandes en attente de ce serveur, posées dans le ticket mais pas
+    encore dans le salon du staff ({…, "id"}), les plus anciennes d'abord."""
+    out = [dict(x, id=str(did)) for did, x in (_lire().get("demandes") or {}).items()
+           if isinstance(x, dict) and str(x.get("gid")) == str(gid) and x.get("etat") == "attente"
+           and x.get("message") and not x.get("staff_message")]
+    return sorted(out, key=lambda x: float(x.get("quand") or 0))
+
+
 def noter_message_maj(did: str) -> None:
     """Le message de la demande porte l'adresse de la page : la reprise ne le
     réécrit plus."""
@@ -1921,6 +1957,16 @@ def creer_pages_manquantes(gid: str) -> Dict[str, Any]:
         bilan["demandes"] = balayer_demandes(gid, tickets)
     except Exception as e:                                   # noqa: BLE001
         _log(f"demandes de pages {gid} non balayées : {type(e).__name__}: {e}")
+    try:
+        # les demandes d'avant le salon du staff (ou dont la copie a raté) :
+        # rien n'est demandé à Discord quand il n'y en a pas
+        if demandes_sans_copie_staff(gid):
+            import tickets_discord as tk
+            import verif_discord as vd
+            with vd.sur_serveur(gid):
+                tk.rattraper_demandes_staff(gid)
+    except Exception as e:                                   # noqa: BLE001
+        _log(f"demandes de {gid} non recopiées au staff : {type(e).__name__}: {e}")
     a_faire: List[Tuple[int, int, float, str]] = []
     servis: set = set()
     reg = _lire()                       # un instantané pour le tour : relu par creer_page ensuite

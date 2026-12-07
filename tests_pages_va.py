@@ -1234,16 +1234,23 @@ try:
     # ── accepter / refuser : un manager seulement ──
     print("7b-6. ✅ / ❌ : un manager seulement, un seul clic gagnant")
     tk.role_helper = lambda g: "R_HELPER"
+    _vboss = tk.roles_boss
+    tk.roles_boss = lambda g: {"R_BOSS"}
     for nom_c, qui_c, roles_c in (("le VA lui-même (même avec le rôle Manager)", VI, ["R_MANAGER"]),
-                                  ("un Helper", HELPER, ["R_HELPER"]), ("un membre", AUTRE, [])):
+                                  ("le VA lui-même (même BOSS)", VI, ["R_BOSS"]), ("un membre", AUTRE, [])):
         r = tk.traiter(clic_ig(f"pgd:ok:{VI}:{did}", qui=qui_c, roles=roles_c, mid="M1"))
         check(f"✅ par {nom_c} : refusé, rien décidé",
-              r["type"] == 4 and "Seul un manager" in r["data"]["content"]
+              r["type"] == 4 and "Seul le staff" in r["data"]["content"]
               and pv.demande_en_attente(AG, VI).get("id") == did, r)
-    check("(_droit_usdc, lui, laisse passer le VA et le Helper : la fonction dédiée est nécessaire)",
-          tk._droit_usdc(AG, VI, clic_ig("x", qui=VI)) and tk._droit_usdc(AG, VI, clic_ig("x", qui=HELPER,
-                                                                                         roles=["R_HELPER"]))
-          and not tk._manager_des_pages(AG, VI, {"user": {"id": HELPER}, "roles": ["R_HELPER"]}))
+    # 07/12/2026 : « manager peut accepter, ou boss ou helper »
+    check("Manager, Helper et BOSS peuvent trancher ; le VA jamais (_droit_usdc, lui, le laisse passer)",
+          tk._droit_usdc(AG, VI, clic_ig("x", qui=VI))
+          and tk._manager_des_pages(AG, VI, {"user": {"id": HELPER}, "roles": ["R_HELPER"]})
+          and tk._manager_des_pages(AG, VI, {"user": {"id": "B1"}, "roles": ["R_BOSS"]})
+          and tk._manager_des_pages(AG, VI, {"user": {"id": MGR}, "roles": ["R_MANAGER"]})
+          and not tk._manager_des_pages(AG, VI, {"user": {"id": VI}, "roles": ["R_BOSS", "R_HELPER"]})
+          and not tk._manager_des_pages(AG, VI, {"user": {"id": AUTRE}, "roles": ["R_AUTRE"]}))
+    tk.roles_boss = _vboss
     POSTS.clear()
     MAJ.clear()
     n_dup = len(APPELS)
