@@ -60177,6 +60177,60 @@ def _save_role_users(users: list):
     safe_json.write_text(f, json.dumps(users, indent=2, ensure_ascii=False))
 
 
+def _set_account_password(username: str, new_pwd: str) -> bool:
+    """Pose le mot de passe d'un compte dans LES DEUX fichiers de comptes.
+
+    web_admin_users.json décide du login, role_users.json en garde une copie
+    que _reactivate_web_user recopie : n'en changer qu'un ferait revenir
+    l'ancien mot de passe à la première réactivation. Retourne True si le
+    compte existe dans au moins un des deux.
+    """
+    uname = (username or "").lower().strip()
+    if not uname:
+        return False
+    h = _hash_password(new_pwd)
+    found = False
+    wu = _load_web_users()
+    if uname in wu:
+        wu[uname]["password_hash"] = h
+        _save_web_users(wu)
+        found = True
+    ru = _load_role_users()
+    touched = False
+    for u in ru:
+        if (u.get("username") or "").lower() == uname:
+            u["password_hash"] = h
+            touched = True
+    if touched:
+        _save_role_users(ru)
+        found = True
+    return found
+
+
+# Instant à partir duquel une session doit avoir été ouverte pour rester
+# valide : "*" pour tout le site, sinon par compte. Sans ça, changer le mot de
+# passe ne coupait personne : un cookie « se souvenir de moi » restait bon
+# trente jours, même ouvert avec l'ancien mot de passe.
+_AUTH_EPOCHS_FILE = DATA_DIR / "auth_epochs.json"
+
+
+def _auth_epochs() -> dict:
+    try:
+        d = safe_json.load(_AUTH_EPOCHS_FILE, default={}) or {}
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _bump_auth_epoch(key: str) -> float:
+    """Invalide toutes les sessions ouvertes avant maintenant pour `key`."""
+    now = time.time()
+    d = _auth_epochs()
+    d[key] = now
+    safe_json.write_text(_AUTH_EPOCHS_FILE, json.dumps(d, ensure_ascii=False))
+    return now
+
+
 def _role_key(name) -> str:
     """Clé CANONIQUE d'un rôle : minuscules, espaces normalisés.
 
@@ -64105,6 +64159,13 @@ def create_app():
                 if _v and str(_v) in _rev:
                     session.clear()
                     return False
+            _eps = _auth_epochs()
+            if _eps:
+                _seuil = max(float(_eps.get("*") or 0),
+                             float(_eps.get((session.get("username") or "").lower()) or 0))
+                if float(session.get("ep") or 0) < _seuil:
+                    session.clear()    # ouverte avant un changement de mot de passe
+                    return False
             # Le contrôle du compte s'appliquait à tout le monde SAUF au nom
             # « admin » : la session d'un compte réellement nommé admin
             # survivait donc trente jours à sa suppression ou à sa
@@ -64601,6 +64662,7 @@ def create_app():
                 # une ligne d'affichage, l'accès restait valide 30 jours).
                 import uuid as _uuid_s
                 session["sid"] = _uuid_s.uuid4().hex
+                session["ep"] = time.time()
                 # "Se souvenir de moi" : session de 30 jours au lieu de session navigateur
                 if remember:
                     session.permanent = True
@@ -80629,6 +80691,21 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         ok = _write_env_var("WEB_UPLOAD_PASSWORD", new_pwd)
         if not ok:
             return _error("✕ Erreur écriture .env")
+        # Le .env seul ne suffisait pas : le compte « samaali » (créé avec
+        # l'ancien mot de passe du site) et le compte connecté gardaient leur
+        # empreinte, donc « samaali + ancien mot de passe » ouvrait encore le
+        # site. On change aussi ces comptes et on coupe toutes les sessions.
+        for _acct in {"samaali", (session.get("username") or "").lower().strip()}:
+            try:
+                _set_account_password(_acct, new_pwd)
+            except Exception as e:
+                log.error("mot de passe du compte %s non changé : %s", _acct, e)
+                return _error("✕ Erreur en changeant le mot de passe du compte")
+        session["ep"] = _bump_auth_epoch("*") + 0.001
+        # Effet immédiat : sinon l'ancien mot de passe restait accepté
+        # jusqu'au redémarrage (le login le compare à cette variable).
+        global WEB_PASSWORD
+        WEB_PASSWORD = new_pwd
         _schedule_restart(2.0)
         return _success("✓ Mot de passe changé. Redémarrage dans 2 sec — reconnecte-toi.")
 
@@ -80647,17 +80724,10 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
             return _error("✕ Mot de passe trop court (min 6 caractères)", tab="saccount")
         if new_pwd != confirm:
             return _error("✕ Les mots de passe ne correspondent pas", tab="saccount")
-        h = _hash_password(new_pwd)
-        wu = _load_web_users()
-        if uname in wu:
-            wu[uname]["password_hash"] = h
-            _save_web_users(wu)
-        ru = _load_role_users()
-        for u in ru:
-            if (u.get("username") or "").lower() == uname:
-                u["password_hash"] = h
-                break
-        _save_role_users(ru)
+        if not _set_account_password(uname, new_pwd):
+            return _error("✕ Compte introuvable", tab="saccount")
+        # Coupe ses autres sessions (celle-ci reste ouverte).
+        session["ep"] = _bump_auth_epoch(uname) + 0.001
         return _success("✓ Ton mot de passe a été changé.", tab="saccount")
 
     @app.route("/security/revoke_session", methods=["POST"])
@@ -82221,6 +82291,21 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         ok = _write_env_var("WEB_UPLOAD_PASSWORD", pwd)
         if not ok:
             return _error("✕ Erreur ecriture .env")
+        # Le .env seul ne suffisait pas : le compte « samaali » (créé avec
+        # l'ancien mot de passe du site) et le compte connecté gardaient leur
+        # empreinte, donc « samaali + ancien mot de passe » ouvrait encore le
+        # site. On change aussi ces comptes et on coupe toutes les sessions.
+        for _acct in {"samaali", (session.get("username") or "").lower().strip()}:
+            try:
+                _set_account_password(_acct, pwd)
+            except Exception as e:
+                log.error("mot de passe du compte %s non changé : %s", _acct, e)
+                return _error("✕ Erreur en changeant le mot de passe du compte")
+        session["ep"] = _bump_auth_epoch("*") + 0.001
+        # Effet immédiat : sinon l'ancien mot de passe restait accepté
+        # jusqu'au redémarrage (le login le compare à cette variable).
+        global WEB_PASSWORD
+        WEB_PASSWORD = pwd
         _schedule_restart(2.0)
         return _success("✓ Mot de passe sauvegardé. Le bot redémarre dans 2 sec. "
             "Tu seras déco — reconnecte-toi avec le nouveau mot de passe.")
