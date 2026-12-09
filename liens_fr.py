@@ -320,7 +320,7 @@ def _reparer(uid, model: str, entree: Dict[str, Any]):
             dans_copie = {libelle(b): b for b in copie.get("buttons") or []}
             boutons = [dans_copie.get(libelle(b), b) for b in base.get("buttons") or []]
             r = gms._call_tool("update_link", {"link_id": entree["link_id"], "team_id": EQUIPE,
-                                               "buttons": boutons_remplaces(boutons, urls)})
+                                               "buttons": boutons_remplaces(boutons, urls, majeur=True)})
             boutons_ok = bool(r.get("ok"))
             if not boutons_ok:
                 soucis.append(f"boutons non mis à jour ({r.get('error')}) — réessayé au prochain clic")
@@ -558,9 +558,16 @@ def _mots_doux(model: str, essai: int) -> str:
         return f"{model}{essai + 2}"
 
 
-def boutons_remplaces(boutons: List[Dict[str, Any]], urls: Dict[str, str]) -> List[Dict[str, Any]]:
+def boutons_remplaces(boutons: List[Dict[str, Any]], urls: Dict[str, str],
+                      majeur: bool = False) -> List[Dict[str, Any]]:
     """Les boutons tels quels (images, effets, couleurs : un update_link
     remplace TOUT le tableau), seule l'adresse des boutons OF / MYM change.
+
+    `majeur` : chaque bouton OF / MYM demande « 18+ · Êtes-vous majeur ? »
+    au premier appui (is_age_restricted de GetMySocial). Propriétaire,
+    09/12/2026, pour les liens du marché français du pôle IG : « au moment du
+    clic, il faut bien qu'il y ait un +18 ». Les pages modèles « <model>tlg »
+    ne l'ont pas : 81 des 106 liens du pôle en étaient sortis sans.
 
     Un bouton OF / MYM SANS tracking est RETIRE : les six liens de base
     pointent vers un compte d'exemple (Lashwana, constate le 03/10/2026). Le
@@ -574,6 +581,8 @@ def boutons_remplaces(boutons: List[Dict[str, Any]], urls: Dict[str, str]) -> Li
             if not urls.get(p):
                 continue
             b2["url"] = urls[p]
+            if majeur:
+                b2["is_age_restricted"] = True
         out.append(b2)
     return out
 
@@ -830,7 +839,7 @@ def generer(uid, pseudo: str, model: str, par: Any = None) -> Dict[str, Any]:
                 # quelle, dont les boutons vont chez le compte d'exemple
                 boutons = base.get("buttons") or []
                 soucis.append(f"copie illisible ({e}) : boutons repris du lien de base")
-            maj["buttons"] = boutons_remplaces(boutons, urls)
+            maj["buttons"] = boutons_remplaces(boutons, urls, majeur=True)
             try:
                 groupe = groupe_de(model)
             except Exception as e:                           # noqa: BLE001

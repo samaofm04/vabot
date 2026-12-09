@@ -197,6 +197,15 @@ check("puis les boutons, vers SES trackings, sans block_id",
       and any("onlyfans.com/x/" in u for u in urls) and "https://mym.fans/app/t/Amelia_JB_1_faxx103" in urls
       and not any("lashwana" in u.lower() for u in urls)
       and not any("block_id" in b for b in maj[0]["buttons"]), maj)
+check("… et chaque bouton demande le 18+ au premier appui (09/12/2026)",
+      bool(maj) and len(maj[0]["buttons"]) == 2
+      and all(b.get("is_age_restricted") is True for b in maj[0]["buttons"]), maj)
+check("le 18+ ne touche ni un bouton hors OF/MYM, ni les appels sans `majeur` (Twitter FR)",
+      [b.get("is_age_restricted") for b in liens_fr.boutons_remplaces(
+          [{"label": "TG", "url": "https://t.me/x"}, {"label": "OF", "url": "https://onlyfans.com/a/c1"}],
+          {"of": "https://onlyfans.com/a/c9"}, majeur=True)] == [None, True]
+      and [b.get("is_age_restricted") for b in liens_fr.boutons_remplaces(
+          [{"label": "OF", "url": "https://onlyfans.com/a/c1"}], {"of": "https://onlyfans.com/a/c9"})] == [None])
 e = lj.lien_de(2, "amelia")
 check("whitelabel recopié à la création ET reposé avec les boutons",
       c0.get("whitelabel") is True and maj and maj[0].get("whitelabel") is True)

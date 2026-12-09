@@ -185,7 +185,7 @@ def _payload_page(gabarit: Dict[str, Any]) -> Dict[str, Any]:
 def _boutons(gabarit: Dict[str, Any], urls: Dict[str, str]) -> List[Dict[str, Any]]:
     import liens_fr
     out = []
-    for b in liens_fr.boutons_remplaces(gabarit.get("buttons") or [], urls):
+    for b in liens_fr.boutons_remplaces(gabarit.get("buttons") or [], urls, majeur=True):
         b = {k: v for k, v in b.items() if k != "block_id" and v is not None}
         out.append(b)
     return out
