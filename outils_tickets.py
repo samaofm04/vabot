@@ -1716,4 +1716,36 @@ def assurer_panneaux(gid: str, sauf: Tuple[str, ...] = ()) -> Dict[str, Any]:   
             _noter_salon(str(gid), "menu", salon=SALON_MENU_POLE)
     except Exception as e:                                   # noqa: BLE001
         _log(f"📋・menu du pôle non noté : {type(e).__name__}: {e}")
-    return _assurer_panneaux_sans_menu_pole(gid, sauf=sauf)
+    bilan = _assurer_panneaux_sans_menu_pole(gid, sauf=sauf)
+    if str(gid) in COMME_TWITTER and "numero" in bilan.get("ok", []):
+        _rafraichir_numero_twitter(str(gid), bilan)
+    return bilan
+
+
+def _rafraichir_numero_twitter(gid: str, bilan: Dict[str, Any]) -> None:
+    """Le panneau « Numéro X » déjà posé, remis au texte du jour s'il a changé.
+    Sans ça, le pays du serveur change (POLE TWITTER FR passé en 🇫🇷 le
+    11/12/2026) et le panneau vide du salon garde l'ancien drapeau : un panneau
+    déjà posé n'était jamais retouché, seulement reposé s'il avait disparu.
+    Modifié sur place, jamais reposté. Ne lève pas ; un refus se dit dans `bilan`."""
+    try:
+        import numeros_x_discord as nx
+        f = (_etat_salons().get(gid) or {}).get("numero") or {}
+        salon, mid = str(f.get("salon") or ""), str(f.get("panneau") or "")
+        if not salon or not mid:
+            return
+        voulu = nx.vue_panneau(nx.SERVEURS[gid])
+        code, m = _api("GET", f"/channels/{salon}/messages/{mid}", gid=gid)
+        if code != 200 or not isinstance(m, dict):
+            return
+        if nx._textes(m.get("components")) == nx._textes(voulu):
+            return
+        code, r = _api("PATCH", f"/channels/{salon}/messages/{mid}",
+                       json={"flags": V2, "components": voulu}, gid=gid)
+        if code == 200:
+            bilan.setdefault("maj", []).append("numero")
+            _log(f"salons communs {gid} : panneau numero remis au texte du jour")
+        else:
+            bilan["rates"].append(f"numero (texte, HTTP {code}) {str(r)[:120]}")
+    except Exception as e:                                   # noqa: BLE001
+        bilan["rates"].append(f"numero (texte : {type(e).__name__}: {e})")

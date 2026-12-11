@@ -56,8 +56,10 @@ def faux_numero(service="tw", country="187", prix_max=None):
     if not REGLE["achat"]:
         return False, "solde insuffisant"
     n = len(ACHATS)
+    # `country` : la liste des pays dans l'ordre voulu ; le premier vend.
+    vendu = country[0] if isinstance(country, (list, tuple)) else country
     return True, {"id": f"act{n}", "phone": f"+1555000{n:04d}", "provider": "smsbower",
-                  "country": country}
+                  "country": vendu}
 
 
 def faux_code(act_id, provider="getatext"):
@@ -199,13 +201,15 @@ try:
           r["type"] == 4 and r["data"]["flags"] == nx.V2 | 64, r)
     check("panneau : « Recherche d'un numéro… » tout de suite",
           any("Recherche" in t for t in textes(r["data"]["components"])), r)
-    check("achat chez SMSBower : service tw, États-Unis", ACHATS == [("tw", "187")], ACHATS)
+    check("achat chez SMSBower : service tw, États-Unis seuls (pas de repli sur Twitter)",
+          ACHATS == [("tw", ["187"])], ACHATS)
     check("achat chez SMSBower : un prix plafond est toujours donné (place de marché, 0,05 à 0,50 $)",
           PLAFONDS == ["0.15"], PLAFONDS)
     check("Twitter n'achète plus chez HeroSMS, POLE TWITTER FR le suit",
           nx._fournisseur(nx.SERVEURS[GID]) == "smsbower"
           and all(c["fournisseur"] == "smsbower" and c.get("prix_max") == "0.15"
                   for c in nx.SERVEURS.values() if c["service"] == "tw")
+          and nx.SERVEURS[GID]["pays"] == "187" and not nx.SERVEURS[GID].get("pays_repli")
           and sum(1 for c in nx.SERVEURS.values() if c["service"] == "tw") == 2,
           {g: (c["fournisseur"], c.get("prix_max")) for g, c in nx.SERVEURS.items()})
     patches = [kw["json"]["components"] for m, ch, kw in APPELS if m == "PATCH"]
@@ -575,7 +579,42 @@ try:
     numgen._stubs = lambda prov, action, **kw: "NO_BALANCE"
     check("SMSBower : solde vide reconnu comme tel (alerte au staff)",
           numgen.sans_credit(numgen.get_number_smsbower("tw", "187", "0.15")[1]))
+    # 17 ter. POLE TWITTER FR : France d'abord, sinon États-Unis, sinon Royaume-Uni
+    import pole_twitter_fr as ptf
+    POLE = nx.SERVEURS[ptf.POLE_ID]
+    VUS.clear()
+    REP = {"78": "NO_NUMBERS", "187": "NO_NUMBERS", "16": "ACCESS_NUMBER:77:447700900123"}
+
+    def _stubs_pays(prov, action, **kw):
+        VUS.append(kw.get("country"))
+        return REP[kw.get("country")]
+    numgen._stubs = _stubs_pays
+    r_fr = nx._acheter_chez(POLE)
+    check("Pôle FR : France, puis États-Unis, puis Royaume-Uni, dans cet ordre",
+          VUS == ["78", "187", "16"] and r_fr == (True, {
+              "id": "77", "phone": "+447700900123", "provider": "smsbower", "country": "16"}), (VUS, r_fr))
+    VUS.clear()
+    REP["78"] = "ACCESS_NUMBER:78:33612345678"
+    check("Pôle FR : la France vend -> aucun autre pays demandé",
+          nx._acheter_chez(POLE)[1]["country"] == "78" and VUS == ["78"], VUS)
+    VUS.clear()
+    REP["78"] = "NO_BALANCE"
+    r_sec = nx._acheter_chez(POLE)
+    check("Pôle FR : solde vide -> pas de tour des pays, et reconnu « sans crédit »",
+          VUS == ["78"] and r_sec[0] is False and numgen.sans_credit(r_sec[1]), (VUS, r_sec))
     numgen._stubs = _sav_stubs
+    vide = " ".join(textes(nx.vue_panneau(POLE)))
+    a_us = {"id": "1", "valeur": "+15550001111", "pays": "187"}
+    a_fr = {"id": "2", "valeur": "+33612345678", "pays": "78", "code": "123456"}
+    check("Pôle FR : panneau vide 🇫🇷 ; un numéro de repli montre SON drapeau, pas 🇫🇷",
+          "🇫🇷" in vide and "🇺🇸" not in vide
+          and "🇺🇸 `+15550001111`" in " ".join(textes(nx.vue_actif(a_us, POLE)))
+          and "🇫🇷" not in " ".join(textes(nx.vue_actif(a_us, POLE)))
+          and "🇫🇷 `+33612345678`" in " ".join(textes(nx.vue_actif(a_fr, POLE))),
+          (vide, textes(nx.vue_actif(a_us, POLE))))
+    check("Twitter : toujours 🇺🇸, un vieux numéro sans pays noté aussi",
+          "🇺🇸 `+15550001111`" in " ".join(textes(nx.vue_actif({"id": "3", "valeur": "+15550001111"},
+                                                              nx.SERVEURS[GID]))))
     check("status : herosms_ok hors de sms_ok", "herosms_ok" in numgen.status())
 
     # 18. la route du site passe le clic au module

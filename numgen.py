@@ -476,16 +476,27 @@ def get_number_smsbower(service="tw", country="187", prix_max=None):
     11/12/2026 pour X aux États-Unis, de 0,05 $ à 0,50 $ le numéro selon le
     vendeur. Sans plafond, rien ne dit lequel est pris. Vérifié le même jour :
     `maxPrice` sous le prix le plus bas rend NO_NUMBERS, au-dessus il achète.
+
+    `country` peut être une LISTE, dans l'ordre voulu (POLE TWITTER FR,
+    propriétaire, 11/12/2026 : « des numéros FR si possible, sinon des numéros
+    US ou UK ») : le pays suivant n'est essayé que sur un manque de stock —
+    une clé refusée ou un solde vide se répéteraient partout. Le pays du
+    numéro rendu est dans « country » : c'est lui que la carte affiche.
     -> (True, {id, phone, provider, country}) ou (False, message)."""
-    params = {"service": service, "country": str(country)}
-    if prix_max:
-        params["maxPrice"] = str(prix_max)
-    txt = _stubs("smsbower", "getNumber", **params)
-    if txt.startswith("ACCESS_NUMBER"):
-        p = txt.split(":")
-        if len(p) >= 3 and p[1] and p[2]:
-            return True, {"id": p[1], "phone": "+" + p[2].lstrip("+"),
-                          "provider": "smsbower", "country": str(country)}
+    pays = [str(c) for c in (country if isinstance(country, (list, tuple)) else [country]) if str(c)]
+    txt = "NO_NUMBERS"
+    for code in pays:
+        params = {"service": service, "country": code}
+        if prix_max:
+            params["maxPrice"] = str(prix_max)
+        txt = _stubs("smsbower", "getNumber", **params)
+        if txt.startswith("ACCESS_NUMBER"):
+            p = txt.split(":")
+            if len(p) >= 3 and p[1] and p[2]:
+                return True, {"id": p[1], "phone": "+" + p[2].lstrip("+"),
+                              "provider": "smsbower", "country": code}
+        if not txt.startswith("NO_NUMBERS"):
+            break
     if prix_max and txt.startswith("NO_NUMBERS"):
         # « change de pays » serait faux : c'est le plafond qui ferme la porte.
         return False, f"aucun numéro à {prix_max} $ ou moins en ce moment (réessaie)"

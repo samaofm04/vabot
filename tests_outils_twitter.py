@@ -157,6 +157,12 @@ def faux_api(methode, chemin, **kw):
             m = dict(j, id=str(MONDE["suivant"]), author={"id": "bot"})
             ms.append(m)
             return 200, m
+        if methode == "PATCH" and len(morceaux) == 4:
+            m = next((m for m in ms if m["id"] == morceaux[3]), None)
+            if m is None:
+                return 404, {"code": 10008}
+            m.update(j)
+            return 200, m
     return 404, {"message": "inconnu"}
 
 
@@ -486,6 +492,22 @@ try:
     check("un panneau disparu est reposé (une fois), les autres sont vus en place",
           b["poses"] == ["spoofer"] and sorted(b["ok"]) == ["adresse", "numero"]
           and b2["poses"] == [] and sorted(b2["ok"]) == ["adresse", "numero", "spoofer"], (b, b2))
+    # le texte du panneau « Numéro X » a changé (un autre drapeau, 11/12/2026) :
+    # le panneau déjà posé est modifié sur place au démarrage, jamais reposté
+    vieux = MONDE["messages"][dedans[0]["id"]][0]
+    vieux["components"] = json.loads(json.dumps(vieux["components"]).replace("\\ud83c\\uddfa\\ud83c\\uddf8", "XX"))
+    check("(le panneau posé porte bien un autre texte que le voulu)",
+          nx._textes(vieux["components"]) != nx._textes(nx.vue_panneau(nx.SERVEURS[TW])), vieux)
+    APPELS.clear()
+    b = ot.assurer_panneaux(TW)
+    maj = [a for a in APPELS if a[0] == "PATCH" and a[1] == f"/channels/{dedans[0]['id']}/messages/{vieux['id']}"]
+    check("panneau Numéro X au texte périmé : modifié sur place (un PATCH), rien reposté",
+          len(maj) == 1 and b.get("maj") == ["numero"] and not [a for a in APPELS if a[0] == "POST"]
+          and not b["rates"], (b, [a for a in APPELS if a[0] != "GET"]))
+    APPELS.clear()
+    b = ot.assurer_panneaux(TW)
+    check("panneau Numéro X à jour : aucune écriture", not [a for a in APPELS if a[0] != "GET"] and not b.get("maj"),
+          (b, [a for a in APPELS if a[0] != "GET"]))
     MONDE["panne"] = True
     APPELS.clear()
     b = ot.assurer_panneaux(TW)

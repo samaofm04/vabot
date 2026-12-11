@@ -116,6 +116,14 @@ SERVEURS: Dict[str, Dict[str, Any]] = {
 # (outils_tickets) ; l'ancien salon de Twitter n'a pas de double.
 import pole_twitter_fr as _ptf
 SERVEURS[_ptf.POLE_ID] = dict(_ptf.traduire(SERVEURS[vd.TWITTER_ID]), nom="POLE TWITTER FR")
+# Propriétaire, 11/12/2026 : « pour le serveur FR, des numéros FR si possible,
+# sinon des numéros US ou UK ». Chez SMSBower ce jour-là, pour X : France dès
+# 0,004 $ (261 000 numéros à 0,10 $ ou moins), Royaume-Uni dès 0,008 $,
+# États-Unis dès 0,05 $. Le repli ne sert que si la France est en rupture ;
+# la carte montre le drapeau du numéro vraiment vendu (_drapeau).
+SERVEURS[_ptf.POLE_ID].update(pays="78", drapeau="🇫🇷", pays_repli=("187", "16"))
+#: Le drapeau d'un numéro, d'après le pays où il a été acheté.
+DRAPEAUX = {"78": "🇫🇷", "187": "🇺🇸", "16": "🇬🇧"}
 
 for _g, _c in SERVEURS.items():
     _c.setdefault("gid", _g)
@@ -291,8 +299,11 @@ BLANC = "`" + "\u00a0" * 16 + "`"
 BLANC_CODE = "`" + "\u00a0" * 8 + "`"
 
 
-def _drapeau(conf: Optional[Dict[str, Any]] = None) -> str:
-    return (conf or SERVEURS[vd.TWITTER_ID]).get("drapeau", "📱")
+def _drapeau(conf: Optional[Dict[str, Any]] = None, a: Optional[Dict[str, Any]] = None) -> str:
+    """Le drapeau du serveur — ou celui du numéro `a` quand il a été pris
+    dans un pays de repli : la carte ne doit pas annoncer 🇫🇷 sur un +1."""
+    d = DRAPEAUX.get(str((a or {}).get("pays") or ""))
+    return d or (conf or SERVEURS[vd.TWITTER_ID]).get("drapeau", "📱")
 
 
 def _titre(conf: Optional[Dict[str, Any]] = None) -> str:
@@ -367,7 +378,7 @@ def vue_attente(texte: str, a: Optional[Dict[str, Any]] = None,
     if _insta(conf):
         return _carte(conf, _valeur(a) if a else VIDE, texte, None)
     if a:
-        return _vue([_titre(conf), _drapeau(conf) + " " + _numero(a), "🔐 " + texte])
+        return _vue([_titre(conf), _drapeau(conf, a) + " " + _numero(a), "🔐 " + texte])
     return _vue([_titre(conf), _drapeau(conf) + " " + texte, "🔐 " + BLANC_CODE])
 
 
@@ -400,7 +411,7 @@ def vue_actif(a: Dict[str, Any], conf: Dict[str, Any]) -> List[Dict[str, Any]]:
             # textes (numéro, attente, le reste).
             souci = numgen.CONSIGNE_SMS + ("\n" + souci if souci else "")
         return _carte(conf, _valeur(a), etat, boutons, souci=souci)
-    return _vue([_titre(conf), _drapeau(conf) + " " + _numero(a), "🔐 " + ligne,
+    return _vue([_titre(conf), _drapeau(conf, a) + " " + _numero(a), "🔐 " + ligne,
                  a.get("souci") or ""], boutons)
 
 
@@ -606,7 +617,9 @@ def _acheter_chez(conf: Dict[str, Any]):
     if _fournisseur(conf) == "herosms":
         return numgen.get_number_herosms(conf["service"], conf["pays"])
     if _fournisseur(conf) == "smsbower":
-        return numgen.get_number_smsbower(conf["service"], conf["pays"], conf.get("prix_max"))
+        return numgen.get_number_smsbower(conf["service"],
+                                          [conf["pays"], *(conf.get("pays_repli") or ())],
+                                          conf.get("prix_max"))
     # Le même achat que les numéros Instagram (GetAText, repli SMSBower), mais
     # dans CE pays : le drapeau du panneau ne doit pas mentir. TRUST INSTAGRAM
     # et THREADS : leur compte GetAText à eux, sans repli (04/11/2026).
@@ -694,7 +707,7 @@ def _acheter(cle, gid, uid, nom, conf, salon):
             return
         numgen.fin_alerte(_cle_credit(conf))
         a = {"id": str(res["id"]), "provider": res.get("provider") or _fournisseur(conf),
-             "service": conf["service"],
+             "service": conf["service"], "pays": str(res.get("country") or conf.get("pays") or ""),
              "valeur": res["phone"], "par": uid, "pris_le": int(time.time()), "salon": salon}
         with _VERROU:
             d = _lire()
