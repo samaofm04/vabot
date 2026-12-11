@@ -63658,6 +63658,12 @@ def create_app():
         _nx_boot.demarrer()
     except Exception as _e:
         log.warning(f"numéros X non repris: {_e}")
+    # Mail X (mail_x_discord) : même reprise, pour les mails en attente de code.
+    try:
+        import mail_x_discord as _mx_boot
+        _mx_boot.demarrer()
+    except Exception as _e:
+        log.warning(f"mails X non repris: {_e}")
     # 📤 Spoofer / ⬇️ Download des tickets TRUST INSTAGRAM (outils_tickets) :
     # un travail coupé par ce redémarrage est annoncé dans son ticket, au lieu
     # d'y laisser le VA attendre des fichiers qui ne viendront pas. Même garde
@@ -64026,6 +64032,18 @@ def create_app():
         except Exception as _e_ox:
             print(f"[mailx] route : {type(_e_ox).__name__}: {_e_ox}", flush=True)
             if str((charge.get("data") or {}).get("custom_id") or "").startswith("mailx:"):
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
+        # Le panneau « Mail X » de 📱・numéro (mail_x_discord, 11/12/2026) : un
+        # mail SMSBower et son code, visibles du seul VA qui a cliqué.
+        try:
+            import mail_x_discord as _mx
+            _rep_mx = _mx.traiter(charge)
+            if _rep_mx is not None:
+                return jsonify(_rep_mx)
+        except Exception as _e_mx:
+            print(f"[mailsb] route : {type(_e_mx).__name__}: {_e_mx}", flush=True)
+            if str((charge.get("data") or {}).get("custom_id") or "").startswith("mailsb:"):
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
         # « 🔒 Mon espace personnel » de 🤝・parrainage d'Agency

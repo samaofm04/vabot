@@ -469,11 +469,19 @@ try:
           all(c["permission_overwrites"] == [dict(o) for o in DROITS] for c in (dedans[0], dedans[2])))
     check("📋・menu ne bouge pas", s["1552392915622436874"]["parent_id"] == RESSOURCES)
     pan = {c["id"]: MONDE["messages"].get(c["id"]) or [] for c in dedans}
-    check("les 3 panneaux posés, un par salon, chacun le sien",
+    import mail_x_discord as mx
+    # 11/12/2026 : le panneau Mail X (mail SMSBower + code) est posé SOUS le
+    # Numéro X, dans le même salon (choix du propriétaire sur maquette).
+    check("les panneaux posés : Numéro X PUIS Mail X dans 📱・numéro, un seul dans les deux autres",
           [ids(m["components"]) for c in dedans for m in pan[c["id"]]]
-          == [ids(nx.vue_panneau(nx.SERVEURS[TW])), ids(ox.vue_panneau()), ["outk:spf:commun"]]
-          and sorted(b["faits"][-3:]) == sorted(["panneau numero posé", "panneau adresse posé",
-                                                   "panneau spoofer posé"]), (pan, b))
+          == [ids(nx.vue_panneau(nx.SERVEURS[TW])), ids(mx.vue_panneau()), ids(ox.vue_panneau()),
+              ["outk:spf:commun"]]
+          and sorted(b["faits"][-4:]) == sorted(["panneau numero posé", "panneau adresse posé",
+                                                   "panneau spoofer posé", "panneau mail posé"]), (pan, b))
+    check("Mail X : aucun salon créé pour lui, sa fiche ne garde que son message",
+          sum(1 for c in MONDE["salons"] if c.get("parent_id") == cat["id"]) == 3
+          and set((ot._etat_salons().get(TW) or {}).get("mail") or {}) == {"panneau"},
+          (ot._etat_salons().get(TW) or {}).get("mail"))
     f = ot._etat_salons().get(TW) or {}
     check("la fiche : les 3 salons, leurs panneaux, « installe »",
           f.get("installe") and all(f.get(k, {}).get("salon") and f.get(k, {}).get("panneau")
@@ -490,8 +498,26 @@ try:
     b = ot.assurer_panneaux(TW)
     b2 = ot.assurer_panneaux(TW)
     check("un panneau disparu est reposé (une fois), les autres sont vus en place",
-          b["poses"] == ["spoofer"] and sorted(b["ok"]) == ["adresse", "numero"]
-          and b2["poses"] == [] and sorted(b2["ok"]) == ["adresse", "numero", "spoofer"], (b, b2))
+          b["poses"] == ["spoofer"] and sorted(b["ok"]) == ["adresse", "mail", "numero"]
+          and b2["poses"] == [] and sorted(b2["ok"]) == ["adresse", "mail", "numero", "spoofer"], (b, b2))
+    # le panneau Mail X supprimé à la main : reposé une fois, dans 📱・numéro, le Numéro X intact
+    num_salon = dedans[0]["id"]
+    MONDE["messages"][num_salon] = [m for m in MONDE["messages"][num_salon]
+                                    if "mailsb:prendre" not in ids(m["components"])]
+    b = ot.assurer_panneaux(TW)
+    b2 = ot.assurer_panneaux(TW)
+    check("Mail X disparu : reposé une fois sous le Numéro X, jamais en double",
+          b["poses"] == ["mail"] and b2["poses"] == [] and "mail" in b2["ok"]
+          and [ids(m["components"]) for m in MONDE["messages"][num_salon]]
+          == [ids(nx.vue_panneau(nx.SERVEURS[TW])), ids(mx.vue_panneau())], (b, b2))
+    # sa fiche perdue (data/ refait) : retrouvé en relisant le salon, pas reposté
+    d_m = json.loads(ot.SALONS_FICHIER.read_text(encoding="utf-8"))
+    d_m[TW].pop("mail", None)
+    ot.SALONS_FICHIER.write_text(json.dumps(d_m), encoding="utf-8")
+    b = ot.assurer_panneaux(TW)
+    check("Mail X absent de la fiche : retrouvé dans le salon, noté, pas un second",
+          b["poses"] == [] and "mail" in b["ok"] and len(MONDE["messages"][num_salon]) == 2
+          and (ot._etat_salons().get(TW) or {}).get("mail", {}).get("panneau"), b)
     # le texte du panneau « Numéro X » a changé (un autre drapeau, 11/12/2026) :
     # le panneau déjà posé est modifié sur place au démarrage, jamais reposté
     vieux = MONDE["messages"][dedans[0]["id"]][0]

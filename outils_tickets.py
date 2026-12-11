@@ -1719,7 +1719,59 @@ def assurer_panneaux(gid: str, sauf: Tuple[str, ...] = ()) -> Dict[str, Any]:   
     bilan = _assurer_panneaux_sans_menu_pole(gid, sauf=sauf)
     if str(gid) in COMME_TWITTER and "numero" in bilan.get("ok", []):
         _rafraichir_numero_twitter(str(gid), bilan)
+    if str(gid) in COMME_TWITTER and "mail" not in sauf and \
+            ("numero" in bilan.get("ok", []) or "numero" in bilan.get("poses", [])):
+        _assurer_mail_twitter(str(gid), bilan)
     return bilan
+
+
+#: Le bouton qui reconnaît le panneau « Mail X » (mail_x_discord).
+MAIL_X_BOUTON = "mailsb:prendre"
+
+
+def _assurer_mail_twitter(gid: str, bilan: Dict[str, Any]) -> None:
+    """Le panneau « Mail X » (mail_x_discord : un mail SMSBower et son code),
+    posé SOUS le panneau Numéro X, dans le même salon — propriétaire,
+    11/12/2026, sur maquette : « Dans 📱・numéro ». Il n'est pas dans _panneaux :
+    cette liste donne UN salon par panneau, retrouvé par son nom, et un second
+    panneau au même nom prenait le salon du premier. Sa fiche (« mail ») ne
+    garde que l'id du message ; le salon est toujours celui de « numero ».
+    Reposé s'il a disparu, jamais en double (retrouvé en relisant le salon),
+    seulement une fois le Numéro X en place. Ne lève pas."""
+    try:
+        import mail_x_discord as mx
+        fiches = _etat_salons().get(gid) or {}
+        salon = str((fiches.get("numero") or {}).get("salon") or "")
+        mid = str((fiches.get("mail") or {}).get("panneau") or "")
+        if not salon:
+            return
+        if mid:
+            code, m = _api("GET", f"/channels/{salon}/messages/{mid}", gid=gid)
+            if code == 200 and MAIL_X_BOUTON in _ids_message(m):
+                bilan["ok"].append("mail")
+                return
+            if code != 404:
+                bilan["rates"].append(f"mail (HTTP {code})")
+                return
+        code, ms = _api("GET", f"/channels/{salon}/messages?limit=50", gid=gid)
+        if code != 200 or not isinstance(ms, list):
+            bilan["rates"].append(f"mail (HTTP {code})")
+            return
+        poses = [m for m in ms if isinstance(m, dict) and MAIL_X_BOUTON in _ids_message(m)]
+        if poses:
+            _noter_salon(gid, "mail", panneau=max(poses, key=lambda m: str(m["id"]).zfill(20))["id"])
+            bilan["ok"].append("mail")
+            return
+        code, m = _api("POST", f"/channels/{salon}/messages", gid=gid,
+                       json={"flags": V2, "allowed_mentions": {"parse": []}, "components": mx.vue_panneau()})
+        if code in (200, 201) and isinstance(m, dict) and m.get("id"):
+            _noter_salon(gid, "mail", panneau=m["id"])
+            bilan["poses"].append("mail")
+            _log(f"salons communs {gid} : panneau Mail X posé sous le Numéro X")
+        else:
+            bilan["rates"].append(f"mail (HTTP {code}) {str(m)[:120]}")
+    except Exception as e:                                   # noqa: BLE001
+        bilan["rates"].append(f"mail ({type(e).__name__}: {e})")
 
 
 def _rafraichir_numero_twitter(gid: str, bilan: Dict[str, Any]) -> None:
