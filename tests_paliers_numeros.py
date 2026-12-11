@@ -281,8 +281,9 @@ try:
     # Twitter et Threads : inchangés
     r = prendre(gid=TH, roles=[R50], n=3)
     check("Threads : un rôle de palier n'y vaut rien, refusé à 3", not ACHATS and "3 codes reçus" in tout_texte(r))
-    numgen.herosms_key, _sav_hk = (lambda: "cle-hero"), numgen.herosms_key
-    numgen.get_number_herosms, _sav_gh = (lambda s, c: faux_numero(s, c)), numgen.get_number_herosms
+    # Twitter achète chez SMSBower depuis le 11/12/2026 (HeroSMS avant).
+    numgen.smsbower_key, _sav_hk = (lambda: "cle-bower"), numgen.smsbower_key
+    numgen.get_number_smsbower, _sav_gh = (lambda s, c, p=None: faux_numero(s, c)), numgen.get_number_smsbower
     try:
         r = prendre(gid=TW, roles=[R50], n=3)
         check("Twitter : refusé à 3", not ACHATS and "3 codes reçus" in tout_texte(r))
@@ -293,7 +294,7 @@ try:
               nx._quota_vu(nx._actif(f"{TW}:{VA}"), nx.SERVEURS[TW]) == 3
               and not [1 for m, ch, kw in APPELS if "/members/" in ch], APPELS)
     finally:
-        numgen.herosms_key, numgen.get_number_herosms = _sav_hk, _sav_gh
+        numgen.smsbower_key, numgen.get_number_smsbower = _sav_hk, _sav_gh
 
     # 3. le panneau de 📱・numéro (Rem, cogs/numeros)
     print("3. panneau de Rem")

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""tests_numeros_x.py — « Numéro X » : un numéro HeroSMS et son code, sur YouLab TWITTER.
+"""tests_numeros_x.py — « Numéro X » : un numéro SMSBower (HeroSMS avant le 11/12/2026)
+et son code, sur YouLab TWITTER.
 
 Rien ne part ni vers Discord ni vers HeroSMS : verif_discord.api et les appels
 de numgen sont remplacés, le travail « en fond » tourne tout de suite, l'état
@@ -44,14 +45,18 @@ def faux_api(methode, chemin, **kw):
     return 200, {}
 
 
-def faux_numero(service="tw", country="187"):
+PLAFONDS = []
+
+
+def faux_numero(service="tw", country="187", prix_max=None):
     ACHATS.append((service, country))
+    PLAFONDS.append(prix_max)
     if REGLE["achat"] == "NO_NUMBERS":
         return False, numgen._human("NO_NUMBERS")
     if not REGLE["achat"]:
         return False, "solde insuffisant"
     n = len(ACHATS)
-    return True, {"id": f"act{n}", "phone": f"+1555000{n:04d}", "provider": "herosms",
+    return True, {"id": f"act{n}", "phone": f"+1555000{n:04d}", "provider": "smsbower",
                   "country": country}
 
 
@@ -153,8 +158,8 @@ def direct(f):
         pass
 
 SAV = (vd.api, vd._EN_FOND, nx.FICHIER, num.HISTO_FILE, nx._dormir, tickets_discord.role_helper,
-       numgen.get_number_herosms, numgen.get_code, numgen.cancel, numgen.finish, numgen.retry,
-       numgen.herosms_key, numgen.ALERTES_FICHIER, numgen._en_production, numgen._poster_alerte)
+       numgen.get_number_smsbower, numgen.get_code, numgen.cancel, numgen.finish, numgen.retry,
+       numgen.smsbower_key, numgen.ALERTES_FICHIER, numgen._en_production, numgen._poster_alerte)
 try:
     vd._charger_config()
     vd.api = faux_api
@@ -162,12 +167,12 @@ try:
     remise_a_zero()
     nx._dormir = dormir
     tickets_discord.role_helper = lambda gid: ""
-    numgen.get_number_herosms = faux_numero
+    numgen.get_number_smsbower = faux_numero
     numgen.get_code = faux_code
     numgen.cancel = faux_annuler
     numgen.finish = faux_finir
     numgen.retry = faux_retry
-    numgen.herosms_key = lambda: "cle-de-test"
+    numgen.smsbower_key = lambda: "cle-de-test"
     numgen._en_production = lambda: True
     numgen._poster_alerte = lambda texte: (ALERTES.append(("?", texte)) or (True, ""))
 
@@ -179,12 +184,12 @@ try:
           r["type"] == 4 and r["data"]["flags"] == 64 and not ACHATS, r)
 
     # 2. pas de clé
-    numgen.herosms_key = lambda: ""
+    numgen.smsbower_key = lambda: ""
     r = nx.traiter(clic("numx:prendre"))
-    check("sans clé HeroSMS : refus éphémère qui le dit, rien d'acheté",
-          r["type"] == 4 and any("clé HeroSMS" in t for t in textes(r["data"]["components"]))
+    check("sans clé SMSBower : refus éphémère qui le dit, rien d'acheté",
+          r["type"] == 4 and any("clé SMSBower" in t for t in textes(r["data"]["components"]))
           and not ACHATS, r)
-    numgen.herosms_key = lambda: "cle-de-test"
+    numgen.smsbower_key = lambda: "cle-de-test"
 
     # 3. le parcours : prendre, attendre, code
     remise_a_zero()
@@ -194,7 +199,15 @@ try:
           r["type"] == 4 and r["data"]["flags"] == nx.V2 | 64, r)
     check("panneau : « Recherche d'un numéro… » tout de suite",
           any("Recherche" in t for t in textes(r["data"]["components"])), r)
-    check("achat chez HeroSMS : service tw, États-Unis", ACHATS == [("tw", "187")], ACHATS)
+    check("achat chez SMSBower : service tw, États-Unis", ACHATS == [("tw", "187")], ACHATS)
+    check("achat chez SMSBower : un prix plafond est toujours donné (place de marché, 0,05 à 0,50 $)",
+          PLAFONDS == ["0.15"], PLAFONDS)
+    check("Twitter n'achète plus chez HeroSMS, POLE TWITTER FR le suit",
+          nx._fournisseur(nx.SERVEURS[GID]) == "smsbower"
+          and all(c["fournisseur"] == "smsbower" and c.get("prix_max") == "0.15"
+                  for c in nx.SERVEURS.values() if c["service"] == "tw")
+          and sum(1 for c in nx.SERVEURS.values() if c["service"] == "tw") == 2,
+          {g: (c["fournisseur"], c.get("prix_max")) for g, c in nx.SERVEURS.items()})
     patches = [kw["json"]["components"] for m, ch, kw in APPELS if m == "PATCH"]
     check("le numéro s'affiche (collé) puis le code arrive : deux éditions",
           len(patches) == 2, patches)
@@ -215,7 +228,7 @@ try:
     h = num._histo_lire()
     check("historique de Va IG : la prise est notée sur le serveur Twitter, avec son code",
           len(h) == 1 and h[0]["serveur"] == GID and str(h[0]["par"]) == VA
-          and h[0]["fournisseur"] == "herosms" and h[0]["service"] == "tw" and h[0].get("code_le"), h)
+          and h[0]["fournisseur"] == "smsbower" and h[0]["service"] == "tw" and h[0].get("code_le"), h)
     check("quota : ce numéro compte (numeros_du_jour de Va IG)", num.numeros_du_jour(VA, GID) == 1)
 
     # 4. un second clic ne rachète pas
@@ -331,8 +344,8 @@ try:
           any("sans crédit" in t and "staff est prévenu" in t for t in textes(dernier_patch()))
           and boutons(dernier_patch()) == ["numx:prendre"], dernier_patch())
     check("solde vide : le staff est prévenu une fois, pas à chaque clic (2 clics, 1 alerte)",
-          len(ALERTES) == 1 and "HeroSMS sans crédit" in ALERTES[0][1]
-          and "credit:herosms" in numgen._alertes(), ALERTES)
+          len(ALERTES) == 1 and "SMSBower sans crédit" in ALERTES[0][1]
+          and "credit:smsbower" in numgen._alertes(), ALERTES)
     check("achat refusé : rien au registre ni à l'historique",
           nx._actif(f"{GID}:{VA}") is None and num._histo_lire() == [])
     REGLE["achat"] = "NO_NUMBERS"
@@ -342,7 +355,7 @@ try:
     REGLE["achat"] = True
     nx.traiter(clic("numx:prendre"))
     check("le service revient : l'alerte est levée, la prochaine panne sera redite",
-          "credit:herosms" not in numgen._alertes(), numgen._alertes())
+          "credit:smsbower" not in numgen._alertes(), numgen._alertes())
 
     # 11 bis. un clic pendant l'achat ne crée ni n'efface aucun message
     remise_a_zero()
@@ -526,7 +539,7 @@ try:
           APPELS)
 
     # 17. HeroSMS : refus en JSON ramenés au protocole
-    numgen.get_number_herosms, numgen.get_code = SAV[6], SAV[7]
+    numgen.get_number_smsbower, numgen.get_code = SAV[6], SAV[7]
     check("HeroSMS : refus JSON lu comme BAD_KEY",
           numgen._human(numgen._texte_herosms('{"title":"BAD_KEY","details":"Unauthorized"}')) == "clé API refusée")
     check("HeroSMS : un texte du protocole passe tel quel",
@@ -539,6 +552,29 @@ try:
     numgen._stubs = lambda prov, action, **kw: "NO_NUMBERS"
     check("HeroSMS : pas de numéro -> message lisible, aucun autre pays essayé",
           numgen.get_number_herosms("tw", "187") == (False, numgen._human("NO_NUMBERS")))
+    # 17 bis. SMSBower seul (numéros X depuis le 11/12/2026)
+    VUS = []
+
+    def _stubs_bower(prov, action, **kw):
+        VUS.append((prov, action, kw))
+        return "ACCESS_NUMBER:654:15557654321" if prov == "smsbower" else "X"
+    numgen._stubs = _stubs_bower
+    check("SMSBower : getNumber -> numéro avec +, fournisseur smsbower, GetAText jamais appelé",
+          numgen.get_number_smsbower("tw", "187", "0.15") == (True, {
+              "id": "654", "phone": "+15557654321", "provider": "smsbower", "country": "187"})
+          and [v[0] for v in VUS] == ["smsbower"], VUS)
+    check("SMSBower : le plafond part en maxPrice, dans CE pays",
+          VUS[0][2] == {"service": "tw", "country": "187", "maxPrice": "0.15"}, VUS)
+    VUS.clear()
+    numgen.get_number_smsbower("tw", "187")
+    check("SMSBower : sans plafond, aucun maxPrice envoyé", "maxPrice" not in VUS[0][2], VUS)
+    numgen._stubs = lambda prov, action, **kw: "NO_NUMBERS"
+    r_nb = numgen.get_number_smsbower("tw", "187", "0.15")
+    check("SMSBower : rien sous le plafond -> le message le dit, sans « change de pays »",
+          r_nb[0] is False and "0.15 $" in r_nb[1] and "pays" not in r_nb[1], r_nb)
+    numgen._stubs = lambda prov, action, **kw: "NO_BALANCE"
+    check("SMSBower : solde vide reconnu comme tel (alerte au staff)",
+          numgen.sans_credit(numgen.get_number_smsbower("tw", "187", "0.15")[1]))
     numgen._stubs = _sav_stubs
     check("status : herosms_ok hors de sms_ok", "herosms_ok" in numgen.status())
 
@@ -581,7 +617,7 @@ try:
         return json.loads(kw["data"]["payload_json"])
 
     vd.api = api_recap
-    numgen.get_number_herosms, numgen.get_code = faux_numero, faux_code
+    numgen.get_number_smsbower, numgen.get_code = faux_numero, faux_code
     _sav_mp = num.machine_prod
     num.machine_prod = lambda: True
     nx._SALONS.clear()
@@ -663,7 +699,7 @@ try:
 
     # 21. le même panneau sur YouLab THREADS : Instagram chez GetAText, son propre quota
     remise_a_zero()
-    numgen.get_number_herosms, numgen.get_code = faux_numero, faux_code
+    numgen.get_number_smsbower, numgen.get_code = faux_numero, faux_code
     _sav_gn, _sav_gk = numgen.get_number, numgen.getatext_key
     numgen.get_number, numgen.getatext_key = faux_numero_getatext, (lambda: "cle-ga")
     TH = vd.THREADS_ID
@@ -1022,8 +1058,8 @@ try:
           GID not in regc["jours"]["2026-10-17"] and num._jour_fini(regc["jours"]["2026-10-17"]), regc)
 finally:
     (vd.api, vd._EN_FOND, nx.FICHIER, num.HISTO_FILE, nx._dormir, tickets_discord.role_helper,
-     numgen.get_number_herosms, numgen.get_code, numgen.cancel, numgen.finish, numgen.retry,
-     numgen.herosms_key, numgen.ALERTES_FICHIER, numgen._en_production,
+     numgen.get_number_smsbower, numgen.get_code, numgen.cancel, numgen.finish, numgen.retry,
+     numgen.smsbower_key, numgen.ALERTES_FICHIER, numgen._en_production,
      numgen._poster_alerte) = SAV
 
 print(f"RESULTAT : {len(OK)} OK / {len(KO)} ECHEC(S)")

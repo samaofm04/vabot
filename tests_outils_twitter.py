@@ -235,8 +235,8 @@ try:
     def api3(methode, chemin, **kw):
         API3.append((methode, chemin, kw.get("json")))
         return 200, {"id": "x"}
-    _s3 = (vd.api, vd._EN_FOND, nx.FICHIER, nx._dormir, nx.numeros_du_jour, numgen.herosms_key,
-           numgen.get_number_herosms, numgen.get_code, ox.FICHIER, ox._dormir, oc.nb_libres,
+    _s3 = (vd.api, vd._EN_FOND, nx.FICHIER, nx._dormir, nx.numeros_du_jour, numgen.smsbower_key,
+           numgen.get_number_smsbower, numgen.get_code, ox.FICHIER, ox._dormir, oc.nb_libres,
            oc.nb_du_jour, oc.attribuer_une_de_plus, oc.comptes_du_va, oc.texte_2fa, tk.ticket_de,
            numgen.alerter_staff, numgen.fin_alerte, tk.ETAT_FICHIER, numgen.finish)
     CODES = []
@@ -262,9 +262,10 @@ try:
         nx.FICHIER = TMP / "numeros_x.json"
         nx._dormir = dormir
         nx.numeros_du_jour = lambda uid, gid: 0
-        numgen.herosms_key = lambda: "cle-hero"
-        numgen.get_number_herosms = lambda service, country: (True, {"id": "h1", "phone": "+15550001111",
-                                                                       "provider": "herosms"})
+        # Twitter achète chez SMSBower depuis le 11/12/2026 (HeroSMS avant).
+        numgen.smsbower_key = lambda: "cle-bower"
+        numgen.get_number_smsbower = lambda service, country, prix_max=None: (
+            True, {"id": "h1", "phone": "+15550001111", "provider": "smsbower"})
         numgen.get_code = lambda act_id, provider="herosms": CODES.pop(0) if CODES else ("wait", "")
         nx.FICHIER.write_text(json.dumps({
             "cartes": {TICKET: {"message": CARTE, "uid": VA, "gid": TW}},
@@ -364,8 +365,8 @@ try:
         check("la carte redessinée est celle de son ticket ACTUEL, pas l'ancienne",
               [a[1] for a in API3 if a[0] == "PATCH"] == [f"/channels/{TICKET}/messages/{CARTE_OX}"], API3)
     finally:
-        (vd.api, vd._EN_FOND, nx.FICHIER, nx._dormir, nx.numeros_du_jour, numgen.herosms_key,
-         numgen.get_number_herosms, numgen.get_code, ox.FICHIER, ox._dormir, oc.nb_libres,
+        (vd.api, vd._EN_FOND, nx.FICHIER, nx._dormir, nx.numeros_du_jour, numgen.smsbower_key,
+         numgen.get_number_smsbower, numgen.get_code, ox.FICHIER, ox._dormir, oc.nb_libres,
          oc.nb_du_jour, oc.attribuer_une_de_plus, oc.comptes_du_va, oc.texte_2fa, tk.ticket_de,
          numgen.alerter_staff, numgen.fin_alerte, tk.ETAT_FICHIER, numgen.finish) = _s3
     check("Outlook : son ancien panneau reste coupé (le nôtre le remplace)",

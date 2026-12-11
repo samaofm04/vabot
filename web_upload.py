@@ -59447,7 +59447,7 @@ def _numgen_fournisseurs_html(sms_ok, mail_ok, pool_ok, soldes) -> str:
             "font-size:13px'>"
             + _ligne("getatext", "GetAText", "num\u00e9ros", sms_ok,
                      soldes.get("sms", "\u2014"))
-            + _ligne("smsbower", "SMSBower", "mails", mail_ok,
+            + _ligne("smsbower", "SMSBower", "mails, num\u00e9ros X", mail_ok,
                      soldes.get("mail", "\u2014"))
             + _ligne("smspool", "SMSPool", "solde seul \u2014 l'achat se fait au Parc",
                      pool_ok, soldes.get("smspool", "\u2014"))
@@ -59572,8 +59572,9 @@ def _render_numgen_settings() -> str:
 def _numgen_smsbower_html(soldes=None) -> str:
     """La clé SMSBower, collée ici (propriétaire, 05/11/2026 : « donne-moi
     juste un lien à mettre »). La même clé que la case « SMSBower » de
-    /smskey : les mails, et le repli des numéros du compte principal. Seuls
-    les 4 derniers caractères ressortent."""
+    /smskey : les mails, le repli des numéros du compte principal et, depuis
+    le 11/12/2026, les Numéros X de TRUST TWITTER et POLE TWITTER FR (à la
+    place de HeroSMS). Seuls les 4 derniers caractères ressortent."""
     try:
         import numgen
         st = numgen.status()
@@ -59593,7 +59594,9 @@ def _numgen_smsbower_html(soldes=None) -> str:
     return ("<div id='cle-smsbower' style='margin-top:16px;padding:13px 15px;background:#0e1219;"
             "border:1px solid #223047;border-radius:10px'>"
             "<div style='font-size:13px;font-weight:700;margin-bottom:8px;color:#e8eaf2'>"
-            "<svg class='lgi'><use href='#lg-smsbower'/></svg> Clé SMSBower</div>" + etat
+            "<svg class='lgi'><use href='#lg-smsbower'/></svg> Clé SMSBower</div>"
+            "<div style='font-size:12px;color:#8a91a8;margin-bottom:8px'>Sert aux mails et aux "
+            "Numéros X de TRUST TWITTER et POLE TWITTER FR.</div>" + etat
             + "<form method='POST' action='/settings/numgen/cle_smsbower' "
             "style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'>"
             "<input type='password' name='cle' autocomplete='off' spellcheck='false' required "

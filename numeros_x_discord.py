@@ -1,4 +1,5 @@
-"""« Numéro X » sur YouLab TWITTER : un numéro US loué chez HeroSMS, et son code.
+"""« Numéro X » sur YouLab TWITTER : un numéro US loué chez SMSBower (HeroSMS
+jusqu'au 11/12/2026), et son code.
 
 Le même panneau sur YouLab THREADS depuis le 21/10/2026 (« Numéro Instagram »,
 posé par Bowser), mais chez GetAText, le fournisseur des numéros Instagram de
@@ -59,9 +60,18 @@ SERVEURS: Dict[str, Dict[str, Any]] = {
     vd.TWITTER_ID: {
         "nom": "YouLab TWITTER",
         "salon": "1552392915622436874",          # 📚 RESSOURCES > 📱・numéro-usa
-        "fournisseur": "herosms",
-        "service": "tw",                          # Twitter/X chez HeroSMS
-        "pays": "187", "drapeau": "🇺🇸",           # États-Unis : 0,06 $ le 17/10/2026
+        # Propriétaire, 11/12/2026 : « on peut utiliser tout simplement SMS
+        # Bower à la place de SMS Hero » (HeroSMS jusque-là, 0,06 $ le 17/10).
+        # Même clé SMSBower que les mails (Réglages › Générateurs SMS). Un
+        # numéro déjà pris chez HeroSMS garde son fournisseur (_prov) : son
+        # code et son rendu passent encore par lui.
+        "fournisseur": "smsbower",
+        "service": "tw",                          # Twitter/X, même code chez les deux
+        "pays": "187", "drapeau": "🇺🇸",
+        # SMSBower vend le même numéro de 0,05 $ à 0,50 $ selon le vendeur
+        # (relevé le 11/12/2026 : ~11 000 numéros à 0,07 $ ou moins, ~51 000 à
+        # 0,14 $ ou moins). Sans plafond, le prix payé n'est pas connu.
+        "prix_max": "0.15",
         "quota": 3,                               # par jour et par VA ; le staff n'est pas bridé
         "titre": "Numéro X",
     },
@@ -102,7 +112,7 @@ SERVEURS: Dict[str, Dict[str, Any]] = {
     },
 }
 # POLE TWITTER FR (25/11/2026) : copie de TRUST TWITTER, le même Numéro X
-# (HeroSMS, États-Unis, 3 par jour). Son panneau est dans 🧰 OUTILS TWITTER
+# (même fournisseur, États-Unis, 3 par jour) : il suit Twitter sans table à lui. Son panneau est dans 🧰 OUTILS TWITTER
 # (outils_tickets) ; l'ancien salon de Twitter n'a pas de double.
 import pole_twitter_fr as _ptf
 SERVEURS[_ptf.POLE_ID] = dict(_ptf.traduire(SERVEURS[vd.TWITTER_ID]), nom="POLE TWITTER FR")
@@ -555,8 +565,8 @@ def _compte(conf: Dict[str, Any]) -> str:
     """« trust » : ce serveur achète sur le compte GetAText TRUST
     (numgen.TRUST_SERVEURS, sa clé posée) ; "" : comme avant. Une seule liste,
     celle de numgen : le panneau du salon commun (cogs/numeros) lit la même."""
-    if _fournisseur(conf) == "herosms":
-        return ""
+    if _fournisseur(conf) != "getatext":
+        return ""                    # HeroSMS, SMSBower : un seul compte chacun
     return "trust" if conf.get("gid") and numgen.compte(conf["gid"]) == "trust" else ""
 
 
@@ -575,6 +585,8 @@ def _cle_posee(conf: Dict[str, Any]) -> bool:
         return True                  # compte() ne rend « trust » qu'avec sa clé
     if _fournisseur(conf) == "herosms":
         return bool(numgen.herosms_key())
+    if _fournisseur(conf) == "smsbower":
+        return bool(numgen.smsbower_key())      # seul : pas de GetAText devant
     return bool(numgen.getatext_key() or numgen.smsbower_key())
 
 
@@ -583,12 +595,18 @@ def _cle_credit(conf: Dict[str, Any]) -> str:
     panneaux Instagram (cogs/numeros) — c'est le même compte."""
     if _compte(conf) == "trust":
         return "credit:sms_trust"
+    if _fournisseur(conf) == "smsbower":
+        # Pas « credit:mail » (même compte SMSBower) : l'alerte doit dire que
+        # ce sont les numéros X qui sont arrêtés, et un mail livré ne la lève pas.
+        return "credit:smsbower"
     return "credit:herosms" if _fournisseur(conf) == "herosms" else "credit:sms"
 
 
 def _acheter_chez(conf: Dict[str, Any]):
     if _fournisseur(conf) == "herosms":
         return numgen.get_number_herosms(conf["service"], conf["pays"])
+    if _fournisseur(conf) == "smsbower":
+        return numgen.get_number_smsbower(conf["service"], conf["pays"], conf.get("prix_max"))
     # Le même achat que les numéros Instagram (GetAText, repli SMSBower), mais
     # dans CE pays : le drapeau du panneau ne doit pas mentir. TRUST INSTAGRAM
     # et THREADS : leur compte GetAText à eux, sans repli (04/11/2026).
@@ -605,6 +623,10 @@ def _souci_achat(res: Any, conf: Dict[str, Any]) -> str:
     if cle == "credit:herosms":
         alerte = ("⚠️ **HeroSMS sans crédit** (« %s ») : les VA de Twitter ne peuvent plus "
                   "prendre de Numéro X. À recharger sur hero-sms.com." % str(res)[:120])
+    elif cle == "credit:smsbower":
+        alerte = ("⚠️ **SMSBower sans crédit** (« %s ») : les VA de TRUST TWITTER et POLE "
+                  "TWITTER FR ne peuvent plus prendre de Numéro X. À recharger sur smsbower.app "
+                  "(c'est aussi le compte des mails)." % str(res)[:120])
     elif cle == "credit:sms_trust":
         alerte = ("⚠️ **GetAText TRUST sans crédit** (« %s ») : les VA de TRUST INSTAGRAM et "
                   "THREADS ne peuvent plus prendre de numéro. À recharger sur le compte "

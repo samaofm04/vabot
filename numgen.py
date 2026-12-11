@@ -1,5 +1,10 @@
 """Numéros SMS et adresses mail temporaires (GetAText + SMSBower, HeroSMS).
 
+  - Numéros X : SMSBower depuis le 11/12/2026 (propriétaire : « on peut
+           utiliser tout simplement SMS Bower à la place de SMS Hero » sur
+           TRUST TWITTER et POLE TWITTER FR) — get_number_smsbower, la même
+           clé que les mails. HeroSMS reste lu pour les numéros pris chez lui.
+
 Repris du projet test de l'user (sms_api/main.py) :
   - SMS  : GetAText, protocole « stubs handler_api » (ACCESS_NUMBER:id:phone,
            STATUS_OK:code…) ; fallback SMSBower stubs si GetAText n'a pas de
@@ -459,6 +464,31 @@ def get_number_herosms(service="tw", country="187"):
         if len(p) >= 3 and p[1] and p[2]:
             return True, {"id": p[1], "phone": "+" + p[2].lstrip("+"),
                           "provider": "herosms", "country": str(country)}
+    return False, _human(txt)
+
+
+def get_number_smsbower(service="tw", country="187", prix_max=None):
+    """Un numéro SMSBower, dans CE pays seulement et SANS GetAText devant :
+    les numéros X de TRUST TWITTER et POLE TWITTER FR (propriétaire,
+    11/12/2026 : « SMS Bower à la place de SMS Hero »).
+
+    `prix_max` (dollars) : SMSBower est une place de marché — relevé le
+    11/12/2026 pour X aux États-Unis, de 0,05 $ à 0,50 $ le numéro selon le
+    vendeur. Sans plafond, rien ne dit lequel est pris. Vérifié le même jour :
+    `maxPrice` sous le prix le plus bas rend NO_NUMBERS, au-dessus il achète.
+    -> (True, {id, phone, provider, country}) ou (False, message)."""
+    params = {"service": service, "country": str(country)}
+    if prix_max:
+        params["maxPrice"] = str(prix_max)
+    txt = _stubs("smsbower", "getNumber", **params)
+    if txt.startswith("ACCESS_NUMBER"):
+        p = txt.split(":")
+        if len(p) >= 3 and p[1] and p[2]:
+            return True, {"id": p[1], "phone": "+" + p[2].lstrip("+"),
+                          "provider": "smsbower", "country": str(country)}
+    if prix_max and txt.startswith("NO_NUMBERS"):
+        # « change de pays » serait faux : c'est le plafond qui ferme la porte.
+        return False, f"aucun numéro à {prix_max} $ ou moins en ce moment (réessaie)"
     return False, _human(txt)
 
 

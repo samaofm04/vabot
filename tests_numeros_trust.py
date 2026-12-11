@@ -224,9 +224,9 @@ numgen.set_keys(getatext_trust="CLE-TRUST-NOUVELLE-9999")
 print("4. Les cartes des tickets et le salon 📱・numéro")
 import numeros_x_discord as nx  # noqa: E402
 check("chaque serveur des cartes connaît son id", all(c.get("gid") == g for g, c in nx.SERVEURS.items()))
-check("cartes : Instagram et Threads sur le compte TRUST, Twitter garde HeroSMS",
+check("cartes : Instagram et Threads sur le compte TRUST, Twitter à part (SMSBower, 11/12/2026)",
       nx._compte(nx.SERVEURS[AG]) == "trust" and nx._compte(nx.SERVEURS[TH]) == "trust"
-      and nx._compte(nx.SERVEURS[TW]) == "" and nx._fournisseur(nx.SERVEURS[TW]) == "herosms")
+      and nx._compte(nx.SERVEURS[TW]) == "" and nx._fournisseur(nx.SERVEURS[TW]) == "smsbower")
 ACHATS = []
 _gn = numgen.get_number
 numgen.get_number = lambda *a: ACHATS.append(a) or (True, {"id": "1", "phone": "+1", "provider": "getatext_trust"})
@@ -236,7 +236,7 @@ check("carte Threads : l'achat demande le compte TRUST, dans le pays du panneau"
 numgen.get_number = _gn
 check("alerte sans crédit : la sienne (« credit:sms_trust »), clé jugée posée",
       nx._cle_credit(nx.SERVEURS[AG]) == "credit:sms_trust" and nx._cle_posee(nx.SERVEURS[AG])
-      and nx._cle_credit(nx.SERVEURS[TW]) == "credit:herosms")
+      and nx._cle_credit(nx.SERVEURS[TW]) == "credit:smsbower")
 DITS = []
 numgen.alerter_staff = lambda cle, texte: DITS.append((cle, texte)) or "envoye"
 r = nx._souci_achat("GetAText TRUST : NO_BALANCE", nx.SERVEURS[TH])

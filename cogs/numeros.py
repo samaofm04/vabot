@@ -3288,9 +3288,9 @@ class NumerosCog(commands.Cog):
         await interaction.followup.send(
             "💰 **Soldes**\n"
             f"• 📱 Numéros (GetAText) : **{b['sms']}**\n"
-            f"• 📧 Mails (SMSBower) : **{b['mail']}**\n"
+            f"• 📧 Mails et 𝕏 numéros X (SMSBower) : **{b['mail']}**\n"
             f"• 🏊 SMSPool : **{b.get('smspool', '—')}**\n"
-            f"• 𝕏 HeroSMS (numéros X) : **{b.get('herosms', '—')}**\n"
+            f"• 𝕏 HeroSMS (plus utilisé depuis le 11/12) : **{b.get('herosms', '—')}**\n"
             f"• 📱 GetAText TRUST (Instagram, Threads) : **{b.get('sms_trust', '—')}**", ephemeral=True)
 
 
@@ -3299,7 +3299,7 @@ class _KeysModal(discord.ui.Modal, title="🔑 Clés des générateurs"):
         label="Clé GetAText (numéros)", required=False, max_length=120,
         placeholder="laisse vide pour ne pas changer")
     smsbower = discord.ui.TextInput(
-        label="Clé SMSBower (mails)", required=False, max_length=120,
+        label="Clé SMSBower (mails, numéros X)", required=False, max_length=120,
         placeholder="laisse vide pour ne pas changer")
     smspool = discord.ui.TextInput(
         label="Clé SMSPool (solde seul)", required=False, max_length=120,
@@ -3307,7 +3307,7 @@ class _KeysModal(discord.ui.Modal, title="🔑 Clés des générateurs"):
     # Les numéros X de YouLab TWITTER (numeros_x_discord). Cinquième et
     # dernier champ : Discord n'en permet pas plus dans une fenêtre.
     herosms = discord.ui.TextInput(
-        label="Clé HeroSMS (numéros X)", required=False, max_length=120,
+        label="Clé HeroSMS (ancien, plus utilisé)", required=False, max_length=120,
         placeholder="laisse vide pour ne pas changer")
     pays = discord.ui.TextInput(
         label="Pays par défaut (0 = RU, 187 = USA)", required=False, max_length=6,
