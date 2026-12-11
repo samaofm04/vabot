@@ -1,0 +1,125 @@
+"""TRUST INSTAGRAM : « 🔗 Tes liens » preess.me et ➕ sans attendre.
+
+Ce qui doit tenir : rien ne change ailleurs que sur TRUST INSTAGRAM, rien de
+« 📄 Tes pages » ne disparaît (sauf le ➕ qui passait par un manager), 20 liens
+au plus, et le bot ne touche jamais OpenScale : il écrit une demande, le
+service répond dans un fichier.
+
+Rien n'est lu ni écrit dans data/ : le dossier est remplacé.
+Lancer depuis la racine du dépôt : python tests_liens_preess.py
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+OKS, FAILS = [], []
+
+
+def check(nom, cond, detail=None):
+    (OKS if cond else FAILS).append(nom)
+    print(("OK   " if cond else "KO   ") + nom + ("" if cond or detail is None else f" -> {detail!r}"))
+
+
+import tickets_discord as tk         # noqa: E402
+import liens_preess as lp            # noqa: E402
+import pages_va as pv                # noqa: E402
+
+AG, TW, UID = tk.AGENCY_IG_ID, tk.TWITTER_ID, "111222333444555666"
+tmp = Path(tempfile.mkdtemp())
+lp._data = lambda: tmp
+URLS = [f"https://preess.me/lien{i}yy" for i in range(1, 6)]
+
+
+def publier(liens=None, resultats=None):
+    (tmp / "liens_openscale.json").write_text(json.dumps(
+        {"liens": {f"{AG}:{UID}": liens if liens is not None else URLS}, "resultats": resultats or {}}))
+
+
+AVANT = [{"type": 10, "content": "**📄 Tes pages**\nPage 1 · ton lien 🔗 (lilbloomyy)"},
+         {"type": 1, "components": [{"type": 2, "label": "Page 1", "custom_id": f"page:o:{UID}"}]},
+         {"type": 1, "components": [{"type": 2, "label": "Ajouter un lien", "custom_id": f"pgd:new:{UID}"}]}]
+tk._sections_page_sans_preess = lambda g, u, compact=False: [dict(b) for b in AVANT]
+tk._fiche = lambda g, u: {"salon": "9"}
+
+print("1. Le module")
+check("pas de fichier : aucun lien, aucune erreur", lp.liens(AG, UID) == [])
+publier()
+check("les 5 adresses, dans l'ordre", lp.liens(AG, UID) == URLS)
+check("rien hors de TRUST INSTAGRAM", lp.liens(TW, UID) == [] and lp.SERVEURS == {AG})
+check("un autre VA n'a rien", lp.liens(AG, "999999") == [])
+check("20 au plus", lp.MAX == 20)
+
+print("2. Le menu")
+s = tk._sections_page(AG, UID)
+ids = [str(c.get("custom_id")) for b in s for c in b.get("components") or []]
+textes = [b.get("content") for b in s if b.get("type") == 10]
+check("« 📄 Tes pages » et son ✏️ restent", textes[0] == AVANT[0]["content"] and f"page:o:{UID}" in ids)
+check("le ➕ par manager laisse la place au ➕ immédiat",
+      f"pgd:new:{UID}" not in ids and ids[-1] == f"pgd:os:{UID}", ids)
+check("les 5 liens, numérotés, sans texte en plus",
+      textes[-1] == "**🔗 Tes liens** · 5/20\n" + "\n".join(f"{i} · {u}" for i, u in enumerate(URLS, 1)), textes[-1])
+check("Twitter : le menu d'avant, tel quel", tk._sections_page(TW, UID) == AVANT)
+check("un VA sans lien preess : le menu d'avant, tel quel", tk._sections_page(AG, "999999") == AVANT)
+tk._fiche = lambda g, u: {"salon": "9", "parti": True}
+check("un VA parti : le menu d'avant", tk._sections_page(AG, UID) == AVANT)
+tk._fiche = lambda g, u: {"salon": "9"}
+publier([f"https://preess.me/l{i}yy" for i in range(20)])
+s20 = tk._sections_page(AG, UID)
+check("à 20 liens : plus de ➕", not any(str(c.get("custom_id")).startswith("pgd:os:")
+                                        for b in s20 for c in b.get("components") or [])
+      and s20[-1]["content"].startswith("**🔗 Tes liens** · 20/20"))
+check("le bouton finit par l'id du VA (menu commun, _menu_v2_clique)", tk.LIEN_PREESS.startswith(tk.DEMANDE_PREFIXE))
+publier()
+
+print("3. Le clic")
+suites, majs = [], []
+tk._suite = lambda jeton, texte, p=None: suites.append(texte)
+tk._maj_menu_v2 = lambda g, u, *a, **k: majs.append((g, u)) or 200
+tk._droit_usdc = lambda g, u, p: True
+pv.en_service = lambda g, u, **k: (True, "")
+lances = []
+tk._EN_FOND = lambda f: lances.append(f)
+
+
+def clic(gid=AG, uid=UID, cid=None):
+    return tk.traiter({"type": 3, "guild_id": gid, "token": "jeton", "member": {"user": {"id": uid}},
+                       "data": {"custom_id": cid or f"pgd:os:{uid}"}})
+
+
+r = clic()
+demandes = sorted(p.name for p in (tmp / "liens_openscale_demandes").iterdir())
+check("réponse différée, une demande écrite au nom du VA",
+      r == {"type": 5, "data": {"flags": 64}} and len(demandes) == 1
+      and demandes[0].startswith(f"{AG}_{UID}_") and demandes[0].endswith(".json"), (r, demandes))
+check("aucun fichier à moitié écrit dans le dossier des demandes",
+      all(lp._NOM_DEMANDE.match(n) for n in demandes) and not list(tmp.glob(".liens_openscale_demande_*")))
+check("un 2e clic pendant l'attente n'écrit rien", "arrive" in json.dumps(clic(), ensure_ascii=False)
+      and len(list((tmp / "liens_openscale_demandes").iterdir())) == 1)
+did = demandes[0].rsplit("_", 1)[1][:-5]
+lp.attendre.__defaults__ = (0.2, 0.05)
+publier(URLS + ["https://preess.me/nouveauyy"], {did: {"ok": True, "url": "https://preess.me/nouveauyy"}})
+lances.pop()()
+check("le VA reçoit son lien, le menu est redessiné",
+      suites[-1] == "🔗 Ton nouveau lien : https://preess.me/nouveauyy" and majs[-1] == (AG, UID), suites)
+(tmp / "liens_openscale_demandes" / demandes[0]).unlink()
+clic(); lances.pop()()
+check("service muet : un message d'erreur, pas « réfléchit… » à vie", suites[-1].startswith("✕ "), suites[-1])
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+n = len(lances)
+check("Twitter : le bouton ne fait rien", "inconnue" in json.dumps(clic(gid=TW), ensure_ascii=False) and len(lances) == n)
+tk._droit_usdc = lambda g, u, p: False
+check("un autre VA ne peut pas cliquer pour lui", "Seul ce VA" in json.dumps(clic(), ensure_ascii=False))
+tk._droit_usdc = lambda g, u, p: True
+pv.en_service = lambda g, u, **k: (False, "coupe")
+check("lien coupé : refusé", clic().get("type") == 4 and len(lances) == n)
+pv.en_service = lambda g, u, **k: (True, "")
+publier([f"https://preess.me/l{i}yy" for i in range(20)])
+check("à 20 : refusé", "déjà" in json.dumps(clic(), ensure_ascii=False) and len(lances) == n)
+check("aucune demande écrite par un refus", not list((tmp / "liens_openscale_demandes").iterdir()))
+autre = tk.traiter({"type": 3, "guild_id": AG, "data": {"custom_id": "inconnu:x"}})
+check("les autres clics passent à la suite", autre is None or isinstance(autre, dict))
+
+print(f"\n{len(OKS)} OK, {len(FAILS)} KO")
+sys.exit(1 if FAILS else 0)

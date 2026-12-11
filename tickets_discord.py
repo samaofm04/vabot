@@ -6729,3 +6729,96 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
             return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
         rep = None
     return rep if rep is not None else _traiter_sans_page_elite(p)
+
+
+# ─── TRUST INSTAGRAM : « 🔗 Tes liens » preess.me, ➕ sans attendre (12/12/2026) ──
+# Propriétaire : « 5 liens pour chaque personne […] ils peuvent ajouter des
+# liens autant qu'ils veulent […] jusqu'à 20 », puis « tu retires pas les liens
+# qu'il y a déjà » et « pour Twitter, ne change rien ». Les liens preess.me
+# (liens_preess, créés dans OpenScale par un service root) s'AJOUTENT sous
+# « 📄 Tes pages » : rien de ce bloc ne disparaît, sauf le ➕ qui demandait un
+# lien à un manager — le VA qui a ses liens preess en ajoute un tout de suite,
+# sans validation. Un VA sans lien preess garde le menu d'avant, tel quel.
+# Le bouton reste sous le préfixe « pgd: » : le 📋・menu du salon commun le
+# range déjà en bas, à côté de 🎬 et 📷 (_corps_menu).
+LIEN_PREESS = DEMANDE_PREFIXE + "os:"
+_sections_page_sans_preess = _sections_page
+
+
+def _sections_page(gid: str, uid: str, compact: bool = False) -> List[Dict[str, Any]]:   # noqa: F811
+    s = _sections_page_sans_preess(gid, uid, compact)
+    if str(gid) != AGENCY_IG_ID:
+        return s
+    try:
+        import liens_preess as lp
+        urls = lp.liens(gid, uid)
+        parti = bool((_fiche(gid, uid) or {}).get("parti"))
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] menu de {gid}:{uid} : {type(e).__name__}: {e}", flush=True)
+        return s
+    if not urls or parti:
+        return s
+    ancien = DEMANDE_PREFIXE + "new:"
+    s = [b for b in s if not (b.get("type") == 1 and len(b.get("components") or []) == 1
+                              and str(b["components"][0].get("custom_id") or "").startswith(ancien))]
+    s.append({"type": 10, "content": f"**🔗 Tes liens** · {len(urls)}/{lp.MAX}\n"
+                                     + "\n".join(f"{i} · {u}" for i, u in enumerate(urls, 1))})
+    if len(urls) < lp.MAX:
+        s.append({"type": 1, "components": [
+            {"type": 2, "style": 1, "label": "Ajouter un lien", "emoji": {"name": "➕"},
+             "custom_id": f"{LIEN_PREESS}{uid}"}]})
+    return s
+
+
+def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Le clic « ➕ Ajouter un lien » d'un VA qui a ses liens preess.me : la
+    demande part au service, la réponse arrive en privé, le menu est redessiné.
+    None si ce n'est pas le nôtre."""
+    cid = str(((p.get("data") or {}).get("custom_id")) or "")
+    if not cid.startswith(LIEN_PREESS) or p.get("type") != 3:
+        return None
+    gid, uid = str(p.get("guild_id") or ""), cid[len(LIEN_PREESS):]
+    if gid != AGENCY_IG_ID or not uid.isdigit():
+        return _ephemere("Action inconnue.")
+    if not _droit_usdc(gid, uid, p):
+        return _ephemere("Seul ce VA ou son manager peut s'en servir.")
+    import liens_preess as lp
+    import pages_va as pv
+    f = _fiche(gid, uid)
+    # la règle des pages : un VA parti ou au lien coupé n'en reçoit pas d'autre
+    sert, raison = pv.en_service(gid, uid, ticket=f)
+    if not sert:
+        return _ephemere(_TEXTE_HORS_SERVICE.get(raison, "Pas encore ouvert."))
+    n = len(lp.liens(gid, uid))
+    if not n:
+        return _ephemere("Pas encore ouvert.")
+    if n >= lp.MAX:
+        return _ephemere(f"Tu as déjà tes {lp.MAX} liens.")
+    if lp.en_attente(gid, uid):
+        return _ephemere("⏳ Ton lien arrive.")
+    qui = str((((p.get("member") or {}).get("user") or {}).get("id")) or "")
+    did, jeton = lp.demander(gid, uid, par=qui), str(p.get("token") or "")
+
+    def creer() -> None:
+        r = lp.attendre(did)
+        if r and r.get("ok") and r.get("url"):
+            _suite(jeton, f"🔗 Ton nouveau lien : {r['url']}", p)
+        else:
+            _suite(jeton, "✕ " + str((r or {}).get("erreur") or "Lien non créé, reclique dans un instant."), p)
+        _maj_menu_v2(gid, uid)
+    _EN_FOND(creer)
+    return _differer()
+
+
+_traiter_sans_lien_preess = traiter
+
+
+def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
+    try:
+        rep = _lien_preess(p or {})
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] clic : {type(e).__name__}: {e}", flush=True)
+        if str((((p or {}).get("data") or {}).get("custom_id")) or "").startswith(LIEN_PREESS):
+            return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
+        rep = None
+    return rep if rep is not None else _traiter_sans_lien_preess(p)
