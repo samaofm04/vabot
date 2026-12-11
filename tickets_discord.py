@@ -6822,3 +6822,35 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
             return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
         rep = None
     return rep if rep is not None else _traiter_sans_lien_preess(p)
+
+
+# Les menus déjà posés ne se recalculent sur ce serveur qu'à un clic ou à un
+# changement de page : après la mise en ligne, aucun des 85 tickets ne montrait
+# « 🔗 Tes liens » (relevé sur Discord, 12/12). Au tour des couleurs, si le
+# fichier des liens preess a changé depuis le dernier passage (premiers liens,
+# lien ajouté, VA nouvellement servi), les menus sont recalculés en fond :
+# rafraichir_menus n'envoie rien pour un menu qui n'a pas bougé.
+_PREESS_VU: Dict[str, float] = {}
+_couleurs_et_tri_sans_preess = _couleurs_et_tri
+
+
+def _couleurs_et_tri(gid: str, sur_serveur) -> None:   # noqa: F811
+    _couleurs_et_tri_sans_preess(gid, sur_serveur)
+    gid = str(gid)
+    if gid != AGENCY_IG_ID:
+        return
+    try:
+        import liens_preess as lp
+        f = lp._fichier()
+        vu = f.stat().st_mtime if f.exists() else 0.0
+        if vu and _PREESS_VU.get(gid) != vu:
+            _PREESS_VU[gid] = vu
+
+            def refaire(g: str = gid) -> None:
+                # un passage coupé (Discord limite le débit) reprend au tour suivant
+                if (rafraichir_menus(g) or {}).get("rates"):
+                    _PREESS_VU.pop(g, None)
+            with sur_serveur(gid):
+                _en_fond(refaire)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] menus de {gid} : {type(e).__name__}: {e}", flush=True)

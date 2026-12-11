@@ -121,5 +121,35 @@ check("aucune demande écrite par un refus", not list((tmp / "liens_openscale_de
 autre = tk.traiter({"type": 3, "guild_id": AG, "data": {"custom_id": "inconnu:x"}})
 check("les autres clics passent à la suite", autre is None or isinstance(autre, dict))
 
+print("4. Les menus déjà posés suivent le fichier des liens")
+import contextlib                    # noqa: E402
+tours, refaits, fonds = [], [], []
+tk._couleurs_et_tri_sans_preess = lambda g, s: tours.append(g)
+tk.rafraichir_menus = lambda g: refaits.append(g)
+tk._en_fond = lambda f: fonds.append(f)
+ici = contextlib.contextmanager(lambda g: (yield))
+tk._PREESS_VU.clear()
+tk._couleurs_et_tri(AG, ici)
+[f() for f in fonds]; fonds.clear()
+check("1er tour : les menus de TRUST INSTAGRAM sont recalculés, le tour d'avant est fait", refaits == [AG] and tours == [AG])
+tk._couleurs_et_tri(AG, ici)
+check("fichier inchangé : rien de plus", not fonds and refaits == [AG])
+import os                            # noqa: E402
+os.utime(tmp / "liens_openscale.json", (1, 1))
+tk._couleurs_et_tri(AG, ici)
+[f() for f in fonds]; fonds.clear()
+check("fichier changé : recalculés une fois", refaits == [AG, AG])
+tk.rafraichir_menus = lambda g: refaits.append(g) or {"rates": ["x (HTTP 429)"]}
+os.utime(tmp / "liens_openscale.json", (2, 2))
+tk._couleurs_et_tri(AG, ici)
+[f() for f in fonds]; fonds.clear()
+tk.rafraichir_menus = lambda g: refaits.append(g)
+tk._couleurs_et_tri(AG, ici)
+[f() for f in fonds]; fonds.clear()
+check("passage coupé par Discord : repris au tour suivant", refaits == [AG, AG, AG, AG], refaits)
+refaits[:] = [AG, AG]
+tk._couleurs_et_tri(TW, ici)
+check("Twitter : son tour d'avant, sans rien de plus", tours[-1] == TW and not fonds and refaits == [AG, AG])
+
 print(f"\n{len(OKS)} OK, {len(FAILS)} KO")
 sys.exit(1 if FAILS else 0)
