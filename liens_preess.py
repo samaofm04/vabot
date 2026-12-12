@@ -1,4 +1,5 @@
-"""TRUST INSTAGRAM : les liens preess.me d'un VA, et la demande d'un lien de plus.
+"""TRUST INSTAGRAM et ELITE INSTAGRAM : les liens preess.me d'un VA, et la
+demande d'un lien de plus.
 
 Propriétaire, 12/12/2026 : « 5 liens pour chaque personne […] 5 liens
 différents. Et ils peuvent ajouter des liens autant qu'ils veulent […] jusqu'à
@@ -26,6 +27,12 @@ vont abuser ». Le service ne publie donc que les liens DONNÉS au VA (un au
 départ) ; ➕ en donne un de plus tout de suite jusqu'à AUTO, puis passe par une
 demande que le staff accepte ou refuse (registre `data/liens_preess_demandes.json`,
 tenu ici ; le clic et les messages sont dans tickets_discord).
+
+ELITE INSTAGRAM, le même jour : « tu peux refaire les liens aussi pour Elite
+Instagram ? […] tu leur mets directement chacun d'entre eux à disposition 5
+liens […] quand je fais plus, ça fait la même chose ». Même pont, même ➕ ; le
+service leur DONNE 5 liens d'office (son réglage, pas le nôtre) : leur ➕ est
+donc tout de suite « Demander un lien », la règle de TRUST INSTAGRAM.
 """
 from __future__ import annotations
 
@@ -38,8 +45,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-#: TRUST INSTAGRAM seul (« uniquement pour Instagram », 12/12/2026).
-SERVEURS = {"1488331963575177247"}
+#: TRUST INSTAGRAM (« uniquement pour Instagram », 12/12/2026) et ELITE
+#: INSTAGRAM (demandé le même jour). Twitter, Threads : jamais sans demande.
+SERVEURS = {"1488331963575177247", "1578356194911715410"}
 #: « jusqu'à 100. Mais après, ça fait beaucoup 100. […] jusqu'à 20 »
 MAX = 20
 #: « bridé à 5, et au-delà de 5, il faut juste une request »
@@ -74,7 +82,7 @@ def _etat() -> Dict[str, Any]:
 
 def liens(gid: Any, uid: Any) -> List[str]:
     """Les adresses preess.me de ce VA, dans l'ordre (la 1re = son lien). Vide
-    hors de TRUST INSTAGRAM, ou si le service ne lui en a pas encore donné."""
+    hors de SERVEURS, ou si le service ne lui en a pas encore donné."""
     if str(gid) not in SERVEURS:
         return []
     v = (_etat().get("liens") or {}).get(f"{gid}:{uid}")

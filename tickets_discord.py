@@ -6750,6 +6750,15 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
 # demande est posée dans le ticket ET dans le salon du staff (celui des
 # demandes de lien, mêmes ✅ / ❌, même staff : _manager_des_pages), le lien
 # n'est donné qu'au ✅. Registre des demandes : liens_preess.
+#
+# ELITE INSTAGRAM, le même jour : « tu peux refaire les liens aussi pour Elite
+# Instagram ? […] chacun d'entre eux à disposition 5 liens […] quand je fais
+# plus, ça fait la même chose ». Le bloc et le ➕ valent donc pour tout serveur
+# de liens_preess.SERVEURS ; là-bas il se pose sous « 📄 Ta page » dans le
+# <pseudo>-lien, et la demande au-delà de 5 tombe dans ce salon et dans celui
+# du staff (créé au premier besoin, fermé aux VA : ils ne s'y voient pas).
+# Leurs menus suivent le fichier par elite_ig.suivre (toutes les 10 minutes) :
+# le tour des couleurs, plus bas, ne passe pas sur ce serveur.
 LIEN_PREESS = DEMANDE_PREFIXE + "os:"
 LIEN_PREESS_OUI = DEMANDE_PREFIXE + "oso:"
 LIEN_PREESS_NON = DEMANDE_PREFIXE + "osn:"
@@ -6760,10 +6769,10 @@ _sections_page_sans_preess = _sections_page
 
 def _sections_page(gid: str, uid: str, compact: bool = False) -> List[Dict[str, Any]]:   # noqa: F811
     s = _sections_page_sans_preess(gid, uid, compact)
-    if str(gid) != AGENCY_IG_ID:
-        return s
     try:
         import liens_preess as lp
+        if str(gid) not in lp.SERVEURS:
+            return s
         urls = lp.liens(gid, uid)
         parti = bool((_fiche(gid, uid) or {}).get("parti"))
     except Exception as e:                                   # noqa: BLE001
@@ -6868,7 +6877,7 @@ def _trancher_lien_preess(p: Dict[str, Any], cid: str) -> Dict[str, Any]:
     gid = str(p.get("guild_id") or "")
     oui = cid.startswith(LIEN_PREESS_OUI)
     morceaux = cid[len(LIEN_PREESS_OUI if oui else LIEN_PREESS_NON):].split(":")
-    if gid != AGENCY_IG_ID or len(morceaux) != 2 or not morceaux[0].isdigit() \
+    if gid not in lp.SERVEURS or len(morceaux) != 2 or not morceaux[0].isdigit() \
             or not re.fullmatch(r"[0-9a-f]{4,32}", morceaux[1]):
         return _ephemere("Action inconnue.")
     uid, did = morceaux
@@ -6918,13 +6927,13 @@ def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return _trancher_lien_preess(p, cid)
     if cid.startswith(LIEN_PREESS_ATTENTE):
         return _ephemere("⏳ Ta demande attend la réponse du staff.")
+    import liens_preess as lp
+    import pages_va as pv
     gid, uid = str(p.get("guild_id") or ""), cid[len(LIEN_PREESS):]
-    if gid != AGENCY_IG_ID or not uid.isdigit():
+    if gid not in lp.SERVEURS or not uid.isdigit():
         return _ephemere("Action inconnue.")
     if not _droit_usdc(gid, uid, p):
         return _ephemere("Seul ce VA ou son manager peut s'en servir.")
-    import liens_preess as lp
-    import pages_va as pv
     f = _fiche(gid, uid)
     # la règle des pages : un VA parti ou au lien coupé n'en reçoit pas d'autre
     sert, raison = pv.en_service(gid, uid, ticket=f)

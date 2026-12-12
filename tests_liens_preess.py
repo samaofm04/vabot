@@ -1,6 +1,6 @@
-"""TRUST INSTAGRAM : « 🔗 Tes liens » preess.me et ➕ sans attendre.
+"""TRUST INSTAGRAM et ELITE INSTAGRAM : « 🔗 Tes liens » preess.me et ➕.
 
-Ce qui doit tenir : rien ne change ailleurs que sur TRUST INSTAGRAM, rien de
+Ce qui doit tenir : rien ne change ailleurs que sur ces deux serveurs, rien de
 « 📄 Tes pages » ne disparaît (sauf le ➕ qui passait par un manager), 20 liens
 au plus, et le bot ne touche jamais OpenScale : il écrit une demande, le
 service répond dans un fichier.
@@ -26,14 +26,15 @@ import liens_preess as lp            # noqa: E402
 import pages_va as pv                # noqa: E402
 
 AG, TW, UID = tk.AGENCY_IG_ID, tk.TWITTER_ID, "111222333444555666"
+EL = tk.ELITE_IG_ID
 tmp = Path(tempfile.mkdtemp())
 lp._data = lambda: tmp
 URLS = [f"https://preess.me/lien{i}yy" for i in range(1, 4)]
 
 
-def publier(liens=None, resultats=None):
+def publier(liens=None, resultats=None, gid=AG):
     (tmp / "liens_openscale.json").write_text(json.dumps(
-        {"liens": {f"{AG}:{UID}": liens if liens is not None else URLS}, "resultats": resultats or {}}))
+        {"liens": {f"{gid}:{UID}": liens if liens is not None else URLS}, "resultats": resultats or {}}))
 
 
 AVANT = [{"type": 10, "content": "**📄 Tes pages**\nPage 1 · ton lien 🔗 (lilbloomyy)"},
@@ -46,7 +47,8 @@ print("1. Le module")
 check("pas de fichier : aucun lien, aucune erreur", lp.liens(AG, UID) == [])
 publier()
 check("les adresses données au VA, dans l'ordre", lp.liens(AG, UID) == URLS)
-check("rien hors de TRUST INSTAGRAM", lp.liens(TW, UID) == [] and lp.SERVEURS == {AG})
+check("rien hors de TRUST INSTAGRAM et d'ELITE INSTAGRAM", lp.liens(TW, UID) == [] and lp.SERVEURS == {AG, EL})
+check("les liens d'un serveur ne sont pas ceux de l'autre", lp.liens(EL, UID) == [])
 check("un autre VA n'a rien", lp.liens(AG, "999999") == [])
 check("20 au plus, 5 sans demande", lp.MAX == 20 and lp.AUTO == 5)
 
@@ -261,6 +263,54 @@ check("passage coupé par Discord : repris au tour suivant", refaits == [AG, AG,
 refaits[:] = [AG, AG]
 tk._couleurs_et_tri(TW, ici)
 check("Twitter : son tour d'avant, sans rien de plus", tours[-1] == TW and not fonds and refaits == [AG, AG])
+
+print("5. ELITE INSTAGRAM : 5 liens d'office, le même ➕")
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+TA_PAGE = [{"type": 9, "components": [{"type": 10, "content": "**📄 Ta page**"}],
+            "accessory": {"type": 2, "label": "Modifier", "custom_id": f"epg:o:{UID}"}}]
+tk._sections_page_sans_preess = lambda g, u, compact=False: [dict(b) for b in (TA_PAGE if g == EL else AVANT)]
+check("un VA d'élite sans lien preess : son menu d'avant, tel quel", tk._sections_page(EL, UID) == TA_PAGE)
+publier(CINQ, gid=EL)
+se = tk._sections_page(EL, UID)
+check("« 📄 Ta page » reste, « 🔗 Tes liens » dessous : 5/20, les 5 adresses",
+      se[0] == TA_PAGE[0] and se[1]["content"] == "**🔗 Tes liens** · 5/20\n" + "\n".join(
+          f"{i} · {u}" for i, u in enumerate(CINQ, 1)), se)
+check("à 5 d'office : « Demander un lien »", se[-1]["components"][0]["label"] == "Demander un lien"
+      and se[-1]["components"][0]["custom_id"] == f"pgd:os:{UID}")
+check("TRUST INSTAGRAM ne voit pas les liens d'ELITE", tk._sections_page(AG, UID) == AVANT)
+lances.clear(); suites.clear(); majs.clear(); envois.clear()
+r = clic(gid=EL)
+check("➕ sur ELITE à 5 liens : une demande, rien au service",
+      r == {"type": 5, "data": {"flags": 64}} and not list((tmp / "liens_openscale_demandes").iterdir()))
+lances.pop()()
+did = lp.demande_en_attente(EL, UID)
+check("la demande est dans son -lien ET dans le salon du staff",
+      bool(did) and [e[1] for e in envois if e[0] == "POST"] == ["/channels/9/messages", "/channels/777/messages"]
+      and lp.demande(did)["gid"] == EL and majs[-1] == (EL, UID), envois)
+check("la demande d'ELITE n'en est pas une sur TRUST INSTAGRAM", lp.demande_en_attente(AG, UID) == "")
+r = tk.traiter({"type": 3, "guild_id": EL, "token": "j3", "member": {"user": {"id": "42"}},
+                "data": {"custom_id": f"pgd:oso:{UID}:{did}"}})
+check("✅ du staff sur ELITE : acceptée", r == {"type": 5, "data": {"flags": 64}} and lp.demande(did)["etat"] == "acceptee")
+lp.attendre.__defaults__ = (0.2, 0.05)
+lances.pop()()
+demandes = sorted(p.name for p in (tmp / "liens_openscale_demandes").iterdir())
+check("le lien est demandé au service au nom du serveur ELITE",
+      len(demandes) == 1 and demandes[0].startswith(f"{EL}_{UID}_"), demandes)
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+lp.trancher(lp.demande_en_attente(EL, UID), "annulee")
+publier(URLS, gid=EL)
+lances.clear()
+r = clic(gid=EL)
+demandes = sorted(p.name for p in (tmp / "liens_openscale_demandes").iterdir())
+check("sous 5 (lien retiré, VA repris à moitié) : ➕ donne tout de suite", r == {"type": 5, "data": {"flags": 64}}
+      and len(demandes) == 1 and demandes[0].startswith(f"{EL}_{UID}_") and len(lances) == 1, demandes)
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+tours.clear(); fonds.clear(); refaits.clear()
+tk._couleurs_et_tri(EL, ici)
+check("le tour des couleurs ne recalcule rien sur ELITE (elite_ig.suivre s'en charge)", not fonds and not refaits)
 
 print(f"\n{len(OKS)} OK, {len(FAILS)} KO")
 sys.exit(1 if FAILS else 0)
