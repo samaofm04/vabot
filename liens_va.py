@@ -513,7 +513,7 @@ def creer_gms(nom: str, url: str, gid: str = "") -> Dict[str, Any]:
                     return {"ok": False, "erreur": f"landing {sc} copiée mais bouton non posé "
                                                    f"({pose.get('erreur')}) : copie coupée"}
             return {"ok": True, "shortcode": sc,
-                    "url": f"{gms.PUBLIC_LINK_DOMAIN}/{sc}",
+                    "url": gms.adresse_du_lien(lid, sc, lien),
                     "id": lid, "erreur": ""}
         # « shortcode deja pris » est le seul echec qu'on repasse : tout le
         # reste (droits, gabarit absent) se repeterait a l'identique
@@ -1409,7 +1409,7 @@ def changer_adresse(gid: str, uid: str) -> Dict[str, Any]:
             f = (etat.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
             f["anciennes_adresses"] = list(f.get("anciennes_adresses") or []) + [ancienne]
             f["shortcode"] = sc
-            f["public_url"] = f"{gms.PUBLIC_LINK_DOMAIN}/{sc}"
+            f["public_url"] = gms.adresse_du_lien(lid, sc, d)
             f["link_id"] = lid
             _ecrire(etat)
             return {"ok": True, "public_url": f["public_url"], "ancienne": ancienne, "erreur": ""}

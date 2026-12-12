@@ -63,6 +63,11 @@ faux.pause_restante = lambda genre="lecture": (ETAT_GMS["pause_ecriture"] if gen
 faux.budget_ok = lambda tag=None: ETAT_GMS["budget"]
 faux.heure_paris = gms.heure_paris
 faux.PUBLIC_LINK_DOMAIN = "https://getmysocial.com"
+faux.RE_DOMAINES = r"(?:getmysocial\.com|thatsmy\.co)"
+faux.adresse_publique = lambda link, shortcode="": (
+    f"https://{link['domain']}/{shortcode or link.get('shortcode')}" if isinstance(link, dict) and link.get("domain")
+    else f"https://getmysocial.com/{shortcode or (link or {}).get('shortcode') or ''}")
+faux.adresse_du_lien = lambda link_id, shortcode="", link=None: faux.adresse_publique(link, shortcode)
 faux.enable_link = lambda lid: _outil("enable_link", lid)
 faux.disable_link = lambda lid: _outil("disable_link", lid)
 sys.modules["gms"] = faux

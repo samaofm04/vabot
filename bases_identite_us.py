@@ -1659,7 +1659,7 @@ def creer_base(identite, pp_bytes: bytes, fond_bytes: bytes, nom_affiche: Option
                     if _actif(l) and str(l.get("type") or "") != "directlink"
                     and str(l.get("id")) != lid]
         sc_final = str(lien.get("shortcode") or sc)
-        url = f"{gms.PUBLIC_LINK_DOMAIN}/{sc_final}"
+        url = gms.adresse_du_lien(lid, sc_final, lien)
         anciens = [str(x) for x in precedente.get("anciens") or []]
         for x in [precedente.get("link_id")] + [l.get("id") for l in a_couper]:
             if x and str(x) != lid and str(x) not in anciens:

@@ -718,7 +718,7 @@ def generer(uid, pseudo: str, model: str, par: Any = None) -> Dict[str, Any]:
             if trouve and trouve.get("shortcode"):
                 entree = {"pseudo": pseudo, "model": model, "link_id": str(trouve.get("id") or ""),
                           "shortcode": trouve["shortcode"], "display_name": trouve.get("display_name"),
-                          "public_url": f"{gms.PUBLIC_LINK_DOMAIN}/{trouve['shortcode']}",
+                          "public_url": gms.adresse_publique(trouve),
                           "numero": int((re.search(r" VA (\d+)(?:-\d+)? @", str(trouve.get("display_name"))) or [0, 0])[1]),
                           "repris": "trouvé à son nom dans GetMySocial, absent du registre",
                           "par": str(par or ""), "quand": int(time.time())}
@@ -856,7 +856,7 @@ def generer(uid, pseudo: str, model: str, par: Any = None) -> Dict[str, Any]:
                 return _echec(f"boutons non mis à jour ({r.get('error')})")
         except Exception as e:                               # noqa: BLE001
             return _echec(f"interrompu : {type(e).__name__}: {e}")
-        public = f"{gms.PUBLIC_LINK_DOMAIN}/{sc}"
+        public = gms.adresse_du_lien(link_id, sc, lien)
         entree = {"pseudo": pseudo, "model": model, "numero": n, "link_id": link_id,
                   "shortcode": sc, "public_url": public, "display_name": nom,
                   "trackings": urls, "soucis": soucis, "par": str(par or ""),

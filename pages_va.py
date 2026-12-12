@@ -958,7 +958,7 @@ def _creer_sous_verrou(gid: str, uid: str, vrai: str, n: int, cle: str, deja: Di
         # une création ratée (bouton non posé, panne) : reprise sur la MÊME
         # copie, coupée en attendant — jamais une seconde copie
         lid, sc = str(deja["link_id"]), str(deja.get("shortcode") or "")
-        url = str(deja.get("public_url") or f"{gms.PUBLIC_LINK_DOMAIN}/{sc}")
+        url = str(deja.get("public_url") or gms.adresse_du_lien(lid, sc))
         try:
             return _finir_page(gid, uid, f, lid, sc, str(deja.get("nom") or nom), url, equipe)
         except Exception as e:                           # noqa: BLE001
@@ -991,7 +991,7 @@ def _creer_sous_verrou(gid: str, uid: str, vrai: str, n: int, cle: str, deja: Di
             break
     if not lid:
         return {"ok": False, "erreur": f"GetMySocial : {erreur[:140]}"}
-    url = f"{gms.PUBLIC_LINK_DOMAIN}/{sc}"
+    url = gms.adresse_du_lien(lid, sc, r.get("link"))
     if not _noter(gid, uid, link_id=lid, shortcode=sc, public_url=url, nom=nom, par=str(par),
                   quand=int(time.time()), actif=True, etat="en_cours"):
         # une copie que le registre ne connaît pas serait refaite au

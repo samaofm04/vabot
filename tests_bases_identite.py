@@ -109,6 +109,11 @@ JOURNAL = []       # l'ordre des appels : ("get"|"post"|"disable", ...)
 fg = types.ModuleType("gms")
 fg.PUBLIC_REST_BASE = BASE
 fg.PUBLIC_LINK_DOMAIN = "https://getmysocial.com"
+fg.RE_DOMAINES = r"(?:getmysocial\.com|thatsmy\.co)"
+fg.adresse_publique = lambda link, shortcode="": (
+    f"https://{link['domain']}/{shortcode or link.get('shortcode')}" if isinstance(link, dict) and link.get("domain")
+    else f"https://getmysocial.com/{shortcode or (link or {}).get('shortcode') or ''}")
+fg.adresse_du_lien = lambda link_id, shortcode="", link=None: fg.adresse_publique(link, shortcode)
 fg.etat = {}
 fg.notes, fg.refus, fg.desactives, fg.supprimes, fg.tags_budget = [], [], [], [], []
 

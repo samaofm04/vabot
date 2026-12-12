@@ -605,7 +605,8 @@ def shortcode_pour(identite: Any, essai: int = 0) -> str:
 
 
 # ─── le lien global d'un VA ──────────────────────────────────────────────
-_ADRESSE_GMS = re.compile(r"^(?:https?://)?(?:www\.)?getmysocial\.com/([A-Za-z0-9_-]+)", re.I)
+# tout domaine GetMySocial : les liens neufs sont sur thatsmy.co (11/12/2026)
+_ADRESSE_GMS = re.compile(r"^(?:https?://)?(?:www\.)?" + __import__("gms").RE_DOMAINES + r"/([A-Za-z0-9_-]+)", re.I)
 _SHORTCODE = re.compile(r"^[A-Za-z0-9_-]{3,24}$")
 
 

@@ -245,11 +245,11 @@ def trackings_du_lien(url: str) -> List[str]:
     url = str(url or "").strip()
     if _RE_TRACKING.match(url):
         return [_RE_TRACKING.match(url).group(0)]
-    m = re.match(r"https?://(?:www\.)?getmysocial\.com/([A-Za-z0-9._-]+)", url)
+    import gms
+    m = re.match(r"https?://(?:www\.)?" + gms.RE_DOMAINES + r"/([A-Za-z0-9._-]+)", url, re.I)
     if not m:
         return []
     try:
-        import gms
         res = gms._call_tool("search_links", {"query": m.group(1)})
         items = res.get("data") if res.get("ok") else None
         if isinstance(items, dict):
@@ -929,7 +929,7 @@ def _creer_un(uid: str, pseudo: str, model: str, par: str) -> Dict[str, Any]:
             return echec(f"boutons non posés ({str(r.get('error'))[:160]})")
         if ancien.get("link_id"):
             gms.enable_link(link_id)              # coupée par l'essai raté
-        public = f"{gms.PUBLIC_LINK_DOMAIN}/{sc}"
+        public = gms.adresse_du_lien(link_id, sc)
         poser_lien(uid, model, public, par=par, trackings=sorted(urls.values()))
         with _VERROU:
             d3 = etat()

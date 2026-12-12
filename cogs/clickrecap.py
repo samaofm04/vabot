@@ -105,7 +105,8 @@ def _set_auto(v: bool):
 
 # Détection auto du lien d'un VA en scannant l'historique de son salon va-<handle>
 # (cherche une URL getmysocial.com/<shortcode> postée par le bot/manager/boss).
-_GMS_LINK_RE = re.compile(r"getmysocial\.com/([A-Za-z0-9_\-]+)", re.I)
+# tout domaine GetMySocial : les liens neufs sont sur thatsmy.co (11/12/2026)
+_GMS_LINK_RE = re.compile(__import__("gms").RE_DOMAINES + r"/([A-Za-z0-9_\-]+)", re.I)
 # Détection robuste d'un salon VA, tolérante à un rond 🟢/🟠/🔴 en préfixe
 _VA_CH_RE = re.compile(r"(?:^|[^a-z0-9])va-([a-z0-9_.]+)$")
 
@@ -229,6 +230,13 @@ def _match_shortcode(sc, links):
     return None
 
 GMS_DOMAIN = "https://getmysocial.com"
+
+
+def _adresse_lien(link, shortcode):
+    """L'adresse du lien sur SON domaine (thatsmy.co pour les neufs)."""
+    import gms
+    return gms.adresse_publique(link, shortcode)
+
 # Cache court des clics calculés pour le bouton 'Mes clics' : évite de re-taper
 # GetMySocial si un VA reclique rapidement (clé = (link_id, date du jour)).
 _CLICKS_CACHE: dict = {}
@@ -2959,8 +2967,8 @@ class ClickRecap(commands.Cog):
             return "—" if v is None else f"**{v}**"
 
         emb = discord.Embed(
-            title="📊 Tes clics — getmysocial.com",
-            description=f"🔗 {GMS_DOMAIN}/{shortcode}",
+            title="📊 Tes clics",
+            description=f"🔗 {_adresse_lien(link, shortcode)}",
             color=discord.Color.green() if (c_yest or 0) > 0 else discord.Color.dark_grey(),
         )
         emb.add_field(name="📅 Hier", value=f"{fmt(c_yest)} clic(s)", inline=True)
@@ -3019,7 +3027,7 @@ class ClickRecap(commands.Cog):
             color = discord.Color.dark_grey()
         emb = discord.Embed(
             title="📊 Tes clics — en direct",
-            description=f"🔗 {GMS_DOMAIN}/{shortcode}",
+            description=f"🔗 {_adresse_lien(link, shortcode)}",
             color=color,
         )
         emb.add_field(name="🟢 Aujourd'hui", value=f"{fmt(c_today)} clic(s)", inline=True)
@@ -3171,7 +3179,7 @@ class ClickRecap(commands.Cog):
 
         emb = discord.Embed(
             title="📊 Tes clics & ton argent — en direct",
-            description=f"🔗 {GMS_DOMAIN}/{shortcode}\n"
+            description=f"🔗 {_adresse_lien(link, shortcode)}\n"
                         "_L'argent est payé sur les **clics éligibles** "
                         "(🇫🇷 France · 🇨🇭 Suisse · 🇧🇪 Belgique · 🇱🇺 · 🇲🇨)._",
             color=color,

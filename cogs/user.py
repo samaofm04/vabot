@@ -3292,7 +3292,7 @@ class GenLinkButton(discord.ui.DynamicItem[discord.ui.Button],
                 _hit = _gms_exact_link(handle, _all.get("links") or [])
                 if _hit:
                     _sc = _hit.get("shortcode", "")
-                    _u = f"{gms.PUBLIC_LINK_DOMAIN}/{_sc}" if _sc else ""
+                    _u = gms.adresse_publique(_hit, _sc)
                     _lr_mark_generated(uid, _u, _hit.get("display_name", ""))
                     await _lr_send_blocked(interaction, uid, _u, source="gms")
                     return
@@ -6017,7 +6017,7 @@ class UserCog(commands.Cog):
                     _hit = _gms_exact_link(handle, _all.get("links") or [])
                     if _hit:
                         _sc = _hit.get("shortcode", "")
-                        _u = f"{gms.PUBLIC_LINK_DOMAIN}/{_sc}" if _sc else ""
+                        _u = gms.adresse_publique(_hit, _sc)
                         # On ignore un lien d'une autre identité (serveur hybride).
                         if _u and _link_is_for_server_identity(_u, interaction.guild):
                             url = _u
@@ -7153,7 +7153,7 @@ class UserCog(commands.Cog):
             msg += f"\n⚠️ Recherche GetMySocial par nom impossible : {e}"
         if hors_registre:
             msg += "\n🔎 Hors registre, trouvé(s) à son nom : " + ", ".join(
-                f"{l.get('display_name')} (getmysocial.com/{l.get('shortcode')})" for l in hors_registre)
+                f"{l.get('display_name')} ({__import__('gms').adresse_publique(l)})" for l in hors_registre)
         a_supprimer = ([(e.get("link_id"), e.get("display_name")) for e in retires if e.get("link_id")]
                        + [(l["id"], l.get("display_name")) for l in hors_registre])
         if supprimer_gms or regenerer:
@@ -15428,7 +15428,7 @@ class GenLinkModal(discord.ui.Modal, title="🔗 Générer un lien GetMySocial")
             _hit = _gms_exact_link(handle, _all.get("links") or [])
             if _hit:
                 _sc = _hit.get("shortcode", "")
-                _u = f"{gms.PUBLIC_LINK_DOMAIN}/{_sc}" if _sc else ""
+                _u = gms.adresse_publique(_hit, _sc)
                 await interaction.followup.send(
                     f"🔒 **`@{handle}` a déjà un lien** — génération bloquée (anti-doublon)."
                     + (f"\n🔗 {_u}" if _u else "")

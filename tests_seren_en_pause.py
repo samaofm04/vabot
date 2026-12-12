@@ -30,6 +30,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import re
 import types
 
 BOT = pathlib.Path(__file__).parent.resolve()
@@ -71,6 +72,18 @@ AB_SEREN = {"enabled": True, "controlWeight": 50,
 
 class FauxGMS(types.ModuleType):
     PUBLIC_LINK_DOMAIN = "https://getmysocial.com"
+    RE_DOMAINES = r"(?:getmysocial\.com|thatsmy\.co)"
+
+    def adresse_publique(self, link, shortcode=""):
+        link = link if isinstance(link, dict) else {}
+        sc = shortcode or link.get("shortcode") or ""
+        return f"https://{link['domain']}/{sc}" if link.get("domain") else f"{self.PUBLIC_LINK_DOMAIN}/{sc}"
+
+    def adresse_du_lien(self, link_id, shortcode="", link=None):
+        return self.adresse_publique(link, shortcode)
+
+    def est_adresse_gms(self, texte):
+        return bool(re.search(self.RE_DOMAINES + r"/", str(texte or "")))
 
     def __init__(self):
         super().__init__("gms")

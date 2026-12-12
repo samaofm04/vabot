@@ -469,7 +469,7 @@ def creer(uid, pseudo: str, model: str, par: Any = "bot") -> Dict[str, Any]:
         if not r.get("ok"):
             return _echec(f"boutons non posés ({str(r.get('error'))[:160]})")
 
-        public = f"{gms.PUBLIC_LINK_DOMAIN}/{sc}"
+        public = gms.adresse_du_lien(link_id, sc)
         entree = {"pseudo": pseudo, "model": model, "numero": n, "link_id": link_id,
                   "shortcode": sc, "public_url": public, "display_name": nom,
                   "trackings": urls, "soucis": soucis, "par": str(par or ""),

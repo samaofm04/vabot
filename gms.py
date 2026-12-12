@@ -1931,7 +1931,12 @@ def duplicate_link(source_link_id: str, new_shortcode: str,
                 "typeLink": "directlink",
             })
             if upd_res.get("ok"):
+                _dom = new_link.get("domain") if isinstance(new_link, dict) else None
                 new_link = upd_res.get("data") or new_link
+                # le domaine de la copie ne doit pas se perdre si update_link
+                # ne le reporte pas : l'adresse du lien en depend
+                if _dom and isinstance(new_link, dict) and not new_link.get("domain"):
+                    new_link["domain"] = _dom
             else:
                 erreur_url = str(upd_res.get("error") or "update_link refusé")
         except Exception as e:
@@ -2909,8 +2914,55 @@ _SHORTCODE_SUFFIX = {"hybride": "secret", "hybrid": "secret"}
 # (ex: "Hybride" en FR ET en Threads US) résolve sur le mauvais (marché FR gagne
 # sinon car premier dans KNOWN_TEAMS). L'identité hybride vit dans Threads US.
 IDENTITY_TEAM = {"hybride": THREADS_US_TID, "hybrid": THREADS_US_TID}
-# Domaine public des liens GetMySocial
+# Domaine public des liens GetMySocial -- celui des liens ANCIENS seulement.
+# Depuis le 11/12/2026 GetMySocial ne cree plus rien sur getmysocial.com : une
+# copie part sur le domaine du compte (thatsmy.co), et chaque lien ne repond
+# QUE sur le sien (404 ailleurs). Fabriquer l'adresse avec ce domaine-ci a
+# donne a 19 VA un lien mort : passer par adresse_publique / adresse_du_lien.
 PUBLIC_LINK_DOMAIN = "https://getmysocial.com"
+# Tous les domaines ou GetMySocial sert des liens (liste de son API, 12/12).
+GMS_DOMAINES = ("getmysocial.com", "allmysocial.me", "tapfor.social", "thisismy.social",
+                "unlockmysocial.com", "followmy.page", "heresmy.co", "heyits.link",
+                "mysocials.bio", "mymain.social", "itsmy.link", "thatsmy.co",
+                "mymain.page", "mymain.co", "mymain.link", "heresmy.social")
+#: morceau de regex : un de ces domaines (a suivre de « /<shortcode> »)
+RE_DOMAINES = "(?:" + "|".join(re.escape(d) for d in GMS_DOMAINES) + ")"
+_RE_ADRESSE = re.compile(r"(?:https?://)?(?:www\.)?" + RE_DOMAINES + r"/[A-Za-z0-9_-]+", re.I)
+
+
+def est_adresse_gms(texte: Any) -> bool:
+    """Le texte contient-il une adresse de lien GetMySocial (tout domaine) ?"""
+    return bool(_RE_ADRESSE.search(str(texte or "")))
+
+
+def adresse_publique(link: Any, shortcode: str = "") -> str:
+    """L'adresse qu'un visiteur ouvre : https://<domaine du lien>/<shortcode>.
+
+    Le domaine se lit sur le lien (champ `domain`). Sans lui (lien d'avant les
+    domaines, reponse incomplete), c'est getmysocial.com, celui des anciens."""
+    link = link if isinstance(link, dict) else {}
+    sc = str(shortcode or link.get("shortcode") or "").strip()
+    if not sc:
+        return ""
+    dom = re.sub(r"^https?://", "", str(link.get("domain") or "").strip().lower()).strip("/")
+    return f"https://{dom}/{sc}" if dom else f"{PUBLIC_LINK_DOMAIN}/{sc}"
+
+
+def adresse_du_lien(link_id: str, shortcode: str = "", link: Any = None) -> str:
+    """Comme adresse_publique, mais relit le lien chez GetMySocial quand la
+    reponse en main ne dit pas son domaine : deviner getmysocial.com pour un
+    lien neuf, c'est donner une adresse morte."""
+    if isinstance(link, dict) and link.get("domain"):
+        return adresse_publique(link, shortcode)
+    if link_id:
+        try:
+            r = _call_tool("get_link", {"link_id": str(link_id)})
+            d = r.get("data") if r.get("ok") else None
+            if isinstance(d, dict) and d.get("domain"):
+                return adresse_publique(d, shortcode or d.get("shortcode") or "")
+        except Exception as e:                               # noqa: BLE001
+            print(f"[gms] domaine de {link_id} illisible : {type(e).__name__}: {e}", flush=True)
+    return adresse_publique(link if isinstance(link, dict) else {}, shortcode)
 
 # Modèles du MARCHÉ FRANÇAIS (VA classiques). Les groupes JB ont des noms
 # composés (« emma bo7 », « soulcet jaurel »…) : le match EXACT sur ces 6 noms
@@ -3139,7 +3191,7 @@ def quick_generate_for_identity(ident: str, va_handle: str = "") -> Dict[str, An
     return {
         "ok": True,
         "shortcode": new_shortcode,
-        "public_url": f"{PUBLIC_LINK_DOMAIN}/{new_shortcode}",
+        "public_url": adresse_du_lien(link.get("id") or "", new_shortcode, link),
         "va_name": new_name,
         "dest_url": link.get("url") or "",
         "group": grp,

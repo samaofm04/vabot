@@ -339,19 +339,12 @@ def adresse_publique(fiche) -> str:
     getmysocial, sinon reconstruite du shortcode."""
     if not isinstance(fiche, dict):
         return ""
+    import gms
     for cle in ("public_url", "url"):
         u = str(fiche.get(cle) or "").strip()
-        if u and "getmysocial" in u.lower():
+        if u and gms.est_adresse_gms(u):
             return u
-    sc = str(fiche.get("shortcode") or "").strip()
-    if sc:
-        try:
-            import gms
-            dom = gms.PUBLIC_LINK_DOMAIN
-        except Exception:
-            dom = "https://getmysocial.com"
-        return f"{dom}/{sc}"
-    return ""
+    return gms.adresse_publique(fiche)
 
 
 # ──────────────────────────────────────────────────────────── le panneau ──

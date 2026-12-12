@@ -1669,7 +1669,8 @@ def _est_message_de_lien(texte: str) -> bool:
     """Un message du bot qui donnait son lien au VA (tous les libellés qu'il a
     eus : « voici ton lien », « voilà ton lien »)."""
     t = str(texte or "").lower()
-    return "getmysocial.com/" in t and ("ton lien" in t or "**ton lien**" in t)
+    import gms
+    return gms.est_adresse_gms(t) and ("ton lien" in t or "**ton lien**" in t)
 
 
 def nettoyer_messages_lien(gid: str, pages: int = 5) -> Dict[str, Any]:
