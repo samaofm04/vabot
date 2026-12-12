@@ -34,7 +34,7 @@ liens […] quand je fais plus, ça fait la même chose ». Même pont, même �
 service leur DONNE 5 liens d'office (son réglage, pas le nôtre) : leur ➕ est
 donc tout de suite « Demander un lien », la règle de TRUST INSTAGRAM.
 
-Toujours le 12/12, sur TRUST INSTAGRAM : chaque lien se modifie (template Général / Blonde / Brune,
+Toujours le 12/12, sur les deux serveurs : chaque lien se modifie (template Général / Blonde / Brune,
 ou les textes et images du VA). Même pont : une demande porte alors une
 « action », le service écrit la page et publie le template et les textes de
 chaque lien (`details`).

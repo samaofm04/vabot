@@ -7020,6 +7020,10 @@ def _couleurs_et_tri(gid: str, sur_serveur) -> None:   # noqa: F811
 # moi-même », la fenêtre des pages (photo, nom, bio, texte du bouton, fond).
 # Rien n'est écrit ici : la demande part au service (liens_preess), qui ne
 # touche que la page — adresse, tracking, 80/20, pays et Telegram restent.
+# ELITE INSTAGRAM, le même jour, devant le menu d'un VA d'élite : « comment le
+# VA peut modifier ces liens s'il le veut » — « oui, ajoute-le ». Le ✏️ vaut
+# donc pour tout serveur de liens_preess.SERVEURS ; là-bas, « ✏️ Modifier » de
+# « 📄 Ta page » reste celui de sa page GetMySocial.
 # Préfixe à part (« lpe: ») : dans le 📋・menu du salon commun, le seul bouton
 # « pgd: » attendu est le ➕, rangé en dernier (_corps_menu).
 LIEN_PREESS_EDIT = "lpe:"
@@ -7042,14 +7046,13 @@ def _rangee_modifier_preess(uid: str, urls: List[str]) -> Dict[str, Any]:
 
 def _sections_page(gid: str, uid: str, compact: bool = False) -> List[Dict[str, Any]]:   # noqa: F811
     s = _sections_page_sans_modif_preess(gid, uid, compact)
-    if str(gid) != AGENCY_IG_ID:
-        return s
     i = next((k for k, b in enumerate(s) if b.get("type") == 10
               and str(b.get("content") or "").startswith("**🔗 Tes liens**")), None)
     if i is None:
         return s
     try:
         import liens_preess as lp
+        # liens() ne rend rien hors de liens_preess.SERVEURS
         urls = lp.liens(gid, uid)
     except Exception as e:                                   # noqa: BLE001
         print(f"[lien preess] ✏️ du menu de {gid}:{uid} : {type(e).__name__}: {e}", flush=True)
@@ -7077,7 +7080,8 @@ def _modifier_lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     gid = str(p.get("guild_id") or "")
     m, liste = _CID_LIEN_PREESS_EDIT.fullmatch(cid), _CID_LIEN_PREESS_LISTE.fullmatch(cid)
-    if gid != AGENCY_IG_ID or not (m or liste):
+    import liens_preess as lp
+    if gid not in lp.SERVEURS or not (m or liste):
         return _ephemere("Action inconnue.")
     if liste:
         uid = liste.group(1)
@@ -7096,7 +7100,6 @@ def _modifier_lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return _ephemere("Action inconnue.")
     if not _droit_usdc(gid, uid, p):
         return _ephemere("Seul ce VA ou son manager peut s'en servir.")
-    import liens_preess as lp
     import pages_va as pv
     # la règle des pages : un VA parti ou au lien coupé ne modifie plus rien
     sert, raison = pv.en_service(gid, uid, ticket=_fiche(gid, uid))

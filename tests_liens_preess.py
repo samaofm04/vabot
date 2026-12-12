@@ -312,14 +312,17 @@ tours.clear(); fonds.clear(); refaits.clear()
 tk._couleurs_et_tri(EL, ici)
 check("le tour des couleurs ne recalcule rien sur ELITE (elite_ig.suivre s'en charge)", not fonds and not refaits)
 
-print("6. TRUST INSTAGRAM : chaque lien se modifie — ✏️, les trois templates, la fenêtre")
+print("6. Chaque lien se modifie — ✏️, les trois templates, la fenêtre")
 for f in (tmp / "liens_openscale_demandes").iterdir():
     f.unlink()
-check("ELITE : pas de ✏️ sur ses liens (demandé pour TRUST INSTAGRAM seul)",
-      not [c for b in tk._sections_page(EL, UID) for c in b.get("components") or []
-           if str(c.get("custom_id")).startswith("lpe:")]
-      and "inconnue" in json.dumps(tk.traiter({"type": 3, "guild_id": EL, "token": "j", "member": {"user": {"id": UID}},
-                                               "data": {"custom_id": f"lpe:o:1:{UID}"}}), ensure_ascii=False))
+se = tk._sections_page(EL, UID)
+r_el = tk.traiter({"type": 3, "guild_id": EL, "token": "j", "member": {"user": {"id": UID}},
+                   "data": {"custom_id": f"lpe:o:2:{UID}"}})
+check("ELITE aussi : « 📄 Ta page » intacte, un ✏️ par lien sous « 🔗 Tes liens », le même choix au clic",
+      se[0] == TA_PAGE[0] and se[1]["content"].startswith("**🔗 Tes liens**")
+      and [str(c.get("custom_id")) for c in se[2]["components"]] == [f"lpe:o:{i}:{UID}" for i in (1, 2, 3)]
+      and r_el["type"] == 4 and r_el["data"]["content"] == "**🎨 Lien 2** · preess.me/lien2yy"
+      and len(r_el["data"]["components"][0]["components"]) == 4, (se, r_el))
 tk._sections_page_sans_preess = lambda g, u, compact=False: [dict(b) for b in AVANT]
 lances.clear(); suites.clear(); majs.clear()
 tk._fiche = lambda g, u: {"salon": "9"}
