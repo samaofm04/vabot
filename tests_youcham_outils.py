@@ -926,9 +926,94 @@ try:
           len(IMAGES) - _n_img)
     check("YouCham garde ses cinq salons (salons_de)",
           oc.cles_de(g) == oc.CLES and oc.CLES[-1] == oc.CLE_CLICS == "click-et-sub")
+    # « 🔗 Lien » sous le menu (12/12/2026) : là où les VA ont des liens JB (You FR).
+    import liens_jb_fr as _lj  # noqa: E402
+    import tempfile as _tf  # noqa: E402
+    import safe_json  # noqa: E402
+    _lj.ETAT = pathlib.Path(_tf.mkdtemp(prefix="tst_ocm_lien_")) / "liens_jb_fr.json"
+    _lj.creer = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("aucun lien créé depuis un essai"))
+    gfr, gus = Guilde(int(gf.YOU_FR_GUILD_ID), "You FR"), Guilde(int(gf.YOU_US_GUILD_ID), "You US")
+    check("avec_lien : You FR oui, You US et YouCham non",
+          oc.avec_lien(gfr) and not oc.avec_lien(gus) and not oc.avec_lien(g))
+    courir(oc.assurer(gfr, bot)); courir(oc.assurer(gus, bot))
+    _menu = lambda gg: oc.salon_outil(gg, "menu")  # noqa: E731
+    _pfr = du_bot(_menu(gfr))
+    check("You FR : UN panneau, « 📋 Ouvrir mon menu » puis « 🔗 Lien » en dessous, aucun texte",
+          len(_pfr) == 1 and _ids(_pfr[0].vue) == [oc.MENU_ID, oc.LIEN_ID]
+          and len(_pfr[0].vue.children) == 2
+          and [c.label for c in _pfr[0].vue.walk_children() if getattr(c, "custom_id", None)] == ["Ouvrir mon menu", "Lien"]
+          and not any(isinstance(x, discord.ui.TextDisplay) for x in _pfr[0].vue.walk_children()),
+          _ids(_pfr[0].vue) if _pfr else None)
+    check("You US et YouCham : pas de bouton Lien",
+          oc.LIEN_ID not in oc._ids(du_bot(_menu(gus))[0]) and oc.LIEN_ID not in oc._ids(du_bot(sal["menu"])[0]))
+    # panneau posé AVANT le bouton : modifié, jamais reposté
+    _c = _menu(gfr)
+    _c.messages.clear()
+    _vieux = Message(_c, types.SimpleNamespace(id=RYUK), view=oc.PanneauMenu())
+    _c.messages.append(_vieux)
+    oc._noter(gfr.id, "menu", _vieux.id)
+    _b = courir(oc.assurer(gfr, bot))
+    check("panneau d'avant : le bouton Lien y est AJOUTÉ par modification, rien de reposté",
+          du_bot(_c) == [_vieux] and oc.LIEN_ID in oc._ids(_vieux) and _vieux.id in _c.edites
+          and "menu" not in _b["panneaux"], (_b, oc._ids(_vieux)))
+    _ne = len(_c.edites)
+    courir(oc.assurer(gfr, bot))
+    check("passage suivant : panneau ni modifié ni reposté", len(_c.edites) == _ne and du_bot(_c) == [_vieux])
+    oc.ETAT.unlink()
+    courir(oc.assurer(gfr, bot))
+    check("état perdu : panneau retrouvé dans le salon, bouton Lien gardé, pas de second",
+          du_bot(_c) == [_vieux] and oc.LIEN_ID in oc._ids(_vieux))
+
+    class _Rep:
+        def __init__(self):
+            self.envois = []
+
+        async def send_message(self, content=None, **kw):
+            self.envois.append((content, kw))
+
+        async def send(self, content=None, **kw):
+            self.envois.append((content, kw))
+
+    def _clic(membre):
+        r = _Rep()
+        courir(oc.montrer_lien(types.SimpleNamespace(guild=gfr, user=membre, response=r, followup=r)))
+        return r.envois
+
+    _role = lambda n: types.SimpleNamespace(name=n)  # noqa: E731
+    safe_json.write(_lj.ETAT, {"liens": {
+        "71:amelia": {"public_url": "https://getmysocial.com/ameliapeachy", "shortcode": "ameliapeachy"},
+        "71:emma": {"public_url": "https://getmysocial.com/emmapeachy", "shortcode": "emmapeachy"},
+        "71:lola": {"public_url": "https://getmysocial.com/lolapeachy", "shortcode": "lolapeachy"},
+        "71:alicia": {"public_url": "https://getmysocial.com/aliciapeachy", "shortcode": "aliciapeachy"}}})
+    safe_json.write(_lj.ETAT.parent / "liens_preess_fr.json",
+                    {"adresses": {"ameliapeachy": "https://preess.me/ameliapeachy",
+                                  "lolapeachy": "https://preess.me/lolapeachy"}})
+    va = Membre(71, "faxx103", gfr)
+    va.roles = [_role("Amelia")]
+    e = _clic(va)
+    check("clic « 🔗 Lien », un rôle : SON lien seul dans le message (copie preess), éphémère, sans aperçu",
+          e == [("https://preess.me/ameliapeachy", {"ephemeral": True, "suppress_embeds": True})], e)
+    va.roles = [_role("Lola"), _role("Emma")]
+    e = _clic(va)
+    check("deux rôles : un message par lien, dans l'ordre des models ; sans copie → adresse GetMySocial",
+          [c for c, _k in e] == ["https://getmysocial.com/emmapeachy", "https://preess.me/lolapeachy"]
+          and all(k == {"ephemeral": True, "suppress_embeds": True} for _c2, k in e), e)
+    va.roles = []
+    e = _clic(va)
+    check("aucun rôle de model : ses quatre liens", len(e) == 4 and e[0][0] == "https://preess.me/ameliapeachy", e)
+    autre = Membre(72, "nouveau", gfr)
+    autre.roles = [_role("Amelia")]
+    e = _clic(autre)
+    check("VA sans lien : refus court, éphémère",
+          e == [(oc.PAS_DE_LIEN, {"ephemeral": True})], e)
+    check("aucun montant dans ce que montre le bouton",
+          not any(ch in (c or "") for c, _k in _clic(va) for ch in "$€"))
+
     vue = oc.PanneauMenu()
     check("bouton du menu : vue persistante (custom_id fixe, sans délai)",
           vue.is_persistent() and _ids(vue) == [oc.MENU_ID])
+    check("avec le lien : vue persistante, deux boutons",
+          oc.PanneauMenu(lien=True).is_persistent() and _ids(oc.PanneauMenu(lien=True)) == [oc.MENU_ID, oc.LIEN_ID])
     # le cog Outils l'enregistre au démarrage et lance l'entretien
     import cogs.outils as co  # noqa: E402
 
@@ -944,6 +1029,8 @@ try:
     courir(co.Outils.cog_load(fo))
     check("cog Outils : bouton du menu rattaché au démarrage (add_view) et entretien lancé",
           any(isinstance(v, oc.PanneauMenu) for v in fo.bot.vues) and fo._outils_communs.lance)
+    check("cog Outils : la vue rattachée sert aussi « 🔗 Lien »",
+          any(isinstance(v, oc.PanneauMenu) and oc.LIEN_ID in _ids(v) for v in fo.bot.vues))
     check("cog Outils : l'image de la quinzaine redessinée à chaque heure pile, heure de Paris",
           fo._clics_quinzaine.lance and len(co.Outils._clics_quinzaine.time) == 24
           and all(t_.minute == 0 and str(t_.tzinfo) == "Europe/Paris" for t_ in co.Outils._clics_quinzaine.time))

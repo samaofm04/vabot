@@ -526,7 +526,9 @@ class Outils(commands.Cog):
         # sans add_view, le VA lisait « l'application n'a pas repondu ».
         try:
             import outils_communs as oc
-            self.bot.add_view(oc.PanneauMenu())
+            # Avec « 🔗 Lien » : la vue enregistree sert les deux boutons,
+            # y compris sur les serveurs dont le panneau n'a que le premier.
+            self.bot.add_view(oc.PanneauMenu(lien=True))
         except Exception as e:                               # noqa: BLE001
             print(f"[outils-communs] bouton du menu non rattache : {type(e).__name__}: {e}",
                   flush=True)

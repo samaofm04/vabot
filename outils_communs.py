@@ -820,21 +820,100 @@ def _ids(message) -> set:
     return out
 
 
+#: Le bouton « 🔗 Lien », sous « 📋 Ouvrir mon menu », la ou les VA ont des
+#: liens JB (guild_features.LIENS_JB : le pole FR/US). Proprietaire,
+#: 12/12/2026 : « juste en bas de menu […] tu l'appelles lien. Comme ca, il
+#: peut avoir directement acces a leur lien. Des qu'il clique ».
+LIEN_ID = "ocm:lien"
+PAS_DE_LIEN = "Tu n'as pas encore de lien."
+
+
+def avec_lien(guilde) -> bool:
+    """Ce serveur donne-t-il des liens JB a ses VA ? Illisible : non -- un
+    bouton qui ne repond rien vaut moins que pas de bouton."""
+    try:
+        import liens_jb_fr as lj
+        return bool(lj.models_du_serveur(guilde))
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[outils-communs] liens JB de {getattr(guilde, 'name', '?')} indecidables "
+              f"({type(e).__name__}: {e}) : panneau sans bouton Lien", flush=True)
+        return False
+
+
+def liens_du_membre(guilde, membre) -> list:
+    """Les adresses a montrer a ce VA : le lien de chaque model dont il PORTE
+    le role (ce que liste 🔗・liens), dans l'ordre des models. Sans role de
+    model, ou sans lien pour ses roles : tous ses liens -- ils sont a lui."""
+    import liens_jb_fr as lj
+    import pseudo_model as pm
+    models = tuple(lj.models_du_serveur(guilde))
+    uid = getattr(membre, "id", 0)
+    portes = pm.models_du_membre(membre, models)
+    out = [u for u in (lj.lien_affiche(uid, m) for m in portes) if u]
+    if not out:
+        out = [u for u in (lj.lien_affiche(uid, m) for m in models) if u]
+    return list(dict.fromkeys(out))
+
+
+async def montrer_lien(interaction) -> None:
+    """Clic sur « 🔗 Lien » : son ou ses liens, en ephemere, UNE adresse par
+    message et rien d'autre -- sur telephone, un appui long copie le message
+    entier, donc exactement ce qu'il colle dans sa bio. Sans apercu : la
+    carte de la page prendrait tout l'ecran."""
+    try:
+        liens = liens_du_membre(getattr(interaction, "guild", None),
+                                getattr(interaction, "user", None))
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[outils-communs] lien de {getattr(getattr(interaction, 'user', None), 'id', '?')} "
+              f"illisible : {type(e).__name__}: {e}", flush=True)
+        liens = []
+    if not liens:
+        await interaction.response.send_message(PAS_DE_LIEN, ephemeral=True)
+        return
+    await interaction.response.send_message(liens[0], ephemeral=True, suppress_embeds=True)
+    for u in liens[1:]:
+        await interaction.followup.send(u, ephemeral=True, suppress_embeds=True)
+
+
 class PanneauMenu(discord.ui.LayoutView):
     """Le panneau du salon 📋・menu : UN bouton, sans texte (le proprietaire
-    deteste les notices). Persistant : custom_id fixe, timeout None, vue
-    enregistree au demarrage (cogs/outils.Outils.cog_load)."""
+    deteste les notices) ; avec `lien`, « 🔗 Lien » juste en dessous.
+    Persistant : custom_id fixes, timeout None, vue enregistree au demarrage
+    AVEC les deux boutons (cogs/outils.Outils.cog_load) -- discord.py sert un
+    clic par son custom_id, quel que soit le message."""
 
-    def __init__(self):
+    def __init__(self, lien=False):
         super().__init__(timeout=None)
         b = discord.ui.Button(label="Ouvrir mon menu", emoji="📋",
                               style=discord.ButtonStyle.primary, custom_id=MENU_ID)
         b.callback = self._ouvrir
         self.add_item(discord.ui.ActionRow(b))
+        if lien:
+            b2 = discord.ui.Button(label="Lien", emoji="🔗",
+                                   style=discord.ButtonStyle.secondary, custom_id=LIEN_ID)
+            b2.callback = self._lien
+            self.add_item(discord.ui.ActionRow(b2))
 
     async def _ouvrir(self, interaction):
         from cogs.user import ouvrir_menu_commun
         await ouvrir_menu_commun(interaction)
+
+    async def _lien(self, interaction):
+        await montrer_lien(interaction)
+
+
+async def _accorder_lien(message, voulu) -> None:
+    """Le panneau deja pose suit le reglage du serveur : le bouton « 🔗 Lien »
+    y est ajoute (ou retire) par MODIFICATION -- jamais un second panneau."""
+    if (LIEN_ID in _ids(message)) == bool(voulu):
+        return
+    try:
+        await message.edit(view=PanneauMenu(lien=voulu))
+        print(f"[outils-communs] panneau du menu de {getattr(getattr(message, 'guild', None), 'name', '?')}"
+              f" : bouton Lien {'ajoute' if voulu else 'retire'}", flush=True)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[outils-communs] bouton Lien non accorde ({type(e).__name__}: {e}) : "
+              "repris au prochain passage", flush=True)
 
 
 async def assurer_panneau_menu(canal, bot) -> int:
@@ -844,11 +923,13 @@ async def assurer_panneau_menu(canal, bot) -> int:
     second panneau vaut moins qu'un passage rate. Rend 1 si un panneau est pose."""
     moi = getattr(getattr(bot, "user", None), "id", None)
     gid = getattr(getattr(canal, "guild", None), "id", 0)
+    voulu = avec_lien(getattr(canal, "guild", None))
     mid = (_etat().get(str(gid)) or {}).get("menu")
     if mid:
         try:
             m = await canal.fetch_message(int(mid))
             if MENU_ID in _ids(m):
+                await _accorder_lien(m, voulu)
                 return 0
         except discord.NotFound:
             pass
@@ -872,8 +953,9 @@ async def assurer_panneau_menu(canal, bot) -> int:
                 except Exception as e:                       # noqa: BLE001
                     print(f"[outils-communs] panneau du menu en double non retire : {e}", flush=True)
         _noter(gid, "menu", garde.id)
+        await _accorder_lien(garde, voulu)
         return 0
-    msg = await canal.send(view=PanneauMenu())
+    msg = await canal.send(view=PanneauMenu(lien=voulu))
     _noter(gid, "menu", msg.id)
     return 1
 
