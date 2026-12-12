@@ -7006,3 +7006,158 @@ def _couleurs_et_tri(gid: str, sur_serveur) -> None:   # noqa: F811
                 _en_fond(refaire)
     except Exception as e:                                   # noqa: BLE001
         print(f"[lien preess] menus de {gid} : {type(e).__name__}: {e}", flush=True)
+
+
+# ─── TRUST INSTAGRAM : chaque lien preess.me se modifie (12/12/2026) ──────
+# Propriétaire : « pour tous les VA […] sur Trust Instagram, tu peux rendre
+# n'importe quelle page modifiable […] par défaut la page template générale,
+# en rose. Et après, tu mets les différents templates, blonde et l'autre »,
+# « changer, c'est l'image en fond et les écritures », et, l'exemple vu :
+# « oui pose, mais mets que celui de base déjà sur les liens et après c'est
+# eux qui changent ». Sous « 🔗 Tes liens », un ✏️ par lien (une liste au-delà
+# de LIENS_PREESS_BOUTONS : cinq boutons par rangée chez Discord) ; il ouvre
+# en privé les trois templates (celui du lien en vert) et « Modifier
+# moi-même », la fenêtre des pages (photo, nom, bio, texte du bouton, fond).
+# Rien n'est écrit ici : la demande part au service (liens_preess), qui ne
+# touche que la page — adresse, tracking, 80/20, pays et Telegram restent.
+# Préfixe à part (« lpe: ») : dans le 📋・menu du salon commun, le seul bouton
+# « pgd: » attendu est le ➕, rangé en dernier (_corps_menu).
+LIEN_PREESS_EDIT = "lpe:"
+LIENS_PREESS_BOUTONS = 5
+_CID_LIEN_PREESS_EDIT = re.compile(r"lpe:(o|m|f|l[a-z]{3,12}):(\d{1,2}):(\d{5,25})")
+_CID_LIEN_PREESS_LISTE = re.compile(r"lpe:s:(\d{5,25})")
+_sections_page_sans_modif_preess = _sections_page
+
+
+def _rangee_modifier_preess(uid: str, urls: List[str]) -> Dict[str, Any]:
+    if len(urls) <= LIENS_PREESS_BOUTONS:
+        return {"type": 1, "components": [
+            {"type": 2, "style": 2, "label": "Modifier" if len(urls) == 1 else str(i), "emoji": {"name": "✏️"},
+             "custom_id": f"{LIEN_PREESS_EDIT}o:{i}:{uid}"} for i in range(1, len(urls) + 1)]}
+    return {"type": 1, "components": [
+        {"type": 3, "custom_id": f"{LIEN_PREESS_EDIT}s:{uid}", "placeholder": "✏️ Modifier un lien",
+         "options": [{"label": f"{i} · {u.split('//', 1)[-1]}"[:100], "value": str(i)}
+                     for i, u in enumerate(urls, 1)][:25]}]}
+
+
+def _sections_page(gid: str, uid: str, compact: bool = False) -> List[Dict[str, Any]]:   # noqa: F811
+    s = _sections_page_sans_modif_preess(gid, uid, compact)
+    if str(gid) != AGENCY_IG_ID:
+        return s
+    i = next((k for k, b in enumerate(s) if b.get("type") == 10
+              and str(b.get("content") or "").startswith("**🔗 Tes liens**")), None)
+    if i is None:
+        return s
+    try:
+        import liens_preess as lp
+        urls = lp.liens(gid, uid)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] ✏️ du menu de {gid}:{uid} : {type(e).__name__}: {e}", flush=True)
+        return s
+    return s[:i + 1] + [_rangee_modifier_preess(str(uid), urls)] + s[i + 1:] if urls else s
+
+
+def _choix_look_preess(uid: str, n: int, url: str, actuel: str) -> Dict[str, Any]:
+    """✏️ d'un lien : ses trois templates (celui en place en vert) et la fenêtre."""
+    import liens_preess as lp
+    bts = [{"type": 2, "style": 3 if cle == actuel else 2, "label": libelle, "emoji": {"name": emo},
+            "custom_id": f"{LIEN_PREESS_EDIT}l{cle}:{n}:{uid}"} for cle, emo, libelle in lp.LOOKS]
+    bts.append({"type": 2, "style": 1, "label": "Modifier moi-même", "emoji": {"name": "✏️"},
+                "custom_id": f"{LIEN_PREESS_EDIT}m:{n}:{uid}"})
+    return {"type": 4, "data": {"flags": EPHEMERE, "allowed_mentions": {"parse": []},
+                                "content": f"**🎨 Lien {n}** · {url.split('//', 1)[-1]}",
+                                "components": [{"type": 1, "components": bts}]}}
+
+
+def _modifier_lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Les clics « lpe: » et la fenêtre d'un lien preess.me, ou None si ce
+    n'est pas le nôtre."""
+    cid = str(((p.get("data") or {}).get("custom_id")) or "")
+    if not cid.startswith(LIEN_PREESS_EDIT) or p.get("type") not in (3, 5):
+        return None
+    gid = str(p.get("guild_id") or "")
+    m, liste = _CID_LIEN_PREESS_EDIT.fullmatch(cid), _CID_LIEN_PREESS_LISTE.fullmatch(cid)
+    if gid != AGENCY_IG_ID or not (m or liste):
+        return _ephemere("Action inconnue.")
+    if liste:
+        uid = liste.group(1)
+        choix = [str(v) for v in ((p.get("data") or {}).get("values") or [])]
+        if p.get("type") != 3 or not choix or not re.fullmatch(r"\d{1,2}", choix[0]):
+            return _ephemere("Action inconnue.")
+        action, n = "o", int(choix[0])
+        if _menu_v2_clique(p) == (gid, uid):
+            # Discord garderait le lien choisi dans la liste, et le rechoisir
+            # n'enverrait plus rien : le menu redessiné la remet à zéro
+            salon_m, mid_m = str(p.get("channel_id") or ""), str(((p.get("message") or {}).get("id")) or "")
+            _EN_FOND(lambda: _redessiner_menu(gid, uid, salon_m, mid_m))
+    else:
+        action, n, uid = m.group(1), int(m.group(2)), m.group(3)
+    if (action == "f") != (p.get("type") == 5):
+        return _ephemere("Action inconnue.")
+    if not _droit_usdc(gid, uid, p):
+        return _ephemere("Seul ce VA ou son manager peut s'en servir.")
+    import liens_preess as lp
+    import pages_va as pv
+    # la règle des pages : un VA parti ou au lien coupé ne modifie plus rien
+    sert, raison = pv.en_service(gid, uid, ticket=_fiche(gid, uid))
+    if not sert:
+        return _ephemere(_TEXTE_HORS_SERVICE.get(raison, "Pas encore ouvert."))
+    urls = lp.liens(gid, uid)
+    if not 1 <= n <= len(urls):
+        return _ephemere("Lien inconnu.")
+    url, avant = urls[n - 1], lp.details(gid, uid)[n - 1]
+    if action == "o":
+        return _choix_look_preess(uid, n, url, str(avant.get("look") or ""))
+    if action == "m":
+        f = fenetre_page(gid, uid, n, champs=avant)
+        f["data"].update(custom_id=f"{LIEN_PREESS_EDIT}f:{n}:{uid}", title=f"Lien {n}")
+        return f
+    qui = str((((p.get("member") or {}).get("user") or {}).get("id")) or "")
+    jeton, court = str(p.get("token") or ""), url.split("//", 1)[-1]
+    if action == "f":
+        refus, nom, bio, bouton, pieces = _saisie_fenetre(p, avant)
+        if refus is not None:
+            return refus
+        if lp.en_attente(gid, uid):
+            return _ephemere("⏳ Un instant, ta demande d'avant se termine.")
+
+        def modifier() -> None:
+            images, err = _images_de_la_fenetre(pieces)
+            if err:
+                _suite(jeton, err, p)
+                return
+            r = lp.attendre(lp.demander_modif(gid, uid, n, par=qui, nom=nom, bio=bio, bouton=bouton,
+                                              photo=images["photo"], fond=images["fond"]))
+            _suite(jeton, f"✅ Lien {n} à jour · {court}" if r and r.get("ok")
+                   else "✕ " + str((r or {}).get("erreur") or "Page non modifiée, reclique dans un instant."), p)
+        _EN_FOND(modifier)
+        return _differer()
+    look = next((x for x in lp.LOOKS if x[0] == action[1:]), None)
+    if not look:
+        return _ephemere("Template inconnu.")
+    if lp.en_attente(gid, uid):
+        return _ephemere("⏳ Un instant, ta demande d'avant se termine.")
+
+    # écrite tout de suite (un 2e clic la voit en attente), attendue en fond
+    did = lp.demander_look(gid, uid, n, look[0], par=qui)
+
+    def poser() -> None:
+        r = lp.attendre(did)
+        _suite(jeton, f"✅ {look[1]} {look[2]} · {court}" if r and r.get("ok")
+               else "✕ " + str((r or {}).get("erreur") or "Page non modifiée, reclique dans un instant."), p)
+    _EN_FOND(poser)
+    return _differer()
+
+
+_traiter_sans_modif_preess = traiter
+
+
+def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
+    try:
+        rep = _modifier_lien_preess(p or {})
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] ✏️ : {type(e).__name__}: {e}", flush=True)
+        if str((((p or {}).get("data") or {}).get("custom_id")) or "").startswith(LIEN_PREESS_EDIT):
+            return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
+        rep = None
+    return rep if rep is not None else _traiter_sans_modif_preess(p)

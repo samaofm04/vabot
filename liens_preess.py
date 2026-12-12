@@ -33,6 +33,11 @@ Instagram ? […] tu leur mets directement chacun d'entre eux à disposition 5
 liens […] quand je fais plus, ça fait la même chose ». Même pont, même ➕ ; le
 service leur DONNE 5 liens d'office (son réglage, pas le nôtre) : leur ➕ est
 donc tout de suite « Demander un lien », la règle de TRUST INSTAGRAM.
+
+Toujours le 12/12, sur TRUST INSTAGRAM : chaque lien se modifie (template Général / Blonde / Brune,
+ou les textes et images du VA). Même pont : une demande porte alors une
+« action », le service écrit la page et publie le template et les textes de
+chaque lien (`details`).
 """
 from __future__ import annotations
 
@@ -59,6 +64,8 @@ _VERROU = threading.RLock()
 #: quelques secondes, et un fichier resté là ne doit pas bloquer le VA à vie.
 DEMANDE_PERIMEE_S = 180
 _NOM_DEMANDE = re.compile(r"^(\d{5,25})_(\d{5,25})_([0-9a-f]{16})\.json$")
+#: Le service refuse une demande plus longue (il la lit bornée).
+DEMANDE_OCTETS_MAX = 4000
 
 
 def _data() -> Path:
@@ -106,25 +113,95 @@ def en_attente(gid: Any, uid: Any) -> bool:
     return False
 
 
-def demander(gid: Any, uid: Any, par: Any = "") -> str:
-    """Note la demande d'un lien de plus et rend son identifiant.
+def _dossier_images() -> Path:
+    return _data() / "liens_openscale_images"
+
+
+def demander(gid: Any, uid: Any, par: Any = "", corps: Optional[Dict[str, Any]] = None,
+             images: Optional[Dict[str, Optional[bytes]]] = None) -> str:
+    """Note une demande et rend son identifiant. Sans `corps` : un lien de
+    plus. Avec : une page à modifier (demander_look, demander_modif).
 
     Le fichier est écrit À CÔTÉ du dossier puis déplacé dedans : le service
     part dès que le dossier n'est plus vide, il ne doit jamais y trouver un
-    fichier à moitié écrit (ni un .tmp qu'il prendrait pour une demande)."""
+    fichier à moitié écrit (ni un .tmp qu'il prendrait pour une demande).
+    Les images partent AVANT la demande, dans leur propre dossier, sous
+    l'identifiant de la demande : le service les prend de là, jamais d'un
+    chemin écrit dans la demande."""
     did = secrets.token_hex(8)
     d = _dossier_demandes()
     d.mkdir(parents=True, exist_ok=True)
     nom = f"{gid}_{uid}_{did}.json"
     if not _NOM_DEMANDE.match(nom):
         raise ValueError("serveur ou VA illisible")
+    contenu: Dict[str, Any] = {"cle": f"{gid}:{uid}", "par": str(par or ""), "quand": int(time.time())}
+    contenu.update(corps or {})
+    for quoi, octets in (images or {}).items():
+        if not octets:
+            continue
+        if quoi not in ("photo", "fond"):
+            raise ValueError("image inconnue")
+        di = _dossier_images()
+        di.mkdir(parents=True, exist_ok=True)
+        tmp_i = _data() / f".liens_openscale_image_{did}_{quoi}.tmp"
+        with open(tmp_i, "wb") as f:
+            f.write(octets)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_i, di / f"{did}_{quoi}")
+        contenu[quoi] = True
+    texte = json.dumps(contenu, ensure_ascii=False)
+    if len(texte.encode("utf-8")) > DEMANDE_OCTETS_MAX:
+        raise ValueError("demande trop longue")
     tmp = _data() / f".liens_openscale_demande_{did}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"cle": f"{gid}:{uid}", "par": str(par or ""), "quand": int(time.time())}))
+        f.write(texte)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, d / nom)
     return did
+
+
+# ─── Chaque lien se modifie (12/12/2026) ─────────────────────────────
+# Propriétaire : « rendre n'importe quelle page modifiable […] par défaut la
+# page template générale, en rose. Et après, tu mets les différents templates,
+# blonde et l'autre », « changer, c'est l'image en fond et les écritures »,
+# puis « mets que celui de base déjà sur les liens et après c'est eux qui
+# changent ». Le service a remis toutes les pages au template de base ; ici le
+# VA choisit un template ou écrit les siens, lien par lien. Le service ne
+# touche que la page : adresse, tracking, 80/20, pays et Telegram restent.
+#: (clé, emoji, libellé), dans l'ordre du choix ; le 1er est celui de base.
+LOOKS = (("general", "✨", "Général"), ("blonde", "🟡", "Blonde"), ("brune", "🟤", "Brune"))
+
+
+def details(gid: Any, uid: Any) -> List[Dict[str, str]]:
+    """Pour chaque lien du VA, dans l'ordre de liens() : {look, nom, bio,
+    bouton} tels que le service les a lus sur la page ({} s'il ne l'a pas
+    encore publié)."""
+    n = len(liens(gid, uid))
+    v = (_etat().get("details") or {}).get(f"{gid}:{uid}")
+    v = v if isinstance(v, list) else []
+    return [{k: str(x) for k, x in v[i].items()} if i < len(v) and isinstance(v[i], dict) else {}
+            for i in range(n)]
+
+
+def demander_look(gid: Any, uid: Any, n: int, look: str, par: Any = "") -> str:
+    """Le template `look` sur le lien n°n du VA."""
+    if look not in {c for c, _e, _l in LOOKS}:
+        raise ValueError("template inconnu")
+    return demander(gid, uid, par, {"action": "look", "n": int(n), "look": look})
+
+
+def demander_modif(gid: Any, uid: Any, n: int, par: Any = "", nom: Optional[str] = None,
+                   bio: Optional[str] = None, bouton: Optional[str] = None,
+                   photo: Optional[bytes] = None, fond: Optional[bytes] = None) -> str:
+    """Ce que le VA a écrit dans la fenêtre, sur le lien n°n. None : inchangé
+    (une bio « » est une bio effacée)."""
+    corps: Dict[str, Any] = {"action": "modifier", "n": int(n)}
+    for cle, v in (("nom", nom), ("bio", bio), ("bouton", bouton)):
+        if v is not None:
+            corps[cle] = str(v)
+    return demander(gid, uid, par, corps, {"photo": photo, "fond": fond})
 
 
 def resultat(did: str) -> Optional[Dict[str, Any]]:
