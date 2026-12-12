@@ -18,6 +18,14 @@ et la donner au bot lui ouvrait tout OpenScale. Deux fichiers font le pont :
 
 Ce module ne fait qu'ajouter : les liens GetMySocial du VA ne sont ni lus ni
 touchés ici.
+
+Le même jour, après la mise en ligne : « tu leur donnes un à chacun […] le
+plus, là maintenant il est automatique, juste il est bridé à 5, et au-delà de
+5, il faut juste une request que je peux accepter tranquillement […] Sinon ils
+vont abuser ». Le service ne publie donc que les liens DONNÉS au VA (un au
+départ) ; ➕ en donne un de plus tout de suite jusqu'à AUTO, puis passe par une
+demande que le staff accepte ou refuse (registre `data/liens_preess_demandes.json`,
+tenu ici ; le clic et les messages sont dans tickets_discord).
 """
 from __future__ import annotations
 
@@ -25,6 +33,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -33,6 +42,11 @@ from typing import Any, Dict, List, Optional
 SERVEURS = {"1488331963575177247"}
 #: « jusqu'à 100. Mais après, ça fait beaucoup 100. […] jusqu'à 20 »
 MAX = 20
+#: « bridé à 5, et au-delà de 5, il faut juste une request »
+AUTO = 5
+#: Demandes gardées au registre (les plus anciennes tranchées partent).
+DEMANDES_GARDEES = 500
+_VERROU = threading.RLock()
 #: Une demande plus vieille n'attend plus personne : le service répond en
 #: quelques secondes, et un fichier resté là ne doit pas bloquer le VA à vie.
 DEMANDE_PERIMEE_S = 180
@@ -119,3 +133,88 @@ def attendre(did: str, secondes: float = 60.0, pas: float = 1.0) -> Optional[Dic
         if r is not None or time.time() >= fin:
             return r
         time.sleep(pas)
+
+
+# ─── Les demandes au-delà de AUTO ────────────────────────────────────────
+def _fichier_demandes() -> Path:
+    return _data() / "liens_preess_demandes.json"
+
+
+def _demandes() -> Dict[str, Any]:
+    import safe_json
+    f = _fichier_demandes()
+    d = safe_json.load_or_prev(f) if f.exists() else {}
+    return d if isinstance(d, dict) else {}
+
+
+def _ecrire_demandes(d: Dict[str, Any]) -> None:
+    import safe_json
+    tranchees = sorted((k for k, x in d.items() if x.get("etat") != "attente"),
+                       key=lambda k: int(d[k].get("quand") or 0))
+    for k in tranchees[:max(0, len(d) - DEMANDES_GARDEES)]:
+        d.pop(k, None)
+    _data().mkdir(parents=True, exist_ok=True)
+    safe_json.write(_fichier_demandes(), d)
+
+
+def demande(did: Any) -> Dict[str, Any]:
+    x = _demandes().get(str(did))
+    return dict(x) if isinstance(x, dict) else {}
+
+
+def demande_en_attente(gid: Any, uid: Any) -> str:
+    """L'identifiant de la demande de ce VA qui attend le staff, ou « »."""
+    for did, x in _demandes().items():
+        if isinstance(x, dict) and x.get("etat") == "attente" \
+                and str(x.get("gid")) == str(gid) and str(x.get("uid")) == str(uid):
+            return str(did)
+    return ""
+
+
+def creer_demande(gid: Any, uid: Any, par: Any = "", salon: Any = "") -> Dict[str, Any]:
+    """Note la demande AVANT toute réponse (disque, sous verrou) : un second
+    clic, même rapide, la trouve. Rend {id, deja}."""
+    with _VERROU:
+        deja = demande_en_attente(gid, uid)
+        if deja:
+            return {"id": deja, "deja": True}
+        d = _demandes()
+        did = secrets.token_hex(5)
+        d[did] = {"gid": str(gid), "uid": str(uid), "par": str(par or ""), "salon": str(salon or ""),
+                  "etat": "attente", "quand": int(time.time())}
+        _ecrire_demandes(d)
+        return {"id": did, "deja": False}
+
+
+def noter_demande(did: Any, **champs: Any) -> None:
+    with _VERROU:
+        d = _demandes()
+        if isinstance(d.get(str(did)), dict):
+            d[str(did)].update({k: str(v) for k, v in champs.items()})
+            _ecrire_demandes(d)
+
+
+def trancher(did: Any, etat: str, par: Any = "") -> bool:
+    """Passe une demande EN ATTENTE à `etat` (acceptee, refusee, annulee).
+    Faux si elle ne l'était plus : deux membres du staff qui cliquent en même
+    temps ne créent pas deux liens."""
+    with _VERROU:
+        d = _demandes()
+        x = d.get(str(did))
+        if not isinstance(x, dict) or x.get("etat") != "attente":
+            return False
+        x.update(etat=etat, decide_par=str(par or ""), decide_quand=int(time.time()))
+        _ecrire_demandes(d)
+        return True
+
+
+def rouvrir(did: Any) -> None:
+    """Le lien n'a pas pu être créé après un ✅ : la demande attend de nouveau,
+    ses boutons servent encore."""
+    with _VERROU:
+        d = _demandes()
+        x = d.get(str(did))
+        if isinstance(x, dict) and x.get("etat") == "acceptee":
+            x.update(etat="attente")
+            x.pop("decide_par", None)
+            _ecrire_demandes(d)

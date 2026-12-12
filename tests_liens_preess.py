@@ -28,7 +28,7 @@ import pages_va as pv                # noqa: E402
 AG, TW, UID = tk.AGENCY_IG_ID, tk.TWITTER_ID, "111222333444555666"
 tmp = Path(tempfile.mkdtemp())
 lp._data = lambda: tmp
-URLS = [f"https://preess.me/lien{i}yy" for i in range(1, 6)]
+URLS = [f"https://preess.me/lien{i}yy" for i in range(1, 4)]
 
 
 def publier(liens=None, resultats=None):
@@ -45,10 +45,10 @@ tk._fiche = lambda g, u: {"salon": "9"}
 print("1. Le module")
 check("pas de fichier : aucun lien, aucune erreur", lp.liens(AG, UID) == [])
 publier()
-check("les 5 adresses, dans l'ordre", lp.liens(AG, UID) == URLS)
+check("les adresses données au VA, dans l'ordre", lp.liens(AG, UID) == URLS)
 check("rien hors de TRUST INSTAGRAM", lp.liens(TW, UID) == [] and lp.SERVEURS == {AG})
 check("un autre VA n'a rien", lp.liens(AG, "999999") == [])
-check("20 au plus", lp.MAX == 20)
+check("20 au plus, 5 sans demande", lp.MAX == 20 and lp.AUTO == 5)
 
 print("2. Le menu")
 s = tk._sections_page(AG, UID)
@@ -57,8 +57,18 @@ textes = [b.get("content") for b in s if b.get("type") == 10]
 check("« 📄 Tes pages » et son ✏️ restent", textes[0] == AVANT[0]["content"] and f"page:o:{UID}" in ids)
 check("le ➕ par manager laisse la place au ➕ immédiat",
       f"pgd:new:{UID}" not in ids and ids[-1] == f"pgd:os:{UID}", ids)
-check("les 5 liens, numérotés, sans texte en plus",
-      textes[-1] == "**🔗 Tes liens** · 5/20\n" + "\n".join(f"{i} · {u}" for i, u in enumerate(URLS, 1)), textes[-1])
+check("les liens, numérotés, sans texte en plus",
+      textes[-1] == "**🔗 Tes liens** · 3/5\n" + "\n".join(f"{i} · {u}" for i, u in enumerate(URLS, 1)), textes[-1])
+check("sous 5 : « Ajouter un lien »", s[-1]["components"][0]["label"] == "Ajouter un lien")
+publier(["https://preess.me/seulyy"])
+s1 = tk._sections_page(AG, UID)
+check("un seul lien au départ : 1/5 et ➕", s1[-2]["content"] == "**🔗 Tes liens** · 1/5\n1 · https://preess.me/seulyy"
+      and s1[-1]["components"][0]["custom_id"] == f"pgd:os:{UID}")
+publier([f"https://preess.me/l{i}yy" for i in range(5)])
+s5 = tk._sections_page(AG, UID)
+check("à 5 : le bouton devient « Demander un lien »", s5[-2]["content"].startswith("**🔗 Tes liens** · 5/20")
+      and s5[-1]["components"][0]["label"] == "Demander un lien" and s5[-1]["components"][0]["custom_id"] == f"pgd:os:{UID}")
+publier()
 check("Twitter : le menu d'avant, tel quel", tk._sections_page(TW, UID) == AVANT)
 check("un VA sans lien preess : le menu d'avant, tel quel", tk._sections_page(AG, "999999") == AVANT)
 tk._fiche = lambda g, u: {"salon": "9", "parti": True}
@@ -120,6 +130,107 @@ check("à 20 : refusé", "déjà" in json.dumps(clic(), ensure_ascii=False) and 
 check("aucune demande écrite par un refus", not list((tmp / "liens_openscale_demandes").iterdir()))
 autre = tk.traiter({"type": 3, "guild_id": AG, "data": {"custom_id": "inconnu:x"}})
 check("les autres clics passent à la suite", autre is None or isinstance(autre, dict))
+
+print("3 bis. À partir de 5 liens : une demande, tranchée par le staff")
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+CINQ = [f"https://preess.me/l{i}yy" for i in range(5)]
+publier(CINQ)
+envois, staff = [], {"ok": True}
+
+
+def faux_reseau(methode, chemin, json=None, **k):
+    envois.append((methode, chemin, json))
+    return (200, {"id": str(1000 + len(envois))})
+
+
+tk._api_reseau = faux_reseau
+tk.salon_demandes = lambda g, creer=True: "777"
+tk._manager_des_pages = lambda g, u, m: staff["ok"]
+tk._fiche = lambda g, u: {"salon": "9"}
+lances.clear(); suites.clear(); majs.clear()
+r = clic()
+check("➕ à 5 liens : aucune demande au service, réponse différée",
+      r == {"type": 5, "data": {"flags": 64}} and not list((tmp / "liens_openscale_demandes").iterdir()))
+lances.pop()()
+did = lp.demande_en_attente(AG, UID)
+posts = [e for e in envois if e[0] == "POST"]
+check("la demande est posée dans le ticket ET dans le salon du staff, avec ✅ / ❌",
+      bool(did) and [e[1] for e in posts] == ["/channels/9/messages", "/channels/777/messages"]
+      and all([c["custom_id"] for c in e[2]["components"][0]["components"]]
+              == [f"pgd:oso:{UID}:{did}", f"pgd:osn:{UID}:{did}"] for e in posts), posts)
+check("seul le VA est mentionné, dans son ticket", posts[0][2]["allowed_mentions"] == {"parse": [], "users": [UID]}
+      and posts[1][2]["allowed_mentions"] == {"parse": []} and "<#9>" in posts[1][2]["content"])
+check("le VA est prévenu, son menu redessiné", suites[-1] == "🔗 Demande envoyée : réponse dans <#9>." and majs[-1] == (AG, UID))
+att = tk._sections_page(AG, UID)[-1]["components"][0]
+check("en attente : bouton grisé « Demande en attente »", att.get("disabled") and att["custom_id"] == f"pgd:osa:{UID}")
+check("un 2e clic ne pose pas une 2e demande", "attente" in json.dumps(clic(), ensure_ascii=False) and len(lances) == 0)
+
+
+def tranche(oui, qui="42"):
+    return tk.traiter({"type": 3, "guild_id": AG, "token": "j2", "member": {"user": {"id": qui}},
+                       "data": {"custom_id": f"pgd:{'oso' if oui else 'osn'}:{UID}:{did}"}})
+
+
+staff["ok"] = False
+check("un non-staff (ou le VA) ne peut pas accepter", "Seul le staff" in json.dumps(tranche(True), ensure_ascii=False)
+      and lp.demande(did)["etat"] == "attente")
+staff["ok"] = True
+envois.clear()
+r = tranche(True)
+check("✅ du staff : réponse différée, demande notée acceptée", r == {"type": 5, "data": {"flags": 64}}
+      and lp.demande(did)["etat"] == "acceptee" and lp.demande(did)["decide_par"] == "42")
+check("un 2e ✅ en même temps ne crée rien", "déjà acceptée" in json.dumps(tranche(True), ensure_ascii=False) and len(lances) == 1)
+service = sorted(p.name for p in (tmp / "liens_openscale_demandes").iterdir()) if (tmp / "liens_openscale_demandes").exists() else []
+check("rien n'est demandé au service avant le travail de fond", service == [])
+import threading                     # noqa: E402
+
+
+def service_repond():
+    import time as _t
+    for _ in range(100):
+        fs = list((tmp / "liens_openscale_demandes").iterdir())
+        if fs:
+            rid = fs[0].name.rsplit("_", 1)[1][:-5]
+            fs[0].unlink()
+            publier(CINQ + ["https://preess.me/sixiemeyy"], {rid: {"ok": True, "url": "https://preess.me/sixiemeyy"}})
+            return
+        _t.sleep(0.02)
+
+
+lp.attendre.__defaults__ = (3.0, 0.05)
+th = threading.Thread(target=service_repond); th.start()
+lances.pop()(); th.join()
+patchs = [e for e in envois if e[0] == "PATCH"]
+check("accepté : les deux messages disent qui et donnent le lien, sans boutons",
+      sorted(e[1] for e in patchs) == ["/channels/777/messages/1002", "/channels/9/messages/1001"]
+      and all("✅ Acceptée par <@42> — https://preess.me/sixiemeyy" in e[2]["content"] and e[2]["components"] == []
+              for e in patchs), patchs)
+check("le staff a sa confirmation, le menu du VA est redessiné", suites[-1] == "✅ Lien donné : https://preess.me/sixiemeyy"
+      and majs[-1] == (AG, UID))
+check("à 6 liens : de nouveau « Demander un lien »",
+      tk._sections_page(AG, UID)[-1]["components"][0]["label"] == "Demander un lien")
+clic(); lances.pop()()
+did = lp.demande_en_attente(AG, UID)
+envois.clear(); tranche(False); lances.pop()()
+check("❌ : refusée par, sans boutons, aucun lien demandé au service",
+      lp.demande(did)["etat"] == "refusee" and all("❌ Refusée par <@42>" in e[2]["content"] and e[2]["components"] == []
+                                                    for e in envois if e[0] == "PATCH")
+      and not list((tmp / "liens_openscale_demandes").iterdir()) and suites[-1] == "❌ Demande refusée.")
+clic(); lances.pop()()
+did = lp.demande_en_attente(AG, UID)
+lp.attendre.__defaults__ = (0.2, 0.05)
+tranche(True); lances.pop()()
+check("✅ mais service muet : la demande attend de nouveau, ses boutons servent encore",
+      lp.demande(did)["etat"] == "attente" and suites[-1].startswith("✕ "), (lp.demande(did), suites[-1]))
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+lp.trancher(did, "annulee")
+check("Twitter : ✅ ne fait rien", "inconnue" in json.dumps(tk.traiter({"type": 3, "guild_id": TW, "member": {"user": {"id": "42"}},
+      "data": {"custom_id": f"pgd:oso:{UID}:{did}"}}), ensure_ascii=False))
+check("rien écrit dans le vrai data/", lp._fichier_demandes().parent == tmp)
+publier()
+tk._fiche = lambda g, u: {"salon": "9"}
 
 print("4. Les menus déjà posés suivent le fichier des liens")
 import contextlib                    # noqa: E402

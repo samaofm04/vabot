@@ -6741,7 +6741,20 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
 # sans validation. Un VA sans lien preess garde le menu d'avant, tel quel.
 # Le bouton reste sous le préfixe « pgd: » : le 📋・menu du salon commun le
 # range déjà en bas, à côté de 🎬 et 📷 (_corps_menu).
+#
+# Le même jour, après la mise en ligne : « tu leur donnes un à chacun […] le
+# plus, là maintenant il est automatique, juste il est bridé à 5, et au-delà de
+# 5, il faut juste une request que je peux accepter tranquillement […] Sinon ils
+# vont abuser ». Un lien au départ ; ➕ « Ajouter un lien » en donne un tout de
+# suite jusqu'à 5 ; à partir de 5, le bouton devient « Demander un lien » : la
+# demande est posée dans le ticket ET dans le salon du staff (celui des
+# demandes de lien, mêmes ✅ / ❌, même staff : _manager_des_pages), le lien
+# n'est donné qu'au ✅. Registre des demandes : liens_preess.
 LIEN_PREESS = DEMANDE_PREFIXE + "os:"
+LIEN_PREESS_OUI = DEMANDE_PREFIXE + "oso:"
+LIEN_PREESS_NON = DEMANDE_PREFIXE + "osn:"
+LIEN_PREESS_ATTENTE = DEMANDE_PREFIXE + "osa:"
+_PREFIXES_PREESS = (LIEN_PREESS, LIEN_PREESS_OUI, LIEN_PREESS_NON, LIEN_PREESS_ATTENTE)
 _sections_page_sans_preess = _sections_page
 
 
@@ -6761,13 +6774,137 @@ def _sections_page(gid: str, uid: str, compact: bool = False) -> List[Dict[str, 
     ancien = DEMANDE_PREFIXE + "new:"
     s = [b for b in s if not (b.get("type") == 1 and len(b.get("components") or []) == 1
                               and str(b["components"][0].get("custom_id") or "").startswith(ancien))]
-    s.append({"type": 10, "content": f"**🔗 Tes liens** · {len(urls)}/{lp.MAX}\n"
+    n = len(urls)
+    s.append({"type": 10, "content": f"**🔗 Tes liens** · {n}/{lp.AUTO if n < lp.AUTO else lp.MAX}\n"
                                      + "\n".join(f"{i} · {u}" for i, u in enumerate(urls, 1))})
-    if len(urls) < lp.MAX:
-        s.append({"type": 1, "components": [
-            {"type": 2, "style": 1, "label": "Ajouter un lien", "emoji": {"name": "➕"},
-             "custom_id": f"{LIEN_PREESS}{uid}"}]})
+    if n >= lp.MAX:
+        return s
+    if n >= lp.AUTO and lp.demande_en_attente(gid, uid):
+        bouton = {"type": 2, "style": 2, "label": "Demande en attente", "emoji": {"name": "⏳"},
+                  "custom_id": f"{LIEN_PREESS_ATTENTE}{uid}", "disabled": True}
+    else:
+        bouton = {"type": 2, "style": 1, "label": "Ajouter un lien" if n < lp.AUTO else "Demander un lien",
+                  "emoji": {"name": "➕"}, "custom_id": f"{LIEN_PREESS}{uid}"}
+    s.append({"type": 1, "components": [bouton]})
     return s
+
+
+def _boutons_demande_preess(uid: str, did: str) -> List[Dict[str, Any]]:
+    return [{"type": 1, "components": [
+        {"type": 2, "style": 3, "label": "Accepter", "emoji": {"name": "✅"},
+         "custom_id": f"{LIEN_PREESS_OUI}{uid}:{did}"},
+        {"type": 2, "style": 4, "label": "Refuser", "emoji": {"name": "❌"},
+         "custom_id": f"{LIEN_PREESS_NON}{uid}:{did}"}]}]
+
+
+def _messages_demande_preess(x: Dict[str, Any]) -> List[Tuple[str, str]]:
+    paires = [(str(x.get("salon") or ""), str(x.get("message") or "")),
+              (str(x.get("staff_salon") or ""), str(x.get("staff_message") or ""))]
+    return [(a, b) for a, b in paires if a and b]
+
+
+def _ecrire_demande_preess(uid: str, x: Dict[str, Any], suite: str, boutons: Any = None) -> None:
+    """Les deux messages de la demande (ticket, salon du staff) au même état.
+    Ne lève pas."""
+    for salon, mid in _messages_demande_preess(x):
+        lieu = f" · <#{x.get('salon')}>" if salon == str(x.get("staff_salon") or "") and x.get("salon") else ""
+        try:
+            code, _r = _api_reseau("PATCH", f"/channels/{salon}/messages/{mid}", json={
+                "content": _tete_demande(uid) + lieu + suite, "components": boutons or [],
+                "allowed_mentions": {"parse": []}})
+            if code != 200:
+                print(f"[lien preess] message de demande non mis à jour (HTTP {code})", flush=True)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[lien preess] message de demande non mis à jour : {type(e).__name__}: {e}", flush=True)
+
+
+def _demander_lien_preess(p: Dict[str, Any], gid: str, uid: str, f: Dict[str, Any], qui: str) -> Dict[str, Any]:
+    """➕ à partir de AUTO liens : la demande, posée dans le ticket et chez le staff."""
+    import liens_preess as lp
+    salon = str(f.get("salon") or "")
+    if not salon:
+        return _ephemere("Pas de ticket pour ce VA.")
+    r = lp.creer_demande(gid, uid, par=qui, salon=salon)
+    if r.get("deja"):
+        return _ephemere("⏳ Demande déjà en attente.")
+    did, jeton = str(r["id"]), str(p.get("token") or "")
+
+    def poster() -> None:
+        try:
+            code, rep = _api_reseau("POST", f"/channels/{salon}/messages", json={
+                "content": _tete_demande(uid), "components": _boutons_demande_preess(uid, did),
+                "allowed_mentions": {"parse": [], "users": [str(uid)]}})
+        except Exception as e:                               # noqa: BLE001
+            code, rep = 0, f"{type(e).__name__}: {e}"
+        if code in (200, 201) and isinstance(rep, dict) and rep.get("id"):
+            lp.noter_demande(did, message=str(rep["id"]))
+            try:
+                sid = salon_demandes(gid)
+                if sid:
+                    code2, rep2 = _api_reseau("POST", f"/channels/{sid}/messages", json={
+                        "content": _tete_demande(uid) + f" · <#{salon}>",
+                        "components": _boutons_demande_preess(uid, did), "allowed_mentions": {"parse": []}})
+                    if code2 in (200, 201) and isinstance(rep2, dict) and rep2.get("id"):
+                        lp.noter_demande(did, staff_salon=sid, staff_message=str(rep2["id"]))
+                    else:
+                        print(f"[lien preess] demande {did} : copie du staff non posée (HTTP {code2})", flush=True)
+            except Exception as e:                           # noqa: BLE001
+                print(f"[lien preess] demande {did} : copie du staff : {type(e).__name__}: {e}", flush=True)
+            _suite(jeton, f"🔗 Demande envoyée : réponse dans <#{salon}>.", p)
+        else:
+            # sans message, personne ne pourrait répondre : « ⏳ » à vie
+            lp.trancher(did, "annulee")
+            print(f"[lien preess] demande {did} de {gid}:{uid} : message non posé (HTTP {code}) "
+                  f"{str(rep)[:120]}", flush=True)
+            _suite(jeton, "✕ Demande non envoyée, reclique dans un instant.", p)
+        _maj_menu_v2(gid, uid)
+    _EN_FOND(poster)
+    return _differer()
+
+
+def _trancher_lien_preess(p: Dict[str, Any], cid: str) -> Dict[str, Any]:
+    """✅ / ❌ du staff sur une demande de lien preess."""
+    import liens_preess as lp
+    gid = str(p.get("guild_id") or "")
+    oui = cid.startswith(LIEN_PREESS_OUI)
+    morceaux = cid[len(LIEN_PREESS_OUI if oui else LIEN_PREESS_NON):].split(":")
+    if gid != AGENCY_IG_ID or len(morceaux) != 2 or not morceaux[0].isdigit() \
+            or not re.fullmatch(r"[0-9a-f]{4,32}", morceaux[1]):
+        return _ephemere("Action inconnue.")
+    uid, did = morceaux
+    membre = p.get("member") or {}
+    qui = str(((membre.get("user") or {}).get("id")) or "")
+    if not _manager_des_pages(gid, uid, membre):
+        return _ephemere("Seul le staff peut accepter ou refuser un lien.")
+    x = lp.demande(did)
+    if not x or str(x.get("uid")) != uid or str(x.get("gid")) != gid:
+        return _ephemere("Demande introuvable.")
+    if not lp.trancher(did, "acceptee" if oui else "refusee", par=qui):
+        return _ephemere("Demande déjà " + _ETAT_DEMANDE_DIT.get(str(lp.demande(did).get("etat")), "traitée") + ".")
+    jeton = str(p.get("token") or "")
+
+    def suite() -> None:
+        if not oui:
+            _ecrire_demande_preess(uid, x, f"\n❌ Refusée par <@{qui}>")
+            _suite(jeton, "❌ Demande refusée.", p)
+            _maj_menu_v2(gid, uid)
+            return
+        if len(lp.liens(gid, uid)) >= lp.MAX:
+            _ecrire_demande_preess(uid, x, f"\n✅ Acceptée par <@{qui}> — déjà {lp.MAX} liens, rien créé")
+            _suite(jeton, f"Ce VA a déjà ses {lp.MAX} liens.", p)
+            _maj_menu_v2(gid, uid)
+            return
+        r = lp.attendre(lp.demander(gid, uid, par=qui))
+        if r and r.get("ok") and r.get("url"):
+            _ecrire_demande_preess(uid, x, f"\n✅ Acceptée par <@{qui}> — {r['url']}")
+            _suite(jeton, f"✅ Lien donné : {r['url']}", p)
+        else:
+            # le lien n'existe pas : la demande attend de nouveau, ses boutons servent encore
+            lp.rouvrir(did)
+            _suite(jeton, "✕ " + str((r or {}).get("erreur") or "Lien non créé, reclique dans un instant."), p)
+        _maj_menu_v2(gid, uid)
+    _EN_FOND(suite)
+    return _differer()
 
 
 def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -6775,8 +6912,12 @@ def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     demande part au service, la réponse arrive en privé, le menu est redessiné.
     None si ce n'est pas le nôtre."""
     cid = str(((p.get("data") or {}).get("custom_id")) or "")
-    if not cid.startswith(LIEN_PREESS) or p.get("type") != 3:
+    if not cid.startswith(_PREFIXES_PREESS) or p.get("type") != 3:
         return None
+    if cid.startswith((LIEN_PREESS_OUI, LIEN_PREESS_NON)):
+        return _trancher_lien_preess(p, cid)
+    if cid.startswith(LIEN_PREESS_ATTENTE):
+        return _ephemere("⏳ Ta demande attend la réponse du staff.")
     gid, uid = str(p.get("guild_id") or ""), cid[len(LIEN_PREESS):]
     if gid != AGENCY_IG_ID or not uid.isdigit():
         return _ephemere("Action inconnue.")
@@ -6797,6 +6938,8 @@ def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if lp.en_attente(gid, uid):
         return _ephemere("⏳ Ton lien arrive.")
     qui = str((((p.get("member") or {}).get("user") or {}).get("id")) or "")
+    if n >= lp.AUTO:
+        return _demander_lien_preess(p, gid, uid, f, qui)
     did, jeton = lp.demander(gid, uid, par=qui), str(p.get("token") or "")
 
     def creer() -> None:
@@ -6818,7 +6961,7 @@ def traiter(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:   # noqa: F811
         rep = _lien_preess(p or {})
     except Exception as e:                                   # noqa: BLE001
         print(f"[lien preess] clic : {type(e).__name__}: {e}", flush=True)
-        if str((((p or {}).get("data") or {}).get("custom_id")) or "").startswith(LIEN_PREESS):
+        if str((((p or {}).get("data") or {}).get("custom_id")) or "").startswith(_PREFIXES_PREESS):
             return _ephemere("✕ Une erreur est survenue, reclique dans un instant.")
         rep = None
     return rep if rep is not None else _traiter_sans_lien_preess(p)
