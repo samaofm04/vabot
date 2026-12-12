@@ -1558,7 +1558,8 @@ def synchroniser(gid: str) -> Dict[str, Any]:
     fiches = (tk._etat().get("tickets") or {})
     change = False
     for cle, l in liens.items():
-        if not cle.startswith(f"{gid}:") or not l.get("shortcode"):
+        # un lien né dans OpenScale (sans_gms) n'a rien à ranger chez GetMySocial
+        if not cle.startswith(f"{gid}:") or not l.get("shortcode") or l.get("sans_gms"):
             continue
         salon = str((fiches.get(cle) or {}).get("salon") or "")
         voulu = categorie.get(parent.get(salon, ""), "")
@@ -3426,3 +3427,135 @@ def manque(gid: str = "") -> str:    # noqa: F811 — voir plus haut
         if not e["tracking"]:
             return "suivi MyPuls fermé : un lien d'élite sans tracking ne serait rattaché à personne."
     return _manque_sans_elite(gid)
+
+
+# ─── Instagram sans GetMySocial : le lien neuf naît dans OpenScale (12/12/2026) ─
+# Propriétaire, le 12/12, après le passage des liens neufs de GetMySocial sur
+# thatsmy.co : « à part pour Twitter, c'est ok, et pour tout ce qu'Instagram,
+# mais uniquement des pages qu'on a, nous, du niveau de OpenScale ». Sur TRUST
+# INSTAGRAM et ELITE INSTAGRAM, un VA neuf n'a donc plus de lien GetMySocial :
+# le bot crée son tracking MyPuls (comme avant) et choisit son adresse ; le
+# service root du VPS (/root/liens_va_openscale.py, mode « nouveaux », toutes
+# les 10 minutes) crée sa page preess.me/<adresse> d'après cette fiche — il ne
+# lisait déjà de GetMySocial que l'adresse. Twitter et Threads : inchangés.
+#
+# La fiche garde la même forme (public_url, shortcode, tracking, numero,
+# pseudo) : le menu, le podium et les stats la lisent telle quelle. Elle n'a
+# pas de link_id et porte « sans_gms » : les reprises GetMySocial (pays,
+# pages de base, rangement) l'ignorent, et pages_va.en_service la refuse —
+# aucune page GetMySocial ne se crée pour ce VA. Le service, lui, la tient
+# pour en service (va_en_service.py passe openscale=True).
+SANS_GMS = {AGENCY_IG_ID, ELITE_IG_ID}
+PREESS = "https://preess.me/"
+
+
+def sans_gms(gid: Any) -> bool:
+    return str(gid) in SANS_GMS
+
+
+def _adresses_prises() -> set:
+    """Les adresses déjà connues du bot, tous serveurs : celles de liens_va
+    (OpenScale a copié les liens GetMySocial de TRUST sous la même adresse),
+    des pages de pages_va et des liens preess publiés. Une adresse prise dans
+    OpenScale ferait refuser le VA par le service (« adresse déjà prise »)."""
+    prises: set = set()
+    for f in (_etat().get("liens") or {}).values():
+        if isinstance(f, dict):
+            for k in ("shortcode", "shortcode_avant"):
+                if f.get(k):
+                    prises.add(str(f[k]).lower())
+    try:
+        import pages_va
+        for pg in (pages_va._lire().get("pages") or {}).values():
+            if isinstance(pg, dict) and pg.get("shortcode"):
+                prises.add(str(pg["shortcode"]).lower())
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien] adresses des pages illisibles : {type(e).__name__}: {e}", flush=True)
+    try:
+        import liens_preess
+        for urls in (liens_preess._etat().get("liens") or {}).values():
+            for u in (urls if isinstance(urls, list) else []):
+                prises.add(str(u).rstrip("/").rsplit("/", 1)[-1].lower())
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien] liens preess illisibles : {type(e).__name__}: {e}", flush=True)
+    return prises
+
+
+def _preess_libre(sc: str) -> bool:
+    """preess.me/<sc> répond 404 : personne ne l'a. Faute de réponse, on
+    suppose libre (la liste locale a déjà écarté les adresses connues ; le
+    service refuse de toute façon une adresse prise, et le journal le dit)."""
+    try:
+        import requests
+        return requests.get(PREESS + sc, timeout=8, allow_redirects=False).status_code == 404
+    except Exception:                                        # noqa: BLE001
+        return True
+
+
+def adresse_neuve(nom: str, gid: str) -> str:
+    """Une adresse au même goût que celles de GetMySocial (mots_sans_prenom,
+    ou mots_doux), libre chez nous et sur preess.me. « » si tout est pris."""
+    e = espace(gid)
+    prises = _adresses_prises()
+    for essai in range(ESSAIS_ADRESSE):
+        sc = (mots_sans_prenom(nom, essai) if e.get("sans_prenom")
+              else mots_doux(str(e.get("base_shortcode") or "emy"), essai))
+        if sc.lower() not in prises and _preess_libre(sc):
+            return sc
+    return ""
+
+
+_creer_pour_avec_gms = creer_pour
+
+
+def creer_pour(gid: str, uid: str, pseudo: str, par: str = "",
+               manager: str = "") -> Dict[str, Any]:    # noqa: F811 — voir plus haut
+    if not sans_gms(gid):
+        return _creer_pour_avec_gms(gid, uid, pseudo, par=par, manager=manager)
+    import time as _t
+    deja = lien_de(gid, uid)
+    if deja.get("public_url"):
+        return {"ok": False, "deja": True, "erreur": "ce VA a déjà un lien",
+                "public_url": deja["public_url"], "tracking": deja.get("tracking", "")}
+    empeche = manque(gid)
+    if empeche:
+        return {"ok": False, "erreur": empeche}
+    e = espace(gid)
+    if not e.get("tracking"):
+        # la page OpenScale mène au tracking du VA : sans lui, le service la refuse
+        return {"ok": False, "erreur": "suivi MyPuls fermé : un lien sans tracking ne serait "
+                                       "rattaché à personne."}
+    n = numero_de(pseudo)
+    if not n:
+        return {"ok": False, "erreur": "numéro de VA indisponible : rien n'a été créé"}
+    nom = f'{e["plateforme"]} VA {n} @{pseudo}'[:60]
+    sc = adresse_neuve(nom, gid)
+    if not sc:
+        return {"ok": False, "erreur": f"{ESSAIS_ADRESSE} adresses essayées, toutes prises : rien n'a été créé"}
+    t = _creer_ou_reprendre(nom)
+    if not t.get("ok"):
+        return {"ok": False, "erreur": "MyPuls : " + t.get("erreur", "")}
+    if not str(t.get("url") or "").startswith("https://onlyfans.com/"):
+        return {"ok": False, "tracking": t.get("url", ""),
+                "erreur": f'tracking {t.get("url") or "absent"} hors OnlyFans : la page ne serait pas créée'}
+    url = PREESS + sc
+    groupe = str(manager or "").strip()[:40]
+    fiche = {"pseudo": pseudo, "numero": n, "groupe": groupe, "manager": manager,
+             "link_id": "", "sans_gms": True,
+             "public_url": url, "shortcode": sc,
+             "tracking": t["url"], "code": t["code"], "par": str(par),
+             # les pays sont ceux de la page modèle d'OpenScale
+             "pays": True, "pays_erreur": "", "quand": int(_t.time())}
+    parts = e.get("base_seule")
+    page = base_de(t["url"])
+    if parts and page:
+        # le 70/30 : le service le pose sur la page d'après cette note
+        fiche["base_seule"] = {"ok": True, "pour": page, "parts": parts, "erreur": "",
+                               "essais": 0, "a_verifier": False, "quand": int(_t.time())}
+    d = _etat()
+    (d.setdefault("liens", {}))[f"{gid}:{uid}"] = fiche
+    _ecrire(d)
+    return {"ok": True, "numero": n, "public_url": url, "groupe": groupe,
+            "shortcode": sc, "tracking": t["url"], "provisoire": False,
+            "plateforme": e["plateforme"], "variante": None, "pays": True,
+            "openscale": True, "erreur": ""}

@@ -338,7 +338,8 @@ def depart_du_va(gid: Any, ticket: Any, disparu: Any) -> str:
 
 def en_service(gid: Any, uid: Any, fiche: Optional[Dict[str, Any]] = None,
                ticket: Optional[Dict[str, Any]] = None,
-               disparu: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
+               disparu: Optional[Dict[str, Any]] = None,
+               openscale: bool = False) -> Tuple[bool, str]:
     """Ce VA peut-il avoir des pages créées sur un serveur à places fixes ?
     (vrai, « ») ou (faux, « sans_lien » | « coupe » | « parti » |
     « fiche_incomplete »). Sa fiche liens_va doit avoir link_id, tracking et
@@ -357,7 +358,12 @@ def en_service(gid: Any, uid: Any, fiche: Optional[Dict[str, Any]] = None,
         import liens_va as lv
         fiche = lv.lien_de(gid, vrai)
     f = fiche if isinstance(fiche, dict) else {}
-    if not (f.get("link_id") and f.get("tracking") and f.get("public_url")):
+    # `openscale` : la question du service root des liens preess.me, pour qui
+    # un lien né dans OpenScale (liens_va.sans_gms, 12/12/2026 : pas de
+    # link_id GetMySocial) est en service. Partout ailleurs il ne l'est pas :
+    # aucune page GetMySocial ne doit se créer pour ce VA.
+    lien = f.get("link_id") or (openscale and f.get("sans_gms"))
+    if not (lien and f.get("tracking") and f.get("public_url")):
         return False, "sans_lien"
     if f.get("actif", True) is False:
         return False, "coupe"

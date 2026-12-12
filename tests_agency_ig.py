@@ -211,9 +211,10 @@ try:
           lv.espace(lv.TWITTER_ID)["equipe"] == lv.EQUIPE_VA
           and lv.espace(lv.THREADS_ID)["equipe"] == lv.ESPACE_THREADS["equipe"])
 
-    # ── créer : la landing de base ───────────────────────────────────────
+    # ── créer : la landing de base (le chemin GetMySocial, gardé sous
+    # _creer_pour_avec_gms : Agency ne le prend plus depuis le 12/12/2026)
     g, suivis = monde()
-    r = lv.creer_pour(AG, "u1", "zaid014787", manager="GONE")
+    r = lv._creer_pour_avec_gms(AG, "u1", "zaid014787", manager="GONE")
     dup = g.de("duplicate")
     check("landing : copie de la page de JESSY LE RETOUR dans EMY IG, SANS adresse (une landing n'en a pas)",
           r.get("ok") and len(dup) == 1 and dup[0][1] == "lnk_6ada9ed9cf84f313d19d14ae"
@@ -232,14 +233,14 @@ try:
           and lv.lien_de(AG, "u1").get("pays") is True, (len(b0.get("geofilters") or []), page.keys()))
     g, suivis = monde()
     g.refus_maj = True
-    r = lv.creer_pour(AG, "u3", "refus")
+    r = lv._creer_pour_avec_gms(AG, "u3", "refus")
     check("bouton non posé : la copie (tracking d'un autre VA) est COUPÉE, jamais donnée",
           not r.get("ok") and g.de("disable") and not lv.lien_de(AG, "u3").get("public_url"), r)
 
     # ── créer : le lien direct (sans gabarit) ───────────────────────────
     lv.ESPACE_AGENCY_IG["gabarit"] = ""
     g, suivis = monde()
-    r = lv.creer_pour(AG, "u1", "zaid014787", manager="GONE")
+    r = lv._creer_pour_avec_gms(AG, "u1", "zaid014787", manager="GONE")
     check("lien créé", r.get("ok") and r.get("plateforme") == "Instagram", r)
     check("… un tracking chez Emy, au nom « Instagram VA 27 @zaid014787 »",
           suivis == [("Instagram VA 27 @zaid014787", None)], suivis)
@@ -261,10 +262,58 @@ try:
     lv.ESPACE_AGENCY_IG.clear(); lv.ESPACE_AGENCY_IG.update(_sauve_esp)
 
     g, suivis = monde(config=dict(CONFIG, agency_ig={"gabarit": "lnk_tpl_ig"}))
-    r = lv.creer_pour(AG, "u2", "mike047639")
+    r = lv._creer_pour_avec_gms(AG, "u2", "mike047639")
     check("un gabarit posé un jour (agency_ig.gabarit) : la copie revient, dans EMY IG",
           r.get("ok") and g.de("duplicate") and g.de("duplicate")[0][1] == "lnk_tpl_ig"
           and g.de("duplicate")[0][5] == EMY_IG and not g.de("direct"), g.appels)
+
+    # ── créer sans GetMySocial : la page naît dans OpenScale (12/12/2026) ─
+    # « pour tout ce qu'Instagram, […] uniquement des pages qu'on a, nous, du
+    # niveau de OpenScale » : le tracking, une adresse, rien chez GetMySocial
+    import pages_va as _pv
+    _sauve_libre = lv._preess_libre
+    lv._preess_libre = lambda sc: True
+    g, suivis = monde()
+    r = lv.creer_pour(AG, "u1", "zaid014787", manager="GONE")
+    f = lv.lien_de(AG, "u1")
+    check("OpenScale : lien donné sur preess.me, aucun appel à GetMySocial",
+          r.get("ok") and r.get("openscale") and not g.appels
+          and r["public_url"] == "https://preess.me/" + r["shortcode"], (r, g.appels))
+    check("… un tracking chez la model, au même nom qu'avant",
+          suivis == [("Instagram VA 27 @zaid014787", None)], suivis)
+    check("… la fiche : sans_gms, sans link_id, tracking, adresse, numéro, pseudo, groupe du manager",
+          f.get("sans_gms") is True and f.get("link_id") == "" and f.get("tracking", "").endswith("/c300")
+          and f.get("shortcode") == r["shortcode"] and f.get("numero") == 27
+          and f.get("pseudo") == "zaid014787" and f.get("groupe") == "GONE", f)
+    check("… en service pour le service OpenScale, PAS pour les pages GetMySocial",
+          _pv.en_service(AG, "u1", fiche=f, ticket={"salon": "s"}, disparu={}, openscale=True) == (True, "")
+          and _pv.en_service(AG, "u1", fiche=f, ticket={"salon": "s"}, disparu={}) == (False, "sans_lien"))
+    r2 = lv.creer_pour(AG, "u1", "zaid014787")
+    check("… un second clic : refusé, déjà un lien", r2.get("deja") and not g.appels, r2)
+    pris = r["shortcode"]
+    r3 = lv.creer_pour(AG, "u9", "autre")
+    check("… un autre VA : une autre adresse (celles du registre sont prises)",
+          r3.get("ok") and r3["shortcode"] != pris, (pris, r3))
+    lv._preess_libre = lambda sc: sc != lv.mots_sans_prenom("Instagram VA 27 @tiers", 0)
+    r4 = lv.creer_pour(AG, "u10", "tiers")
+    check("… une adresse déjà servie sur preess.me : la suivante",
+          r4.get("ok") and r4["shortcode"] == lv.mots_sans_prenom("Instagram VA 27 @tiers", 1), r4)
+    lv._preess_libre = lambda sc: True
+    g, suivis = monde(config=dict(CONFIG, mypuls_actif=False))
+    r5 = lv.creer_pour(AG, "u11", "sanssuivi")
+    check("… MyPuls fermé : rien créé (la page mènerait à personne)",
+          not r5.get("ok") and not lv.lien_de(AG, "u11") and not g.appels, r5)
+    g, suivis = monde()
+    lv._sauve_tr = lv.creer_tracking
+    lv.creer_tracking = lambda nom, creator_id=None: {"ok": True, "url": "https://fansly.com/x", "code": "x"}
+    r6 = lv.creer_pour(AG, "u12", "horsof")
+    check("… un tracking hors OnlyFans : rien noté (le service refuserait la page)",
+          not r6.get("ok") and not lv.lien_de(AG, "u12"), r6)
+    lv.creer_tracking = lv._sauve_tr
+    check("Twitter et Threads gardent GetMySocial",
+          not lv.sans_gms(lv.TWITTER_ID) and not lv.sans_gms(lv.THREADS_ID)
+          and lv.sans_gms(AG) and lv.sans_gms(lv.ELITE_IG_ID))
+    lv._preess_libre = _sauve_libre
 
     # ── les boutons du ticket ────────────────────────────────────────────
     # 05/11/2026 : 📈 Mes stats quitte le ticket (📋・menu des outils le donne)

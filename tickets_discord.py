@@ -1642,6 +1642,10 @@ def _travail_lien(gid: str, uid: str, par: str, p: Dict[str, Any], jeton: str,
                      "posera tout seul." if v.get("cookie") else " Il sera repris tout seul."))
         else:
             ab = ""
+        if r.get("openscale"):
+            # Instagram (12/12/2026) : la page preess.me est créée par le
+            # service d'OpenScale, à son passage suivant (toutes les 10 min)
+            note += "\n⏳ Page OpenScale : active d'ici 10 minutes."
         _suite(jeton, f'✅ VA {r.get("numero")} — lien créé pour <@{uid}> : '
                       f'{r["public_url"]}{rang}{ab}{note}', p)
         if salon:
@@ -4527,9 +4531,22 @@ def _corps_menu(gid: str, uid: str, rangs: List[Dict[str, Any]], extra: str = ""
     blocs.append({"type": 14, "divider": True, "spacing": 1})
     url = str(l.get("public_url") or "")
     parti = (_fiche(gid, uid) or {}).get("parti")
+    attente = ""
+    if url:
+        # TRUST INSTAGRAM et ELITE (12/12/2026) : son lien n°1 sur preess.me
+        # plutôt que l'adresse GetMySocial — « pour tout ce qu'Instagram […]
+        # uniquement des pages qu'on a, nous, du niveau de OpenScale »
+        try:
+            import liens_preess as _lp
+            if gid in _lp.SERVEURS:
+                url = _lp.premier(gid, uid) or url
+                if l.get("sans_gms") and not _lp.premier(gid, uid):
+                    attente = "\n-# ⏳ Il s'active d'ici 10 minutes."
+        except Exception as e:                               # noqa: BLE001
+            print(f"[ticket] menu v2 : lien preess de {uid} illisible ({type(e).__name__}: {e})", flush=True)
     if url and not parti:
         if l.get("actif", True) is not False:
-            blocs.append({"type": 9, "components": [{"type": 10, "content": f"**🔗 Ton lien**\n{url}"}],
+            blocs.append({"type": 9, "components": [{"type": 10, "content": f"**🔗 Ton lien**\n{url}{attente}"}],
                           "accessory": {"type": 2, "style": 5, "label": "Ouvrir", "url": url}})
         else:
             # lien coupé (04/11/2026, « mets un lien mais désactivé ») : ni son

@@ -97,6 +97,15 @@ def liens(gid: Any, uid: Any) -> List[str]:
         if isinstance(v, list) else []
 
 
+def premier(gid: Any, uid: Any) -> str:
+    """Son lien n°1 sur preess.me (« » s'il n'en a pas encore) : l'adresse que
+    le menu montre sous « 🔗 Ton lien » à la place de GetMySocial (12/12/2026,
+    « pour tout ce qu'Instagram […] uniquement des pages qu'on a, nous, du
+    niveau de OpenScale »)."""
+    urls = liens(gid, uid)
+    return urls[0] if urls else ""
+
+
 def en_attente(gid: Any, uid: Any) -> bool:
     """Une demande de ce VA attend-elle encore le service ?"""
     d = _dossier_demandes()
