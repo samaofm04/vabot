@@ -18,7 +18,9 @@ CE QUE PORTE LE SALON
 
     Sous une model, seuls les VA qui portent SON rôle (depuis le 03/12/2026 ;
     avant, tous les VA sous chacune, et « (LOLA) » se lisait sous AMELIA).
-    Leurs liens sont ceux de l'équipe VA JB FR (liens_jb_fr.lien_public).
+    Leurs liens sont ceux de l'équipe VA JB FR. Depuis le 12/12/2026
+    (« Oui, affiche-les »), l'adresse montrée est la copie preess.me du lien
+    quand elle existe, sinon l'adresse GetMySocial (liens_jb_fr.lien_affiche).
     Aperçus de liens retirés : quarante cartes GetMySocial noieraient la liste.
 
 LA NOTIFICATION, UNE FOIS
@@ -85,7 +87,7 @@ def texte_model(guild, model: str) -> str:
     # leur rôle »). Le lien des autres models existe toujours, il n'est
     # simplement plus montré ici.
     du_role = porteurs(guild, model)
-    vas = [(uid, lj.lien_public(uid, model)) for uid, _nom in lj.vas_du_serveur(guild)
+    vas = [(uid, lj.lien_affiche(uid, model)) for uid, _nom in lj.vas_du_serveur(guild)
            if uid in du_role]
     vas = [(uid, url) for uid, url in vas if url]
     for i, (uid, url) in enumerate(vas):

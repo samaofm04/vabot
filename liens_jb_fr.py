@@ -133,6 +133,37 @@ def lien_public(uid, model: str) -> str:
     return str((lien_de(uid, model) or {}).get("public_url") or "")
 
 
+def _preess() -> Path:
+    # A cote du registre, lu a l'appel : un test qui deplace ETAT deplace
+    # aussi ce fichier, et ne lit jamais le vrai data/.
+    return ETAT.parent / "liens_preess_fr.json"
+
+
+def lien_affiche(uid, model: str) -> str:
+    """L'adresse à MONTRER au VA : la copie preess.me de son lien quand elle
+    existe, sinon son lien GetMySocial.
+
+    Propriétaire, 12/12/2026 : « également pour le marché français […] créer
+    ça », puis « Oui, affiche-les » pour 🔗・liens. Les 72 liens de l'équipe
+    VA JB FR ont une copie dans OpenScale, à preess.me/<même adresse>, mêmes
+    boutons et même tracking. Le bot ne parle pas à OpenScale (clé réservée à
+    root) : root publie la liste des copies EN SERVICE dans
+    data/liens_preess_fr.json ({"adresses": {shortcode: adresse}}), lue ici.
+
+    Un lien créé après la copie n'y est pas : il garde son adresse
+    GetMySocial, qui marche — jamais une adresse preess qui n'existe pas.
+    lien_public reste l'adresse GetMySocial (stats, cartes de répartition)."""
+    f = lien_de(uid, model) or {}
+    sc = str(f.get("shortcode") or "")
+    if sc:
+        d = safe_json.load(_preess(), default={}) or {}
+        adresses = d.get("adresses") if isinstance(d, dict) else None
+        url = str((adresses if isinstance(adresses, dict) else {}).get(sc) or "")
+        if url.startswith("https://"):
+            return url
+    return str(f.get("public_url") or "")
+
+
 def _echec_de(uid, model: str) -> Optional[Dict[str, Any]]:
     for e in reversed(_etat().get("echecs") or []):
         if isinstance(e, dict) and str(e.get("uid")) == str(uid) and e.get("model") == model:

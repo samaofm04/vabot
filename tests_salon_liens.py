@@ -168,6 +168,33 @@ check("lien présent mais rôle absent : « — »", sl.texte_model(g, "lola") =
 check("ni bot ni membre sans rôle de model", "<@3>" not in t and f"<@{RYUK}>" not in t)
 registre([])
 check("aucun lien : « — »", sl.texte_model(g, "lola") == "### 🧡 LOLA\n—")
+
+# Copies preess.me (12/12/2026, « Oui, affiche-les ») : root publie les copies
+# en service, le salon montre la copie quand elle existe.
+PREESS = lj.ETAT.parent / "liens_preess_fr.json"
+safe_json.write(lj.ETAT, {"liens": {
+    "2:amelia": {"public_url": "https://getmysocial.com/ameliapeachy", "shortcode": "ameliapeachy"},
+    "1:emma": {"public_url": "https://getmysocial.com/emmadoll", "shortcode": "emmadoll"},
+    "1:alicia": {"public_url": "https://getmysocial.com/alicia1"}}})
+check("pas de fichier des copies : l'adresse GetMySocial",
+      not PREESS.exists() and sl.texte_model(g, "amelia") == "### 🩷 AMELIA\n<@2> https://getmysocial.com/ameliapeachy",
+      sl.texte_model(g, "amelia"))
+safe_json.write(PREESS, {"adresses": {"ameliapeachy": "https://preess.me/ameliapeachy"}})
+check("copie en service : le salon montre preess.me, même adresse",
+      sl.texte_model(g, "amelia") == "### 🩷 AMELIA\n<@2> https://preess.me/ameliapeachy", sl.texte_model(g, "amelia"))
+check("lien sans copie (créé après) : il garde son adresse GetMySocial",
+      sl.texte_model(g, "emma") == "### 🩵 EMMA\n<@1> https://getmysocial.com/emmadoll"
+      or sl.texte_model(g, "emma").endswith("<@1> https://getmysocial.com/emmadoll"), sl.texte_model(g, "emma"))
+check("fiche sans shortcode : son adresse GetMySocial",
+      lj.lien_affiche(1, "alicia") == "https://getmysocial.com/alicia1", lj.lien_affiche(1, "alicia"))
+check("lien_public reste l'adresse GetMySocial (stats, cartes de répartition)",
+      lj.lien_public(2, "amelia") == "https://getmysocial.com/ameliapeachy")
+for mauvais in ({"adresses": {"ameliapeachy": "javascript:alert(1)"}}, {"adresses": ["ameliapeachy"]}, ["x"], {}):
+    safe_json.write(PREESS, mauvais)
+    check(f"fichier des copies inattendu ({str(mauvais)[:30]}) : adresse GetMySocial, pas d'erreur",
+          lj.lien_affiche(2, "amelia") == "https://getmysocial.com/ameliapeachy", lj.lien_affiche(2, "amelia"))
+PREESS.unlink()
+registre([])
 lj.vas_du_serveur = (lambda vrai: (lambda guild: [(i, f"va{i:03d}") for i in range(200)]
                                    if getattr(guild, "beaucoup", False) else vrai(guild)))(lj.vas_du_serveur)
 registre([(i, "emma") for i in range(200)])
