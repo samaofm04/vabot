@@ -30,6 +30,14 @@ QUI, QUAND
     Rien n'est jamais coupé ni supprimé ici : un VA qui perd ses rôles garde
     ses liens.
 
+DEPUIS LE 12/12/2026 : SANS GETMYSOCIAL (SANS_GMS)
+    GetMySocial refuse toute création sur getmysocial.com. Un lien neuf n'a
+    plus de page GetMySocial : ses trackings MyPuls, sa fiche (« preess »),
+    et une page sur preess.me fabriquée par le service root du VPS à l'image
+    de celle d'un VA de la même model (_creer_preess, demander,
+    suivre_preess). Les liens d'avant gardent leur lien GetMySocial et sa
+    copie preess.
+
 CE QUI NE SE REFAIT PAS
     Un tracking MyPuls ne s'efface pas. Une création qui rate après ses
     trackings est notée (« echecs ») avec eux, et la suivante les REPREND au
@@ -39,6 +47,8 @@ CE QUI NE SE REFAIT PAS
 from __future__ import annotations
 
 import copy
+import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -68,6 +78,20 @@ CHAMPS_COPIES = (
 #: de boucle ne viderait pas l'offre GetMySocial.
 MAX_PAR_PASSAGE = 60
 ESSAIS_ADRESSE = 25
+
+#: Un lien neuf se crée SANS GetMySocial, directement sur preess.me.
+#: Le 12/12/2026, GetMySocial a refusé la page du propriétaire : « 400
+#: invalid_domain : getmysocial.com no longer takes new links. Links already
+#: on it keep working ». Plus aucun VA du pôle ne pouvait recevoir de lien.
+#: Propriétaire, à la question « un autre domaine GetMySocial ? » : « faut
+#: faire avec press ». Le bot crée donc les trackings MyPuls, note le lien
+#: (« preess »: True, sans link_id) et DEMANDE la page au service root du VPS
+#: (/root/liens_fr_openscale.py), qui recopie la page d'un VA de la même
+#: model. Les 72 liens déjà créés gardent leur lien GetMySocial et sa copie.
+#: False : l'ancien chemin (page GetMySocial d'abord), pour les essais.
+SANS_GMS = True
+_RE_ADRESSE = re.compile(r"^[a-z][a-z0-9]{3,39}$")
+_RE_PREESS = re.compile(r"^https://preess\.me/([a-z][a-z0-9]{3,39})$")
 
 _DITS: set = set()
 
@@ -130,13 +154,99 @@ def lien_de(uid, model: str) -> Optional[Dict[str, Any]]:
 
 
 def lien_public(uid, model: str) -> str:
-    return str((lien_de(uid, model) or {}).get("public_url") or "")
+    f = lien_de(uid, model) or {}
+    if f.get("preess") is True and not f.get("public_url"):
+        return _adresse_creee(uid, model)       # pas encore reprise au registre
+    return str(f.get("public_url") or "")
 
 
 def _preess() -> Path:
     # A cote du registre, lu a l'appel : un test qui deplace ETAT deplace
     # aussi ce fichier, et ne lit jamais le vrai data/.
     return ETAT.parent / "liens_preess_fr.json"
+
+
+def _demandes() -> Path:
+    return ETAT.parent / "liens_preess_fr_demandes"
+
+
+def _publie() -> Dict[str, Any]:
+    """Ce que le service root a publié : {adresses, membres, refus}."""
+    d = safe_json.load(_preess(), default={}) or {}
+    return d if isinstance(d, dict) else {}
+
+
+def _adresse_creee(uid, model: str) -> str:
+    """L'adresse preess que le service a créée pour ce lien (« membres »),
+    ou ''. Seule une adresse https://preess.me/<mots> est crue."""
+    m = _publie().get("membres")
+    try:
+        url = str((m if isinstance(m, dict) else {}).get(f"{int(uid)}:{str(model).lower()}") or "")
+    except (TypeError, ValueError):
+        return ""
+    return url if _RE_PREESS.match(url) else ""
+
+
+def demander(uid, model: str) -> bool:
+    """Dépose la demande de page preess de ce lien : un fichier
+    <uid>_<model>.json, qui ne sert que de DÉCLENCHEUR (le service lit la
+    fiche dans le registre). Écrit à côté du dossier puis déplacé dedans : le
+    service part dès que le dossier n'est plus vide, il ne doit jamais y
+    trouver un fichier à moitié écrit ni un .tmp."""
+    try:
+        d = _demandes()
+        d.mkdir(parents=True, exist_ok=True)
+        nom = f"{int(uid)}_{str(model).lower()}.json"
+        tmp = ETAT.parent / f".liens_preess_fr_demande_{nom}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write('{"quand": %d}' % int(time.time()))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, d / nom)
+        return True
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[liens-jb] demande de page preess {uid}/{model} non deposee : "
+              f"{type(e).__name__}: {e}", flush=True)
+        return False
+
+
+def suivre_preess() -> Dict[str, Any]:
+    """À chaque passage : un lien « preess » dont la page est publiée reçoit
+    son adresse au registre (public_url, shortcode — ce que lisent les cartes
+    de répartition et la page de suivi) ; un lien dont la page n'est PAS
+    publiée est redemandé (service en panne, refus passager). Rend le bilan ;
+    un refus du service est dit une fois."""
+    bilan = {"adoptes": [], "redemandes": [], "refus": [], "attente": 0}
+    d = _etat()
+    liens = d.get("liens") or {}
+    refus = _publie().get("refus")
+    refus = refus if isinstance(refus, dict) else {}
+    change = False
+    for cle, e in list(liens.items()):
+        if not isinstance(e, dict) or e.get("preess") is not True or e.get("public_url"):
+            continue
+        uid, _sep, model = cle.partition(":")
+        url = _adresse_creee(uid, model)
+        if url:
+            e["public_url"] = url
+            e["shortcode"] = _RE_PREESS.match(url).group(1)
+            change = True
+            bilan["adoptes"].append(e.get("display_name"))
+            continue
+        bilan["attente"] += 1
+        if cle in refus:
+            bilan["refus"].append(f"{e.get('display_name')} : {str(refus[cle])[:160]}")
+            _dire_une_fois(f"refus:{cle}:{refus[cle]}",
+                           f"[liens-jb] {e.get('display_name')} : page preess REFUSEE par le "
+                           f"service ({str(refus[cle])[:160]}) : redemandee a chaque passage")
+        if not (_demandes() / f"{uid}_{model}.json").exists() and demander(uid, model):
+            bilan["redemandes"].append(e.get("display_name"))
+    if change and not _ecrire(d):
+        print("[liens-jb] registre non ecrit : adresses preess reprises au prochain passage",
+              flush=True)
+    if bilan["adoptes"]:
+        print(f"[liens-jb] pages preess en service : {bilan['adoptes']}", flush=True)
+    return bilan
 
 
 def lien_affiche(uid, model: str) -> str:
@@ -154,9 +264,14 @@ def lien_affiche(uid, model: str) -> str:
     GetMySocial, qui marche — jamais une adresse preess qui n'existe pas.
     lien_public reste l'adresse GetMySocial (stats, cartes de répartition)."""
     f = lien_de(uid, model) or {}
+    if f.get("preess") is True:
+        # Lien créé sans GetMySocial : son adresse est celle que le service a
+        # publiée ; tant qu'elle ne l'est pas, rien à montrer (jamais une
+        # adresse qui ne répond pas).
+        return _adresse_creee(uid, model) or str(f.get("public_url") or "")
     sc = str(f.get("shortcode") or "")
     if sc:
-        d = safe_json.load(_preess(), default={}) or {}
+        d = _publie()
         adresses = d.get("adresses") if isinstance(d, dict) else None
         url = str((adresses if isinstance(adresses, dict) else {}).get(sc) or "")
         if url.startswith("https://"):
@@ -253,8 +368,10 @@ def creer(uid, pseudo: str, model: str, par: Any = "bot") -> Dict[str, Any]:
         return {"ok": False, "erreur": f"« {model} » n'est pas une model FR"}
     with liens_fr._VERROU:
         deja = lien_de(uid, model)
-        if deja and deja.get("public_url"):
+        if deja and (deja.get("public_url") or deja.get("preess") is True):
             return {"ok": True, "deja": True, **deja}
+        if SANS_GMS:
+            return _creer_preess(uid, pseudo, model, cfg, par)
         pourquoi = liens_fr.gms_indisponible()
         if pourquoi:
             return {"ok": False, "arret": True, "erreur": f"{pourquoi} : rien n'a été créé"}
@@ -368,14 +485,88 @@ def creer(uid, pseudo: str, model: str, par: Any = "bot") -> Dict[str, Any]:
         return {"ok": True, "deja": False, **entree}
 
 
+def _adresse_libre(model: str, n: int) -> str:
+    """Une adresse à PROPOSER au service : des mots doux qui commencent par
+    la model, absents du registre et des pages publiées. Le service a le
+    dernier mot (il voit tout OpenScale) et publie l'adresse retenue."""
+    import liens_fr
+    pris = {str(e.get("shortcode") or "") for e in (_etat().get("liens") or {}).values()
+            if isinstance(e, dict)}
+    pub = _publie()
+    pris |= set(pub.get("adresses") or {}) if isinstance(pub.get("adresses"), dict) else set()
+    for u in (pub.get("membres") or {}).values() if isinstance(pub.get("membres"), dict) else ():
+        m = _RE_PREESS.match(str(u))
+        if m:
+            pris.add(m.group(1))
+    for essai in range(ESSAIS_ADRESSE):
+        sc = str(liens_fr._mots_doux(model, n + 7 + essai) or "")
+        if _RE_ADRESSE.match(sc) and sc.startswith(model) and sc not in pris:
+            return sc
+    return f"{model}jb{n}"
+
+
+def _creer_preess(uid, pseudo: str, model: str, cfg: Dict[str, Any], par: Any) -> Dict[str, Any]:
+    """Le lien de ce VA SANS GetMySocial (SANS_GMS) : ses trackings MyPuls,
+    sa fiche au registre, la demande de page au service root. Appelé sous
+    liens_fr._VERROU. La page elle-même arrive ensuite (suivre_preess)."""
+    import liens_fr
+    plates = [p for p in ("mym", "of") if cfg.get(p)]
+    if not plates:
+        return {"ok": False, "erreur": f"aucune créatrice MyPuls pour {cfg['nom']}"}
+    # Un essai raté (du temps de GetMySocial aussi) garde ses trackings : on
+    # les reprend, un tracking MyPuls ne s'efface pas.
+    ancien = _echec_de(uid, model) or {}
+    n = int(ancien.get("numero") or 0) or _numero(model)
+    nom = ancien.get("display_name") or nom_du_lien(model, n, pseudo)
+    urls: Dict[str, str] = dict(ancien.get("trackings") or {})
+    soucis: List[str] = []
+    for p in plates:
+        if urls.get(p):
+            continue
+        t = liens_fr.creer_tracking(liens_fr.nom_tracking(nom), int(cfg[p]))
+        if t.get("ok") and t.get("url"):
+            urls[p] = t["url"]
+        else:
+            soucis.append(f"{p.upper()} : {t.get('erreur')} — bouton absent de la page")
+    if not urls:
+        erreur = "aucun tracking MyPuls créé : " + " ; ".join(soucis)[:200]
+        print(f"[liens-jb] {nom} : ECHEC {erreur}", flush=True)
+        return {"ok": False, "erreur": erreur, "soucis": soucis}
+    entree = {"pseudo": pseudo, "model": model, "numero": n, "link_id": "",
+              "shortcode": _adresse_libre(model, n), "public_url": "", "display_name": nom,
+              "trackings": urls, "soucis": soucis, "par": str(par or ""),
+              "quand": int(time.time()), "preess": True}
+    d = _etat()
+    d.setdefault("liens", {})[f"{int(uid)}:{model}"] = entree
+    d["echecs"] = [e for e in (d.get("echecs") or [])
+                   if not (str(e.get("uid")) == str(uid) and e.get("model") == model)]
+    if not _ecrire(d):
+        # Sans fiche, le service n'a rien à lire : pas de demande. Le passage
+        # suivant reprendra les trackings par leur nom (MyPuls les retrouve).
+        erreur = "registre data/liens_jb_fr.json non écrit : trackings créés, page non demandée"
+        print(f"[liens-jb] {nom} : ECHEC {erreur}", flush=True)
+        return {"ok": False, "arret": True, "erreur": erreur, "soucis": soucis,
+                "trackings": dict(urls)}
+    if not demander(uid, model):
+        soucis.append("demande de page non déposée : reprise au prochain passage")
+    print(f"[liens-jb] {nom} : trackings {sorted(urls)} créés, page preess demandée "
+          f"({entree['shortcode']}), soucis {len(soucis)}", flush=True)
+    return {"ok": True, "deja": False, **entree}
+
+
 def manquants(guild) -> List[Tuple[int, str, str]]:
-    """[(id, pseudo, model)] des liens JB à créer sur ce serveur."""
+    """[(id, pseudo, model)] des liens JB à créer sur ce serveur. Un lien
+    « preess » dont la page est encore attendue n'est PAS à recréer (ses
+    trackings existent) : suivre_preess le redemande."""
     models = models_du_serveur(guild)
     if not models:
         return []
     liens = _etat().get("liens") or {}
+
+    def la(e) -> bool:
+        return isinstance(e, dict) and bool(e.get("public_url") or e.get("preess") is True)
     return [(uid, nom, m) for uid, nom in vas_du_serveur(guild) for m in models
-            if not (liens.get(f"{uid}:{m}") or {}).get("public_url")]
+            if not la(liens.get(f"{uid}:{m}"))]
 
 
 def assurer(guild, a_faire: Optional[List[Tuple[int, str, str]]] = None) -> Dict[str, Any]:

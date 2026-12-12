@@ -65,6 +65,9 @@ lj.ETAT = TMP / "liens_jb_fr.json"
 import salon_liens as _sl               # noqa: E402
 _sl.ETAT = TMP / "salon_liens_etat.json"     # le cog appelle aussi le salon 🔗・liens
 lj.time.sleep = lambda s: None
+# Les sections 1 à 6 essaient l'ANCIEN chemin (page GetMySocial d'abord), gardé
+# dans le code ; la section 7 essaie celui en service depuis le 12/12/2026.
+lj.SANS_GMS = False
 YOU_FR, YOU_US = int(gf.YOU_FR_GUILD_ID), int(gf.YOU_US_GUILD_ID)
 
 # ── faux GetMySocial et MyPuls ────────────────────────────────────────────
@@ -355,6 +358,164 @@ async def _scenario():
 g = asyncio.new_event_loop().run_until_complete(_scenario())
 check("le cog crée ce qui manque puis rafraîchit la liste",
       lj.manquants(g) == [] and VUS == [YOU_FR], (lj.manquants(g), VUS))
+
+# ── 7. Sans GetMySocial : la page sur preess.me (12/12/2026) ───────────────
+print("\n── 7. Sans GetMySocial")
+import safe_json                        # noqa: E402
+import os as _os                        # noqa: E402
+check("en service : les liens neufs se créent sans GetMySocial",
+      "\nSANS_GMS = True\n" in (BOT / "liens_jb_fr.py").read_text(encoding="utf-8"))
+lj.SANS_GMS = True
+reset()
+DEM = TMP / "liens_preess_fr_demandes"
+PUB = TMP / "liens_preess_fr.json"
+
+
+def demandes():
+    return sorted(f.name for f in DEM.iterdir()) if DEM.exists() else []
+
+
+def vider_demandes():
+    for f in list(DEM.iterdir()) if DEM.exists() else []:
+        f.unlink()
+
+
+_reset0 = reset
+
+
+def reset():                            # noqa: F811
+    # reset() vide TMP fichier par fichier : le dossier des demandes y vit,
+    # on le retire d'abord
+    vider_demandes()
+    if DEM.exists():
+        DEM.rmdir()
+    _reset0()
+
+
+reset()
+PAUSE["v"] = "GetMySocial refuse tout"   # l'ancien chemin s'arrêterait net
+r = lj.creer(9, "yous1m", "amelia")
+e = lj.lien_de(9, "amelia") or {}
+check("créé sans un seul appel à GetMySocial, même GetMySocial en panne",
+      r["ok"] and not appels("create_link") and not appels("update_link"), (r, APPELS))
+check("ses trackings MyPuls, à son nom, MYM et OF d'Amelia",
+      sorted((t["nom"], t["cid"]) for t in appels("tracking"))
+      == [("Amelia_JB_1_yous1m", 769), ("Amelia_JB_1_yous1m", 3106)] and set(e.get("trackings") or {}) == {"mym", "of"},
+      appels("tracking"))
+check("fiche au registre : « preess », sans lien GetMySocial, adresse proposée qui commence par la model",
+      e.get("preess") is True and e.get("link_id") == "" and e.get("public_url") == ""
+      and e.get("shortcode", "").startswith("amelia") and e.get("display_name") == "Amelia JB 1 @yous1m", e)
+check("la demande de page est déposée : <uid>_<model>.json, sans .tmp dans le dossier",
+      demandes() == ["9_amelia.json"] and not [f for f in TMP.iterdir() if f.name.endswith(".tmp")], demandes())
+check("pas encore de page : rien à montrer (jamais une adresse qui ne répond pas)",
+      lj.lien_affiche(9, "amelia") == "" and lj.lien_public(9, "amelia") == "")
+g9 = guilde(membres=[membre(9, "yous1m", ("Amelia",))])
+check("le lien n'est plus « à créer » (ses trackings existent)",
+      [m for _u, _n2, m in lj.manquants(g9)] == ["emma", "lola", "alicia"], lj.manquants(g9))
+APPELS.clear()
+r2 = lj.creer(9, "yous1m", "amelia")
+check("second appel : rien de recréé (aucun tracking)", r2["ok"] and r2.get("deja") and not APPELS, (r2, APPELS))
+r = lj.creer(9, "yous1m", "emma")
+check("Emma : un seul tracking (MYM), pas de bouton OF",
+      r["ok"] and set(r["trackings"]) == {"mym"}, r)
+# le service a pris la demande, la page n'est pas encore publiée
+vider_demandes()
+b = lj.suivre_preess()
+check("page pas encore publiée : redemandée, toujours en attente",
+      b["attente"] == 2 and len(b["redemandes"]) == 2 and demandes() == ["9_amelia.json", "9_emma.json"]
+      and not b["adoptes"], (b, demandes()))
+b = lj.suivre_preess()
+check("demande déjà dans le dossier : pas redéposée", not b["redemandes"] and b["attente"] == 2, b)
+# le service publie la page d'Amelia (adresse retenue par LUI) et refuse Emma
+vider_demandes()
+safe_json.write(PUB, {"adresses": {}, "membres": {"9:amelia": "https://preess.me/ameliahoney2"},
+                      "refus": {"9:emma": "aucune page de emma a recopier"}})
+check("page publiée : le bouton la montre tout de suite, avant même le passage",
+      lj.lien_affiche(9, "amelia") == "https://preess.me/ameliahoney2"
+      and lj.lien_public(9, "amelia") == "https://preess.me/ameliahoney2")
+b = lj.suivre_preess()
+e = lj.lien_de(9, "amelia")
+check("au passage : l'adresse du service entre au registre (public_url, shortcode)",
+      b["adoptes"] == ["Amelia JB 1 @yous1m"] and e["public_url"] == "https://preess.me/ameliahoney2"
+      and e["shortcode"] == "ameliahoney2" and e["preess"] is True, (b, e))
+check("refus du service : dit, et la page d'Emma est redemandée",
+      b["attente"] == 1 and len(b["refus"]) == 1 and "aucune page" in b["refus"][0]
+      and demandes() == ["9_emma.json"], (b, demandes()))
+b = lj.suivre_preess()
+check("passage suivant : Amelia n'est plus touchée", not b["adoptes"] and b["attente"] == 1, b)
+for mauvais in ("http://preess.me/x1234", "https://evil.example/ameliahoney", "https://preess.me/../etc", 7):
+    safe_json.write(PUB, {"membres": {"9:emma": mauvais}})
+    check(f"adresse publiée inattendue ({str(mauvais)[:28]}) : pas crue",
+          lj.lien_affiche(9, "emma") == "" and not lj.suivre_preess()["adoptes"])
+# les liens d'avant (GetMySocial + copie) ne changent pas
+d = safe_json.load(lj.ETAT)
+d["liens"]["2:amelia"] = {"public_url": "https://getmysocial.com/ameliapeachy", "shortcode": "ameliapeachy",
+                          "link_id": "lnk_x", "trackings": {"of": "o", "mym": "m"}}
+safe_json.write(lj.ETAT, d)
+safe_json.write(PUB, {"adresses": {"ameliapeachy": "https://preess.me/ameliapeachy"}, "membres": {}})
+check("lien d'avant : sa copie preess par son shortcode, lien_public reste GetMySocial",
+      lj.lien_affiche(2, "amelia") == "https://preess.me/ameliapeachy"
+      and lj.lien_public(2, "amelia") == "https://getmysocial.com/ameliapeachy"
+      and lj.suivre_preess()["attente"] == 1)
+check("adresse proposée : jamais une adresse du registre ni une page publiée",
+      lj._adresse_libre("amelia", 1) not in ("ameliapeachy", "ameliahoney2", lj.lien_de(9, "amelia")["shortcode"]))
+# MyPuls refuse tout : rien au registre, rien demandé
+reset()
+REFUS["tracking"] = True
+r = lj.creer(9, "yous1m", "lola")
+check("MyPuls refuse : pas de lien, pas de fiche, pas de demande",
+      not r["ok"] and not lj.lien_de(9, "lola") and demandes() == [], (r, demandes()))
+REFUS["tracking"] = False
+# un seul des deux trackings : la page se fera avec ce bouton seul, et c'est dit
+reset()
+_vrai_trk = liens_fr.creer_tracking
+liens_fr.creer_tracking = lambda nom, cid: ({"ok": False, "erreur": "MYM refuse"} if cid == 1116
+                                            else _vrai_trk(nom, cid))
+r = lj.creer(9, "yous1m", "lola")
+liens_fr.creer_tracking = _vrai_trk
+check("un tracking sur deux : lien créé avec lui seul, le manque est noté",
+      r["ok"] and set(r["trackings"]) == {"of"} and any("MYM" in x for x in r["soucis"]), r)
+# essai raté d'avant (GetMySocial) : ses trackings sont repris
+reset()
+safe_json.write(lj.ETAT, {"liens": {}, "echecs": [{"uid": "9", "pseudo": "yous1m", "model": "alicia", "numero": 4,
+                                                   "display_name": "Alicia JB 4 @yous1m",
+                                                   "trackings": {"mym": "https://mym.fans/app/t/dejala"},
+                                                   "link_id": "", "shortcode": "", "erreur": "x"}]})
+r = lj.creer(9, "yous1m", "alicia")
+check("essai raté d'avant : son tracking et son numéro sont repris, rien recréé",
+      r["ok"] and not appels("tracking") and r["trackings"] == {"mym": "https://mym.fans/app/t/dejala"}
+      and r["numero"] == 4 and not lj._echec_de(9, "alicia"), r)
+# le cog : crée, attend la page, reprend l'adresse, rafraîchit
+reset()
+VUS.clear()
+_dormi = []
+
+
+async def _dodo(s):
+    _dormi.append(s)
+    if len(_dormi) == 2:                # le service publie pendant l'attente
+        safe_json.write(PUB, {"membres": {f"9:{m}": f"https://preess.me/{m}honey9"
+                                          for m in ("amelia", "emma", "lola", "alicia")}})
+
+
+async def _scenario7():
+    cog = cpm.PseudoModel.__new__(cpm.PseudoModel)
+    cog.bot, cog._taches, cog._jb_en_cours = ns(guilds=[]), set(), set()
+    cpm.asyncio.sleep = _dodo
+    try:
+        await cog._liens_jb(g9)
+    finally:
+        cpm.asyncio.sleep = asyncio.sleep
+
+
+asyncio.new_event_loop().run_until_complete(_scenario7())
+check("le cog : 4 liens créés, la page attendue, l'adresse reprise, la liste rafraîchie",
+      lj.manquants(g9) == [] and len(_dormi) == 2 and VUS.count(YOU_FR) == 2
+      and lj.lien_de(9, "lola")["public_url"] == "https://preess.me/lolahoney9"
+      and not appels("create_link"), (_dormi, VUS, lj.lien_de(9, "lola")))
+vider_demandes()
+if DEM.exists():
+    DEM.rmdir()
 
 APRES = [f.stat().st_mtime if f.exists() else None for f in VRAIS]
 check("vrai data/ intact", APRES == AVANT, list(zip([f.name for f in VRAIS], AVANT, APRES)))

@@ -29,6 +29,10 @@ from typing import Dict, List, Optional, Tuple
 
 import safe_json
 
+#: Tours de 8 s à attendre la page preess d'un lien neuf (le service du VPS
+#: met une minute) avant de répondre sans elle.
+ATTENTE_PAGE = 12
+
 ETAT = Path(__file__).resolve().parent / "data" / "creer_lien_va.json"
 NOM = "🔗・créer-un-lien"
 CATEGORIE = "🔒 STAFF"
@@ -204,7 +208,21 @@ async def creer_pour(guild, membre, model: str, par: str = "") -> dict:
                                     f"panneau Créer un lien ({par})")
     except Exception as e:                                   # noqa: BLE001
         r = {"ok": False, "erreur": f"{type(e).__name__}: {e}"}
-    return {"ok": bool(r.get("ok")), "public_url": str(r.get("public_url") or ""),
+    url = str(r.get("public_url") or "")
+    if r.get("ok") and not url:
+        # Lien créé sans GetMySocial (12/12/2026) : sa page preess est
+        # fabriquée par le service du VPS, en une minute environ. On l'attend
+        # pour pouvoir la montrer ; au-delà, elle arrivera dans 🔗・liens.
+        for _ in range(ATTENTE_PAGE):
+            await asyncio.sleep(8)
+            url = lj.lien_public(int(membre.id), model)
+            if url:
+                break
+        try:
+            await asyncio.to_thread(lj.suivre_preess)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[creer-lien] suivi des pages preess ({type(e).__name__}: {e})", flush=True)
+    return {"ok": bool(r.get("ok")), "public_url": url,
             "erreur": str(r.get("erreur") or ""), "role_donne": donne}
 
 
@@ -224,7 +242,9 @@ async def choix_de_la_model(interaction, uid: int, model: str) -> None:
     r = await creer_pour(guild, membre, model, par=str(getattr(interaction.user, "name", "")))
     import repartition_va as rv
     emoji = rv.EMOJIS.get(model, rv.EMOJI_AUTRE)
-    if r["ok"]:
+    if r["ok"] and not r["public_url"]:
+        msg = f"{emoji} <@{uid}> : lien créé, sa page arrive dans 🔗・liens."
+    elif r["ok"]:
         msg = f"{emoji} <@{uid}>\n{r['public_url']}"
     elif r.get("role_donne"):
         # le rôle est posé : le passage des 30 minutes reprendra le lien

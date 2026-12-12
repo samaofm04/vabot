@@ -81,6 +81,20 @@ class PseudoModel(commands.Cog):
                     self._jb_en_cours.discard(guild.id)
                 if bilan.get("crees"):
                     rv.planifier(guild)
+            # Liens créés sans GetMySocial (12/12/2026) : l'adresse preess
+            # publiée par le service du VPS est reprise au registre, une page
+            # encore attendue est redemandée. Disque seulement, dans un fil.
+            suivi = await asyncio.to_thread(lj.suivre_preess)
+            # Le service met une minute à fabriquer une page : on l'attend un
+            # peu, pour que 🔗・liens et la répartition la montrent à ce
+            # passage et non trente minutes plus tard.
+            for _ in range(12):
+                if not suivi.get("attente"):
+                    break
+                await asyncio.sleep(10)
+                suivi = await asyncio.to_thread(lj.suivre_preess)
+            if suivi.get("adoptes"):
+                rv.planifier(guild)
             # Le salon 🔗・liens (salon_liens) : posé quand TOUS les liens
             # existent (son envoi notifie), tenu à jour ensuite — même quand
             # il n'y avait rien à créer (un VA parti, un rôle retiré).
