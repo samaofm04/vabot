@@ -995,9 +995,20 @@ try:
           e == [("https://preess.me/ameliapeachy", {"ephemeral": True, "suppress_embeds": True})], e)
     va.roles = [_role("Lola"), _role("Emma")]
     e = _clic(va)
-    check("deux rôles : un message par lien, dans l'ordre des models ; sans copie → adresse GetMySocial",
-          [c for c, _k in e] == ["https://getmysocial.com/emmapeachy", "https://preess.me/lolapeachy"]
-          and all(k == {"ephemeral": True, "suppress_embeds": True} for _c2, k in e), e)
+    # 15/12/2026 (« si on en a plusieurs, ça lui propose […] select la modèle ») :
+    # plusieurs models, le choix d'abord, dans l'ordre des models du serveur
+    _sel = [i for i in ((e[0][1].get("view").children) if e and e[0][1].get("view") else [])
+            if isinstance(i, discord.ui.Select)]
+    check("deux rôles : le choix de la model d'abord (Emma puis Lola), éphémère",
+          len(e) == 1 and e[0][1].get("ephemeral") is True and len(_sel) == 1
+          and [o.value for o in _sel[0].options] == ["emma", "lola"], e)
+    if _sel:
+        _sel[0]._values = ["lola"]
+        _r2 = _Rep()
+        courir(_sel[0].callback(types.SimpleNamespace(guild=gfr, user=va, response=_r2, followup=_r2)))
+        check("model choisie : SON lien seul (sans copie → adresse GetMySocial pour Emma, preess pour Lola)",
+              _r2.envois == [("https://preess.me/lolapeachy", {"ephemeral": True, "suppress_embeds": True})],
+              _r2.envois)
     va.roles = []
     e = _clic(va)
     check("aucun rôle de model : ses quatre liens", len(e) == 4 and e[0][0] == "https://preess.me/ameliapeachy", e)

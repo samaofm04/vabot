@@ -103,6 +103,28 @@ class PseudoModel(commands.Cog):
         except Exception:
             traceback.print_exc()
 
+    def _lancer_pole_us(self, guild) -> None:
+        """POLE IG : le rôle Lia donne son tracking et son lien n°1 POLE US
+        (liens_pole_us), dans un fil (MyPuls). Un passage à la fois."""
+        try:
+            import liens_pole_us as lpu
+            if not lpu.est_pole(guild) or getattr(self, "_pole_us_en_cours", False):
+                return
+
+            async def passe():
+                self._pole_us_en_cours = True
+                try:
+                    await asyncio.to_thread(lpu.suivre, guild)
+                except Exception:
+                    traceback.print_exc()
+                finally:
+                    self._pole_us_en_cours = False
+            t = asyncio.create_task(passe())
+            self._taches.add(t)
+            t.add_done_callback(self._taches.discard)
+        except Exception:
+            traceback.print_exc()
+
     def _lancer_proxy_plein(self, guild) -> None:
         """Un rôle « Proxy N » a pu bouger : plus de 4 VA sur un proxy, et le
         staff est prévenu (proxy_plein). Dans un fil : l'envoi Telegram est du
@@ -186,6 +208,7 @@ class PseudoModel(commands.Cog):
                 cv.planifier(guild)
                 self._liens_va_ig(guild, after)
                 self._lancer_liens_jb(guild)
+                self._lancer_pole_us(guild)
                 self._lancer_proxy_plein(guild)
                 self._lancer_creer_lien(guild)
             if not pm.serveur(guild):
@@ -249,6 +272,7 @@ class PseudoModel(commands.Cog):
                 if cv.serveur(guild) or cv.cartes_posees(guild):
                     await cv.assurer(guild)
                 await self._liens_jb(guild)
+                self._lancer_pole_us(guild)
                 # rattrapage : un rôle Proxy donné pendant un redémarrage
                 self._lancer_proxy_plein(guild)
                 self._lancer_creer_lien(guild)
