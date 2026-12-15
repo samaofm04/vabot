@@ -5094,23 +5094,45 @@ def clics_du_va(gid: str, uid: str, periodes: List[Tuple[dt.date, dt.date]],
         ids += [x for x in pages_va.liens_des_pages(gid, uid) if x not in ids]
     except Exception as e:                                   # noqa: BLE001
         print(f"[podium] pages de {uid} illisibles pour ses stats : {type(e).__name__}: {e}", flush=True)
-    if not ids:
+    # ses pages preess.me (OpenScale, TRUST INSTAGRAM et ELITE depuis le
+    # 11/12/2026) : propriétaire, 15/12, « les gars ne voient pas les clics
+    # [...] prends les clics du press ». Ses clics GetMySocial d'avant restent
+    # comptés : les deux s'additionnent, chaque passage n'est que d'un côté.
+    try:
+        import liens_preess
+        preess = liens_preess.liens(gid, uid)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[podium] pages preess de {uid} illisibles : {type(e).__name__}: {e}", flush=True)
+        preess = []
+    if not ids and not preess:
         return None
     # `pays` : la page de stats compte les pays qui gardent le tracking du VA
     # (stats_va._pays_comptes) ; sans lui, les pays du classement — ceux de la
     # paie aux clics de Threads, à ne pas élargir
     pays_q = tuple(pays) if pays else tuple(pf.get("pays_subs") or pf["pays"])
+    ops: Optional[List[Tuple[int, int]]] = [(0, 0)] * len(periodes)
+    if preess:
+        import clics_openscale
+        # fichier absent : None, jamais ses seuls clics GetMySocial pour le tout
+        ops = clics_openscale.clics(preess, periodes, pays_q)
     directs = _directs(liens)
     out: List[Optional[Tuple[int, int]]] = []
-    for d0, d1 in periodes:
+    for i, (d0, d1) in enumerate(periodes):
+        if ops is None:
+            out.append(None)
+            continue
+        if not ids:
+            out.append(ops[i])
+            continue
         try:
             total, pays = _releve_liens(gid, ids, d0.isoformat(), d1.isoformat(), "gms_bouton",
                                         ETIQUETTE_QUINZAINE, directs)
         except Exception:                                    # noqa: BLE001
             total, pays = None, None
         out.append(None if pays is None else
-                   (sum(int(pays.get(p) or 0) for p in pays_q),
-                    int(total if total is not None else sum(int(v or 0) for v in pays.values()))))
+                   (sum(int(pays.get(p) or 0) for p in pays_q) + ops[i][0],
+                    int(total if total is not None else sum(int(v or 0) for v in pays.values()))
+                    + ops[i][1]))
     return out
 
 
