@@ -653,6 +653,42 @@ def role_du_model(guild, identite):
                               getattr(guild, "roles", None) or [])
 
 
+#: POLE IG FR/US : un arrivant ne voit RIEN tant que le proprietaire ne lui a
+#: pas donne le role d'une model (15/12/2026 : « tant que je lui ai pas mis un
+#: role d'une modele », « meme s'il a les trucs crees »). Les salons communs
+#: sont fermes a @everyone et ouverts a ces roles par Discord ; reste son salon
+#: perso, ouvert a LUI par le ticket -- une autorisation de membre bat tout
+#: refus de role, d'ou ce reglage salon par salon. Ces serveurs n'ont pas de
+#: categorie par model : models_du_membre y rend toujours [], d'ou les noms.
+#: Nouvelle model sur ce serveur : ajouter son role ici.
+SANS_MODEL_RIEN_VOIR = {
+    1569560463887442022: {"amelia", "emma", "sarah", "julia", "lola", "alicia", "lia"},
+}
+
+
+async def salon_perso_suit_role_model(guild, member) -> None:
+    """Ouvre le salon perso du VA s'il a un role de model, le cache sinon
+    (serveurs de SANS_MODEL_RIEN_VOIR seulement). Rien sans fiche ni salon."""
+    noms = SANS_MODEL_RIEN_VOIR.get(getattr(guild, "id", None))
+    if not noms or getattr(member, "bot", False):
+        return
+    e = load_users().get(str(member.id))
+    if not isinstance(e, dict) or not e.get("channel_id"):
+        return
+    ch = guild.get_channel(int(e["channel_id"]))
+    if ch is None:
+        return
+    voit = any(str(r.name).strip().lower() in noms for r in getattr(member, "roles", []))
+    ow = ch.overwrites_for(member)
+    if ow.view_channel is voit:
+        return
+    ow.view_channel = voit
+    await ch.set_permissions(
+        member, overwrite=ow,
+        reason="Role de model pose : salon ouvert" if voit else "Pas de role de model : salon cache")
+    log.info(f"salon perso de {member.id} {'ouvert' if voit else 'cache'} (role de model)")
+
+
 def _verif_config(guild):
     """La config de verification du serveur, porte ouverte ou non ; None si
     le serveur n'en a pas."""
@@ -3130,6 +3166,12 @@ class Welcome(commands.Cog):
                     e = load_users().get(str(member.id))
                     await self.donner_role_model(
                         member, (e or {}).get("identity") if isinstance(e, dict) else None)
+                    # le ticket vient de l'ouvrir au VA (ou de le rouvrir a un
+                    # retour) : sans role de model, il ne doit rien voir
+                    try:
+                        await salon_perso_suit_role_model(member.guild, member)
+                    except Exception as x:                   # noqa: BLE001
+                        log.warning(f"salon perso de {member.id} : {x}")
             except Exception as e:
                 log.error(f"on_member_join auto-ticket exception: {e}")
             return
@@ -3383,6 +3425,11 @@ class Welcome(commands.Cog):
             await self._apres_roles_models(before, after)
         except Exception as e:                               # noqa: BLE001
             log.error(f"roles de model de {getattr(after, 'id', '?')} : {e}")
+        if before.roles != after.roles:
+            try:
+                await salon_perso_suit_role_model(after.guild, after)
+            except Exception as e:                           # noqa: BLE001
+                log.warning(f"salon perso de {getattr(after, 'id', '?')} : {e}")
         try:
             if before.roles == after.roles:
                 return
