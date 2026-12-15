@@ -875,16 +875,16 @@ async def montrer_lien(interaction) -> None:
         await interaction.followup.send(u, ephemeral=True, suppress_embeds=True)
 
 
-# ─── POLE US : « 🔗 Lien » choisit la model, puis les liens Lia (15/12/2026) ──
+# ─── POLE IG : « 🔗 Lien » choisit la model, puis ses liens (15/12/2026) ──
 # Propriétaire : « en fonction de ses rôles […] s'il a une modèle, ça l'ouvre
 # directement, mais si on a plusieurs, ça lui propose », « lien numéro 1, 2,
 # 3, 4, 5, avec les pages […] qu'il peut modifier à sa guise », « le lien avec
 # les petits pinceaux […] qui peut changer la PP, la bannière », « jusqu'à
-# 15 ». Les liens de Lia sont ceux de liens_pole_us (pont vers le service
-# root, comme TRUST INSTAGRAM) ; une model FR garde son lien JB tel quel.
+# 15 », puis « Oui, fais les FR ». Lia : liens de liens_pole_us (service de
+# TRUST INSTAGRAM, avec ses trois templates) ; Amelia, Emma, Lola, Alicia :
+# leur lien JB puis ses copies (service /root/liens_pole_fr.py), sans template.
 _montrer_liens_jb = montrer_lien
 _NOMS_MODELS = {"amelia": "Amelia", "emma": "Emma", "lola": "Lola", "alicia": "Alicia", "lia": "Lia"}
-_EMOJIS_LOOKS = {"general": "✨", "blonde": "🟡", "brune": "🟤"}
 
 
 def models_du_lien(guilde, membre) -> list:
@@ -903,61 +903,99 @@ def models_du_lien(guilde, membre) -> list:
     return out
 
 
-def _texte_liens_us(urls: list) -> str:
-    import liens_pole_us as lpu
-    return (f"**🔗 Lia** · {len(urls)}/{lpu.MAX}\n"
+class _Acces:
+    """Les liens d'un VA pour UNE model, quel que soit le service qui les fait."""
+
+    def __init__(self, uid: int, model: str):
+        import liens_pole_us as lpu
+        self.lpu, self.uid, self.model = lpu, int(uid), model
+        self.lia = model == lpu.ROLE
+
+    @property
+    def nom(self) -> str:
+        return _NOMS_MODELS.get(self.model, self.model.title())
+
+    def urls(self) -> list:
+        return self.lpu.liens(self.uid) if self.lia else self.lpu.liens_fr(self.uid, self.model)
+
+    def details(self) -> list:
+        return self.lpu.details(self.uid) if self.lia else self.lpu.details_fr(self.uid, self.model)
+
+    def en_attente(self) -> bool:
+        return self.lpu.en_attente(self.uid) if self.lia else self.lpu.en_attente_fr(self.uid, self.model)
+
+    def ajouter(self) -> str:
+        return self.lpu.demander_lien(self.uid, str(self.uid)) if self.lia \
+            else self.lpu.demander_fr(self.uid, self.model, str(self.uid))
+
+    def look(self, n: int, cle_look: str) -> str:
+        return self.lpu.demander_look(self.uid, n, cle_look, str(self.uid))
+
+    def modifier(self, n: int, photo=None, fond=None, **champs) -> str:
+        if self.lia:
+            return self.lpu.demander_modif(self.uid, n, str(self.uid), photo=photo, fond=fond, **champs)
+        champs.pop("bouton", None)              # une page FR a deux boutons (OF, MYM) : pas de texte unique
+        return self.lpu.demander_fr(self.uid, self.model, str(self.uid), {"action": "modifier", "n": int(n), **champs},
+                                    {"photo": photo, "fond": fond})
+
+    def attendre(self, did: str):
+        return self.lpu.attendre(did) if self.lia else self.lpu.attendre_fr(did)
+
+
+def _texte_liens(acces: _Acces, urls: list) -> str:
+    return (f"**🔗 {acces.nom}** · {len(urls)}/{acces.lpu.MAX}\n"
             + "\n".join(f"{i} · {u}" for i, u in enumerate(urls, 1)))
 
 
-class _VueLiensUS(discord.ui.View):
-    """Les liens Lia du VA : ✏️ par lien, ➕ jusqu'à MAX."""
+_ATTENDS = "⏳ Un instant, ta demande d'avant se termine."
 
-    def __init__(self, uid: int, urls: list):
+
+class _VueLiens(discord.ui.View):
+    """Les liens d'une model : ✏️ par lien, ➕ jusqu'à MAX."""
+
+    def __init__(self, acces: _Acces, urls: list):
         super().__init__(timeout=900)
-        import liens_pole_us as lpu
-        self.uid = uid
+        self.acces = acces
         for i in range(1, len(urls) + 1):
             b = discord.ui.Button(label=str(i), emoji="✏️", style=discord.ButtonStyle.secondary,
                                   row=(i - 1) // 5)
             b.callback = self._crayon(i)
             self.add_item(b)
-        if len(urls) < lpu.MAX:
+        if len(urls) < acces.lpu.MAX:
             b = discord.ui.Button(label="Ajouter un lien", emoji="➕", style=discord.ButtonStyle.primary,
                                   row=min(4, (len(urls) + 4) // 5))
             b.callback = self._ajouter
             self.add_item(b)
 
     async def interaction_check(self, interaction) -> bool:
-        return getattr(interaction.user, "id", None) == self.uid
+        return getattr(interaction.user, "id", None) == self.acces.uid
 
     def _crayon(self, n: int):
         async def cb(interaction):
-            await _choix_look_us(interaction, n)
+            await _crayon(interaction, self.acces, n)
         return cb
 
     async def _ajouter(self, interaction):
-        import liens_pole_us as lpu
-        uid = self.uid
-        if len(lpu.liens(uid)) >= lpu.MAX:
-            await interaction.response.send_message(f"Tu as déjà tes {lpu.MAX} liens.", ephemeral=True)
+        a = self.acces
+        if len(a.urls()) >= a.lpu.MAX:
+            await interaction.response.send_message(f"Tu as déjà tes {a.lpu.MAX} liens.", ephemeral=True)
             return
-        if lpu.en_attente(uid):
-            await interaction.response.send_message("⏳ Un instant, ta demande d'avant se termine.",
-                                                    ephemeral=True)
+        if a.en_attente():
+            await interaction.response.send_message(_ATTENDS, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            did = await asyncio.to_thread(lpu.demander_lien, uid, str(uid))
-            r = await asyncio.to_thread(lpu.attendre, did)
+            did = await asyncio.to_thread(a.ajouter)
+            r = await asyncio.to_thread(a.attendre, did)
         except Exception as e:                               # noqa: BLE001
-            print(f"[pole-us] ➕ de {uid} : {type(e).__name__}: {e}", flush=True)
+            print(f"[pole] ➕ {a.model} de {a.uid} : {type(e).__name__}: {e}", flush=True)
             r = None
         if r and r.get("ok") and r.get("url"):
             # l'adresse SEULE dans le message : un appui long la copie
             await interaction.followup.send(str(r["url"]), ephemeral=True, suppress_embeds=True)
-            urls = lpu.liens(uid)
+            urls = a.urls()
             if urls:
-                await interaction.followup.send(_texte_liens_us(urls), view=_VueLiensUS(uid, urls),
+                await interaction.followup.send(_texte_liens(a, urls), view=_VueLiens(a, urls),
                                                 ephemeral=True, suppress_embeds=True)
         else:
             await interaction.followup.send(
@@ -965,47 +1003,48 @@ class _VueLiensUS(discord.ui.View):
                 ephemeral=True)
 
 
-async def _choix_look_us(interaction, n: int) -> None:
-    """✏️ d'un lien : les trois templates (celui en place en vert) et la fenêtre."""
-    import liens_pole_us as lpu
+async def _crayon(interaction, acces: _Acces, n: int) -> None:
+    """✏️ d'un lien. Lia : ses trois templates (celui en place en vert) et la
+    fenêtre ; une model FR : la fenêtre tout de suite (pas de template)."""
     import liens_preess as lp
-    uid = interaction.user.id
-    urls = lpu.liens(uid)
+    urls = acces.urls()
     if not 1 <= n <= len(urls):
         await interaction.response.send_message("Lien inconnu.", ephemeral=True)
         return
-    actuel = str(lpu.details(uid)[n - 1].get("look") or "")
+    avant = acces.details()[n - 1]
+    if not acces.lia:
+        await interaction.response.send_modal(_FenetreLien(acces, n, avant))
+        return
+    actuel = str(avant.get("look") or "")
     vue = discord.ui.View(timeout=900)
     for cle_look, emo, libelle in lp.LOOKS:
         b = discord.ui.Button(label=libelle, emoji=emo,
                               style=discord.ButtonStyle.success if cle_look == actuel
                               else discord.ButtonStyle.secondary)
-        b.callback = _poser_look_us(n, cle_look, emo, libelle)
+        b.callback = _poser_look(acces, n, cle_look, emo, libelle)
         vue.add_item(b)
     m = discord.ui.Button(label="Modifier moi-même", emoji="✏️", style=discord.ButtonStyle.primary)
 
     async def ouvrir(inter):
-        await inter.response.send_modal(_FenetreLienUS(n, lpu.details(uid)[n - 1] if n <= len(lpu.liens(uid)) else {}))
+        d = acces.details()
+        await inter.response.send_modal(_FenetreLien(acces, n, d[n - 1] if n <= len(d) else {}))
     m.callback = ouvrir
     vue.add_item(m)
     await interaction.response.send_message(f"**🎨 Lien {n}** · {urls[n - 1].split('//', 1)[-1]}",
                                             view=vue, ephemeral=True, suppress_embeds=True)
 
 
-def _poser_look_us(n: int, cle_look: str, emo: str, libelle: str):
+def _poser_look(acces: _Acces, n: int, cle_look: str, emo: str, libelle: str):
     async def cb(interaction):
-        import liens_pole_us as lpu
-        uid = interaction.user.id
-        if lpu.en_attente(uid):
-            await interaction.response.send_message("⏳ Un instant, ta demande d'avant se termine.",
-                                                    ephemeral=True)
+        if acces.en_attente():
+            await interaction.response.send_message(_ATTENDS, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            did = await asyncio.to_thread(lpu.demander_look, uid, n, cle_look, str(uid))
-            r = await asyncio.to_thread(lpu.attendre, did)
+            did = await asyncio.to_thread(acces.look, n, cle_look)
+            r = await asyncio.to_thread(acces.attendre, did)
         except Exception as e:                               # noqa: BLE001
-            print(f"[pole-us] look de {uid} : {type(e).__name__}: {e}", flush=True)
+            print(f"[pole] look de {acces.uid} : {type(e).__name__}: {e}", flush=True)
             r = None
         await interaction.followup.send(
             f"✅ {emo} {libelle} · lien {n}" if r and r.get("ok")
@@ -1014,41 +1053,39 @@ def _poser_look_us(n: int, cle_look: str, emo: str, libelle: str):
     return cb
 
 
-#: Celles du service (liens_va_openscale.py) et de la fenêtre de TRUST.
+#: Celles des services et de la fenêtre de TRUST.
 _MAX_NOM, _MAX_BIO, _MAX_BOUTON, _IMAGE_MAX = 40, 160, 40, 3 * 1024 * 1024
 
 
-class _FenetreLienUS(discord.ui.Modal):
-    """Photo, nom, bio, texte du bouton, fond : la fenêtre de TRUST INSTAGRAM."""
+class _FenetreLien(discord.ui.Modal):
+    """Photo, nom, bio, (texte du bouton : Lia seulement), bannière."""
 
-    def __init__(self, n: int, avant: dict):
-        super().__init__(title=f"Lien {n}", timeout=900)
-        self.n = n
+    def __init__(self, acces: _Acces, n: int, avant: dict):
+        super().__init__(title=f"{acces.nom} · lien {n}"[:45], timeout=900)
+        self.acces, self.n, self._avant = acces, n, dict(avant or {})
 
         def texte(cle_, longueur, style):
-            v = str((avant or {}).get(cle_) or "")
+            v = str(self._avant.get(cle_) or "")
             return discord.ui.TextInput(style=style, max_length=longueur, required=False,
                                         default=v if v and len(v) <= longueur else None)
         self.photo = discord.ui.FileUpload(custom_id="photo", required=False, min_values=0, max_values=1)
         self.nom = texte("nom", _MAX_NOM, discord.TextStyle.short)
         self.bio = texte("bio", _MAX_BIO, discord.TextStyle.paragraph)
-        self.bouton = texte("bouton", _MAX_BOUTON, discord.TextStyle.short)
+        self.bouton = texte("bouton", _MAX_BOUTON, discord.TextStyle.short) if acces.lia else None
         self.fond = discord.ui.FileUpload(custom_id="fond", required=False, min_values=0, max_values=1)
         self.add_item(discord.ui.Label(text="Photo de profil", description="Vide : tu gardes la tienne",
                                        component=self.photo))
         self.add_item(discord.ui.Label(text="Nom", component=self.nom))
         self.add_item(discord.ui.Label(text="Bio", component=self.bio))
-        self.add_item(discord.ui.Label(text="Texte du bouton", component=self.bouton))
+        if self.bouton is not None:
+            self.add_item(discord.ui.Label(text="Texte du bouton", component=self.bouton))
         self.add_item(discord.ui.Label(text="Bannière (image de fond)", description="Vide : tu gardes la tienne",
                                        component=self.fond))
-        self._avant = dict(avant or {})
 
     async def on_submit(self, interaction):
-        import liens_pole_us as lpu
-        uid = interaction.user.id
-        if lpu.en_attente(uid):
-            await interaction.response.send_message("⏳ Un instant, ta demande d'avant se termine.",
-                                                    ephemeral=True)
+        a = self.acces
+        if a.en_attente():
+            await interaction.response.send_message(_ATTENDS, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         images = {}
@@ -1057,19 +1094,19 @@ class _FenetreLienUS(discord.ui.Modal):
             if not pieces:
                 images[quoi] = None
                 continue
-            a = pieces[0]
-            if int(getattr(a, "size", 0) or 0) > _IMAGE_MAX:
+            p = pieces[0]
+            if int(getattr(p, "size", 0) or 0) > _IMAGE_MAX:
                 await interaction.followup.send("✕ Image trop lourde (3 Mo au plus).", ephemeral=True)
                 return
             try:
-                images[quoi] = await a.read()
+                images[quoi] = await p.read()
             except Exception:                                # noqa: BLE001
                 await interaction.followup.send("✕ Image illisible, renvoie-la.", ephemeral=True)
                 return
         # un champ laissé tel quel n'est pas renvoyé ; une bio vidée l'est (effacée)
         champs = {}
         for cle_, champ in (("nom", self.nom), ("bouton", self.bouton)):
-            v = str(champ.value or "").strip()
+            v = str(getattr(champ, "value", "") or "").strip() if champ is not None else ""
             if v and v != str(self._avant.get(cle_) or ""):
                 champs[cle_] = v
         bio = str(self.bio.value or "").strip()
@@ -1079,11 +1116,10 @@ class _FenetreLienUS(discord.ui.Modal):
             await interaction.followup.send("Rien n'a changé.", ephemeral=True)
             return
         try:
-            did = await asyncio.to_thread(lpu.demander_modif, uid, self.n, str(uid),
-                                          photo=images.get("photo"), fond=images.get("fond"), **champs)
-            r = await asyncio.to_thread(lpu.attendre, did)
+            did = await asyncio.to_thread(a.modifier, self.n, images.get("photo"), images.get("fond"), **champs)
+            r = await asyncio.to_thread(a.attendre, did)
         except Exception as e:                               # noqa: BLE001
-            print(f"[pole-us] fenêtre de {uid} : {type(e).__name__}: {e}", flush=True)
+            print(f"[pole] fenêtre {a.model} de {a.uid} : {type(e).__name__}: {e}", flush=True)
             r = None
         await interaction.followup.send(
             f"✅ Lien {self.n} à jour" if r and r.get("ok")
@@ -1092,9 +1128,12 @@ class _FenetreLienUS(discord.ui.Modal):
 
 
 async def _montrer_model(interaction, model: str) -> None:
-    """Les liens d'UNE model : Lia, ses liens POLE US ; une model FR, son lien JB seul."""
+    """Les liens d'UNE model, avec ✏️ et ➕. Une model FR dont le service n'a
+    rien publié encore : son lien JB seul, comme avant."""
     membre = interaction.user
-    if model != "lia":
+    a = _Acces(membre.id, model)
+    urls = a.urls()
+    if not urls and not a.lia:
         import liens_jb_fr as lj
         u = lj.lien_affiche(membre.id, model)
         if u:
@@ -1102,16 +1141,14 @@ async def _montrer_model(interaction, model: str) -> None:
         else:
             await interaction.response.send_message(PAS_DE_LIEN, ephemeral=True)
         return
-    import liens_pole_us as lpu
-    urls = lpu.liens(membre.id)
     if not urls:
         await interaction.response.send_message("⏳ Ton lien arrive, reclique dans une minute.", ephemeral=True)
         try:                         # sans attendre la boucle des trente minutes
-            await asyncio.to_thread(lpu.suivre, interaction.guild)
+            await asyncio.to_thread(a.lpu.suivre, interaction.guild)
         except Exception as e:                               # noqa: BLE001
             print(f"[pole-us] suivi au clic : {type(e).__name__}: {e}", flush=True)
         return
-    await interaction.response.send_message(_texte_liens_us(urls), view=_VueLiensUS(membre.id, urls),
+    await interaction.response.send_message(_texte_liens(a, urls), view=_VueLiens(a, urls),
                                             ephemeral=True, suppress_embeds=True)
 
 

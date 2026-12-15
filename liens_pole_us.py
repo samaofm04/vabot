@@ -243,3 +243,102 @@ def suivre(guild) -> Dict[str, Any]:
         print(f"[pole-us] fiches {bilan['crees']}, demandes {bilan['demandes']}, "
               f"échecs {bilan['echecs']}", flush=True)
     return bilan
+
+
+# ─── Les models FR du pôle : liens n° 2 à 15 et pages modifiables (15/12/2026) ──
+# « Oui, fais les FR » (après Lia) : Amelia, Emma, Lola, Alicia ont la même
+# liste ✏️ / ➕. Le lien n°1 reste le lien JB du VA (liens_jb_fr) ; les
+# suivants sont des copies de sa page, chacune son adresse et ses liens
+# directs, faites par un service root à part (/root/liens_pole_fr.py) :
+#   data/liens_pole_demandes/<VA>_<model>_<id>.json   écrit ici
+#   data/liens_pole_images/<id>_photo|_fond           écrit ici
+#   data/liens_pole_fr.json                           lu ici
+MODELS_FR = ("amelia", "emma", "lola", "alicia")
+_RE_DEMANDE_FR = re.compile(r"^(\d{5,25})_(%s)_([0-9a-f]{16})\.json$" % "|".join(MODELS_FR))
+
+
+def _publie_fr() -> Dict[str, Any]:
+    f = _data() / "liens_pole_fr.json"
+    d = safe_json.load_or_prev(f) if f.exists() else {}
+    return d if isinstance(d, dict) else {}
+
+
+def liens_fr(uid: Any, model: str) -> List[str]:
+    """Ses adresses pour cette model FR (la 1re = son lien JB), [] si le
+    service ne les a pas encore publiées."""
+    v = (_publie_fr().get("liens") or {}).get(f"{int(uid)}:{model}")
+    return [str(u) for u in v if isinstance(u, str) and u.startswith("https://")][:MAX] \
+        if isinstance(v, list) else []
+
+
+def details_fr(uid: Any, model: str) -> List[Dict[str, str]]:
+    n = len(liens_fr(uid, model))
+    v = (_publie_fr().get("details") or {}).get(f"{int(uid)}:{model}")
+    v = v if isinstance(v, list) else []
+    return [{k: str(x) for k, x in v[i].items()} if i < len(v) and isinstance(v[i], dict) else {}
+            for i in range(n)]
+
+
+def en_attente_fr(uid: Any, model: str) -> bool:
+    import liens_preess as lp
+    d = _data() / "liens_pole_demandes"
+    if not d.is_dir():
+        return False
+    debut, maintenant = f"{int(uid)}_{model}_", time.time()
+    for f in d.iterdir():
+        try:
+            if f.name.startswith(debut) and maintenant - f.stat().st_mtime < lp.DEMANDE_PERIMEE_S:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def demander_fr(uid: Any, model: str, par: Any = "", corps: Optional[Dict[str, Any]] = None,
+                images: Optional[Dict[str, Optional[bytes]]] = None) -> str:
+    """Une demande au service des liens FR (même écriture que liens_preess :
+    à côté puis déplacée, les images d'abord)."""
+    import json
+    import os
+    import secrets
+    did = secrets.token_hex(8)
+    nom = f"{int(uid)}_{model}_{did}.json"
+    if not _RE_DEMANDE_FR.match(nom):
+        raise ValueError("VA ou model illisible")
+    d = _data() / "liens_pole_demandes"
+    d.mkdir(parents=True, exist_ok=True)
+    contenu: Dict[str, Any] = {"cle": f"{int(uid)}:{model}", "par": str(par or ""), "quand": int(time.time())}
+    contenu.update(corps or {"action": "lien"})
+    for quoi, octets in (images or {}).items():
+        if not octets:
+            continue
+        if quoi not in ("photo", "fond"):
+            raise ValueError("image inconnue")
+        di = _data() / "liens_pole_images"
+        di.mkdir(parents=True, exist_ok=True)
+        tmp_i = _data() / f".liens_pole_image_{did}_{quoi}.tmp"
+        with open(tmp_i, "wb") as f:
+            f.write(octets)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_i, di / f"{did}_{quoi}")
+        contenu[quoi] = True
+    texte = json.dumps(contenu, ensure_ascii=False)
+    if len(texte.encode("utf-8")) > 4000:
+        raise ValueError("demande trop longue")
+    tmp = _data() / f".liens_pole_demande_{did}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texte)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, d / nom)
+    return did
+
+
+def attendre_fr(did: str, secondes: float = 90.0, pas: float = 1.0) -> Optional[Dict[str, Any]]:
+    fin = time.time() + secondes
+    while True:
+        r = (_publie_fr().get("resultats") or {}).get(str(did))
+        if isinstance(r, dict) or time.time() >= fin:
+            return r if isinstance(r, dict) else None
+        time.sleep(pas)
