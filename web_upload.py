@@ -33495,23 +33495,61 @@ def _render_sfs_html() -> str:
         import mypuls as _mypuls
         if _mypuls.is_configured():
             _cr_res = _mypuls.list_creators()
-            if _cr_res.get("ok"):
-                _mypuls_creators_map = _cr_res.get("creators") or {}
-                _mypuls_creators = sorted(_mypuls_creators_map.keys(), key=str.lower)
+            # PAS de test sur « ok » : cookie expire, list_creators renvoie
+            # ok=False AVEC le dernier bon etat connu. En l'ecartant, l'onglet
+            # MYM n'affichait plus que « All creators », sans un message.
+            _mypuls_creators_map = dict(_cr_res.get("creators") or {})
+            _mypuls_creators = sorted(_mypuls_creators_map.keys(), key=str.lower)
         # Le scraping liste TOUTES les créatrices MyPuls sans distinguer la
         # plateforme -> Jessye/Khloe/Amelia-OF apparaissaient dans l'onglet MYM.
         # L'API connaît platform mym|onlyfans : on ne garde côté MYM que les
         # vraies créatrices MyM (match insensible ponctuation/emoji).
         if _mypuls.api_configured():
-            _mym_keys = {re.sub(r"[^a-z0-9]", "", (c.get("pseudo") or "").lower())
-                         for c in _mypuls.api_creators_cached()
-                         if c.get("active") and c.get("platform") == "mym"}
+            _api_mym = [c for c in _mypuls.api_creators_cached()
+                        if c.get("active") and c.get("platform") == "mym"
+                        and c.get("pseudo")]
+            _mym_keys = {re.sub(r"[^a-z0-9]", "", c["pseudo"].lower())
+                         for c in _api_mym}
+            # Sans cookie ET sans cache (le VPS n'a plus de cookie), le
+            # scraping ne donne rien : l'API suffit a remplir la liste.
+            _vus = {re.sub(r"[^a-z0-9]", "", n.lower()) for n in _mypuls_creators}
+            for c in _api_mym:
+                if re.sub(r"[^a-z0-9]", "", c["pseudo"].lower()) not in _vus:
+                    _mypuls_creators.append(c["pseudo"])
+                    if c.get("id"):
+                        _mypuls_creators_map[c["pseudo"]] = c["id"]
             if _mym_keys:
                 _mypuls_creators = [
                     n for n in _mypuls_creators
                     if re.sub(r"[^a-z0-9]", "", n.lower()) in _mym_keys]
     except Exception:
         pass
+    # Cookie mort ET API muette (le VPS n'a plus de cookie) : la colonne MYM
+    # ne montrait que « All creators », sans un mot. On reprend les models
+    # du dernier relevé de push (ceux du calendrier), puis les fiches MYM du
+    # Setup SFS, et on le DIT sous la colonne.
+    _mypuls_creators_repli = ""
+    if not _mypuls_creators:
+        try:
+            _blob = json.loads((DATA_DIR / "sfs_pushs_cache.json").read_text(encoding="utf-8"))
+            _vus = set()
+            for _p in (_blob.get("pushs") or []):
+                _n = str(_p.get("creator") or "").strip()
+                if _n and _n.lower() not in _vus:
+                    _vus.add(_n.lower())
+                    _mypuls_creators.append(_n)
+            if _mypuls_creators:
+                _mypuls_creators_repli = "du dernier relevé des push"
+        except Exception:
+            pass
+    if not _mypuls_creators:
+        try:
+            import sfs_setup as _sfs_rep
+            _mypuls_creators = sorted((_sfs_rep.all_info("mym") or {}).keys(), key=str.lower)
+            if _mypuls_creators:
+                _mypuls_creators_repli = "des fiches MYM du Setup SFS"
+        except Exception:
+            pass
     # Abonnés par nom (Setup SFS : 'abonnes' côté MyM, 'sub_total' côté OF,
     # remplis par la synchro) -> tri de la sidebar par taille d'audience
     _subs_by_name = {}
@@ -33842,6 +33880,16 @@ def _render_sfs_html() -> str:
             f"{_cbadge}"
             f"{_sfs_point_suivi(_cre, _sfs_models)}"
             f"</div>"
+        )
+    _repli_msg = (f"⚠ MyPuls muet (cookie expiré, API sans réponse) : liste reprise {_mypuls_creators_repli}."
+                  if _mypuls_creators_repli else
+                  ("⚠ Aucune créatrice MYM : cookie MyPuls expiré et API sans réponse."
+                   if not _mypuls_creators else ""))
+    if _repli_msg:
+        rows.append(
+            f"<div class='sfs-ident-row' data-rowsource='mypuls' data-platforms='MYM' "
+            f"style='display:none;font-size:11px;color:#f59e0b;padding:8px 10px;margin-top:6px;line-height:1.4;cursor:default'>"
+            f"{html_escape(_repli_msg)}</div>"
         )
     rows.append("</div>")
 
