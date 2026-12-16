@@ -557,12 +557,22 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict =
 # dès qu'il en attribue une, MyPuls garde la main — sinon la même vente
 # pourrait être payée à deux personnes.
 
+# Le pseudo sous lequel Infloww connaît un compte, quand ce n'est pas celui de
+# revenus_segments. Lia y est notée « liasxcret », qu'Infloww ne rend pas (ni
+# connecté ni supprimé) ; il rend « aileney », avec le 16/12/2026 exactement
+# les ventes que MyPuls donne à Lia du 1er au 15/12 : 360 ventes, 9 161,67 $
+# des deux côtés. Ce n'est pas une supposition, et la page continue de comparer
+# les deux totaux à chaque affichage : un mauvais pseudo se verrait aussitôt.
+PSEUDOS_INFLOWW = {"3992": "aileney"}
+
+
 def comptes_infloww() -> dict:
     """{id MyPuls: {nom, pseudo OnlyFans}} — la table de revenus_segments, la
     seule qui relie un compte MyPuls à son pseudo chez Infloww."""
     try:
         from revenus_segments import COMPTES_OF
-        return {str(cid): {"nom": nom, "pseudo": ps} for cid, (nom, ps) in COMPTES_OF.items()}
+        return {str(cid): {"nom": nom, "pseudo": PSEUDOS_INFLOWW.get(str(cid), ps)}
+                for cid, (nom, ps) in COMPTES_OF.items()}
     except Exception:
         return {}
 

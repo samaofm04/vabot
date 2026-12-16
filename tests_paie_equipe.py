@@ -449,6 +449,12 @@ check("Infloww : heure de Paris (11 h UTC = 12 h) coupée à la minute",
       pe.agreger_infloww(LIGNES[:1], dt.datetime(2026, 12, 10, 12, 1), dt.datetime(2026, 12, 15))["n"] == 0
       and pe.agreger_infloww(LIGNES[:1], dt.datetime(2026, 12, 10, 12, 0), dt.datetime(2026, 12, 15))["n"] == 1)
 
+_table = revenus_segments.COMPTES_OF
+revenus_segments.COMPTES_OF = {3992: ("Lia", "liasxcret"), 3107: ("Jessye", "jess")}
+check("Infloww : Lia y porte un autre pseudo que dans la table du site, Jessye le sien",
+      pe.comptes_infloww() == {"3992": {"nom": "Lia", "pseudo": "aileney"}, "3107": {"nom": "Jessye", "pseudo": "jess"}},
+      str(pe.comptes_infloww()))
+revenus_segments.COMPTES_OF = _table
 LUS = []
 infloww.configure = lambda: True
 infloww.creatrices = lambda: [{"id": "900", "userName": "LiasXcret"}, {"id": "901", "userName": "kimof"}]
