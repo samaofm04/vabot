@@ -100,7 +100,15 @@
      LA PAIE N'EST PAS TOUCHEE : « A payer » garde son propre calcul. */
   var FRAIS = window.__mpFrais || {of:0.20, mym:0.26};
   function lire(nom) { try { return localStorage.getItem(nom); } catch (_e) { return null; } }
-  function enBrut() { return lire('vabot_dash_mode') === 'gross'; }
+  /* LA PAGE S'OUVRE EN NET (demande du 16/12/2026). « Brut » etait garde pour
+     toujours dans le navigateur, avec le reglage du tableau de bord : un clic
+     oublie, et des semaines plus tard phanuel affichait 1 315,63 $ la ou MyPuls
+     dit 907,08 EUR net — pris pour une erreur de compte. Ici « Brut » est un
+     coup d'oeil : il tient le temps de l'onglet (changer de periode recharge
+     la page, il doit survivre a ca), jamais d'une visite a l'autre. Le
+     reglage du tableau de bord (vabot_dash_mode) n'est ni lu ni change. */
+  var CLE_BRUT = 'mpRevenusBrut';
+  function enBrut() { try { return sessionStorage.getItem(CLE_BRUT) === '1'; } catch (_e) { return false; } }
   function enEuros() { return lire('vabot_dash_cur') === 'EUR'; }
   function taux() { return window.__mpEurToUsd || 1; }
   // Un montant dans la devise de la vente -> dollars, dans la base choisie.
@@ -133,7 +141,8 @@
   window.mpFxToggle = function (quoi) {
     try {
       if (quoi === 'cur') localStorage.setItem('vabot_dash_cur', enEuros() ? 'USD' : 'EUR');
-      else localStorage.setItem('vabot_dash_mode', enBrut() ? 'net' : 'gross');
+      else if (enBrut()) sessionStorage.removeItem(CLE_BRUT);
+      else sessionStorage.setItem(CLE_BRUT, '1');
     } catch (_e) {}
     // Le tableau de bord vit dans la meme page : il suit tout de suite.
     if (typeof window.fxApplyCur === 'function') { try { window.fxApplyCur(); } catch (_e2) {} }
@@ -143,7 +152,7 @@
     peindreBoutons();
     if (typeof window.mpRecompute === 'function') window.mpRecompute();
   };
-  // Les boutons du tableau de bord changent le meme reglage : on suit.
+  // Les boutons du tableau de bord changent la meme DEVISE : on suit.
   document.addEventListener('click', function (event) {
     if (event.target && event.target.closest && event.target.closest('#fx-cur-toggle,#fx-mode-toggle')) setTimeout(window.mpApplyMode, 0);
   });

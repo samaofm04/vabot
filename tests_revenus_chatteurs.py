@@ -1626,6 +1626,13 @@ def test_site(tmp):
             check("la liste des chatteurs est dans la page", "id='mp-tab-chatters'" in page, len(page))
             check("les deux boutons du tableau de bord y sont ($ / €, Net / Brut)",
                   "mp-fx-cur" in page and "mp-fx-mode" in page and "mpFxToggle('mode')" in page)
+            # 16/12/2026 : « Brut » reste en memoire du navigateur faisait prendre
+            # 1 315,63 $ pour une erreur face aux 907,08 EUR net de MyPuls.
+            ui_js = (pathlib.Path(rc.__file__).resolve().parent / "revenus_ui.js").read_text(encoding="utf-8")
+            corps_brut = ui_js.split("function enBrut()", 1)[1].split("\n", 1)[0]
+            check("la page s'ouvre en Net : « Brut » tient le temps de l'onglet, plus dans la memoire du navigateur",
+                  "sessionStorage" in corps_brut and "localStorage" not in corps_brut
+                  and "setItem('vabot_dash_mode'" not in ui_js and "sessionStorage.setItem(CLE_BRUT" in ui_js, corps_brut)
             m = re.search(r"window\.__mpChatterExtra = (\{.*?\});</script>", page, re.S)
             extra = json.loads(m.group(1)) if m else {}
             check("le Discord relie de Baadooo arrive avec sa photo",
