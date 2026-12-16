@@ -997,15 +997,19 @@ try:
     e = _clic(va)
     # 15/12/2026 (« si on en a plusieurs, ça lui propose […] select la modèle ») :
     # plusieurs models, le choix d'abord, dans l'ordre des models du serveur
-    _sel = [i for i in ((e[0][1].get("view").children) if e and e[0][1].get("view") else [])
-            if isinstance(i, discord.ui.Select)]
+    # 16/12/2026 : boutons persistants (oc.ChoixModel enveloppe le Select)
+    _dyn = [i for i in ((e[0][1].get("view").children) if e and e[0][1].get("view") else [])
+            if isinstance(i, oc.ChoixModel)]
+    _sel = [d.item for d in _dyn]
     check("deux rôles : le choix de la model d'abord (Emma puis Lola), éphémère",
           len(e) == 1 and e[0][1].get("ephemeral") is True and len(_sel) == 1
           and [o.value for o in _sel[0].options] == ["emma", "lola"], e)
     if _sel:
-        _sel[0]._values = ["lola"]
+        check("choix de la model : persistant (custom_id fixe, vue sans délai)",
+              _sel[0].custom_id == "pl:choix" and e[0][1]["view"].timeout is None, _sel[0].custom_id)
         _r2 = _Rep()
-        courir(_sel[0].callback(types.SimpleNamespace(guild=gfr, user=va, response=_r2, followup=_r2)))
+        courir(_dyn[0].callback(types.SimpleNamespace(guild=gfr, user=va, response=_r2, followup=_r2,
+                                                      data={"values": ["lola"]})))
         check("model choisie : SON lien seul (sans copie → adresse GetMySocial pour Emma, preess pour Lola)",
               _r2.envois == [("https://preess.me/lolapeachy", {"ephemeral": True, "suppress_embeds": True})],
               _r2.envois)

@@ -950,57 +950,124 @@ def _texte_liens(acces: _Acces, urls: list) -> str:
 _ATTENDS = "⏳ Un instant, ta demande d'avant se termine."
 
 
-class _VueLiens(discord.ui.View):
-    """Les liens d'une model : ✏️ par lien, ➕ jusqu'à MAX."""
+def _modele_du_clic(interaction, model: str):
+    """L'accès du VA qui CLIQUE à cette model, ou None s'il ne la porte plus.
+    Les boutons ne gardent que la model et le numéro : le VA est toujours
+    celui du clic (le message est éphémère, mais on ne s'y fie pas)."""
+    if model not in _NOMS_MODELS:
+        return None
+    try:
+        if model not in models_du_lien(interaction.guild, interaction.user):
+            return None
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[pole] models de {getattr(interaction.user, 'id', '?')} : {type(e).__name__}: {e}", flush=True)
+        return None
+    return _Acces(interaction.user.id, model)
 
-    def __init__(self, acces: _Acces, urls: list):
-        super().__init__(timeout=900)
-        self.acces = acces
-        for i in range(1, len(urls) + 1):
-            b = discord.ui.Button(label=str(i), emoji="✏️", style=discord.ButtonStyle.secondary,
-                                  row=(i - 1) // 5)
-            b.callback = self._crayon(i)
-            self.add_item(b)
-        if len(urls) < acces.lpu.MAX:
-            b = discord.ui.Button(label="Ajouter un lien", emoji="➕", style=discord.ButtonStyle.primary,
-                                  row=min(4, (len(urls) + 4) // 5))
-            b.callback = self._ajouter
-            self.add_item(b)
 
-    async def interaction_check(self, interaction) -> bool:
-        return getattr(interaction.user, "id", None) == self.acces.uid
+class BoutonLiens(discord.ui.DynamicItem[discord.ui.Button],
+                  template=r"pl:(?P<a>add|pen|moi|lk-[a-z]{2,12}):(?P<m>[a-z]{2,12}):(?P<n>\d{1,2})"):
+    """Un bouton du menu des liens (✏️, ➕, template, « Modifier moi-même »).
 
-    def _crayon(self, n: int):
-        async def cb(interaction):
-            await _crayon(interaction, self.acces, n)
-        return cb
+    Persistant (16/12/2026) : propriétaire, devant « Ryuk n'a pas répondu à
+    temps » sur le ➕ de Lia. Les boutons étaient d'une vue en mémoire (15 min,
+    perdue au redémarrage du bot, plusieurs fois par jour avec les mises à
+    jour) : le menu restait affiché et ne répondait plus. Leur custom_id porte
+    tout ce qu'il faut ; bot.add_dynamic_items(BoutonLiens, ChoixModel)."""
 
-    async def _ajouter(self, interaction):
-        a = self.acces
-        if len(a.urls()) >= a.lpu.MAX:
-            await interaction.response.send_message(f"Tu as déjà tes {a.lpu.MAX} liens.", ephemeral=True)
+    def __init__(self, action: str, model: str, n: Any = 0, *, label: str = "·", emoji: Any = None,
+                 style: discord.ButtonStyle = discord.ButtonStyle.secondary, row: Any = None):
+        self.action, self.model, self.n = str(action), str(model), int(n)
+        super().__init__(discord.ui.Button(label=label, emoji=emoji, style=style, row=row,
+                                           custom_id=f"pl:{self.action}:{self.model}:{self.n}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match, /):
+        return cls(match["a"], match["m"], match["n"])
+
+    async def callback(self, interaction):
+        a = _modele_du_clic(interaction, self.model)
+        if a is None:
+            await interaction.response.send_message("Ce lien n'est pas (ou plus) à toi.", ephemeral=True)
             return
-        if a.en_attente():
-            await interaction.response.send_message(_ATTENDS, ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            did = await asyncio.to_thread(a.ajouter)
-            r = await asyncio.to_thread(a.attendre, did)
-        except Exception as e:                               # noqa: BLE001
-            print(f"[pole] ➕ {a.model} de {a.uid} : {type(e).__name__}: {e}", flush=True)
-            r = None
-        if r and r.get("ok") and r.get("url"):
-            # l'adresse SEULE dans le message : un appui long la copie
-            await interaction.followup.send(str(r["url"]), ephemeral=True, suppress_embeds=True)
-            urls = a.urls()
-            if urls:
-                await interaction.followup.send(_texte_liens(a, urls), view=_VueLiens(a, urls),
-                                                ephemeral=True, suppress_embeds=True)
+        if self.action == "add":
+            await _ajouter(interaction, a)
+        elif self.action == "pen":
+            await _crayon(interaction, a, self.n)
+        elif self.action == "moi":
+            d = a.details()
+            if not 1 <= self.n <= len(a.urls()):
+                await interaction.response.send_message("Lien inconnu.", ephemeral=True)
+                return
+            await interaction.response.send_modal(_FenetreLien(a, self.n, d[self.n - 1] if self.n <= len(d) else {}))
         else:
-            await interaction.followup.send(
-                "✕ " + str((r or {}).get("erreur") or "Lien non créé, reclique dans un instant."),
-                ephemeral=True)
+            import liens_preess as lp
+            cle_look = self.action[3:]
+            look = next((x for x in lp.LOOKS if x[0] == cle_look), None)
+            if look is None or not a.lia:
+                await interaction.response.send_message("Template inconnu.", ephemeral=True)
+                return
+            await _poser_look(interaction, a, self.n, *look)
+
+
+class ChoixModel(discord.ui.DynamicItem[discord.ui.Select], template=r"pl:choix"):
+    """« Choisis ta model » quand le VA en a plusieurs ; persistant comme BoutonLiens."""
+
+    def __init__(self, models: Any = ()):
+        super().__init__(discord.ui.Select(
+            placeholder="Choisis ta model", custom_id="pl:choix",
+            options=[discord.SelectOption(label=_NOMS_MODELS.get(m, m.title()), value=m) for m in models]
+            or [discord.SelectOption(label="·", value="·")]))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match, /):
+        return cls()
+
+    async def callback(self, interaction):
+        v = list((getattr(interaction, "data", None) or {}).get("values") or []) or list(self.item.values or [])
+        m = str(v[0]) if v else ""
+        if _modele_du_clic(interaction, m) is None:
+            await interaction.response.send_message("Ce lien n'est pas (ou plus) à toi.", ephemeral=True)
+            return
+        await _montrer_model(interaction, m)
+
+
+def _vue_liens(acces: _Acces, urls: list) -> discord.ui.View:
+    """Les liens d'une model : ✏️ par lien, ➕ jusqu'à MAX (boutons persistants)."""
+    vue = discord.ui.View(timeout=None)
+    for i in range(1, len(urls) + 1):
+        vue.add_item(BoutonLiens("pen", acces.model, i, label=str(i), emoji="✏️", row=(i - 1) // 5))
+    if len(urls) < acces.lpu.MAX:
+        vue.add_item(BoutonLiens("add", acces.model, 0, label="Ajouter un lien", emoji="➕",
+                                 style=discord.ButtonStyle.primary, row=min(4, (len(urls) + 4) // 5)))
+    return vue
+
+
+async def _ajouter(interaction, a: _Acces) -> None:
+    if len(a.urls()) >= a.lpu.MAX:
+        await interaction.response.send_message(f"Tu as déjà tes {a.lpu.MAX} liens.", ephemeral=True)
+        return
+    if a.en_attente():
+        await interaction.response.send_message(_ATTENDS, ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        did = await asyncio.to_thread(a.ajouter)
+        r = await asyncio.to_thread(a.attendre, did)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[pole] ➕ {a.model} de {a.uid} : {type(e).__name__}: {e}", flush=True)
+        r = None
+    if r and r.get("ok") and r.get("url"):
+        # l'adresse SEULE dans le message : un appui long la copie
+        await interaction.followup.send(str(r["url"]), ephemeral=True, suppress_embeds=True)
+        urls = a.urls()
+        if urls:
+            await interaction.followup.send(_texte_liens(a, urls), view=_vue_liens(a, urls),
+                                            ephemeral=True, suppress_embeds=True)
+    else:
+        await interaction.followup.send(
+            "✕ " + str((r or {}).get("erreur") or "Lien non créé, reclique dans un instant."),
+            ephemeral=True)
 
 
 async def _crayon(interaction, acces: _Acces, n: int) -> None:
@@ -1011,46 +1078,37 @@ async def _crayon(interaction, acces: _Acces, n: int) -> None:
     if not 1 <= n <= len(urls):
         await interaction.response.send_message("Lien inconnu.", ephemeral=True)
         return
-    avant = acces.details()[n - 1]
+    avant = acces.details()[n - 1] if n <= len(acces.details()) else {}
     if not acces.lia:
         await interaction.response.send_modal(_FenetreLien(acces, n, avant))
         return
     actuel = str(avant.get("look") or "")
-    vue = discord.ui.View(timeout=900)
+    vue = discord.ui.View(timeout=None)
     for cle_look, emo, libelle in lp.LOOKS:
-        b = discord.ui.Button(label=libelle, emoji=emo,
-                              style=discord.ButtonStyle.success if cle_look == actuel
-                              else discord.ButtonStyle.secondary)
-        b.callback = _poser_look(acces, n, cle_look, emo, libelle)
-        vue.add_item(b)
-    m = discord.ui.Button(label="Modifier moi-même", emoji="✏️", style=discord.ButtonStyle.primary)
-
-    async def ouvrir(inter):
-        d = acces.details()
-        await inter.response.send_modal(_FenetreLien(acces, n, d[n - 1] if n <= len(d) else {}))
-    m.callback = ouvrir
-    vue.add_item(m)
+        vue.add_item(BoutonLiens(f"lk-{cle_look}", acces.model, n, label=libelle, emoji=emo,
+                                 style=discord.ButtonStyle.success if cle_look == actuel
+                                 else discord.ButtonStyle.secondary))
+    vue.add_item(BoutonLiens("moi", acces.model, n, label="Modifier moi-même", emoji="✏️",
+                             style=discord.ButtonStyle.primary))
     await interaction.response.send_message(f"**🎨 Lien {n}** · {urls[n - 1].split('//', 1)[-1]}",
                                             view=vue, ephemeral=True, suppress_embeds=True)
 
 
-def _poser_look(acces: _Acces, n: int, cle_look: str, emo: str, libelle: str):
-    async def cb(interaction):
-        if acces.en_attente():
-            await interaction.response.send_message(_ATTENDS, ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            did = await asyncio.to_thread(acces.look, n, cle_look)
-            r = await asyncio.to_thread(acces.attendre, did)
-        except Exception as e:                               # noqa: BLE001
-            print(f"[pole] look de {acces.uid} : {type(e).__name__}: {e}", flush=True)
-            r = None
-        await interaction.followup.send(
-            f"✅ {emo} {libelle} · lien {n}" if r and r.get("ok")
-            else "✕ " + str((r or {}).get("erreur") or "Page non modifiée, reclique dans un instant."),
-            ephemeral=True)
-    return cb
+async def _poser_look(interaction, acces: _Acces, n: int, cle_look: str, emo: str, libelle: str) -> None:
+    if acces.en_attente():
+        await interaction.response.send_message(_ATTENDS, ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        did = await asyncio.to_thread(acces.look, n, cle_look)
+        r = await asyncio.to_thread(acces.attendre, did)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[pole] look de {acces.uid} : {type(e).__name__}: {e}", flush=True)
+        r = None
+    await interaction.followup.send(
+        f"✅ {emo} {libelle} · lien {n}" if r and r.get("ok")
+        else "✕ " + str((r or {}).get("erreur") or "Page non modifiée, reclique dans un instant."),
+        ephemeral=True)
 
 
 #: Celles des services et de la fenêtre de TRUST.
@@ -1148,7 +1206,7 @@ async def _montrer_model(interaction, model: str) -> None:
         except Exception as e:                               # noqa: BLE001
             print(f"[pole-us] suivi au clic : {type(e).__name__}: {e}", flush=True)
         return
-    await interaction.response.send_message(_texte_liens(a, urls), view=_VueLiens(a, urls),
+    await interaction.response.send_message(_texte_liens(a, urls), view=_vue_liens(a, urls),
                                             ephemeral=True, suppress_embeds=True)
 
 
@@ -1169,18 +1227,8 @@ async def montrer_lien(interaction) -> None:   # noqa: F811
     if len(models) == 1:
         await _montrer_model(interaction, models[0])
         return
-    choix = discord.ui.Select(placeholder="Choisis ta model",
-                              options=[discord.SelectOption(label=_NOMS_MODELS.get(m, m.title()), value=m)
-                                       for m in models])
-
-    async def choisi(inter):
-        if inter.user.id != interaction.user.id:
-            await inter.response.send_message("Ce menu n'est pas le tien.", ephemeral=True)
-            return
-        await _montrer_model(inter, str(choix.values[0]))
-    choix.callback = choisi
-    vue = discord.ui.View(timeout=900)
-    vue.add_item(choix)
+    vue = discord.ui.View(timeout=None)
+    vue.add_item(ChoixModel(models))
     await interaction.response.send_message("**🔗 Tes liens**", view=vue, ephemeral=True)
 
 
