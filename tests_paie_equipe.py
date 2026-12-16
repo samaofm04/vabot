@@ -27,7 +27,10 @@ Ce qui est vérifié, parce que chacun de ces points porte de l'argent :
   6. « payé » fige le montant versé, même si le % change ensuite ;
   7. OnlyFans et MyM : une vente va à la plateforme de SA créatrice, la paie
      se fait sur le net (OnlyFans −20 %), et la section d'une plateforme ne
-     montre que ceux qui y travaillent, avec leurs seules ventes de là.
+     montre que ceux qui y travaillent, avec leurs seules ventes de là ;
+  8. Infloww : un compte que MyPuls n'attribue à personne est lu dans Infloww,
+     un compte que MyPuls attribue ne l'est JAMAIS (pas deux payes pour une
+     vente), et une panne d'Infloww se dit au lieu de faire un faux zéro.
 """
 import datetime as dt
 import pathlib
@@ -409,6 +412,97 @@ check("diagnostic : l'envoi de masse se voit (même texte, même minute)",
       mv.get("textes_les_plus_repetes", [{}])[0] == {"n": 5, "debut": "Coucou toi"}
       and mv.get("minutes_a_5_envois_ou_plus") == 1 and mv.get("messages_dans_ces_minutes") == 5, str(mv))
 check("diagnostic : une route en panne est dite, pas tue", "erreur" in (c0.get("ventes_par_membre") or {}), str(c0.get("ventes_par_membre")))
+
+# Chatteurs Infloww : Lia (créatrice 4) est chattée dans Infloww, MyPuls ne lui attribue rien
+import infloww            # noqa: E402
+import revenus_segments   # noqa: E402
+
+revenus_segments.COMPTES_OF = {4: ("Lia", "liasxcret"), 2: ("Kim", "kimof"), 50: ("Jessye", "jess")}
+CREATORS.append({"id": 4, "pseudo": "Lia", "platform": "onlyfans", "currency": "USD", "active": True})
+VENTES.extend([dict(_v(None, None, 100, 80, "USD", "2026-12-10T12:00:00+01:00", 4), creator="Lia", message_id="x1"),
+               dict(_v(None, None, 50, 40, "USD", "2026-12-11T12:00:00+01:00", 4), creator="Lia")])
+
+
+def _ms(j, h):
+    return int(dt.datetime(2026, 12, j, h, tzinfo=dt.timezone.utc).timestamp() * 1000)
+
+
+def _l(t, brut, net, employe, statut="done", attribue=None, devise="USD"):
+    return {"t": t, "statut": statut, "brut": brut, "net": net, "devise": devise,
+            "attribue": brut if attribue is None else attribue, "employe": employe}
+
+
+LIGNES = [_l(_ms(10, 11), 10000, 8000, "e1"),                 # Myra : 100 $ brut, 80 $ net
+          _l(_ms(11, 11), 5000, 4000, ""),                    # sans chatteur
+          _l(_ms(11, 12), 9900, 7920, "e1", statut="undo"),   # remboursée
+          _l(_ms(20, 11), 7000, 5600, "e2"),                  # hors période
+          _l(_ms(12, 11), 3000, 2400, "e1", devise="EUR")]    # autre devise
+a = pe.agreger_infloww(LIGNES, dt.datetime(2026, 12, 9), dt.datetime(2026, 12, 15, 23, 59, 59))
+check("Infloww : 1 vente à Myra (100 $ brut, 80 $ net), 1 sans chatteur (50 $)",
+      a["par"] == {"e1": {"n": 1, "usd": 100.0, "usd_af": 80.0}} and a["sans_n"] == 1 and a["sans_usd"] == 50.0, str(a))
+check("Infloww : remboursée et autre devise comptées à part, hors période ignorée",
+      a["exclues"] == 1 and a["autres"] == 1 and a["n"] == 2, str(a))
+a2 = pe.agreger_infloww([_l(_ms(10, 11), 10000, 8000, "e1", attribue=5000)],
+                        dt.datetime(2026, 12, 9), dt.datetime(2026, 12, 15))
+check("Infloww : vente créditée à moitié -> 50 $ brut, 40 $ net", a2["par"]["e1"] == {"n": 1, "usd": 50.0, "usd_af": 40.0}, str(a2))
+check("Infloww : heure de Paris (11 h UTC = 12 h) coupée à la minute",
+      pe.agreger_infloww(LIGNES[:1], dt.datetime(2026, 12, 10, 12, 1), dt.datetime(2026, 12, 15))["n"] == 0
+      and pe.agreger_infloww(LIGNES[:1], dt.datetime(2026, 12, 10, 12, 0), dt.datetime(2026, 12, 15))["n"] == 1)
+
+LUS = []
+infloww.configure = lambda: True
+infloww.creatrices = lambda: [{"id": "900", "userName": "LiasXcret"}, {"id": "901", "userName": "kimof"}]
+infloww.ventes_attribuees = lambda cid, d0, d1: (LUS.append(cid) or {"lignes": list(LIGNES), "tronque": []})
+infloww.employes = lambda: {"liste": [{"id": "e1", "nom": "Myra", "statut": "Activated"}]}
+pe._CACHE.clear()
+URL_L = "/paieequipe/state?start=2026-12-09T00:00&end=2026-12-15T23:59"
+j = boss.get(URL_L + "&plat=of").get_json()
+R = rows(j)
+cp = {c["nom"]: c for c in j["releve"]["infloww"]["comptes"]}
+check("Infloww : Myra apparaît dans la section OnlyFans, sans rien saisir",
+      "ifw:e1" in R and R["ifw:e1"]["pseudo"] == "Myra" and R["ifw:e1"]["source"] == "infloww"
+      and R["ifw:e1"]["comptes"] == ["Lia"] and R["ifw:e1"]["plats"] == ["of"], str(R.get("ifw:e1")))
+check("Infloww : Myra payée sur le net (80 $)", R["ifw:e1"]["net_usd"] == 80.0 and R["ifw:e1"]["n"] == 1, str(R["ifw:e1"]))
+check("Infloww : Lia lue (2 ventes, 150 $, 1 sans chatteur), et recoupée avec MyPuls (2 ventes, 150 $)",
+      cp["Lia"]["etat"] == "lu" and cp["Lia"]["n"] == 2 and cp["Lia"]["usd"] == 150.0 and cp["Lia"]["sans_n"] == 1
+      and cp["Lia"]["mypuls_n"] == 2 and cp["Lia"]["mypuls_usd"] == 150.0 and cp["Lia"]["chatteurs"] == 1, str(cp["Lia"]))
+check("JAMAIS DEUX SOURCES : Kim, que MyPuls attribue, n'est pas lue dans Infloww",
+      cp["Kim"]["etat"] == "mypuls" and LUS == ["900"], "%s %s" % (cp["Kim"], LUS))
+check("Infloww : un compte que MyPuls ne voit pas n'est pas lu", cp["Jessye"]["etat"] == "hors_mypuls", str(cp["Jessye"]))
+check("Infloww : les ventes de Lia ne sont plus comptées « à personne » chez MyPuls",
+      j["releve"]["non_attribue"]["of"]["n"] == 0 and j["releve"]["detail"]["of"]["creatrices"]["4"].get("infloww") is True,
+      str(j["releve"]["non_attribue"]))
+check("Infloww : Alice et Bob (MyPuls) restent là, inchangés",
+      R["101"]["net_usd"] == 40.0 and R["102"]["net_usd"] == 160.0, str({k: v["net_usd"] for k, v in R.items()}))
+check("Infloww : absente de la section MyM", "ifw:e1" not in rows(boss.get(URL_L + "&plat=mym").get_json()))
+r = boss.post("/paieequipe/pay/pct", data={"uid": "ifw:e1", "pct": "10"})
+check("Infloww : % réglé pour Myra -> 80 $ × 10 % = 8 $",
+      r.get_json().get("ok") and rows(boss.get(URL_L).get_json())["ifw:e1"]["pay"] == 8.0, r.data[:120])
+r = boss.post("/paieequipe/team/member_add", data={"team": tid, "uid": "ifw:e1"})
+check("Infloww : Myra se range dans une équipe", r.get_json().get("ok") and pe._load()["members"]["ifw:e1"].get("pseudo") == "Myra", r.data[:120])
+r = boss.post("/paieequipe/team/member_add", data={"team": tid, "uid": "ifw:inconnu"})
+check("Infloww : employé inconnu refusé", not r.get_json().get("ok"))
+infloww.creatrices = lambda: [{"id": "901", "userName": "kimof"}]
+pe._CACHE.clear()
+j = boss.get(URL_L + "&plat=of").get_json()
+cp = {c["nom"]: c for c in j["releve"]["infloww"]["comptes"]}
+check("clé Infloww qui ne voit pas Lia : dit, et ses ventes restent « à personne »",
+      cp["Lia"]["etat"] == "illisible" and j["releve"]["infloww"]["ok"] is False
+      and j["releve"]["non_attribue"]["of"]["n"] == 2 and not j["releve"]["infloww"]["passager"], str(cp["Lia"]))
+check("… et Myra, déjà réglée, reste listée avec 0 $", rows(j)["ifw:e1"]["net_usd"] == 0 and rows(j)["ifw:e1"]["pseudo"] == "Myra", str(rows(j).get("ifw:e1")))
+
+
+def _boum():
+    raise RuntimeError("503")
+
+
+infloww.creatrices = _boum
+pe._CACHE.clear()
+j = boss.get(URL_L).get_json()
+cp = {c["nom"]: c for c in j["releve"]["infloww"]["comptes"]}
+check("Infloww en panne : erreur nommée, relevé marqué passager (jamais figé), MyPuls intact",
+      cp["Lia"]["etat"] == "erreur" and j["releve"]["infloww"]["passager"] is True
+      and rows(j)["102"]["net_usd"] == 160.0, str(j["releve"]["infloww"])[:200])
 
 # Pannes MyPuls
 mypuls.api_users = lambda: {"ok": False, "error": "403"}

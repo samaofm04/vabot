@@ -40,6 +40,7 @@
     '#pe-root .pe-tag.ok{background:rgba(74,222,128,.14);color:#4ade80}',
     '#pe-root .pe-tag.of{background:rgba(56,189,248,.16);color:#38bdf8}',
     '#pe-root .pe-tag.mym{background:rgba(244,114,182,.16);color:#f472b6}',
+    '#pe-root .pe-tag.ifw{background:rgba(167,139,250,.18);color:#a78bfa}',
     '#pe-root .pe-tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}',
     '#pe-root .pe-tab{background:#12121a;border:1px solid #2a2a35;border-radius:12px;padding:10px 18px;cursor:pointer;font-weight:700;font-size:14px;color:#c8c8d8}',
     '#pe-root .pe-tab small{display:block;font-weight:500;font-size:11.5px;color:#8f8fa8;margin-top:2px}',
@@ -71,6 +72,7 @@
     'body.light #pe-root .pe-tag.ok{color:#15803d}',
     'body.light #pe-root .pe-tag.of{color:#0369a1}',
     'body.light #pe-root .pe-tag.mym{color:#be185d}',
+    'body.light #pe-root .pe-tag.ifw{color:#6d28d9}',
     'body.light #pe-root .pe-tab{background:#fff;border-color:rgba(60,60,67,.14);color:#1c1c1e}',
     'body.light #pe-root .pe-tab small{color:#5c5c66}',
     'body.light #pe-root .pe-tab.on{border-color:#3b82f6;color:#1c1c1e}'
@@ -244,6 +246,7 @@
       (rate.manual ? '<button class="pe-btn sm" data-act="rate-reset">Revenir au cours</button>' : '') +
       '<span class="pe-muted">' + esc(rate.source || '') + (rate.date ? ' — ' + esc(rate.date) : '') + '</span></div></div></div>';
 
+    if (d.plat !== 'mym') h += renderInfloww();
     if (d.error_releve) h += '<div class="pe-err">MyPuls ne répond pas pour les ventes : ' + esc(d.error_releve) + '. Aucun montant n’est affiché plutôt qu’un faux zéro.</div>';
     if (rel.stale) h += '<div class="pe-warn">Relevé périmé : MyPuls n’a pas répondu (' + esc(rel.stale_error || '') + '). Chiffres du dernier relevé réussi.</div>';
     if (rel.tronque) h += '<div class="pe-warn">Relevé incomplet (trop de pages de ventes) : les totaux sont sous-évalués.</div>';
@@ -270,6 +273,32 @@
     });
     h += '<span class="pe-chip' + (S.team === 'none' ? ' on' : '') + '" data-act="team-filter" data-team="none">Sans équipe</span>' +
       '</div></div><div id="pe-body"></div>';
+    return h;
+  }
+
+  /* Comptes OnlyFans chattés dans Infloww : d'où viennent leurs chatteurs,
+     et le recoupement avec ce que MyPuls voit du même compte. */
+  function renderInfloww() {
+    var ifw = (S.data.releve || {}).infloww;
+    if (!ifw || !ifw.comptes) return '';
+    var h = '';
+    ifw.comptes.forEach(function (c) {
+      var nom = '<b>' + esc(c.nom) + '</b> (@' + esc(c.pseudo) + ')';
+      if (c.etat === 'lu') {
+        var ecart = Math.abs((c.usd || 0) - (c.mypuls_usd || 0)) >= 1;
+        h += '<div class="pe-card" style="padding:10px 16px"><span class="pe-tag ifw">Infloww</span> ' + nom +
+          ' — chatteurs lus dans Infloww : ' + c.n + ' vente(s), ' + usd(c.usd) + ' brut, ' + c.chatteurs + ' chatteur(s).' +
+          (c.sans_n ? ' Dont ' + c.sans_n + ' vente(s) (' + usd(c.sans_usd) + ') sans chatteur dans Infloww : payées à personne.' : '') +
+          '<div class="pe-muted" style="margin-top:4px">MyPuls voit sur ce compte ' + c.mypuls_n + ' vente(s), ' + usd(c.mypuls_usd) + ' brut' +
+          (ecart ? ' — les deux sources ne donnent pas le même total : à regarder avant de payer.' : ' : les deux sources concordent.') +
+          (c.exclues ? ' ' + c.exclues + ' vente(s) remboursée(s), exclue(s).' : '') +
+          (c.tronque ? ' Lecture Infloww incomplète.' : '') + '</div></div>';
+      } else if (c.etat === 'illisible') {
+        h += '<div class="pe-err"><b>' + esc(c.nom) + '</b> : la clé Infloww du site ne voit pas ce compte (@' + esc(c.pseudo) + '). Ses chatteurs ne sont pas comptés, et ses ' + c.mypuls_n + ' vente(s) restent sans membre.</div>';
+      } else if (c.etat === 'erreur') {
+        h += '<div class="pe-err"><b>' + esc(c.nom) + '</b> : Infloww n’a pas pu être lu (' + esc(c.erreur || '') + '). Ses chatteurs ne sont pas comptés pour l’instant — « Recalculer » relit.</div>';
+      }
+    });
     return h;
   }
 
@@ -301,6 +330,7 @@
       var dp = det[k] || {}, crs = [], tn = 0, tna = 0;
       Object.keys(dp.creatrices || {}).forEach(function (id) {
         var c = dp.creatrices[id];
+        if (c.infloww) { tn += c.n; return; }   // ses chatteurs sont lus dans Infloww
         tn += c.n; tna += c.na_n;
         crs.push({id: id, c: c});
       });
@@ -344,7 +374,7 @@
       if (S.team === 'none' && r.team) return false;
       if (S.team !== 'all' && S.team !== 'none' && r.team !== S.team) return false;
       if (q) {
-        var hay = norm(r.pseudo + ' ' + r.email + ' ' + (r.pseudos || []).join(' '));
+        var hay = norm(r.pseudo + ' ' + r.email + ' ' + (r.pseudos || []).join(' ') + ' ' + (r.comptes || []).join(' ') + (r.source === 'infloww' ? ' infloww' : ''));
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -414,6 +444,7 @@
       var nom = r.pseudo || r.email || ('membre ' + r.uid);
       h += '<tr' + (r.n ? '' : ' class="pe-zero"') + '><td><a href="#" data-act="toggle-calc" data-uid="' + esc(r.uid) + '" style="color:inherit;text-decoration:none">' +
         (S.open[r.uid] ? '▾ ' : '▸ ') + '<span class="pe-name">' + esc(nom) + '</span></a>' + platTags(r.plats) +
+        (r.source === 'infloww' ? ' <span class="pe-tag ifw">Infloww</span><div class="pe-muted" style="margin-left:14px">chatteur Infloww' + ((r.comptes || []).length ? ' · ' + esc(r.comptes.join(', ')) : '') + '</div>' : '') +
         (r.pseudo && r.email ? '<div class="pe-muted" style="margin-left:14px">' + esc(r.email) + '</div>' : '') +
         (r.connu ? '' : '<div class="pe-muted" style="margin-left:14px">n’est plus dans la liste MyPuls</div>') + '</td>' +
         '<td>' + teamSelect(r) + '</td>' +

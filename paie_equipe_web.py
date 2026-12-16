@@ -534,6 +534,175 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict =
             "n_ventes": n_ok, "n_plat": n_plat, "plat_devinee": devinees, "detail": detail}
 
 
+# ───────────────────────── chatteurs Infloww ─────────────────────────────
+# Certains comptes OnlyFans sont chattés dans Infloww, pas dans MyPuls. MyPuls
+# en voit les ventes mais aucun expéditeur : le 16/12/2026, Lia comptait
+# 47 635 messages en quinze jours, aucun envoyé par un membre MyPuls, et ses
+# 360 ventes n'étaient donc à personne. Le propriétaire a confirmé (« Oui,
+# Infloww ») : pour ces comptes-là, le chatteur d'une vente se lit dans Infloww.
+#
+# UN COMPTE NE VIENT JAMAIS DES DEUX SOURCES. On ne lit Infloww que pour un
+# compte que MyPuls voit ET dont il n'attribue AUCUNE vente sur la période ;
+# dès qu'il en attribue une, MyPuls garde la main — sinon la même vente
+# pourrait être payée à deux personnes.
+
+def comptes_infloww() -> dict:
+    """{id MyPuls: {nom, pseudo OnlyFans}} — la table de revenus_segments, la
+    seule qui relie un compte MyPuls à son pseudo chez Infloww."""
+    try:
+        from revenus_segments import COMPTES_OF
+        return {str(cid): {"nom": nom, "pseudo": ps} for cid, (nom, ps) in COMPTES_OF.items()}
+    except Exception:
+        return {}
+
+
+def noms_infloww() -> dict:
+    """{id d'employé Infloww: {nom, statut}}. Vide si Infloww ne répond pas :
+    un nom manquant ne doit jamais empêcher de régler un % ou une équipe."""
+    try:
+        import infloww
+        if not infloww.configure():
+            return {}
+        return {str(e.get("id")): e for e in (infloww.employes().get("liste") or []) if e.get("id")}
+    except Exception:
+        return {}
+
+
+def agreger_infloww(lignes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
+    """Lignes de infloww.ventes_attribuees -> totaux par employé sur [début, fin]
+    (heure de Paris). Montants Infloww en centimes. Pur.
+
+    Une vente sans employé n'est à personne ; remboursées (`undo`,
+    `pending_return`) et autres devises sont comptées à part, jamais payées.
+    """
+    try:
+        import infloww
+        exclus, devise = tuple(infloww.STATUTS_EXCLUS), infloww.DEVISE
+    except Exception:
+        exclus, devise = ("undo", "pending_return"), "USD"
+    par = {}
+    out = {"n": 0, "usd": 0.0, "sans_n": 0, "sans_usd": 0.0, "exclues": 0, "autres": 0, "illisibles": 0}
+    for v in lignes or []:
+        try:
+            ms = int(float(v.get("t") or 0))
+        except (TypeError, ValueError):
+            ms = 0
+        quand = _quand(_dt.datetime.fromtimestamp(ms / 1000, _dt.timezone.utc).isoformat()) if ms else None
+        if quand is None:
+            out["illisibles"] += 1
+            continue
+        if quand < debut or quand > fin:
+            continue
+        if (v.get("devise") or devise) != devise:
+            out["autres"] += 1
+            continue
+        if v.get("statut") in exclus:
+            out["exclues"] += 1
+            continue
+        brut_tx = float(v.get("brut") or 0)
+        attr = float(v.get("attribue") if v.get("attribue") is not None else brut_tx)
+        # Le net d'Infloww porte sur la vente entière : si seule une part est
+        # créditée au chatteur, son net suit la même proportion.
+        net = float(v.get("net") or 0) * (attr / brut_tx if brut_tx else 0.0)
+        brut, net = attr / 100.0, net / 100.0
+        out["n"] += 1
+        out["usd"] += brut
+        eid = str(v.get("employe") or "")
+        if not eid:
+            out["sans_n"] += 1
+            out["sans_usd"] += brut
+            continue
+        b = par.setdefault(eid, {"n": 0, "usd": 0.0, "usd_af": 0.0})
+        b["n"] += 1
+        b["usd"] += brut
+        b["usd_af"] += net
+    for b in par.values():
+        b["usd"], b["usd_af"] = round(b["usd"], 2), round(b["usd_af"], 2)
+    out["usd"], out["sans_usd"] = round(out["usd"], 2), round(out["sans_usd"], 2)
+    out["par"] = par
+    return out
+
+
+def relever_infloww(debut: _dt.datetime, fin: _dt.datetime, detail_of: dict, plats: dict) -> dict:
+    """Les chatteurs Infloww des comptes que MyPuls n'attribue à personne.
+
+    Rend {ok, comptes: [{cid, nom, pseudo, etat, …}], chatters: {"ifw:<id>": bloc}}.
+    etat : « lu », « mypuls » (MyPuls attribue : on ne lit pas), « hors_mypuls »
+    (compte que MyPuls ne voit pas : aucune de ses ventes n'est dans la page),
+    « illisible » (la clé Infloww ne voit pas le compte), « erreur ».
+    `ok` False = un compte à lire ne l'a pas été : le dire, ne pas figer.
+    """
+    out = {"ok": True, "comptes": [], "chatters": {}, "passager": False}
+    a_lire = []
+    for cid, c in sorted(comptes_infloww().items(), key=lambda kv: kv[1]["nom"]):
+        mp = ((detail_of or {}).get("creatrices") or {}).get(cid) or {}
+        f = {"cid": cid, "nom": c["nom"], "pseudo": c["pseudo"],
+             "mypuls_n": int(mp.get("n") or 0), "mypuls_usd": float(mp.get("usd") or 0)}
+        if cid not in (plats or {}):
+            f["etat"] = "hors_mypuls"
+        elif f["mypuls_n"] > int(mp.get("na_n") or 0):
+            f["etat"] = "mypuls"
+        else:
+            f["etat"] = "a_lire"
+            a_lire.append(f)
+        out["comptes"].append(f)
+    if not a_lire:
+        return out
+
+    def _echec(msg, passager):
+        for f in a_lire:
+            if f["etat"] == "a_lire":
+                f["etat"], f["erreur"] = "erreur", msg
+        out.update(ok=False, error=msg, passager=passager)
+        return out
+
+    try:
+        import infloww
+        if not infloww.configure():
+            return _echec("la clé Infloww n'est pas réglée sur le site", False)
+        lisibles = {str(x.get("userName") or "").lower(): x for x in (infloww.creatrices() or [])}
+    except Exception as e:
+        return _echec("Infloww ne répond pas : %s" % str(e)[:160], True)
+    noms = noms_infloww()
+    d0 = (debut - _dt.timedelta(days=1)).date()
+    d1 = min((fin + _dt.timedelta(days=1)).date(), _dt.datetime.now(_dt.timezone.utc).date())
+    for f in a_lire:
+        c = lisibles.get(f["pseudo"].lower())
+        if not c:
+            # Réglage de la clé, pas une panne : l'état ne changera pas tout seul.
+            f["etat"] = "illisible"
+            out["ok"] = False
+            continue
+        if d1 < d0:
+            f.update(etat="lu", n=0, usd=0.0, sans_n=0, sans_usd=0.0, chatteurs=0)
+            continue
+        try:
+            r = infloww.ventes_attribuees(str(c.get("id") or ""), d0, d1)
+        except Exception as e:
+            f["etat"], f["erreur"] = "erreur", str(e)[:200]
+            out.update(ok=False, passager=True)
+            continue
+        a = agreger_infloww(r.get("lignes"), debut, fin)
+        f.update(etat="lu", n=a["n"], usd=a["usd"], sans_n=a["sans_n"], sans_usd=a["sans_usd"],
+                 exclues=a["exclues"], autres_devises=a["autres"], illisibles=a["illisibles"],
+                 chatteurs=len(a["par"]), tronque=bool(r.get("tronque")))
+        if r.get("tronque"):
+            out.update(ok=False, passager=True)
+        for eid, b in a["par"].items():
+            uid = "ifw:" + eid
+            ch = out["chatters"].get(uid)
+            if ch is None:
+                ch = out["chatters"][uid] = dict(
+                    _bloc(), name="", source="infloww", comptes=[], of=_bloc(), mym=_bloc(),
+                    pseudo=str((noms.get(eid) or {}).get("nom") or "").strip() or ("employé Infloww %s" % eid))
+            for blk in (ch, ch["of"]):
+                blk["n"] += b["n"]
+                blk["usd"] = round(blk["usd"] + b["usd"], 2)
+                blk["usd_af"] = round(blk["usd_af"] + b["usd_af"], 2)
+            ch["comptes"].append(f["nom"])
+    return out
+
+
 def _taux_du_jour() -> dict:
     import mypuls
     try:
@@ -598,7 +767,30 @@ def relever(pl: dict) -> dict:
                               (fin + _dt.timedelta(days=1)).strftime("%Y-%m-%d"))
     if not r.get("ok"):
         return {"ok": False, "error": r.get("error") or "MyPuls indisponible"}
-    agg = agreger_ventes(r.get("ventes") or [], debut, fin, plateformes())
+    plats = plateformes()
+    agg = agreger_ventes(r.get("ventes") or [], debut, fin, plats)
+    ifw = relever_infloww(debut, fin, agg["detail"]["of"], plats)
+    agg["chatters"].update(ifw.pop("chatters"))
+    # Les ventes d'un compte lu dans Infloww ne sont plus « à personne » : on
+    # les retire du compte des non attribuées, où elles auraient fait croire
+    # que cet argent n'est payé à aucun chatteur.
+    na, dof = agg["non_attribue"], agg["detail"]["of"]
+    for f in ifw["comptes"]:
+        cr = dof["creatrices"].get(f["cid"])
+        if f["etat"] != "lu" or not cr:
+            continue
+        cr["infloww"] = True
+        for blk in (na, na["of"]):
+            blk["n"] -= cr["na_n"]
+            blk["eur"] = round(blk["eur"] - cr["na_eur"], 2)
+            blk["usd"] = round(blk["usd"] - cr["na_usd"], 2)
+        for t, b in (cr.get("na_types") or {}).items():
+            tt = dof["types"].get(t)
+            if tt:
+                tt["na_n"] -= b["n"]
+                tt["na_eur"] = round(tt["na_eur"] - b["eur"], 2)
+                tt["na_usd"] = round(tt["na_usd"] - b["usd"], 2)
+    agg["infloww"] = ifw
     close = fin < _maintenant()
     agg.update({"ok": True, "period": pl["key"],
                 "start": debut.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -615,7 +807,7 @@ _CACHE = {}          # cle -> (ts, relevé) pour ce qui n'est pas figé
 _EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par période
 #: Version du format des relevés figés. v2 = ventes rattachées par user_id
 #: (v1 les rangeait par nom : ces relevés-là sont relus, pas réutilisés).
-SIG_V = "v4"
+SIG_V = "v5"
 
 
 def releve_periode(pl: dict, force: bool = False) -> dict:
@@ -635,7 +827,9 @@ def releve_periode(pl: dict, force: bool = False) -> dict:
         if f and f.get("sig") == sig:
             f["frozen"] = True
             return f
-    if not figeable and not force:
+    if not force:
+        # Aussi pour une quinzaine close qu'on n'a pas pu figer (relevé
+        # incomplet) : sans ce cache, chaque affichage relisait tout.
         c = _CACHE.get(cle)
         if c and time.time() - c[0] < TTL_OUVERTE and c[1].get("sig") == sig:
             return c[1]
@@ -649,7 +843,7 @@ def releve_periode(pl: dict, force: bool = False) -> dict:
                 return dict(ancien, stale=True, stale_error=r.get("error"))
             return r
         r["sig"] = sig
-        if figeable and not r.get("tronque"):
+        if figeable and not r.get("tronque") and not (r.get("infloww") or {}).get("passager"):
             with _LOCK:
                 fg = _load_figees()
                 fg[cle] = r
@@ -756,12 +950,16 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict, plat: str = "all",
     for uid in set(membres_api) | set(chatters) | set(reg):
         a = membres_api.get(uid) or {}
         c = chatters.get(uid)
+        c_tout = c
         m = reg.get(uid) or {}
         if a.get("is_owner") and not c and not m.get("team"):
             continue                      # un propriétaire sans vente n'est pas un chatteur
         # Où il travaille : ses créatrices (/users), plus là où il a vendu.
         ou = {plats[x] for x in (a.get("creators") or []) if x in plats}
         ou |= {k for k in PLATS if ((c or {}).get(k) or {}).get("n")}
+        ifw = uid.startswith("ifw:")
+        if ifw:
+            ou.add("of")                  # Infloww ne chatte que de l'OnlyFans
         of_usd, mym_usd = _usd((c or {}).get("of"), rate, base), _usd((c or {}).get("mym"), rate, base)
         # Les totaux des onglets se comptent sur TOUT LE MONDE, avant le tri par
         # section : sinon l'onglet MyM affichait, depuis la section OnlyFans,
@@ -773,7 +971,7 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict, plat: str = "all",
                 continue
             c = (c or {}).get(plat)
         email = a.get("email") or (c or {}).get("name") or m.get("email") or ""
-        pseudo = a.get("pseudo") or m.get("pseudo") or ""
+        pseudo = a.get("pseudo") or (c_tout or {}).get("pseudo") or m.get("pseudo") or ""
         if m.get("pct") is not None:
             pct, pct_defaut = float(m["pct"]), False
         else:
@@ -792,7 +990,9 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict, plat: str = "all",
         calc.update({"uid": uid, "pseudo": pseudo, "email": email,
                      "pseudos": a.get("pseudos") or ([pseudo] if pseudo else []),
                      "team": m.get("team") or "", "pct_defaut": pct_defaut and not p,
-                     "connu": uid in membres_api,
+                     "connu": ifw or uid in membres_api,
+                     "source": "infloww" if ifw else "mypuls",
+                     "comptes": sorted(set((c_tout or {}).get("comptes") or [])),
                      "plats": sorted(ou), "of_usd": of_usd, "mym_usd": mym_usd,
                      "paid_tout": deja,
                      "paid": bool(p), "paid_at": (p or {}).get("at"), "paid_by": (p or {}).get("by")})
@@ -929,6 +1129,9 @@ def register(app, is_auth, is_full, username):
         """Crée au besoin la fiche d'un membre, avec son pseudo et son e-mail
         (gardés pour rester lisibles si /users ne répond plus)."""
         a = (ann.get("membres") or {}).get(uid) or {}
+        if uid.startswith("ifw:") and not a:
+            nom = str((noms_infloww().get(uid[4:]) or {}).get("nom") or "").strip()
+            a = {"pseudo": nom} if nom else {}
         m = d["members"].setdefault(uid, {})
         if a.get("pseudo"):
             m["pseudo"] = a["pseudo"]
@@ -1004,7 +1207,7 @@ def register(app, is_auth, is_full, username):
         else:
             out["pay"] = calcul_paie(d, r, ann.get("membres") or {}, plat, plats)
             out["releve"] = {k: r.get(k) for k in ("fetched_at", "n_ventes", "illisibles",
-                                                   "n_plat", "plat_devinee", "detail",
+                                                   "n_plat", "plat_devinee", "detail", "infloww",
                                                    "non_attribue", "tronque", "frozen", "stale",
                                                    "stale_error", "future")}
             out["releve"]["rate"] = taux_retenu(d, r)
@@ -1088,6 +1291,18 @@ def register(app, is_auth, is_full, username):
             out["ventes_par_membre"] = (r.get("data") if r.get("ok") else {"erreur": str(r.get("error"))})
             return out
 
+        if request.args.get("infloww") == "1":
+            # Ce que la clé Infloww du site voit : un compte absent d'ici ne
+            # peut pas être lu, quel que soit le reste.
+            try:
+                import infloww
+                return jsonify({"ok": True, "cle_reglee": bool(infloww.configure()),
+                                "comptes_attendus": comptes_infloww(),
+                                "lisibles": sorted(str(x.get("userName") or "") for x in infloww.creatrices()),
+                                "toutes": [{"pseudo": x.get("pseudo"), "nom": x.get("nom"), "statut": x.get("statut")}
+                                           for x in infloww.toutes_creatrices()]})
+            except Exception as e:
+                return _ko("Infloww : %s" % str(e)[:300])
         ids = [x.strip() for x in (request.args.get("creator") or "").split(",") if x.strip()][:3]
         if not ids:
             return _ko("Paramètre creator manquant")
@@ -1149,8 +1364,9 @@ def register(app, is_auth, is_full, username):
         ann = annuaire()
         with _LOCK:
             d = _load()
-            if uid not in (ann.get("membres") or {}) and uid not in d["members"]:
-                return _ko("Membre inconnu de MyPuls")
+            if (uid not in (ann.get("membres") or {}) and uid not in d["members"]
+                    and not (uid.startswith("ifw:") and uid[4:] in noms_infloww())):
+                return _ko("Membre inconnu de MyPuls et d'Infloww")
             tid = request.form.get("team") or ""
             t = d["teams"].get(tid)
             if not t or not _peut_editer(t):
