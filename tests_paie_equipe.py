@@ -224,6 +224,20 @@ rb = {t["id"]: t for t in j["pay"]["teams"]}[tid2]["rows"][0]
 check("Bob (USD) insensible au taux", rb["pay"] == 20.0, str(rb))
 check("taux manuel affiché", j["releve"]["rate"]["rate"] == 1.2 and j["releve"].get("rate_manual"))
 
+# Détection des noms : /users ne donne que des identifiants, les noms
+# viennent des ventes des 3 dernières quinzaines + de la page Revenus.
+mypuls._load_chatters = lambda: {"carla": {"original_name": "Carla"},
+                                 "indéterminé (créatrice)": {}}
+mypuls.api_users = lambda: {"ok": True, "membres": [{"user_id": 7, "is_active_now": True}]}
+j = manu.get("/paieequipe/chatters").get_json()
+noms = j.get("names") or []
+check("noms détectés par les ventes (Alice, Bob, Zoé)",
+      all(n in noms for n in ("Alice", "Bob", "Zoé")), str(noms))
+check("noms connus de la page Revenus (Carla)", "Carla" in noms, str(noms))
+check("« Indéterminé » jamais proposé", not any("ndétermin" in n for n in noms), str(noms))
+check("pas de doublon de casse (alice / Alice)",
+      len([n for n in noms if n.lower() == "alice"]) == 1, str(noms))
+
 # Panne MyPuls : jamais de faux zéro sur la quinzaine en cours
 mypuls.api_team_money = lambda *a, **k: {"ok": False, "error": "429"}
 pe._CACHE.clear()

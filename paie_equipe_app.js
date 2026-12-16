@@ -56,7 +56,7 @@
     'body.light #pe-root .pe-tag.no{color:#b91c1c}'
   ].join('\n');
 
-  var S = { data: null, period: null, team: 'all', open: {}, names: [] };
+  var S = { data: null, period: null, team: 'all', open: {}, names: [], namesInfo: null };
 
   function root() { return document.getElementById('pe-root'); }
   function esc(x) {
@@ -116,13 +116,21 @@
   function loadNames() {
     fetch('/paieequipe/chatters', {credentials: 'same-origin'})
       .then(function (r) { return r.json(); })
-      .then(function (d) { if (d.ok) { S.names = d.names || []; fillDatalist(); } })
+      .then(function (d) { if (d.ok) { S.names = d.names || []; S.namesInfo = d; fillDatalist(); } })
       .catch(function () {});
   }
   function fillDatalist() {
     var dl = document.getElementById('pe-names');
     if (!dl) return;
     dl.innerHTML = S.names.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+    var info = document.getElementById('pe-names-info');
+    if (info && S.namesInfo) {
+      var src = S.namesInfo.sources || {};
+      info.textContent = S.names.length + ' membre(s) MyPuls détecté(s) : ' + (src.ventes || 0) +
+        ' par leurs ventes des 3 dernières quinzaines, ' + (src.revenus || 0) + ' déjà connus de la page Revenus.' +
+        ((S.namesInfo.errors || []).length ? ' Attention : ' + S.namesInfo.errors.join(' ; ') : '') +
+        ' Tape le début d’un nom dans « Nom du membre » pour les voir.';
+    }
   }
 
   /* ───────────────────────────── rendu ───────────────────────────── */
@@ -169,7 +177,7 @@
         '<button class="pe-btn" data-act="settings">Réglages</button>';
     }
     h += '<button class="pe-btn pri" data-act="team-new">+ Nouvelle équipe</button></div></div>';
-    h += '<datalist id="pe-names"></datalist>';
+    h += '<datalist id="pe-names"></datalist><div id="pe-names-info" class="pe-muted" style="margin:-6px 0 12px"></div>';
 
     if (d.full) h += renderPay();
     else h += d.teams.length ? d.teams.map(renderTeamLight).join('')

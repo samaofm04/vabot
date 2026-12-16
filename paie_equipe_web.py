@@ -517,6 +517,11 @@ def calcul_paie(d: dict, releve: dict, team_ids=None) -> dict:
 # ───────────────────────── relevé automatique ────────────────────────────
 
 _FIL = {"started": False}
+#: quinzaine -> heure du dernier relevé automatique tenté. Un relevé qui ne
+#: se fige pas (MyPuls en panne, ou trop de pages : « tronqué ») était relancé
+#: toutes les 5 minutes, jusqu'à 40 requêtes à chaque fois — de quoi entamer le
+#: quota de 60/min partagé avec tout le site. Une tentative par heure suffit.
+_DERNIER_ESSAI = {}
 
 
 def _boucle_auto():
@@ -533,7 +538,9 @@ def _boucle_auto():
                 fg = _load_figees().get(cle)
                 debut, _f = bornes(d, cle)
                 sig = "%s|%s" % (debut.isoformat(), fin.isoformat())
-                if not fg or fg.get("sig") != sig:
+                if (not fg or fg.get("sig") != sig) and \
+                        time.time() - _DERNIER_ESSAI.get(cle, 0) > 3600:
+                    _DERNIER_ESSAI[cle] = time.time()
                     r = releve_periode(d, cle, force=True)
                     print("[paie_equipe] relevé auto %s : %s" % (
                         cle, "ok" if r.get("frozen") else r.get("error") or "non figé"), flush=True)
@@ -643,25 +650,47 @@ def register(app, is_auth, is_full, username):
 
     @app.route("/paieequipe/chatters")
     def pe_chatters():
-        """Noms connus de MyPuls, pour l'autocomplétion. Noms seulement."""
+        """Noms connus de MyPuls, pour l'autocomplétion. Noms seulement.
+
+        /users NE DONNE PAS LES NOMS : seulement user_id, présence et dernière
+        activité (voir revenus_chatteurs.presence). La première version y
+        cherchait name/username et rendait une liste vide. Le nom d'un membre
+        n'existe que sur ses VENTES (`attributed_user`) : on prend donc ceux
+        qui ont vendu sur la quinzaine en cours et les deux précédentes
+        (relevés en cache ou figés, quelques requêtes au pire), plus les
+        chatteurs déjà connus de la page Revenus.
+        """
         if not is_auth():
             return _ko("unauth", 401)
-        noms = set()
+        noms, sources, erreurs = {}, {"ventes": 0, "revenus": 0}, []
+        try:
+            d = _load()
+            nb = len(cutoffs(d["settings"]))
+            cle = periode_de(d, _maintenant())
+            for _ in range(3):
+                r = releve_periode(d, cle)
+                if r.get("ok"):
+                    for k, c in (r.get("chatters") or {}).items():
+                        if k not in noms:
+                            noms[k] = c["name"]
+                            sources["ventes"] += 1
+                else:
+                    erreurs.append(r.get("error") or "relevé indisponible")
+                cle = _precedente(cle, nb)
+        except Exception as e:
+            erreurs.append(str(e))
         try:
             import mypuls
-            u = mypuls.api_users()
-            for m in u.get("membres") or []:
-                n = str(m.get("name") or m.get("username") or m.get("user") or "").strip()
-                if n:
-                    noms.add(n)
-        except Exception:
-            pass
-        try:
-            for c in (_CACHE.get(periode_de(_load(), _maintenant())) or (0, {}))[1].get("chatters", {}).values():
-                noms.add(c["name"])
-        except Exception:
-            pass
-        return jsonify({"ok": True, "names": sorted(noms, key=str.lower)})
+            from ventes_export import est_non_attribue
+            for k, meta in (mypuls._load_chatters() or {}).items():
+                n = str((meta or {}).get("original_name") or k).strip()
+                if n and _cle(n) not in noms and not est_non_attribue(n):
+                    noms[_cle(n)] = n
+                    sources["revenus"] += 1
+        except Exception as e:
+            erreurs.append(str(e))
+        return jsonify({"ok": True, "names": sorted(noms.values(), key=str.lower),
+                        "sources": sources, "errors": erreurs[:3]})
 
     # ---- équipes (managers ET accès complets) --------------------------------
 
