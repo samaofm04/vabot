@@ -78,7 +78,9 @@ PLATS = {"1": "mym", "2": "of", "3": "mym"}
 
 def _v(uid, mail, amount, net, cur, date, creator=1):
     return {"attributed_user_id": uid, "attributed_user": mail, "amount": amount,
-            "net": net, "currency": cur, "date": date, "kind": "ppv", "creator_id": creator}
+            "net": net, "currency": cur, "date": date, "kind": "ppv", "creator_id": creator,
+            "creator": {1: "Lena", 2: "Kim", 3: "Mia"}.get(creator, ""),
+            "attribution_method": "last_message" if uid else None}
 
 
 VENTES = [
@@ -86,7 +88,7 @@ VENTES = [
     _v(101, "alice@gmail.com", 50, 40, "USD", "2026-12-15T23:59:30+01:00", 2),
     _v(101, "alice@gmail.com", 999, 999, "EUR", "2026-12-16T00:00:00+01:00"),
     _v(102, "bob.k@gmail.com", 200, 160, "USD", "2026-12-10T14:00:00+01:00", 2),
-    _v(None, None, 70, 70, "EUR", "2026-12-05T10:00:00+01:00"),            # non attribuée
+    dict(_v(None, None, 70, 70, "EUR", "2026-12-05T10:00:00+01:00"), kind="tip", message_id="m1"),  # non attribuée
     _v(102, "bob.k@gmail.com", 30, 30, "EUR", "pas une date"),
     _v(999, "ancien@gmail.com", 10, 10, "EUR", "2026-12-08T09:00:00+01:00", 77),  # parti de MyPuls
     _v(101, "alice@gmail.com", 5, 5, "EUR", "2026-11-30T23:59:59+01:00"),
@@ -171,6 +173,21 @@ check("non attribuée : rangée dans sa plateforme (MyM)",
 check("créatrice inconnue de /creators : classée par devise, et comptée",
       a["plat_devinee"] == 1 and a["chatters"]["999"]["mym"]["eur"] == 10.0, str(a["plat_devinee"]))
 check("ventes par plateforme : 2 OnlyFans, 3 MyM", a["n_plat"] == {"of": 2, "mym": 3}, str(a["n_plat"]))
+dm = a["detail"]["mym"]
+check("détail : Lena (MyM) a 2 ventes dont 1 sans membre (70 €)",
+      dm["creatrices"]["1"]["name"] == "Lena" and dm["creatrices"]["1"]["n"] == 2
+      and dm["creatrices"]["1"]["na_n"] == 1 and dm["creatrices"]["1"]["na_eur"] == 70.0, str(dm["creatrices"].get("1")))
+check("détail : la vente sans membre est un pourboire venu d'un message",
+      dm["creatrices"]["1"]["na_types"] == {"tip": {"n": 1, "eur": 70.0, "usd": 0.0}}
+      and dm["creatrices"]["1"]["na_msg"] == 1, str(dm["creatrices"]["1"]))
+check("détail par type : 1 pourboire, tous sans membre ; 2 médias payants, tous attribués",
+      dm["types"]["tip"]["n"] == 1 and dm["types"]["tip"]["na_n"] == 1
+      and dm["types"]["ppv"]["n"] == 2 and dm["types"]["ppv"]["na_n"] == 0, str(dm["types"]))
+check("détail OnlyFans : Kim, 2 ventes, aucune sans membre",
+      a["detail"]["of"]["creatrices"]["2"]["n"] == 2 and a["detail"]["of"]["creatrices"]["2"]["na_n"] == 0)
+check("détail : la somme des non attribuées par créatrice = le total affiché",
+      sum(c["na_n"] for pf in a["detail"].values() for c in pf["creatrices"].values()) == a["non_attribue"]["n"])
+check("détail : comment MyPuls a attribué les autres", dm["methodes"] == {"last_message": 2}, str(dm["methodes"]))
 sans = pe.agreger_ventes(VENTES, dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 15, 23, 59, 59))
 check("/creators en panne : dollars = OnlyFans, euros = MyM",
       sans["chatters"]["102"]["of"]["usd"] == 200.0 and sans["plat_devinee"] == 5, str(sans["plat_devinee"]))
@@ -242,6 +259,8 @@ check("totaux par plateforme : OnlyFans 200 $, MyM 121 $",
 check("% de départ repris de la page Revenus (Bob 9 %)", R["102"]["pct"] == 9.0 and R["102"]["pct_defaut"], str(R["102"]))
 check("l'API est interrogée avec un jour de marge",
       APPELS and APPELS[-1] == ("2026-11-30", "2026-12-16"), str(APPELS[-1:]))
+check("le détail des non attribuées arrive jusqu'à la page",
+      j["releve"]["detail"]["mym"]["creatrices"]["1"]["na_n"] == 1, str(j["releve"].get("detail"))[:200])
 check("signalements : 1 illisible, 1 non attribuée",
       j["releve"]["illisibles"]["n"] == 1 and j["releve"]["non_attribue"]["n"] == 1)
 check("quinzaine close figée sur disque", "2026-12-P1" in pe._load_figees())

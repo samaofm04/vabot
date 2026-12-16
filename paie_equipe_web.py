@@ -434,6 +434,14 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict =
     n_ok = 0
     n_plat = {"of": 0, "mym": 0}
     devinees = 0
+    # Le détail, par plateforme : par créatrice et par type de vente, combien
+    # il y en a en tout et combien MyPuls n'attribue à personne. Le 16/12/2026,
+    # 370 ventes OnlyFans sur 543 étaient sans membre : un seul total ne dit
+    # ni où, ni sur quoi.
+    detail = {k: {"creatrices": {}, "types": {}, "methodes": {}} for k in PLATS}
+
+    def _cpt():
+        return {"n": 0, "eur": 0.0, "usd": 0.0, "na_n": 0, "na_eur": 0.0, "na_usd": 0.0}
     for v in ventes or []:
         mail = str(v.get("attributed_user") or v.get("chatter") or "").strip()
         uid = v.get("attributed_user_id")
@@ -461,7 +469,34 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict =
             devinees += 1
         n_plat[pf] += 1
         dk = "eur" if cur == "EUR" else "usd"
-        if uid is None and ((not mail) or est_non_attribue(mail)):
+        orphelin = uid is None and ((not mail) or est_non_attribue(mail))
+        genre = str(v.get("kind") or "").strip().lower() or "autre"
+        sous = str(v.get("type") or "").strip().lower()
+        typ = genre if (not sous or sous == genre) else "%s|%s" % (genre, sous)
+        cid = str(v.get("creator_id")) if v.get("creator_id") is not None else "?"
+        dp = detail[pf]
+        cr = dp["creatrices"].get(cid)
+        if cr is None:
+            cr = dp["creatrices"][cid] = dict(_cpt(), name=str(v.get("creator") or "").strip(),
+                                              na_msg=0, na_types={})
+        for b in (cr, dp["types"].setdefault(typ, _cpt())):
+            b["n"] += 1
+            b[dk] += montant
+            if orphelin:
+                b["na_n"] += 1
+                b["na_" + dk] += montant
+        if orphelin:
+            t = cr["na_types"].setdefault(typ, {"n": 0, "eur": 0.0, "usd": 0.0})
+            t["n"] += 1
+            t[dk] += montant
+            if v.get("message_id"):
+                cr["na_msg"] += 1       # la vente vient d'un message : quelqu'un, ou quelque chose, l'a envoyé
+        else:
+            meth = str(v.get("attribution_method") or "").strip().lower() or "?"
+            if v.get("is_forced"):
+                meth += " (forcée à la main)"
+            dp["methodes"][meth] = dp["methodes"].get(meth, 0) + 1
+        if orphelin:
             non_attr["n"] += 1
             non_attr[dk] += montant
             non_attr[pf]["n"] += 1
@@ -486,8 +521,17 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict =
     for blk in (illisibles, non_attr, non_attr["of"], non_attr["mym"]):
         blk["eur"] = round(blk["eur"], 2)
         blk["usd"] = round(blk["usd"], 2)
+    for dp in detail.values():
+        blocs = list(dp["types"].values())
+        for cr in dp["creatrices"].values():
+            blocs.append(cr)
+            blocs.extend(cr["na_types"].values())
+        for b in blocs:
+            for k in ("eur", "usd", "na_eur", "na_usd"):
+                if k in b:
+                    b[k] = round(b[k], 2)
     return {"chatters": par, "illisibles": illisibles, "non_attribue": non_attr,
-            "n_ventes": n_ok, "n_plat": n_plat, "plat_devinee": devinees}
+            "n_ventes": n_ok, "n_plat": n_plat, "plat_devinee": devinees, "detail": detail}
 
 
 def _taux_du_jour() -> dict:
@@ -571,7 +615,7 @@ _CACHE = {}          # cle -> (ts, relevé) pour ce qui n'est pas figé
 _EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par période
 #: Version du format des relevés figés. v2 = ventes rattachées par user_id
 #: (v1 les rangeait par nom : ces relevés-là sont relus, pas réutilisés).
-SIG_V = "v3"
+SIG_V = "v4"
 
 
 def releve_periode(pl: dict, force: bool = False) -> dict:
@@ -960,7 +1004,7 @@ def register(app, is_auth, is_full, username):
         else:
             out["pay"] = calcul_paie(d, r, ann.get("membres") or {}, plat, plats)
             out["releve"] = {k: r.get(k) for k in ("fetched_at", "n_ventes", "illisibles",
-                                                   "n_plat", "plat_devinee",
+                                                   "n_plat", "plat_devinee", "detail",
                                                    "non_attribue", "tronque", "frozen", "stale",
                                                    "stale_error", "future")}
             out["releve"]["rate"] = taux_retenu(d, r)

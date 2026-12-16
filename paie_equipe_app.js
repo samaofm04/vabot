@@ -78,7 +78,7 @@
 
   var S = { data: null, period: null, custom: null, libre: false,
             q: '', team: 'all', sellers: false, open: {}, pick: {},
-            plat: 'all', mplat: 'all' };
+            plat: 'all', mplat: 'all', na: false };
 
   function root() { return document.getElementById('pe-root'); }
   function esc(x) {
@@ -250,7 +250,11 @@
     if (rel.illisibles && rel.illisibles.n) h += '<div class="pe-warn">' + rel.illisibles.n + ' vente(s) avec une date illisible (' + eur(rel.illisibles.eur) + ' + ' + usd(rel.illisibles.usd) + ') : non payées.</div>';
     var na = rel.non_attribue || {};
     if (d.plat !== 'all') na = na[d.plat] || {};
-    if (na.n) h += '<div class="pe-warn" style="opacity:.85">' + na.n + ' vente(s) ' + (d.plat !== 'all' ? d.plats[d.plat] + ' ' : '') + 'que MyPuls n’attribue à aucun membre : ' + eur(na.eur) + ' + ' + usd(na.usd) + ' (brut). Elles ne sont payées à personne.</div>';
+    if (na.n) {
+      h += '<div class="pe-warn" style="opacity:.9">' + na.n + ' vente(s) ' + (d.plat !== 'all' ? d.plats[d.plat] + ' ' : '') + 'que MyPuls n’attribue à aucun membre : ' + eur(na.eur) + ' + ' + usd(na.usd) + ' (brut). Elles ne sont payées à personne. ' +
+        '<a href="#" data-act="na-toggle" style="color:inherit;font-weight:700">' + (S.na ? 'Masquer le détail ▴' : 'Voir le détail ▾') + '</a></div>';
+      if (S.na) h += renderNA();
+    }
     if (d.legacy && d.legacy.length) h += '<div class="pe-warn">Nom(s) saisis à la main avant la mise à jour et introuvables dans MyPuls : ' + esc(d.legacy.map(function (x) { return x.name; }).join(', ')) + '. Retrouve-les dans la liste ci-dessous et range-les dans leur équipe.</div>';
 
     if (!d.pay) return h;
@@ -267,6 +271,64 @@
     h += '<span class="pe-chip' + (S.team === 'none' ? ' on' : '') + '" data-act="team-filter" data-team="none">Sans équipe</span>' +
       '</div></div><div id="pe-body"></div>';
     return h;
+  }
+
+  /* Détail des ventes sans membre : où (créatrice) et sur quoi (type). */
+  function typeLabel(k) {
+    var p = String(k).split('|');
+    var g = p[0] === 'ppv' ? 'média payant' : (p[0] === 'tip' ? 'pourboire' : p[0]);
+    return p[1] ? g + ' (' + p[1] + ')' : g;
+  }
+  function argent(e, u) {
+    var out = [];
+    if (e) out.push(eur(e));
+    if (u) out.push(usd(u));
+    return out.length ? out.join(' + ') : '—';
+  }
+  function pctOf(a, b) { return b ? Math.round(a * 100 / b) + ' %' : '—'; }
+
+  function renderNA() {
+    var d = S.data, det = (d.releve || {}).detail;
+    if (!det) return '<div class="pe-card pe-muted">Détail indisponible pour ce relevé : clique sur « Recalculer ».</div>';
+    var h = '';
+    (d.plat === 'all' ? ['of', 'mym'] : [d.plat]).forEach(function (k) {
+      var dp = det[k] || {}, crs = [], tn = 0, tna = 0;
+      Object.keys(dp.creatrices || {}).forEach(function (id) {
+        var c = dp.creatrices[id];
+        tn += c.n; tna += c.na_n;
+        crs.push({id: id, c: c});
+      });
+      if (!tna) return;
+      crs.sort(function (a, b) { return (b.c.na_usd + b.c.na_eur) - (a.c.na_usd + a.c.na_eur); });
+      h += '<div class="pe-card"><div style="font-weight:700;font-size:15px;margin-bottom:4px">' + esc(d.plats[k]) +
+        ' — ' + tna + ' vente(s) sur ' + tn + ' sans membre (' + pctOf(tna, tn) + ')</div>' +
+        '<div class="pe-muted" style="margin-bottom:10px">Montants bruts, tels que MyPuls les affiche. Triées par montant sans membre.</div>' +
+        '<div class="pe-scroll"><table><tr><th>Créatrice</th><th class="num">Ventes</th><th class="num">Sans membre</th><th class="num">Part</th>' +
+        '<th class="num">Montant sans membre</th><th class="num">Montant total</th><th>De quoi il s’agit</th><th class="num">Venues d’un message</th></tr>';
+      crs.forEach(function (x) {
+        var c = x.c;
+        if (!c.na_n) return;
+        var quoi = Object.keys(c.na_types || {}).map(function (t) { return c.na_types[t].n + ' ' + typeLabel(t); }).join(', ');
+        h += '<tr><td class="pe-name">' + esc(c.name || ('créatrice ' + x.id)) + '</td><td class="num">' + c.n + '</td>' +
+          '<td class="num">' + c.na_n + '</td><td class="num">' + pctOf(c.na_n, c.n) + '</td>' +
+          '<td class="num" style="font-weight:700">' + argent(c.na_eur, c.na_usd) + '</td><td class="num">' + argent(c.eur, c.usd) + '</td>' +
+          '<td class="pe-muted">' + esc(quoi) + '</td><td class="num">' + c.na_msg + ' sur ' + c.na_n + '</td></tr>';
+      });
+      var sansTrou = crs.filter(function (x) { return !x.c.na_n; }).length;
+      h += '</table></div>' + (sansTrou ? '<div class="pe-muted" style="margin-top:8px">' + sansTrou + ' autre(s) créatrice(s) ' + esc(d.plats[k]) + ' : toutes leurs ventes ont un membre.</div>' : '');
+      h += '<div class="pe-scroll" style="margin-top:14px"><table><tr><th>Type de vente</th><th class="num">Ventes</th><th class="num">Sans membre</th><th class="num">Part</th><th class="num">Montant sans membre</th></tr>';
+      Object.keys(dp.types || {}).sort(function (a, b) { return dp.types[b].na_n - dp.types[a].na_n; }).forEach(function (t) {
+        var b = dp.types[t];
+        h += '<tr><td>' + esc(typeLabel(t)) + '</td><td class="num">' + b.n + '</td><td class="num">' + b.na_n + '</td><td class="num">' + pctOf(b.na_n, b.n) + '</td><td class="num">' + argent(b.na_eur, b.na_usd) + '</td></tr>';
+      });
+      h += '</table></div>';
+      var ms = Object.keys(dp.methodes || {});
+      if (ms.length) h += '<div class="pe-muted" style="margin-top:10px">Les ventes qui ont un membre lui sont rattachées par : ' +
+        ms.sort(function (a, b) { return dp.methodes[b] - dp.methodes[a]; }).map(function (m) { return esc(m) + ' (' + dp.methodes[m] + ')'; }).join(', ') + '.</div>';
+      h += '</div>';
+    });
+    if (!h) return '';
+    return h + '<div class="pe-muted" style="margin:-4px 0 14px">MyPuls ne liste ici que les médias payants et les pourboires, pas les abonnements. D’après sa documentation, un message « sans personne derrière » est un envoi de masse ou automatique, un chatteur IA, ou un message écrit hors MyPuls (directement dans l’application de la plateforme) : c’est l’origine la plus probable d’une vente sans membre, à vérifier créatrice par créatrice.</div>';
   }
 
   function visibleRows() {
@@ -555,6 +617,7 @@
     else if (act === 'team-del') deleteTeam(team);
     else if (act === 'team-filter') { S.team = team; render(); }
     else if (act === 'plat') { S.plat = el.getAttribute('data-plat'); load(); }
+    else if (act === 'na-toggle') { S.na = !S.na; render(); }
     else if (act === 'mplat') { S.mplat = el.getAttribute('data-plat'); render(); }
     else if (act === 'toggle-calc') { S.open[uid] = !S.open[uid]; renderBody(); }
     else if (act === 'custom-go') {
