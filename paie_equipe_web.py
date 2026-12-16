@@ -1011,6 +1011,88 @@ def register(app, is_auth, is_full, username):
             out["releve"]["closed"] = pl["end"] < _maintenant()
         return jsonify(out)
 
+    # ---- diagnostic : pourquoi les ventes d'un compte n'ont pas de membre ------
+    @app.route("/paieequipe/diag")
+    def pe_diag():
+        """Lecture seule. Pour un compte (et, si demandé, un compte témoin) :
+        qui y est affecté, qui y ENVOIE les messages d'après MyPuls, et qui a
+        envoyé les médias payants vendus. Le 16/12/2026, les 360 ventes de Lia
+        étaient sans membre alors que ses chatteurs travaillent dans MyPuls :
+        ces trois lectures disent si MyPuls voit leurs messages ou non."""
+        if not _admin():
+            return _ko("Réservé à la personne qui gère la paye", 403)
+        import mypuls
+        from collections import Counter
+        d = _load()
+        pl = _plage_requete(d, request.args)
+        if not pl.get("ok"):
+            return _ko(pl.get("error"))
+        debut, fin = pl["start"].strftime("%Y-%m-%d"), pl["end"].strftime("%Y-%m-%d")
+        ann = annuaire().get("membres") or {}
+        noms = {str(c.get("id")): c for c in (mypuls.api_creators_cached() or [])}
+
+        def _qui(uid):
+            if uid is None:
+                return "(personne)"
+            a = ann.get(str(uid)) or {}
+            return a.get("pseudo") or a.get("email") or ("membre %s absent de /users" % uid)
+
+        def _lignes(r):
+            dd = r.get("data") or {}
+            lot = dd.get("data") if isinstance(dd, dict) else dd
+            return (lot if isinstance(lot, list) else []), (dd.get("pagination") or {}) if isinstance(dd, dict) else {}
+
+        def _compte(cid):
+            out = {"id": cid, "compte": {k: (noms.get(cid) or {}).get(k) for k in ("pseudo", "platform", "active")},
+                   "affectes": sorted(_qui(u) for u, a in ann.items() if cid in (a.get("creators") or []))}
+            base = {"start": debut, "end": fin, "creator": cid}
+            r = mypuls.api_get("team/messages/stats", dict(base))
+            if not r.get("ok"):
+                out["messages_erreur"] = str(r.get("error"))
+            else:
+                lot, _pg = _lignes(r)
+                out["messages_par_membre"] = sorted(
+                    [{"membre": _qui(x.get("user_id")), "uid": x.get("user_id"),
+                      "messages": x.get("total_messages"), "fans": x.get("distinct_fans"),
+                      "medias_payants": x.get("ppv_messages"), "vendus": x.get("ppv_sold")}
+                     for x in lot if isinstance(x, dict)],
+                    key=lambda x: -(x["messages"] or 0))
+            vendus, page, pg, err = [], 0, {"has_more": True}, None
+            while pg.get("has_more") and page < 6:
+                page += 1
+                r = mypuls.api_get("team/messages", dict(base, type="ppv_sold", per_page=200, page=page))
+                if not r.get("ok"):
+                    err = str(r.get("error"))
+                    break
+                lot, pg = _lignes(r)
+                vendus.extend(x for x in lot if isinstance(x, dict))
+                if not lot:
+                    break
+            if err:
+                out["vendus_erreur"] = err
+            minutes = Counter(str(x.get("sent_at") or "")[:16] for x in vendus)
+            textes = Counter(" ".join(str(x.get("content") or "").split())[:70] for x in vendus)
+            out["medias_vendus"] = {
+                "lus": len(vendus), "incomplet": bool(pg.get("has_more")),
+                "par_expediteur": dict(Counter(_qui(x.get("sender_user_id")) for x in vendus).most_common(12)),
+                # Un envoi de masse = le même texte, à la même minute, à beaucoup de fans.
+                "textes_differents": len(textes),
+                "textes_les_plus_repetes": [{"n": n, "debut": t} for t, n in textes.most_common(5)],
+                "minutes_a_5_envois_ou_plus": sum(1 for n in minutes.values() if n >= 5),
+                "messages_dans_ces_minutes": sum(n for n in minutes.values() if n >= 5),
+                "fans_differents": len({x.get("fan_id") for x in vendus}),
+                "premier": min((str(x.get("sent_at") or "") for x in vendus), default=""),
+                "dernier": max((str(x.get("sent_at") or "") for x in vendus), default=""),
+            }
+            r = mypuls.api_get("team/sales", dict(base, basis="gross"))
+            out["ventes_par_membre"] = (r.get("data") if r.get("ok") else {"erreur": str(r.get("error"))})
+            return out
+
+        ids = [x.strip() for x in (request.args.get("creator") or "").split(",") if x.strip()][:3]
+        if not ids:
+            return _ko("Paramètre creator manquant")
+        return jsonify({"ok": True, "du": debut, "au": fin, "comptes": [_compte(c) for c in ids]})
+
     # ---- équipes (managers ET accès complets) --------------------------------
 
     @app.route("/paieequipe/team/save", methods=["POST"])

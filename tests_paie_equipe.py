@@ -378,6 +378,38 @@ check("ancien nom « bobby » rattaché au membre 102 par son pseudo",
 check("ancien nom introuvable : gardé et signalé",
       [x["name"] for x in j.get("legacy") or []] == ["Inconnu Total"], str(j.get("legacy")))
 
+# Diagnostic d'un compte : lecture seule, réservée à la paye
+def _api_get(path, params=None):
+    if path == "team/messages/stats":
+        return {"ok": True, "data": {"data": [
+            {"user_id": None, "total_messages": 40, "ppv_messages": 30, "ppv_sold": 3, "distinct_fans": 30},
+            {"user_id": 102, "total_messages": 9, "ppv_messages": 1, "ppv_sold": 0, "distinct_fans": 4}]}}
+    if path == "team/messages":
+        return {"ok": True, "data": {"data": [
+            {"message_id": "a", "fan_id": i, "sender_user_id": None, "content": "Coucou  toi",
+             "sent_at": "2026-12-03T10:00:0%d+01:00" % i} for i in range(5)] + [
+            {"message_id": "b", "fan_id": 9, "sender_user_id": 102, "content": "rien que pour toi",
+             "sent_at": "2026-12-04T22:10:00+01:00"}], "pagination": {"has_more": False}}}
+    return {"ok": False, "error": "404"}
+
+
+mypuls.api_get = _api_get
+r = manu.get("/paieequipe/diag?creator=2&period=2026-12-P1")
+check("diagnostic : refusé à un manager", r.status_code == 403, str(r.status_code))
+j = boss.get("/paieequipe/diag?creator=2&period=2026-12-P1").get_json()
+c0 = (j.get("comptes") or [{}])[0]
+check("diagnostic : le compte, sa plateforme et ses membres affectés",
+      c0.get("compte", {}).get("pseudo") == "Kim" and c0.get("affectes") == ["Alice", "Bobby"], str(c0)[:200])
+check("diagnostic : messages par membre, « personne » compris",
+      [x["membre"] for x in c0.get("messages_par_membre") or []] == ["(personne)", "Bobby"], str(c0.get("messages_par_membre")))
+mv = c0.get("medias_vendus") or {}
+check("diagnostic : 5 médias vendus sans expéditeur, 1 par Bobby",
+      mv.get("par_expediteur") == {"(personne)": 5, "Bobby": 1}, str(mv.get("par_expediteur")))
+check("diagnostic : l'envoi de masse se voit (même texte, même minute)",
+      mv.get("textes_les_plus_repetes", [{}])[0] == {"n": 5, "debut": "Coucou toi"}
+      and mv.get("minutes_a_5_envois_ou_plus") == 1 and mv.get("messages_dans_ces_minutes") == 5, str(mv))
+check("diagnostic : une route en panne est dite, pas tue", "erreur" in (c0.get("ventes_par_membre") or {}), str(c0.get("ventes_par_membre")))
+
 # Pannes MyPuls
 mypuls.api_users = lambda: {"ok": False, "error": "403"}
 pe._ANNUAIRE.update(ts=0.0)
