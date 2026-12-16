@@ -1607,6 +1607,13 @@ def test_site(tmp):
                 (mypuls.api_overview, mypuls.api_configured, mypuls.api_creators_cached,
                  mypuls.api_creator_stats_cached) = sauve_p
 
+            # ---- les adresses de paiement (16/12/2026 : « fais comme pour les VA, le QR code »)
+            # Adresses inventees : aucune n'est celle de quelqu'un.
+            ADR_SOL = "7Yk3mPq9RtVbN2cXzL5wHd8FgJ4sKa6UeQoTiWnBvCxE"
+            ADR_LONGUE = "z" * 190
+            mypuls.set_crypto_address("mazid", "USDC", "Solana", ADR_SOL)
+            mypuls.set_crypto_address("Baadooo", "ETH", "Ethereum (ERC20)", ADR_LONGUE)
+            mypuls.set_crypto_file("moyle@example.com", "moyle.png")
             # ---- la page
             # Comme en ligne le 18/11/2026 : la lecture par cookie ne rend rien.
             mypuls.list_creators = lambda force_refresh=False: {"ok": False, "error": "cookie"}
@@ -1654,6 +1661,32 @@ def test_site(tmp):
                   crypto.get(rc.SANS_CHATTEUR, {}).get("commission_pct") == 0.0
                   and crypto.get(rc.SANS_CHATTEUR, {}).get("non_attribue") is True, crypto.get(rc.SANS_CHATTEUR))
             check("le script de la liste est celui du look TRUST", "mp-trust" in page and "mpRevenueBase" in page)
+            m = re.search(r"window\.__mpAdresseQr=(\{.*?\});</script>", page, re.S)
+            dessins = json.loads(m.group(1)) if m else {}
+            import qr_code
+            check("adresse d'un chatteur : son QR est dans la page, range par ADRESSE, le meme dessin que chez les VA",
+                  dessins.get(ADR_SOL) == qr_code.svg(ADR_SOL) and crypto.get("mazid", {}).get("address") == ADR_SOL,
+                  sorted(dessins))
+            check("... une adresse trop longue pour un QR n'en a pas (elle reste ecrite), sans emporter les autres",
+                  ADR_LONGUE not in dessins and crypto.get("Baadooo", {}).get("address") == ADR_LONGUE
+                  and len(dessins) == 1, sorted(k[:8] for k in dessins))
+            check("... une capture sans adresse : pas de QR fabrique, la page sait qu'il y a une capture",
+                  crypto.get("moyle@example.com", {}).get("has_screenshot") is True
+                  and not crypto.get("moyle@example.com", {}).get("address"), crypto.get("moyle@example.com"))
+            check("... le QR ne peut pas refermer le <script> qui le porte",
+                  m is not None and "<" not in m.group(1) and "\\u003csvg" in m.group(1))
+            m = re.search(r"window\.__mpAdresseLogos=(\{.*?\});</script>", page, re.S)
+            logos = json.loads(m.group(1)) if m else {}
+            check("... les logos USDC, Solana et Ethereum sont ceux des pages des VA",
+                  sorted(logos) == ["ethereum", "solana", "usdc"]
+                  and all(u.startswith("/static/usdc/") for u in logos.values()), logos)
+            check("... la case sait ouvrir le QR en grand, copier l'adresse, montrer la capture et renseigner l'adresse",
+                  all(x in page for x in ("function ouvrirQr(", "mp-qr-zoom", "Adresse copiée", "mp-t-capture",
+                                          "'à renseigner'", "mp-t-modif")))
+            import revenus_ui
+            check("... fiches illisibles (pas un dictionnaire, adresse vide) : ignorees sans casser",
+                  revenus_ui.qr_des_adresses({"a": "x", "b": {"crypto_address": "  "}, "c": None,
+                                              "d": {"crypto_address": ADR_SOL}}) == {ADR_SOL: qr_code.svg(ADR_SOL)})
             # Le cas du 18/11/2026 : « Reset cookies » clique, plus aucun cookie.
             sauve_cfg = (mypuls.is_configured, mypuls.api_configured)
             try:

@@ -19,6 +19,67 @@ _MGR_CSS = (_HERE / 'revenus_managers.css').read_text(encoding='utf-8')
 _MGR_JS = (_HERE / 'revenus_managers.js').read_text(encoding='utf-8')
 
 
+def _pour_script(valeur):
+    """JSON a poser dans un <script> : rien qui puisse le refermer."""
+    return (json.dumps(valeur, ensure_ascii=False)
+            .replace('&', '\\u0026').replace('<', '\\u003c')
+            .replace('>', '\\u003e').replace('\u2028', '\\u2028')
+            .replace('\u2029', '\\u2029'))
+
+
+def qr_des_adresses(fiches=None):
+    """{adresse: QR en SVG} pour chaque adresse de paiement enregistree.
+
+    Proprietaire, 16/12/2026 : « pour les chatteurs fais comme pour les VA, le
+    QR code ». Le dessin sort de qr_code.py, le meme que celui des VA.
+
+    Range par ADRESSE, pas par chatteur : la page affiche l'adresse que lui
+    donne __mpCryptoData et cherche ici le dessin de CETTE adresse. Deux tables
+    rangees par nom auraient pu se contredire (une fiche retrouvee sous un
+    ancien nom d'un cote et pas de l'autre) et montrer le QR d'un autre.
+
+    Une adresse dont le QR ne se dessine pas n'est pas ecartee en silence :
+    elle est comptee dans le journal, et la page l'ecrit en toutes lettres.
+    """
+    try:
+        import qr_code
+        if fiches is None:
+            import mypuls
+            fiches = mypuls._load_chatters()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[revenus] QR des adresses indisponibles : {type(e).__name__}: {e}", flush=True)
+        return {}
+    dessins, rates = {}, []
+    for fiche in (fiches or {}).values():
+        adresse = str(fiche.get('crypto_address') or '') if isinstance(fiche, dict) else ''
+        if not adresse.strip() or adresse in dessins:
+            continue
+        try:
+            dessins[adresse] = qr_code.svg(adresse.strip())
+        except Exception as e:                               # noqa: BLE001
+            rates.append(f"{adresse[:6]}… ({type(e).__name__})")
+    if rates:
+        print(f"[revenus] {len(rates)} adresse(s) sans QR, ecrites en clair sur la page : "
+              + ', '.join(rates), flush=True)
+    return dessins
+
+
+def logos_adresse():
+    """Les logos USDC, Solana et Ethereum de la case « Adresse » : les fichiers
+    et les adresses des pages des VA (stats_va, tickets_discord), une seule
+    table. Un logo absent n'est pas cite : la page garde alors la pastille."""
+    try:
+        import stats_va
+        import tickets_discord as tk
+        logos = {'usdc': stats_va._logo_url(tk.USDC_ICONE)}
+        for reseau, fiche in tk.USDC_EMOJIS.items():
+            logos[str(reseau)] = stats_va._logo_url(fiche[1])
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[revenus] logos des adresses indisponibles : {type(e).__name__}: {e}", flush=True)
+        return {}
+    return {nom: url for nom, url in logos.items() if url}
+
+
 def render_revenus_ui(creators, segments=None, chatter_names=None):
     # « ?j=<jour> » : l'adresse change chaque jour. La route gardait 24 h dans
     # le navigateur meme une reponse cassee (page de connexion servie comme une
@@ -43,6 +104,8 @@ def render_revenus_ui(creators, segments=None, chatter_names=None):
             '<script>window.__mpCreatorAvatars=' + payload + ';</script>'
             '<script>window.__mpCreatorSegments=' + segment_payload + ';</script>'
             '<script>window.__mpChatterNames=' + names_payload + ';</script>'
+            '<script>window.__mpAdresseQr=' + _pour_script(qr_des_adresses()) + ';</script>'
+            '<script>window.__mpAdresseLogos=' + _pour_script(logos_adresse()) + ';</script>'
             '<script>' + _JS + '</script>'
             '<script>' + _CHART_JS + '</script>'
             '<script>' + _MGR_JS + '</script>')

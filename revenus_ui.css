@@ -191,9 +191,9 @@ body .mp-revenue-section .mp-revenue-chart .mp-revenue-model-filter img{width:22
 #mp-tab-chatters{--mpt-carte:#18181b;--mpt-detail:#1f1f23;--mpt-bord:#2a2a2f;--mpt-texte:#f4f4f5;--mpt-faible:#a1a1aa;--mpt-acc:#f97341;--mpt-ambre:#f59e0b;--mpt-total:rgba(249,115,65,.08);--mpt-vert:#4ade80;--mpt-rouge:#f87171;--mpt-champ:#0e0e10;--mpt-sur-acc:#1c0a02}
 body.light #mp-tab-chatters{--mpt-carte:#fff;--mpt-detail:#f7f8fa;--mpt-bord:#e3e6ec;--mpt-texte:#18181b;--mpt-faible:#687280;--mpt-acc:#c2410c;--mpt-ambre:#b45309;--mpt-total:rgba(249,115,65,.10);--mpt-vert:#15803d;--mpt-rouge:#dc2626;--mpt-champ:#f7f8fa;--mpt-sur-acc:#fff}
 #mp-tab-chatters .mp-revenue-table.mp-trust{--mpr-surface:var(--mpt-carte);--mpr-detail:var(--mpt-detail);--mpr-head:var(--mpt-carte);--mpr-border:var(--mpt-bord);--mpr-text:var(--mpt-texte);--mpr-muted:var(--mpt-faible);--mpr-accent:var(--mpt-acc);
-  --mpt-cols:34px minmax(190px,1.7fr) minmax(74px,.7fr) minmax(96px,1fr) minmax(92px,1fr) minmax(84px,.9fr) minmax(78px,.8fr) minmax(64px,.6fr) minmax(64px,.6fr) minmax(64px,.6fr) minmax(72px,.65fr) 84px minmax(84px,.8fr) 50px minmax(104px,1fr);
+  --mpt-cols:34px minmax(190px,1.7fr) minmax(74px,.7fr) minmax(96px,1fr) minmax(92px,1fr) minmax(84px,.9fr) minmax(78px,.8fr) minmax(64px,.6fr) minmax(64px,.6fr) minmax(64px,.6fr) minmax(72px,.65fr) 84px minmax(84px,.8fr) 50px minmax(152px,1fr);
   border-radius:12px;overflow-x:auto;overflow-y:hidden}
-#mp-tab-chatters .mp-revenue-table.mp-trust>thead,#mp-tab-chatters .mp-revenue-table.mp-trust>tbody{display:block;min-width:1240px}
+#mp-tab-chatters .mp-revenue-table.mp-trust>thead,#mp-tab-chatters .mp-revenue-table.mp-trust>tbody{display:block;min-width:1288px}
 #mp-tab-chatters .mp-revenue-table.mp-trust>thead>tr,#mp-tab-chatters .mp-revenue-table.mp-trust>tbody>.mp-chatter-row,#mp-tab-chatters .mp-revenue-table.mp-trust>tbody>.mp-t-total{display:grid;grid-template-columns:var(--mpt-cols);align-items:center}
 /* Le filet sous les en-tetes est porte par la LIGNE : porte par chaque case,
    il se cassait en escalier des qu'un intitule tenait sur deux lignes. */
@@ -249,6 +249,39 @@ body.light #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-initiales{backgroun
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-crypto-trx{background:#ef4444}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adr{font:500 10.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mpt-faible);overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-adresse .mp-t-det{margin-top:0;font-size:10.5px}
+/* L'adresse de paiement comme chez les VA (stats_va) : le QR a droite, l'adresse courte et le reseau a sa gauche.
+   Le QR garde son fond BLANC, theme sombre ou clair : sans lui aucun telephone ne le lit. Les remises a zero sont
+   en !important parce que le site habille tout <button> (fond, bordure, hauteur mini). */
+/* La derniere colonne de --mpt-cols fait 152 px au moins : QR (44) + adresse courte et reseau. A 104 px le
+   reseau debordait a gauche, par-dessus la case « Payé ». */
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adrb{display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-start;gap:8px}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-qr{display:block;flex:none;width:44px;height:44px;min-height:0!important;margin:0;padding:0!important;border:0!important;border-radius:6px;background:#fff!important;box-shadow:none!important;line-height:0;overflow:hidden;cursor:zoom-in}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-qr svg,#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-qr img{display:block;width:44px;height:44px}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-qr img{object-fit:cover}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-capture{background:#000!important;box-shadow:0 0 0 1px var(--mpt-bord)!important}
+/* L'adresse courte fait 9 caracteres : elle ne se coupe jamais. Sans ces deux regles la colonne se
+   resserrait a 104 px et la rognait en « 7Yk3… », illisible a cote de son QR. */
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adrt{display:flex;flex:none;flex-direction:column;align-items:flex-end;gap:2px;text-align:right;white-space:nowrap}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adrt .mp-t-adr{max-width:none;overflow:visible}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adrr{display:block;white-space:nowrap;color:var(--mpt-faible);font-size:10.5px}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adrr .mp-t-crypto{margin-right:5px}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-lgs{display:inline-flex;vertical-align:-.28em;margin-right:.4em}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-modif{min-height:0!important;margin:0;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;color:var(--mpt-acc)!important;font-family:inherit;font-size:10.5px;font-weight:600;line-height:1.3;cursor:pointer}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-modif:hover{text-decoration:underline}
+/* Les deux logos (USDC + reseau) se chevauchent ; un filet clair autour : le logo Solana est un disque noir. */
+.mp-t-lgs img{display:block;width:15px;height:15px;border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.28)}
+.mp-t-lgs img+img{margin-left:-4px}
+/* Le QR en grand, au centre. Pose sur <body>, hors de #mp-tab-chatters : il porte ses propres couleurs. */
+#mp-qr-zoom{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99990;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.82);cursor:zoom-out}
+#mp-qr-zoom .mp-qr-carte{width:100%;max-width:350px;background:#18181b;border:1px solid #2a2a2e;border-radius:18px;padding:18px;text-align:center;color:#f4f4f5}
+#mp-qr-zoom .mp-qr-grand{background:#fff;border-radius:10px;overflow:hidden;line-height:0}
+#mp-qr-zoom .mp-qr-grand svg{display:block;width:100%;height:auto}
+#mp-qr-zoom .mp-qr-titre{margin:14px 0 2px;font-size:15px;font-weight:700;color:#f4f4f5}
+#mp-qr-zoom .mp-qr-titre .mp-t-lgs{display:inline-flex;vertical-align:-.2em;margin-right:.45em}
+#mp-qr-zoom .mp-qr-titre .mp-t-lgs img{width:19px;height:19px}
+#mp-qr-zoom .mp-qr-qui{margin:0 0 6px;font-size:13px;font-weight:600;color:#f97341}
+#mp-qr-zoom button.mp-qr-adr{display:block;width:100%;min-height:0!important;margin:0;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;color:#a1a1aa!important;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;word-break:break-all;cursor:copy;-webkit-user-select:all;user-select:all}
+#mp-qr-zoom .mp-qr-etat{min-height:16px;margin-top:4px;color:#4ade80;font-size:12px;font-weight:600}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-revenue-details-row{border-left:2px solid var(--mpt-acc)}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-discord{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 16px;margin:0 0 16px;border-bottom:1px solid var(--mpt-bord)}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-discord input{width:220px;max-width:100%;padding:7px 10px;background:var(--mpt-champ)!important;color:var(--mpt-texte)!important;border:1px solid var(--mpt-bord)!important;border-radius:8px;font:inherit;font-size:13px}

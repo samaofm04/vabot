@@ -509,23 +509,108 @@
     form.addEventListener('submit', function (event) { event.preventDefault(); enregistrer(); });
   }
 
-  /* ---------- L'adresse de paiement, en fin de ligne ---------- */
+  /* ---------- L'adresse de paiement, en fin de ligne ----------
+     Comme chez les VA (stats_va.cellule_adresse) : le QR de l'adresse, qu'un
+     clic ouvre en grand au centre pour le scanner. Le dessin vient du serveur
+     (window.__mpAdresseQr, range par ADRESSE) : un seul generateur de QR,
+     qr_code.py, pas un second dans le navigateur. Une adresse sans dessin
+     reste ecrite ; une capture sans adresse est montree telle quelle (on ne
+     fabrique pas un QR a partir d'une image). */
+  function reseauDe(c) { return String(c.network || '').split('(')[0].trim(); }
+  function logosDe(c) {
+    var logos = window.__mpAdresseLogos || {};
+    if (String(c.type || '').toUpperCase() !== 'USDC' || !logos.usdc) return null;
+    var box = el('span', 'mp-t-lgs');
+    [logos.usdc, logos[reseauDe(c).toLowerCase()]].forEach(function (src) {
+      if (!src) return;
+      var img = el('img'); img.src = src; img.alt = ''; img.width = 15; img.height = 15; img.loading = 'lazy';
+      box.appendChild(img);
+    });
+    return box;
+  }
+  function ligneReseau(c) {
+    var ligne = el('span', 'mp-t-adrr'), logos = logosDe(c), reseau = reseauDe(c);
+    if (logos) ligne.appendChild(logos);
+    else if (c.type) ligne.appendChild(el('span', 'mp-t-crypto mp-t-crypto-' + String(c.type).toLowerCase(), c.type));
+    if (reseau) ligne.appendChild(el('span', 'mp-t-reseau', reseau));
+    return ligne;
+  }
+  function copierTexte(texte, fin) {
+    function secours() {
+      var ok = false, zone = el('textarea');
+      zone.value = texte; zone.setAttribute('readonly', ''); zone.style.position = 'fixed'; zone.style.opacity = '0';
+      document.body.appendChild(zone); zone.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      zone.remove(); fin(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texte).then(function () { fin(true); }, secours);
+    else secours();
+  }
+  function fermerQr() { var zoom = document.getElementById('mp-qr-zoom'); if (zoom) zoom.remove(); }
+  function ouvrirQr(entry, c, dessin) {
+    fermerQr();
+    var zoom = el('div'); zoom.id = 'mp-qr-zoom';
+    zoom.setAttribute('role', 'dialog'); zoom.setAttribute('aria-label', 'QR code de l’adresse de ' + entry.label);
+    var carte = el('div', 'mp-qr-carte'), grand = el('div', 'mp-qr-grand');
+    // Le dessin est fabrique par le serveur (qr_code.svg : deux traces, aucun
+    // texte venu d'ailleurs) ; tout le reste est pose en texte.
+    grand.innerHTML = dessin;
+    var titre = el('div', 'mp-qr-titre'), logos = logosDe(c);
+    if (logos) titre.appendChild(logos);
+    titre.appendChild(document.createTextNode([c.type, reseauDe(c)].filter(Boolean).join(' · ')));
+    var adresse = el('button', 'mp-qr-adr', c.address), etat = el('div', 'mp-qr-etat');
+    adresse.type = 'button'; adresse.title = 'Copier l’adresse';
+    adresse.onclick = function () {
+      copierTexte(c.address, function (ok) { etat.textContent = ok ? 'Adresse copiée ✓' : 'Copie refusée : sélectionne l’adresse'; });
+    };
+    carte.appendChild(grand); carte.appendChild(titre);
+    // Le nom sous le QR : on scanne au telephone, la ligne n'est plus sous les
+    // yeux, et rien d'autre ne dit a QUI part le virement.
+    carte.appendChild(el('div', 'mp-qr-qui', entry.label));
+    carte.appendChild(adresse); carte.appendChild(etat); zoom.appendChild(carte);
+    zoom.onclick = function (event) { if (!event.target.closest('.mp-qr-adr')) fermerQr(); };
+    document.body.appendChild(zoom);
+  }
+  document.addEventListener('keydown', function (event) { if (event.key === 'Escape') fermerQr(); });
   function peindreAdresse(entry) {
     var c = (window.__mpCryptoData || {})[entry.name] || {}, cell = entry.adresse;
     cell.replaceChildren();
-    var bouton = el('button', 'mp-t-adresse'); bouton.type = 'button';
-    bouton.setAttribute('aria-label', 'Adresse de paiement de ' + entry.label);
-    bouton.onclick = function () { ouvrir(entry); if (typeof window.mpToggleEdit === 'function' && (!entry.edit || entry.edit.style.display === 'none' || !entry.edit.style.display)) window.mpToggleEdit(entry.name); };
-    if (c.type || c.address || c.has_screenshot) {
-      if (c.type) bouton.appendChild(el('span', 'mp-t-crypto mp-t-crypto-' + String(c.type).toLowerCase(), c.type));
-      var adr = String(c.address || '');
-      bouton.appendChild(el('span', 'mp-t-adr', adr ? (adr.length > 14 ? adr.slice(0, 6) + '…' + adr.slice(-4) : adr) : 'capture enregistrée'));
-      if (c.network) bouton.appendChild(el('span', 'mp-t-det', String(c.network).split('(')[0].trim()));
-    } else {
-      bouton.appendChild(el('span', 'mp-t-manque', 'à renseigner'));
-    }
-    cell.appendChild(bouton);
+    function modifier() { ouvrir(entry); if (typeof window.mpToggleEdit === 'function' && (!entry.edit || entry.edit.style.display === 'none' || !entry.edit.style.display)) window.mpToggleEdit(entry.name); }
     entry.sansAdresse = !(c.type || c.address || c.has_screenshot);
+    if (entry.sansAdresse) {
+      var manque = el('button', 'mp-t-adresse'); manque.type = 'button';
+      manque.setAttribute('aria-label', 'Renseigner l’adresse de paiement de ' + entry.label);
+      manque.appendChild(el('span', 'mp-t-manque', 'à renseigner'));
+      manque.onclick = modifier; cell.appendChild(manque);
+      return;
+    }
+    var adr = String(c.address || ''), dessin = adr ? (window.__mpAdresseQr || {})[adr] : '';
+    var bloc = el('div', 'mp-t-adrb'), texte = el('span', 'mp-t-adrt');
+    if (dessin) {
+      var qr = el('button', 'mp-t-qr'); qr.type = 'button'; qr.title = adr;
+      qr.setAttribute('aria-label', 'Agrandir le QR code de l’adresse de ' + entry.label);
+      qr.innerHTML = dessin;
+      qr.onclick = function () { ouvrirQr(entry, c, dessin); };
+      bloc.appendChild(qr);
+    } else if (c.has_screenshot) {
+      // Pas d'adresse ecrite : la capture envoyee par le chatteur, a la place
+      // du QR. Un clic l'agrandit, comme dans le detail de la ligne.
+      var vignette = entry.detail && entry.detail.querySelector('.mp-crypto-thumb img');
+      var source = entry.captureSrc || (vignette ? vignette.src : '/mypuls/chatter/crypto/' + encodeURIComponent(entry.name));
+      var capture = el('button', 'mp-t-qr mp-t-capture'); capture.type = 'button';
+      capture.setAttribute('aria-label', 'Agrandir la capture crypto de ' + entry.label);
+      var image = el('img'); image.src = source; image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+      capture.appendChild(image);
+      capture.onclick = function () { if (typeof window.mpEnlargeImg === 'function') window.mpEnlargeImg(image.src); };
+      bloc.appendChild(capture);
+    }
+    texte.appendChild(el('span', 'mp-t-adr', adr ? (adr.length <= 11 ? adr : adr.slice(0, 4) + '…' + adr.slice(-4)) : (c.has_screenshot ? 'capture' : 'sans adresse')));
+    if (adr) texte.lastChild.title = adr;
+    if (c.type || c.network) texte.appendChild(ligneReseau(c));
+    var bouton = el('button', 'mp-t-modif', adr ? 'Modifier' : '+ adresse'); bouton.type = 'button';
+    bouton.setAttribute('aria-label', (adr ? 'Modifier' : 'Renseigner') + ' l’adresse de paiement de ' + entry.label);
+    bouton.onclick = modifier; texte.appendChild(bouton);
+    bloc.appendChild(texte); cell.appendChild(bloc);
   }
 
   /* ---------- Construction : une ligne par chatteur ---------- */
@@ -963,6 +1048,10 @@
     if (!source || !entry) return;
     var thumb = entry.detail.querySelector('.mp-crypto-thumb img');
     if (thumb) thumb.src = source.src;
+    // La case de la ligne suit : sans ca, elle restait « à renseigner » jusqu'au
+    // rechargement alors que la capture venait d'etre enregistree.
+    var fiche = (window.__mpCryptoData || {})[entry.name];
+    if (fiche) { fiche.has_screenshot = true; entry.captureSrc = source.src; peindreAdresse(entry); }
   };
   // Cocher « Payé » met a jour le compte de la ligne Total.
   table.addEventListener('change', function (event) {
