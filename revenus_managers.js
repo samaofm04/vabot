@@ -20,6 +20,13 @@
    premiere version payait sur le brut OnlyFans ; il l'a vu le jour meme. Une
    paie ne doit pas bouger selon un bouton d'affichage.
 
+   DEUX BASES POUR UN MANAGER (16/12/2026 : « la majorite des ventes faites a
+   leur horaire, mais ca depend aussi des fois de l'equipe »). Sa fiche choisit :
+   le carre model x heures, ou SON EQUIPE de chatteurs (toutes leurs ventes,
+   24 h, quelle que soit la model). L'equipe se coche ici, dans la fiche ; elle
+   est aussi proposee en bouton dans la barre « Compter » de l'onglet Chatteurs
+   (window.__mpEquipesManagers + evenement « mp-equipes-managers »).
+
    LES CHIFFRES DES LIGNES VIENNENT DU SERVEUR (revenus_managers.du). Ici, on
    ne fait qu'additionner des cases deja calculees pour l'APERCU pendant
    qu'on coche ; apres « Enregistrer », la ligne reprend le chiffre du serveur. */
@@ -96,6 +103,22 @@
     return out;
   }
   function lignes() { return data.matrice.lignes; }
+  function chatteurs() { return data.matrice.chatteurs || {}; }
+  // Le nom affiche d'un chatteur : le meme que dans l'onglet Chatteurs (revenus_ui.js).
+  function nomChatteur(cle) {
+    var garde = (window.__mpChatterNames || {})[cle];
+    return garde && garde.indexOf('@') < 0 ? garde : cle.indexOf('@') >= 0 ? cle.split('@')[0] : cle;
+  }
+  // Sa photo : celle que l'onglet Chatteurs a deja posee sur sa ligne, s'il y en a une.
+  function photosChatteurs() {
+    var out = {};
+    document.querySelectorAll('.mp-chatter-row').forEach(function (r) {
+      var img = r.querySelector('.mp-t-photo img');
+      if (img && img.src) out[String(r.dataset.chatter || '').trim().toLowerCase()] = img.src;
+    });
+    return out;
+  }
+  function surEquipe(fiche) { return fiche.role === 'manager' && fiche.base === 'equipe'; }
   function rond(nom, image, rang, taille) {
     var r = el('span', 'mpm-rond' + (taille ? ' mpm-rond-' + taille : ''));
     r.style.setProperty('--mpm-c', COULEURS[Math.abs(rang || 0) % COULEURS.length]);
@@ -129,6 +152,16 @@
   }
   function calcul(fiche) {
     var ca = 0, sans = 0, frais = 0, cases = 0, models = 0;
+    if (surEquipe(fiche)) {
+      // Son equipe : toutes les ventes de ses chatteurs, 24 h, toutes models.
+      var vues = {};
+      (fiche.chatteurs || []).forEach(function (c) {
+        var v = chatteurs()[c]; if (!v) return;
+        ca += v.total; frais += v.frais_of; (v.models || []).forEach(function (m) { vues[m] = 1; });
+      });
+      return {ca:ca, a_payer:ca * Number(fiche.pct || 0) / 100, nb_cases:0, nb_models:Object.keys(vues).length,
+        nb_chatteurs:(fiche.chatteurs || []).length, sans_chatteur:0, frais_of:frais};
+    }
     if (fiche.role === 'miniboss') {
       data.matrice.ordre.forEach(function (cle) {
         if (!dansLaPortee(fiche, cle)) return;
@@ -155,6 +188,13 @@
     }).map(function (p) { return p.nom; });
   }
 
+  // Les autres managers qui ont ce chatteur dans leur equipe : dit avant de payer.
+  function autresEquipes(fiche, cle) {
+    return deRole('manager').filter(function (p) {
+      return p.id !== fiche.id && p.base === 'equipe' && (p.chatteurs || []).indexOf(cle) >= 0;
+    }).map(function (p) { return p.nom; });
+  }
+
   /* ---------- le resume d'une ligne ---------- */
   function shiftsEnClair(plages) {
     var f = fusion(plages);
@@ -166,6 +206,15 @@
       if (posees >= 4) { reste++; return; }
       var p = el('span', 'mpm-puce'); p.appendChild(el('b', '', titre)); p.appendChild(document.createTextNode(detail));
       boite.appendChild(p); posees++;
+    }
+    if (surEquipe(fiche)) {
+      var eq = (fiche.chatteurs || []).slice().sort(function (x, y) {
+        return ((chatteurs()[y] || {}).total || 0) - ((chatteurs()[x] || {}).total || 0);
+      });
+      eq.forEach(function (c) { puce(nomChatteur(c), usd((chatteurs()[c] || {}).total || 0, 0)); });
+      if (reste) boite.appendChild(el('span', 'mpm-puce mpm-puce-plus', '+ ' + reste));
+      if (!eq.length) boite.appendChild(el('span', 'mpm-manque', 'aucun chatteur choisi'));
+      return boite;
     }
     SEGMENTS.forEach(function (seg) {
       var tous = modelsDuSegment(seg[0]), coches = tous.filter(function (c) { return (cases[c] || []).length; });
@@ -327,6 +376,58 @@
     fiche.modifie = true;
   }
 
+  /* ---------- l'equipe d'un manager (base « equipe ») ---------- */
+  var cherches = {};                     // le texte cherche, par fiche : garde d'une repeinture a l'autre
+  function equipe(fiche, repeindre) {
+    var boite = el('div', 'mpm-perimetre'), vus = chatteurs(), photos = photosChatteurs();
+    // Les chatteurs de la periode, puis ceux de l'equipe sans vente ici : montres, pas caches.
+    var cles = (data.matrice.ordre_chatteurs || []).slice();
+    (fiche.chatteurs || []).forEach(function (c) { if (cles.indexOf(c) < 0) cles.push(c); });
+    var outils = el('div', 'mpm-outils');
+    var cherche = el('input', 'mpm-cherche'); cherche.type = 'search'; cherche.placeholder = 'Chercher un chatteur';
+    cherche.setAttribute('aria-label', 'Chercher un chatteur'); cherche.value = cherches[fiche.id] || '';
+    outils.appendChild(cherche);
+    var nb = (fiche.chatteurs || []).length;
+    outils.appendChild(el('span', '', nb ? nb + ' chatteur' + (nb > 1 ? 's' : '') + ' dans l’équipe' : 'personne dans l’équipe'));
+    if (nb) {
+      var vider = el('button', 'mpm-btn mpm-btn-fin', 'Tout décocher'); vider.type = 'button';
+      vider.onclick = function () { fiche.chatteurs = []; fiche.modifie = true; repeindre(); };
+      outils.appendChild(vider);
+    }
+    boite.appendChild(outils);
+    var liste = el('div', 'mpm-models'), boutons = [];
+    cles.forEach(function (cle, i) {
+      var v = vus[cle], dedans = (fiche.chatteurs || []).indexOf(cle) >= 0, nom = nomChatteur(cle);
+      var b = el('button', 'mpm-model-choix' + (dedans ? ' mpm-on' : '')); b.type = 'button';
+      b.setAttribute('aria-pressed', String(dedans));
+      b.appendChild(rond(nom, photos[cle], i + 3, 'petit'));
+      var autres = autresEquipes(fiche, cle);
+      var t = el('span'); t.appendChild(el('b', '', nom));
+      t.appendChild(el('small', '', (v ? usd(v.total, 0) + ' · ' + v.n + ' vente' + (v.n > 1 ? 's' : '') : 'aucune vente sur la période')
+        + (autres.length ? ' · aussi chez ' + autres.join(', ') : '')));
+      b.appendChild(t);
+      b.title = cle + (v && v.models && v.models.length ? ' — ' + v.models.join(', ') : '');
+      if (dedans) b.appendChild(el('u', '', '✓'));
+      b.onclick = function () {
+        var m = (fiche.chatteurs || []).filter(function (c) { return c !== cle; });
+        if (!dedans) m.push(cle);
+        fiche.chatteurs = m.sort(); fiche.modifie = true; repeindre();
+      };
+      boutons.push([b, (nom + ' ' + cle).toLowerCase()]);
+      liste.appendChild(b);
+    });
+    if (!cles.length) liste.appendChild(el('p', 'mpm-vide', 'Aucune vente rattachée à un chatteur sur cette période.'));
+    // Chercher cache sur place, sans repeindre : le champ garde le curseur.
+    function filtrer() {
+      var q = cherche.value.trim().toLowerCase();
+      boutons.forEach(function (x) { x[0].hidden = !!q && x[1].indexOf(q) < 0; });
+    }
+    cherche.oninput = function () { cherches[fiche.id] = cherche.value; filtrer(); };
+    filtrer();
+    boite.appendChild(liste);
+    return boite;
+  }
+
   /* ---------- le perimetre d'un mini-boss ---------- */
   function perimetre(fiche, repeindre) {
     var boite = el('div', 'mpm-perimetre');
@@ -419,7 +520,9 @@
       ok.disabled = true; etat.hidden = true;
       var envoi = {role:role, nom:fiche.nom, pct:fiche.pct, discord:fiche.discord || '',
         crypto_type:fiche.crypto_type || '', crypto_network:fiche.crypto_network || '', crypto_address:fiche.crypto_address || ''};
-      if (role === 'manager') envoi.cases = fiche.cases; else { envoi.portee = fiche.portee; envoi.models = fiche.models || []; }
+      // Les DEUX reglages partent : changer de base n'efface pas l'autre.
+      if (role === 'manager') { envoi.cases = fiche.cases; envoi.base = fiche.base || 'cases'; envoi.chatteurs = fiche.chatteurs || []; }
+      else { envoi.portee = fiche.portee; envoi.models = fiche.models || []; }
       if (!fiche.nouveau) envoi.id = fiche.id;
       poster('/mypuls/managers/enregistrer', {fiche:envoi, start:periode.start, end:periode.end})
         .then(function (j) {
@@ -462,14 +565,23 @@
     function peindreChiffres(avecZone) {
       var c = calcul(fiche);
       r.chiffres.replaceChildren();
-      r.chiffres.appendChild(el('small', '', ROLES[role].ca)); r.chiffres.appendChild(el('div', 'mpm-gros', usd(c.ca)));
+      r.chiffres.appendChild(el('small', '', surEquipe(fiche) ? 'CA de l’équipe (net)' : ROLES[role].ca)); r.chiffres.appendChild(el('div', 'mpm-gros', usd(c.ca)));
       r.chiffres.appendChild(el('small', '', 'À payer')); r.chiffres.appendChild(el('div', 'mpm-gros mpm-vert', usd(c.a_payer)));
       // Net : ce qui a ete retire du brut est DIT, pour qu'il retrouve son calcul.
       if (c.frais_of > 0.005) r.chiffres.appendChild(el('p', 'mpm-note', 'Net : ' + usd(c.frais_of) + ' de frais OnlyFans ('
         + Math.round(100 * Number(data.frais_of || 0.2)) + ' %) déjà retirés du brut (' + usd(c.ca + c.frais_of) + ').'));
       // Sur quoi il est paye : la part que MyPuls ne rattache a aucun chatteur est DITE.
       if (c.sans_chatteur > 0.005) r.chiffres.appendChild(el('p', 'mpm-note', 'dont ' + usd(c.sans_chatteur) + ' de ventes sans chatteur attribué'));
-      if (role === 'manager') {
+      if (surEquipe(fiche)) {
+        var commun = 0, chez = {};
+        (fiche.chatteurs || []).forEach(function (cle) {
+          var a = autresEquipes(fiche, cle); if (a.length) { commun++; a.forEach(function (n) { chez[n] = 1; }); }
+        });
+        r.chiffres.appendChild(el('p', 'mpm-note', c.nb_chatteurs + ' chatteur' + (c.nb_chatteurs > 1 ? 's' : '')
+          + ' : toutes leurs ventes, sur 24 h, quelle que soit la model. Les ventes sans chatteur attribué ne sont dans aucune équipe.'));
+        if (commun) r.chiffres.appendChild(el('p', 'mpm-note mpm-note-ambre', commun + ' chatteur' + (commun > 1 ? 's' : '')
+          + ' aussi dans l’équipe de ' + Object.keys(chez).join(', ') + '. Chacun est payé dessus.'));
+      } else if (role === 'manager') {
         var partagees = 0, avec = {};
         var recoupe = false;
         Object.keys(fiche.cases || {}).forEach(function (cle) {
@@ -487,22 +599,37 @@
       }
       if (avecZone) peindreZone();
     }
+    var titre = el('h4'), aide = el('p', 'mpm-aide');
     function peindreZone() {
       if (role !== 'manager') { zone.replaceChildren(perimetre(fiche, repeindre)); return; }
+      // Sur quoi il est paye : son carre, ou son equipe. L'autre reglage est garde.
+      var bases = el('div', 'mpm-portee mpm-portee-choix mpm-bases');
+      [['cases', 'Par model et horaire'], ['equipe', 'Par équipe de chatteurs']].forEach(function (b) {
+        var bouton = el('button', (fiche.base || 'cases') === b[0] ? 'mpm-on' : '', b[1]); bouton.type = 'button';
+        bouton.setAttribute('aria-pressed', String((fiche.base || 'cases') === b[0]));
+        bouton.onclick = function () { if ((fiche.base || 'cases') === b[0]) return; fiche.base = b[0]; fiche.modifie = true; repeindre(); };
+        bases.appendChild(bouton);
+      });
+      if (surEquipe(fiche)) {
+        titre.textContent = 'L’équipe de ' + (fiche.nom || 'ce manager');
+        aide.textContent = 'Coche ses chatteurs. Il touche son pourcentage sur toutes leurs ventes de la période affichée, à toute heure et sur toutes les models. Son carré d’horaires est gardé mais ne compte plus.';
+        zone.replaceChildren(bases, equipe(fiche, repeindre));
+        return;
+      }
+      titre.textContent = 'Ce que ' + (fiche.nom || 'ce manager') + ' surveille';
+      aide.textContent = 'Clique une case pour la cocher. Une case = les ventes d’une model pendant ces heures, sur la période affichée. Un clic sur un shift ou sur une model coche toute la colonne ou toute la ligne.';
       var plus = el('button', 'mpm-btn mpm-btn-fin', '+ Heures libres'); plus.type = 'button';
       plus.title = 'Ajouter une colonne à tes heures : 8h → 12h, 22h → 4h…';
       plus.onclick = function () { ajouterHeures(fiche); repeindre(); };
       var barre = el('div', 'mpm-outils'); barre.appendChild(plus);
       barre.appendChild(el('span', '', 'pour un shift à tes heures (8h → 12h, 22h → 4h…)'));
-      zone.replaceChildren(barre, carre(fiche, repeindre));
+      zone.replaceChildren(bases, barre, carre(fiche, repeindre));
     }
     function repeindre() { peindreZone(); peindreChiffres(false); }
-    gauche.appendChild(el('h4', '', role === 'manager'
-      ? 'Ce que ' + (fiche.nom || 'ce manager') + ' surveille'
-      : 'Le périmètre de ' + (fiche.nom || 'ce mini-boss')));
-    gauche.appendChild(el('p', 'mpm-aide', role === 'manager'
-      ? 'Clique une case pour la cocher. Une case = les ventes d’une model pendant ces heures, sur la période affichée. Un clic sur un shift ou sur une model coche toute la colonne ou toute la ligne.'
-      : 'Il touche son pourcentage sur toutes les ventes des models de son périmètre, sur 24 h.'));
+    // Manager : le titre et l'aide suivent la base choisie (peindreZone).
+    titre.textContent = 'Le périmètre de ' + (fiche.nom || 'ce mini-boss');
+    aide.textContent = 'Il touche son pourcentage sur toutes les ventes des models de son périmètre, sur 24 h.';
+    gauche.appendChild(titre); gauche.appendChild(aide);
     gauche.appendChild(zone);
     boite.appendChild(gauche); boite.appendChild(r.boite);
     repeindre();
@@ -515,6 +642,7 @@
     if (!brouillons[p.id]) {
       var copie = JSON.parse(JSON.stringify(p));
       copie.cases = copie.cases || {}; copie.models = copie.models || []; copie.portee = copie.portee || 'tout';
+      copie.base = copie.base || 'cases'; copie.chatteurs = copie.chatteurs || [];
       // Ses heures libres : toute plage cochee qui n'est pas un shift du site.
       copie.colonnes = [];
       Object.keys(copie.cases).forEach(function (cle) {
@@ -542,7 +670,7 @@
     bande.appendChild(gauche); bande.appendChild(el('span', 'mpm-esp'));
     var ajouter = el('button', 'mpm-btn', '+ Ajouter ' + R.un); ajouter.type = 'button';
     ajouter.onclick = function () {
-      brouillons['nouveau-' + role] = {id:'nouveau-' + role, nouveau:true, role:role, nom:'', discord:'', pct:0, cases:{}, colonnes:[], portee:'tout', models:[]};
+      brouillons['nouveau-' + role] = {id:'nouveau-' + role, nouveau:true, role:role, nom:'', discord:'', pct:0, cases:{}, colonnes:[], base:'cases', chatteurs:[], portee:'tout', models:[]};
       ouvert[role] = 'nouveau-' + role; peindre(role);
       var champNom = panneau.querySelector('.mpm-reglages input'); if (champNom) champNom.focus();
     };
@@ -581,7 +709,8 @@
         if (role === 'miniboss') portee.appendChild(el('small', '', p.nb_models + ' model' + (p.nb_models > 1 ? 's' : '') + ' · 24 h'));
         l.appendChild(portee);
         var ca = el('span'); ca.appendChild(el('b', '', usd(p.ca)));
-        if (role === 'manager') ca.appendChild(el('small', '', p.nb_cases + ' case' + (p.nb_cases > 1 ? 's' : '') + ' · ' + p.nb_models + ' model' + (p.nb_models > 1 ? 's' : '')));
+        if (surEquipe(p)) ca.appendChild(el('small', '', (p.nb_chatteurs || 0) + ' chatteur' + ((p.nb_chatteurs || 0) > 1 ? 's' : '') + ' · 24 h'));
+        else if (role === 'manager') ca.appendChild(el('small', '', p.nb_cases + ' case' + (p.nb_cases > 1 ? 's' : '') + ' · ' + p.nb_models + ' model' + (p.nb_models > 1 ? 's' : '')));
         l.appendChild(ca);
         var com = el('span'); var pastille = el('span', 'mpm-pct'); pastille.appendChild(document.createTextNode(pct(p.pct))); pastille.appendChild(el('i', '', '%'));
         com.appendChild(pastille); l.appendChild(com);
@@ -616,7 +745,15 @@
     panneau.replaceChildren(bande, boite);
     if (data.matrice.ecartees) panneau.appendChild(el('p', 'mpm-note', data.matrice.ecartees + ' vente(s) sans nom de model : comptée(s) nulle part ici.'));
   }
-  function peindreTout() { Object.keys(ROLES).forEach(peindre); }
+  // Les equipes ENREGISTREES, offertes a l'onglet Chatteurs : un bouton par
+  // equipe dans sa barre « Compter », pour lire le total d'une equipe d'un clic.
+  function publierEquipes() {
+    window.__mpEquipesManagers = deRole('manager')
+      .filter(function (p) { return p.base === 'equipe' && (p.chatteurs || []).length; })
+      .map(function (p) { return {id:p.id, nom:p.nom, emails:p.chatteurs.slice()}; });
+    try { document.dispatchEvent(new CustomEvent('mp-equipes-managers')); } catch (e) { /* vieux navigateur : pas de bouton */ }
+  }
+  function peindreTout() { Object.keys(ROLES).forEach(peindre); publierEquipes(); }
 
   /* ---------- la liste des membres Discord (pour choisir un pseudo) ---------- */
   var membresDemandes = false;

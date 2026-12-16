@@ -35,6 +35,16 @@ choix de la maquette qu'il a validee : « un pourcentage de mon CA ». La part
 sans chatteur est rendue A PART pour chaque case, et l'ecran la dit : il doit
 pouvoir voir sur quoi il paie, pas le deviner.
 
+DEUX BASES POUR UN MANAGER (demande du 16/12/2026 : « on prend souvent en
+compte la majorite des ventes faites a leur horaire, mais ca depend aussi des
+fois de l'equipe »). `base` vaut "cases" (le carre model x heures, depuis le
+debut) ou "equipe" : la somme des ventes de SES chatteurs, sur 24 h, quelle que
+soit la model. Les chatteurs sont choisis sur la fiche du manager, dans la page
+Revenus : rien ne vient de la page Paie equipes. Changer de base n'efface pas
+l'autre reglage — on peut revenir au carre sans rien recocher.
+Un chatteur est sa cle MyPuls (son e-mail, en minuscules). Les ventes que
+MyPuls ne rattache a personne n'entrent dans AUCUNE equipe.
+
 RIEN N'EST EFFACE. Retirer un manager le range dans « retires », avec la
 date : une paie deja cochee doit rester explicable.
 """
@@ -50,6 +60,8 @@ import safe_json
 ROLES = ("manager", "miniboss")
 #: Le perimetre d'un mini-boss. « of » = tout OnlyFans (FR et US).
 PORTEES = ("tout", "mym", "of", "choix")
+#: Sur quoi un manager est paye : son carre model x heures, ou son equipe.
+BASES = ("cases", "equipe")
 NB_SHIFTS = 4
 _VERROU = threading.RLock()
 
@@ -70,6 +82,9 @@ def charger() -> dict:
         # relu a chaque fois : une fiche de la premiere version (numeros de
         # shift) sort deja en plages d'heures, et sera reecrite ainsi
         p["cases"] = _cases(p.get("cases"))
+        # une fiche d'avant le 16/12/2026 n'a ni base ni equipe : c'est le carre
+        p["base"] = p.get("base") if p.get("base") in BASES else "cases"
+        p["chatteurs"] = _chatteurs(p.get("chatteurs"))
     return {"personnes": personnes,
             "paye": d.get("paye") if isinstance(d.get("paye"), dict) else {},
             "paye_montants": d.get("paye_montants") if isinstance(d.get("paye_montants"), dict) else {},
@@ -174,6 +189,31 @@ def _cases(v) -> dict:
     return out
 
 
+def cle_chatteur(brut) -> str:
+    """La cle d'un chatteur : son nom MyPuls (un e-mail) en minuscules.
+
+    "" pour une vente sans chatteur — « Indetermine (Creatrice) » est un
+    libelle de MyPuls, pas quelqu'un : il n'entre dans aucune equipe.
+    """
+    t = str(brut or "").strip()
+    if not t:
+        return ""
+    try:
+        from ventes_export import est_non_attribue
+        if est_non_attribue(t):
+            return ""
+    except Exception:                                   # noqa: BLE001
+        pass
+    return t.lower()
+
+
+def _chatteurs(v) -> list:
+    """Les cles des chatteurs d'une equipe : sans doublon, triees."""
+    if not isinstance(v, (list, tuple, set)):
+        return []
+    return sorted({c for c in (cle_chatteur(x)[:120] for x in v) if c})
+
+
 def _discord(v) -> str:
     # meme forme que mypuls.set_discord : sans arobase, en minuscules
     return str(v or "").strip().lstrip("@").strip().lower()[:40]
@@ -200,6 +240,7 @@ def enregistrer(champs: dict) -> dict:
                 raise ValueError("Rôle inconnu : %r" % role)
             fiche = {"id": ("m_" if role == "manager" else "b_") + secrets.token_hex(4),
                      "role": role, "nom": "", "discord": "", "pct": 0.0, "cases": {},
+                     "base": "cases", "chatteurs": [],
                      "portee": "tout", "models": [], "cree": time.time()}
             d["personnes"].append(fiche)
             champs.setdefault("nom", "")
@@ -212,6 +253,13 @@ def enregistrer(champs: dict) -> dict:
             fiche["pct"] = _pct(champs.get("pct"))
         if "cases" in champs:
             fiche["cases"] = _cases(champs.get("cases"))
+        if "base" in champs:
+            base = str(champs.get("base") or "").strip()
+            if base not in BASES:
+                raise ValueError("Base de calcul inconnue : %r" % base)
+            fiche["base"] = base
+        if "chatteurs" in champs:
+            fiche["chatteurs"] = _chatteurs(champs.get("chatteurs"))
         if "portee" in champs:
             portee = str(champs.get("portee") or "").strip()
             if portee not in PORTEES:
@@ -337,7 +385,14 @@ def matrice(ventes, taux: float, comptes: dict = None, segments: dict = None) ->
     {"lignes": {cle: {"nom", "segment", "heures": [24], "sans_chatteur_h": [24],
                       "shifts": [4], "sans_chatteur": [4], "total", "sans_heure"}},
      "ordre": [cles, du plus gros chiffre au plus petit],
+     "chatteurs": {cle: {"nom", "total", "frais_of", "n", "models": [noms]}},
+     "ordre_chatteurs": [cles, du plus gros chiffre au plus petit],
      "ecartees": n}
+
+    `chatteurs` : le chiffre NET de chaque chatteur sur 24 h, toutes models
+    confondues (ventes sans heure lisible comprises) — la base d'un manager
+    paye sur son equipe. Les ventes sans chatteur n'y sont pas : elles restent
+    visibles dans `sans_chatteur` de chaque model.
 
     `heures` : le chiffre NET de chaque heure de Paris (0 a 23), en dollars
     (MYM net converti ; OnlyFans brut moins ses frais). C'est de la que sort
@@ -357,7 +412,7 @@ def matrice(ventes, taux: float, comptes: dict = None, segments: dict = None) ->
     except Exception:                                   # noqa: BLE001
         def est_non_attribue(_n):
             return False
-    lignes, ecartees = {}, 0
+    lignes, ecartees, chatteurs = {}, 0, {}
     for t in (ventes or []):
         nom = str(t.get("creator") or "").strip()
         if not nom:
@@ -383,6 +438,16 @@ def matrice(ventes, taux: float, comptes: dict = None, segments: dict = None) ->
             l = lignes[cle] = _ligne_vide(nom, (segments or {}).get(nom, ""))
         l["total"] += usd
         l["frais_of"] += frais
+        qui = cle_chatteur(t.get("chatter"))
+        if qui:
+            c = chatteurs.get(qui)
+            if c is None:
+                c = chatteurs[qui] = {"nom": str(t.get("chatter")).strip(), "total": 0.0,
+                                      "frais_of": 0.0, "n": 0, "_models": {}}
+            c["total"] += usd
+            c["frais_of"] += frais
+            c["n"] += 1
+            c["_models"][nom] = c["_models"].get(nom, 0.0) + usd
         heure = transaction_hour(t.get("date"))
         if not 0 <= heure <= 23:
             l["sans_heure"] += usd
@@ -410,7 +475,13 @@ def matrice(ventes, taux: float, comptes: dict = None, segments: dict = None) ->
         l["total"], l["sans_heure"] = round(l["total"], 2), round(l["sans_heure"], 2)
         l["frais_of"] = round(l["frais_of"], 2)
     ordre = sorted(lignes, key=lambda k: (-lignes[k]["total"], lignes[k]["nom"].lower()))
-    return {"lignes": lignes, "ordre": ordre, "ecartees": ecartees}
+    for c in chatteurs.values():
+        par_model = c.pop("_models")
+        c["models"] = sorted(par_model, key=lambda m: (-par_model[m], m.lower()))
+        c["total"], c["frais_of"] = round(c["total"], 2), round(c["frais_of"], 2)
+    ordre_chatteurs = sorted(chatteurs, key=lambda k: (-chatteurs[k]["total"], k))
+    return {"lignes": lignes, "ordre": ordre, "chatteurs": chatteurs,
+            "ordre_chatteurs": ordre_chatteurs, "ecartees": ecartees}
 
 
 def dans_la_portee(fiche: dict, cle: str, ligne: dict) -> bool:
@@ -429,7 +500,7 @@ def dans_la_portee(fiche: dict, cle: str, ligne: dict) -> bool:
 def du(fiche: dict, mat: dict) -> dict:
     """Ce que cette personne touche sur la matrice de la periode.
 
-    {"ca", "a_payer", "nb_cases", "nb_models", "sans_chatteur", "frais_of"}
+    {"ca", "a_payer", "nb_cases", "nb_models", "nb_chatteurs", "sans_chatteur", "frais_of"}
 
     `ca` est NET (voir l'en-tete du module) ; `frais_of` dit les frais
     OnlyFans qui ont ete retires du brut pour y arriver.
@@ -438,13 +509,28 @@ def du(fiche: dict, mat: dict) -> dict:
     fois si deux plages se recoupent). Une plage cochee sur une model sans
     vente dans la periode vaut zero mais reste cochee : la periode suivante
     peut la remplir.
+    Manager paye sur son EQUIPE (`base` = "equipe") : la somme des ventes de
+    ses chatteurs, sur 24 h, toutes models confondues. Son carre n'est pas lu.
+    Un chatteur de l'equipe sans vente dans la periode vaut zero et reste dans
+    l'equipe. `nb_chatteurs` : la taille de l'equipe (0 pour les autres bases).
     Mini-boss : les models de son perimetre, sur 24 h.
     """
     lignes = (mat or {}).get("lignes") or {}
     ca = sans = frais = 0.0
-    nb_cases = 0
+    nb_cases = nb_chatteurs = 0
     models = set()
-    if fiche.get("role") == "miniboss":
+    if fiche.get("role") != "miniboss" and fiche.get("base") == "equipe":
+        vus = (mat or {}).get("chatteurs") or {}
+        equipe = _chatteurs(fiche.get("chatteurs"))
+        nb_chatteurs = len(equipe)
+        for cle in equipe:
+            c = vus.get(cle)
+            if not c:
+                continue
+            ca += c["total"]
+            frais += c["frais_of"]
+            models.update(c.get("models") or [])
+    elif fiche.get("role") == "miniboss":
         for cle, l in lignes.items():
             if dans_la_portee(fiche, cle, l):
                 ca += l["total"]
@@ -468,4 +554,5 @@ def du(fiche: dict, mat: dict) -> dict:
             frais += sum(l["frais_of_h"][h] for h in heures)
     pct = float(fiche.get("pct") or 0)
     return {"ca": round(ca, 2), "a_payer": round(ca * pct / 100.0, 2), "nb_cases": nb_cases,
-            "nb_models": len(models), "sans_chatteur": round(sans, 2), "frais_of": round(frais, 2)}
+            "nb_models": len(models), "nb_chatteurs": nb_chatteurs,
+            "sans_chatteur": round(sans, 2), "frais_of": round(frais, 2)}

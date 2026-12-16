@@ -153,3 +153,9 @@ body .mp-revenue-section .mpm button.mpm-lien.mpm-lien-rouge:hover{color:var(--m
  .mpm-case u{top:5px;right:5px;width:14px;height:14px;font-size:9px}
  .mpm-tete-shift b{font-size:11.5px}
 }
+/* Base de calcul d'un manager (carre ou equipe de chatteurs) et recherche d'un chatteur. */
+.mpm-bases{display:flex;margin:0 0 14px}
+.mpm-perimetre .mpm-outils{margin-bottom:12px}
+body .mp-revenue-section .mpm input.mpm-cherche{width:220px!important;max-width:100%;background:var(--mpm-champ)!important;color:var(--mpm-texte)!important;border:1px solid var(--mpm-bord)!important;border-radius:9px!important;padding:7px 11px!important;font:inherit;font-size:12.5px!important}
+body .mp-revenue-section .mpm input.mpm-cherche:focus{outline:none;border-color:var(--mpm-acc)!important;box-shadow:0 0 0 3px rgba(249,115,65,.2)!important}
+.mpm-model-choix[hidden]{display:none!important}

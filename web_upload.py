@@ -75835,7 +75835,8 @@ def create_app():
     def _managers_fiche(p, mat, reseau=False):
         """La fiche telle que l'ecran la lit : ce qu'elle touche, et sa photo."""
         import revenus_managers
-        out = {k: p.get(k) for k in ("id", "role", "nom", "discord", "pct", "cases", "portee", "models",
+        out = {k: p.get(k) for k in ("id", "role", "nom", "discord", "pct", "cases", "base", "chatteurs",
+                                     "portee", "models",
                                      "crypto_type", "crypto_network", "crypto_address")}
         out.update(revenus_managers.du(p, mat or {}))
         out["photo"], out["discord_nom"], out["discord_trouve"], out["discord_verifiable"] = "", "", False, False
@@ -75886,7 +75887,8 @@ def create_app():
         recu = corps.get("fiche") if isinstance(corps.get("fiche"), dict) else {}
         # Seules ces cles passent : le reste de la fiche (photo retenue, dates)
         # ne se regle pas depuis le navigateur.
-        champs = {k: recu[k] for k in ("id", "role", "nom", "pct", "cases", "portee", "models", "discord",
+        champs = {k: recu[k] for k in ("id", "role", "nom", "pct", "cases", "base", "chatteurs",
+                                       "portee", "models", "discord",
                                        "crypto_type", "crypto_network", "crypto_address") if k in recu}
         try:
             fiche = revenus_managers.enregistrer(champs)

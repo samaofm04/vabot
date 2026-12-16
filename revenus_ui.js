@@ -705,22 +705,42 @@
       + ' : « Ventes des chatteurs », la ligne Total, le total à payer et les transactions ne comptent que les chatteurs cochés. '
       + 'Chiffre d’analyse (calcul d’un manager, d’une équipe) — ne paie pas les chatteurs dessus. « Tout cocher » revient au total entier.';
   }
+  // Les equipes offertes en bouton : d'abord celles des MANAGERS de cette page
+  // (onglet Managers, base « equipe » — revenus_managers.js les publie et
+  // previent a chaque enregistrement), puis celles de la page Paie equipes.
+  var equipesPar = {managers:[], paie:[]}, zoneEquipes = el('span', 'mp-t-equipes');
+  barreCompte.appendChild(zoneEquipes);
+  function poserEquipes() {
+    zoneEquipes.replaceChildren();
+    var toutes = equipesPar.managers.concat(equipesPar.paie);
+    if (!toutes.some(function (eq) { return eq.id === equipeChoisie; })) equipeChoisie = '';
+    if (toutes.length) zoneEquipes.appendChild(el('span', 'mp-t-lib mp-t-lib-suite', 'Équipe'));
+    toutes.forEach(function (eq) {
+      var mails = new Set((eq.emails || []).map(cle));
+      var bouton = el('button', '', eq.nom + ' (' + mails.size + ')'); bouton.type = 'button'; bouton.dataset.equipe = eq.id;
+      bouton.title = 'Ne compter que les chatteurs de cette équipe';
+      bouton.onclick = function () {
+        var membres = []; tousLesChatteurs().forEach(function (n) { if (mails.has(cle(n))) membres.push(n); });
+        equipeChoisie = eq.id; cocher(membres);
+      };
+      zoneEquipes.appendChild(bouton);
+    });
+    peindreCompte();
+  }
+  function lireEquipesManagers() {
+    equipesPar.managers = (window.__mpEquipesManagers || []).map(function (eq) {
+      return {id:'mgr:' + eq.id, nom:eq.nom, emails:eq.emails || []};
+    });
+    poserEquipes();
+  }
+  document.addEventListener('mp-equipes-managers', lireEquipesManagers);
+  lireEquipesManagers();
   fetch('/paieequipe/equipes.json', {credentials:'same-origin'})
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (rep) {
       if (!rep || !rep.ok || !rep.equipes || !rep.equipes.length) return;
-      barreCompte.appendChild(el('span', 'mp-t-lib mp-t-lib-suite', 'Équipe'));
-      rep.equipes.forEach(function (eq) {
-        var mails = new Set((eq.emails || []).map(cle));
-        var bouton = el('button', '', eq.nom + ' (' + mails.size + ')'); bouton.type = 'button'; bouton.dataset.equipe = eq.id;
-        bouton.title = 'Ne compter que les chatteurs de cette équipe';
-        bouton.onclick = function () {
-          var membres = []; tousLesChatteurs().forEach(function (n) { if (mails.has(cle(n))) membres.push(n); });
-          equipeChoisie = eq.id; cocher(membres);
-        };
-        barreCompte.appendChild(bouton);
-      });
-      peindreCompte();
+      equipesPar.paie = rep.equipes.map(function (eq) { return {id:'paie:' + eq.id, nom:eq.nom, emails:eq.emails || []}; });
+      poserEquipes();
     })
     .catch(function () {});
   var avis = el('p', 'mp-t-avis'); avis.hidden = true; table.after(avis);

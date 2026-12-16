@@ -27325,7 +27325,8 @@ try:
     import re as _reI, glob as _gI
     _importeurs = []
     for _f in _gI.glob("*.py") + _gI.glob("cogs/*.py"):
-        if _f in ("infloww.py", "tests_site.py"):
+        # tests_paie_equipe.py remplace le module par un faux : ce n est pas un lecteur
+        if _f in ("infloww.py", "tests_site.py", "tests_paie_equipe.py"):
             continue
         _src = open(_f, encoding="utf-8", errors="replace").read()
         if (_reI.search(r"^\s*(import infloww\b|from infloww import)", _src, _reI.M)
@@ -27337,9 +27338,13 @@ try:
     # le 26/10/2026, il a voulu Jessye, Khloe et Luna au dashboard des revenus
     # (« mets-les stp ») : revenus_infloww l importe, pour les seules
     # creatrices que MyPuls ne voit pas (mypuls._complement_infloww).
-    check("seuls le site, infloww_liens, le bonus du jour et le complement des revenus importent le module",
-          sorted(_importeurs) == ["infloww_liens.py", "podium_discord.py", "revenus_infloww.py",
-                                  "web_upload.py"],
+    # le 16/12/2026, il a voulu les chatteurs qui travaillent dans Infloww dans
+    # la page Paie equipes (« Oui, Infloww » pour Lia, puis « Oui, ajoute-les »
+    # pour Emy, Jessye, Khloe et Luna) : paie_equipe_web l importe, et ne lit
+    # jamais un compte que MyPuls attribue deja (tests_paie_equipe.py).
+    check("seuls le site, infloww_liens, le bonus du jour, le complement des revenus et Paie equipes importent le module",
+          sorted(_importeurs) == ["infloww_liens.py", "paie_equipe_web.py", "podium_discord.py",
+                                  "revenus_infloww.py", "web_upload.py"],
           str(sorted(_importeurs)))
     _impRI = []
     for _f in _gI.glob("*.py") + _gI.glob("cogs/*.py"):
@@ -27356,9 +27361,11 @@ try:
            if _reI.search(r"import infloww\b", _srcP.split(f"\ndef {n}(", 1)[1].split("\ndef ", 1)[0])]
     check("… dans le podium, Infloww n est lu que par subs_infloww (bonus du jour, Jessye des comptes internes)",
           _ou == ["subs_infloww"], str(_ou))
-    check("la paie ne lit pas Infloww",
+    # La paie des CHATTEURS de la page Revenus (et celle des managers) ne lit
+    # toujours pas Infloww ; seule la page Paie equipes le fait (16/12/2026).
+    check("la paie de la page Revenus ne lit pas Infloww (seule Paie equipes le fait)",
           not any(("paie" in _f or "revenus" in _f) for _f in _importeurs
-                  if _f != "revenus_infloww.py"), str(_importeurs))
+                  if _f not in ("revenus_infloww.py", "paie_equipe_web.py")), str(_importeurs))
 except Exception as _eI:
     check("infloww : testable", False, repr(_eI)[:200])
 

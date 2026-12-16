@@ -1123,6 +1123,41 @@ def test_managers(tmp):
         check("manager sur une model OnlyFans et une MYM : 5 % de (160 net + 110) = 13,50 $, pas 5 % du brut",
               dman["ca"] == 270.0 and dman["a_payer"] == 13.5 and dman["frais_of"] == 40.0, dman)
 
+        # ---- un manager paye sur son EQUIPE de chatteurs (16/12/2026)
+        C = mat["chatteurs"]
+        check("matrice : le net de chaque chatteur, 24 h et toutes models (ni la vente sans chatteur, ni le libelle MyPuls)",
+              set(C) == {"moyle", "baadooo", "ivan"} and mat["ordre_chatteurs"] == ["ivan", "baadooo", "moyle"], sorted(C))
+        check("... OnlyFans net de ses frais, vente sans heure comprise (200 + 40 $ brut -> 192 $), MYM converti (110 $)",
+              C["baadooo"] == {"nom": "baadooo", "total": 192.0, "frais_of": 48.0, "n": 2, "models": ["Lola"]}
+              and C["moyle"]["total"] == 110.0 and C["ivan"]["total"] == 240.0, C)
+        eq = {"role": "manager", "pct": 5, "base": "equipe", "chatteurs": ["Moyle ", "BAADOOO", "personne@nulle.part"],
+              "cases": {"3992": [[2, 8]]}}
+        deq = rm.du(eq, mat)
+        check("manager sur son equipe : 5 % de (110 + 192) = 15,10 $ ; son carre (Lia, 240 $) n'est pas lu",
+              deq["ca"] == 302.0 and deq["a_payer"] == 15.1 and deq["frais_of"] == 48.0 and deq["nb_cases"] == 0, deq)
+        check("... un chatteur de l'equipe sans vente vaut zero et reste compte dans l'equipe (3)",
+              deq["nb_chatteurs"] == 3 and deq["sans_chatteur"] == 0.0 and deq["nb_models"] == 2, deq)
+        check("... la meme fiche remise sur son carre : 240 $, l'equipe n'est plus lue",
+              rm.du(dict(eq, base="cases"), mat)["ca"] == 240.0 and rm.du(dict(eq, base="cases"), mat)["nb_chatteurs"] == 0)
+        check("... une equipe ne ramasse jamais les ventes sans chatteur, meme si on y glisse le libelle de MyPuls",
+              rm.du({"role": "manager", "pct": 5, "base": "equipe", "chatteurs": ["Indéterminé (Créatrice)", ""]}, mat)["ca"] == 0.0)
+        fe = rm.enregistrer({"role": "manager", "nom": "Equipe", "pct": 5, "base": "equipe",
+                             "chatteurs": ["Moyle ", "baadooo", "MOYLE", "", "Indéterminé (Créatrice)"]})
+        check("enregistrer : l'equipe est gardee en cles propres (minuscules, sans doublon, sans « non attribue »)",
+              fe["base"] == "equipe" and fe["chatteurs"] == ["baadooo", "moyle"], fe)
+        fe2 = rm.enregistrer({"id": fe["id"], "pct": 6, "base": "cases"})
+        check("... changer de base ou de pourcentage n'efface pas l'equipe (on peut y revenir sans rien recocher)",
+              fe2["base"] == "cases" and fe2["chatteurs"] == ["baadooo", "moyle"] and fe2["pct"] == 6.0, fe2)
+        try:
+            rm.enregistrer({"id": fe["id"], "base": "au hasard"})
+            refuse = False
+        except ValueError:
+            refuse = True
+        check("... une base inconnue est refusee, la fiche ne bouge pas", refuse and rm.trouver(fe["id"])["base"] == "cases")
+        check("une fiche d'avant (ni base ni equipe) se relit sur son carre, equipe vide",
+              all(p.get("base") in rm.BASES and isinstance(p.get("chatteurs"), list) for p in rm.charger()["personnes"])
+              and rm.trouver(g["id"])["base"] == "cases" and rm.trouver(g["id"])["chatteurs"] == [])
+
         check("paye : coche pour UNE periode", rm.marquer_paye(g["id"], "2026-11-01", "2026-11-15", True, 6.16) == [g["id"]]
               and rm.payes("2026-11-01", "2026-11-15") == [g["id"]] and rm.payes("2026-11-16", "2026-11-30") == [])
         check("... et le montant verse ce jour-la est garde (il reste explicable si la regle change ensuite)",
@@ -1486,7 +1521,21 @@ def test_site(tmp):
             check("managers : sur une model OnlyFans, la paie est sur le NET (320 $ brut -> 256 $ -> 25,60 $ a 10 %)",
                   (jo.get("personne") or {}).get("ca") == 256.0 and (jo.get("personne") or {}).get("a_payer") == 25.6
                   and (jo.get("personne") or {}).get("frais_of") == 64.0, jo.get("personne"))
-            admin.post("/mypuls/managers/enregistrer", json={"fiche": {"id": pers.get("id"), "cases": {"1116": [[8, 14]]}}})
+            # ---- le meme manager paye sur son equipe de chatteurs, puis remis sur son carre
+            mat_c = ((admin.get(url_m).get_json() or {}).get("matrice") or {})
+            premier = (mat_c.get("ordre_chatteurs") or [""])[0]
+            check("managers : la matrice porte le net de chaque chatteur",
+                  bool(premier) and (mat_c.get("chatteurs") or {}).get(premier, {}).get("total", 0) > 0, mat_c.get("ordre_chatteurs"))
+            je = admin.post("/mypuls/managers/enregistrer", json={
+                "fiche": {"id": pers.get("id"), "base": "equipe", "chatteurs": [premier.upper()]},
+                "start": "2026-11-01", "end": "2026-11-15"}).get_json() or {}
+            pe = je.get("personne") or {}
+            check("managers : paye sur son equipe, la fiche revient avec le chiffre de SES chatteurs (10 %)",
+                  je.get("ok") is True and pe.get("base") == "equipe" and pe.get("chatteurs") == [premier]
+                  and pe.get("nb_chatteurs") == 1 and pe.get("ca") == mat_c["chatteurs"][premier]["total"]
+                  and pe.get("a_payer") == round(pe.get("ca") * 0.10, 2), pe)
+            check("... son carre est garde pendant ce temps", pe.get("cases") == {"3106": [[8, 14], [14, 20]]}, pe.get("cases"))
+            admin.post("/mypuls/managers/enregistrer", json={"fiche": {"id": pers.get("id"), "base": "cases", "cases": {"1116": [[8, 14]]}}})
             ko = admin.post("/mypuls/managers/enregistrer", json={"fiche": {"id": pers.get("id"), "pct": "abc"}}).get_json() or {}
             check("managers : un pourcentage illisible est refuse avec son message", ko.get("ok") is False and "ourcentage" in (ko.get("erreur") or ""), ko)
             rp = admin.post("/mypuls/managers/paye", json={"id": pers.get("id"), "start": "2026-11-01", "end": "2026-11-15", "paye": True})
