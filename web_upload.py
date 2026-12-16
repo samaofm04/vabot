@@ -45517,8 +45517,155 @@ def _jb_bulk_identifiants(rendu):
     return _rendu
 
 
+# LES FICHES SANS COMPTE NE SE MONTRENT PLUS D'OFFICE (proprietaire,
+# 16/12/2026, capture de la colonne : @lola, cinq fiches dont quatre a « 0 » --
+# « il y en a plein ou il y a juste personne [...] je comprends plus rien »).
+# Elles viennent du bouton « 📷 Mes comptes » des tickets : la fiche nait au
+# clic pour que le VA ait sa page, bien avant son premier compte. On ne les
+# SUPPRIME donc pas -- le lien du VA mourrait avec -- on les range.
+#
+# - Rien n'est ecarte en silence : le bas de colonne les compte, et
+#   « Afficher » les rend toutes (choix garde par navigateur).
+# - Une recherche les retrouve : sinon une fiche vide ne s'ouvrait plus
+#   jamais, meme en tapant son nom.
+# - La fiche SELECTIONNEE reste, vide ou non : sans ca « + Ajouter un VA »
+#   creait une fiche qu'on ne voyait pas apparaitre.
+# - Choisir une identite dans le menu la montre meme sans aucun compte : on
+#   y trouve « + Ajouter un VA ».
+#
+# En surcouche, comme l'option Discord et pour la meme raison : la colonne
+# est reecrite par les patchs du VPS, une ligne changee dedans les ferait
+# tomber. Le script lit le DOM (le compteur de chaque fiche), il suit donc le
+# rendu du depot, celui du VPS, les cartes de l'option Discord et chaque
+# jbSoftRefresh (observateur sur #jb-sections-wrap, avant le premier
+# affichage : pas de clignotement).
+_JB_VIDES = r"""<style id='jb-vides-css'>
+.jb-sidebar:not(.jb-montre-vides):not(.jb-cherche) .jb-side-va[data-vide='1']:not(.active){display:none}
+.jb-sidebar:not(.jb-montre-vides):not(.jb-cherche):not(.jb-filtre-id) .jb-side-id[data-vide='1']{display:none}
+#jb-vides-ligne{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(128,128,128,.3)}
+#jb-vides-ligne button{background:none;border:0;padding:0;margin-left:6px;font:inherit;font-weight:700;color:var(--ui-accent-text);cursor:pointer;text-decoration:underline}
+</style><script>(function(){
+var EN = __EN__, CLE = 'vabot_jb_vides';
+function barre(){ return document.querySelector('.jb-sidebar'); }
+function texte(el, t){ if(el && el.textContent !== t) el.textContent = t; }
+function pose(el, on){
+  if(on){ if(el.getAttribute('data-vide') !== '1') el.setAttribute('data-vide', '1'); }
+  else if(el.hasAttribute('data-vide')) el.removeAttribute('data-vide');
+}
+function pl(n, mot){ return n + ' ' + mot + (n > 1 ? 's' : ''); }
+function phrase(nF, nI, montre){
+  var p = [];
+  if(EN){
+    if(nF) p.push(pl(nF, 'empty profile'));
+    if(nI) p.push(nI > 1 ? nI + ' identities with no account' : '1 identity with no account');
+    return p.join(' and ') + (montre ? ' shown' : ' hidden');
+  }
+  if(nF) p.push(pl(nF, 'fiche') + ' sans compte');
+  if(nI) p.push(pl(nI, 'identité') + ' sans aucun compte');
+  var s = (nF + nI > 1) ? 's' : '';
+  return p.join(' et ') + (montre ? ' affichée' : ' masquée') + s;
+}
+function marquer(){
+  var sb = barre(), wrap = document.getElementById('jb-sections-wrap');
+  if(!sb || !wrap) return;
+  var q = document.getElementById('jb-search-input'), f = document.getElementById('jb-filter-identity');
+  sb.classList.toggle('jb-cherche', !!(q && (q.value || '').trim()));
+  sb.classList.toggle('jb-filtre-id', !!(f && f.value));
+  /* Les compteurs suivent le SEUL reglage : une recherche montre deja
+     moins que la colonne, y afficher le total des fiches n'aidait pas. */
+  var tout = sb.classList.contains('jb-montre-vides'), montre = tout;
+  var nF = 0, nI = 0, nPleines = 0, nIdPleines = 0, nIdFiches = 0;
+  wrap.querySelectorAll('.jb-side-id').forEach(function(sec){
+    var pleines = 0, vides = 0;
+    sec.querySelectorAll('.jb-side-va').forEach(function(b){
+      var c = b.querySelector('.jb-side-va-count');
+      /* « 0 » et rien d'autre : un compteur absent ou illisible n'est pas
+         pris pour une fiche vide, elle resterait cachee sans raison. */
+      var vide = !!c && (c.textContent || '').trim() === '0';
+      pose(b, vide);
+      if(vide) vides++; else pleines++;
+    });
+    pose(sec, !pleines && !sec.querySelector('.jb-side-va.active'));
+    nF += vides; nPleines += pleines;
+    if(pleines) nIdPleines++; else nI++;
+    if(pleines + vides) nIdFiches++;
+    texte(sec.querySelector('.jb-side-id-count'), String(tout ? pleines + vides : pleines));
+  });
+  var sum = document.getElementById('jb-side-summary');
+  if(!sum) return;
+  /* Le resume compte ce qui est a l'ecran : « 184 VA actifs » au-dessus de
+     soixante fiches visibles, c'etait deja le reproche du 03/10. */
+  var bs = sum.querySelectorAll(':scope > b');
+  if(bs.length >= 2){
+    texte(bs[0], String(tout ? nPleines + nF : nPleines));
+    texte(bs[1], String(tout ? nIdFiches : nIdPleines));
+  }
+  var l = document.getElementById('jb-vides-ligne');
+  if(!nF && !nI){ if(l) l.remove(); return; }
+  if(!l){
+    l = document.createElement('div');
+    l.id = 'jb-vides-ligne';
+    l.appendChild(document.createElement('span'));
+    var bt = document.createElement('button');
+    bt.type = 'button';
+    bt.addEventListener('click', function(){ window.jbBasculeVides(); });
+    l.appendChild(bt);
+    sum.appendChild(l);
+  }
+  texte(l.firstChild, phrase(nF, nI, montre));
+  texte(l.lastChild, montre ? (EN ? 'Hide' : 'Masquer') : (EN ? 'Show' : 'Afficher'));
+}
+window.jbBasculeVides = function(){
+  var sb = barre(); if(!sb) return;
+  var on = !sb.classList.contains('jb-montre-vides');
+  sb.classList.toggle('jb-montre-vides', on);
+  try { localStorage.setItem(CLE, on ? '1' : '0'); } catch(e){}
+  marquer();
+};
+var sb0 = barre();
+if(sb0){
+  var on0 = false;
+  try { on0 = localStorage.getItem(CLE) === '1'; } catch(e){}
+  sb0.classList.toggle('jb-montre-vides', on0);
+}
+marquer();
+/* jbSoftRefresh remplace le CONTENU de #jb-sections-wrap et du resume : les
+   fiches neuves arrivent sans marque. Le changement de classe est suivi
+   aussi : la fiche selectionnee decide si sa section reste. Les marques sont
+   des attributs data-*, hors du filtre : pas de boucle. */
+var w0 = document.getElementById('jb-sections-wrap');
+if(w0 && !w0.__jbVides && window.MutationObserver){
+  w0.__jbVides = 1;
+  new MutationObserver(marquer).observe(w0, {childList:true, subtree:true, attributes:true, attributeFilter:['class']});
+}
+if(!window.__jbVidesEcoute){
+  window.__jbVidesEcoute = 1;
+  document.addEventListener('input', function(e){ if(e.target && e.target.id === 'jb-search-input') marquer(); });
+  document.addEventListener('change', function(e){ if(e.target && e.target.id === 'jb-filter-identity') marquer(); });
+}
+})();</script>"""
+
+
+def _jb_fiches_vides(rendu):
+    @_ft_dc.wraps(rendu)
+    def _rendu(*a, **kw):
+        html = rendu(*a, **kw)
+        if isinstance(html, str) and "id='jb-sections-wrap'" in html:
+            en = False
+            try:
+                from flask import has_request_context
+                en = bool(has_request_context() and _langue_courante() == "en")
+            except Exception:
+                en = False
+            html += _JB_VIDES.replace("__EN__", "true" if en else "false")
+        return html
+    return _rendu
+
+
 # Sous l'option Discord, pas par-dessus : son emballage pose son script a la
 # toute FIN du HTML, et ses tests relisent le rendu « seul » par __wrapped__.
+# Les fiches vides en premier : __wrapped__ reste l'emballage « Bulk ».
+_render_jailbreak_html = _jb_fiches_vides(_render_jailbreak_html)
 _render_jailbreak_html = _jb_bulk_identifiants(_render_jailbreak_html)
 _render_jailbreak_html = _jb_option_discord(_render_jailbreak_html)
 

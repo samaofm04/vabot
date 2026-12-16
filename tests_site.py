@@ -37256,6 +37256,19 @@ try:
               and _wV._render_jailbreak_html.__wrapped__.__name__ == "_render_jailbreak_html")
         check("structure : pas d onglet ni de permission a part (option dans la page)",
               "vadiscord" not in _srcV and "__jbTab" not in _srcV)
+        # Fiches sans compte (16/12/2026) : rangees par une surcouche posee
+        # UNE fois, dans les deux portees, sans toucher au rendu lui-meme
+        # (les fiches restent dans le HTML : c'est le navigateur qui range,
+        # et « Afficher » les rend).
+        check("fiches vides : la surcouche est posee une fois, dans les deux portees",
+              all(_hx.count("id='jb-vides-css'") == 1 and _hx.count("window.jbBasculeVides = function") == 1
+                  for _hx in (_hA, _hD, _hN, _hR)),
+              [(_hx.count("id='jb-vides-css'"), _hx.count("window.jbBasculeVides = function"))
+               for _hx in (_hA, _hD, _hN, _hR)])
+        check("fiches vides : rien n est retire du HTML, et hors requete c est le francais",
+              "__EN__" not in _hN and "var EN = false" in _hN
+              and _hN.count("class='jb-side-va'") == _wV._render_jailbreak_html.__wrapped__
+              .__wrapped__.__wrapped__().count("class='jb-side-va'"))
     finally:
         (_jbV.DATA_DIR, _jbV.JAILBREAK_FILE, _jbV.BACKUP_DIR, _jbV.PREV_FILE,
          _jbV.TOMB_FILE, _jbV._LAST_GOOD["data"]) = _savV["jb"]
