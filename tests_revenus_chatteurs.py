@@ -1633,6 +1633,14 @@ def test_site(tmp):
             check("la page s'ouvre en Net : « Brut » tient le temps de l'onglet, plus dans la memoire du navigateur",
                   "sessionStorage" in corps_brut and "localStorage" not in corps_brut
                   and "setItem('vabot_dash_mode'" not in ui_js and "sessionStorage.setItem(CLE_BRUT" in ui_js, corps_brut)
+            # 16/12/2026 : tout converti en dollars, la page donnait « tout autres
+            # chiffres » que l'ecran de MyPuls (907,08 EUR lus 973,57 $).
+            corps_devise = ui_js.split("function devise()", 1)[1].split("\n", 1)[0]
+            check("la page affiche comme MyPuls par defaut : chaque vente dans sa devise, sauf choix USD ou EUR",
+                  "'ORIG'" in corps_devise and "vabot_dash_cur" not in ui_js.split("function devise()", 1)[1][:4000]
+                  and "function ecrireOrigine(" in ui_js and "argentDe(tous, 'v')" in ui_js, corps_devise)
+            check("... le net OnlyFans est arrondi vente par vente, comme MyPuls (10 489,75 $, pas 10 489,77 $)",
+                  "centimes(a * (1 - FRAIS.of))" in ui_js.split("function base(", 1)[1].split("}", 1)[0])
             m = re.search(r"window\.__mpChatterExtra = (\{.*?\});</script>", page, re.S)
             extra = json.loads(m.group(1)) if m else {}
             check("le Discord relie de Baadooo arrive avec sa photo",

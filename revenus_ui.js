@@ -109,14 +109,51 @@
      reglage du tableau de bord (vabot_dash_mode) n'est ni lu ni change. */
   var CLE_BRUT = 'mpRevenusBrut';
   function enBrut() { try { return sessionStorage.getItem(CLE_BRUT) === '1'; } catch (_e) { return false; } }
-  function enEuros() { return lire('vabot_dash_cur') === 'EUR'; }
+  /* COMME MYPULS PAR DEFAUT (demande du 16/12/2026). La page convertissait
+     tout en dollars : phanuel, 907,08 EUR chez MyPuls, s'affichait 973,57 $ ;
+     Mariamos, 117,58 EUR de MYM et 411,99 USD d'OnlyFans, une seule ligne a
+     538,19 $. Memes ventes, mais « tout autres chiffres » pour qui compare
+     avec l'ecran de MyPuls. Trois affichages, dans cet ordre au clic :
+       ORIG  chaque vente dans SA devise (MYM en euros, OnlyFans en dollars),
+             les sommes ecrites « 117,58 € + 411,99 $ » ;
+       USD   tout en dollars ;   EUR   tout en euros.
+     Le choix est propre a cette page (mpRevenusDevise) : celui du tableau de
+     bord (vabot_dash_cur) n'est ni lu ni change. Les tris, les petits % et
+     le graphique restent calcules en dollars : il faut une seule echelle. */
+  var CLE_DEVISE = 'mpRevenusDevise';
+  function devise() { var d = lire(CLE_DEVISE); return d === 'USD' || d === 'EUR' ? d : 'ORIG'; }
+  function enEuros() { return devise() === 'EUR'; }
+  function enOrigine() { return devise() === 'ORIG'; }
+  // MyPuls arrondit le net de CHAQUE vente OnlyFans au centime. Retirer 20 %
+  // sur le total donnait 10 489,77 $ la ou il affiche 10 489,75 $.
+  function centimes(x) { return Math.round((x + Number.EPSILON) * 100) / 100; }
   function taux() { return window.__mpEurToUsd || 1; }
   // Un montant dans la devise de la vente -> dollars, dans la base choisie.
   function base(montant, usd) {
     var a = Number(montant || 0);
-    if (usd) return enBrut() ? a : a * (1 - FRAIS.of);
+    if (usd) return enBrut() ? a : centimes(a * (1 - FRAIS.of));
     return enBrut() ? a * taux() / (1 - FRAIS.mym) : a * taux();
   }
+  // Le meme montant, dans la base choisie, mais laisse dans SA devise.
+  function natif(montant, usd) {
+    var a = Number(montant || 0);
+    if (usd) return enBrut() ? a : centimes(a * (1 - FRAIS.of));
+    return enBrut() ? a / (1 - FRAIS.mym) : a;
+  }
+  // Ecrit a la francaise dans les deux devises : « 907,08 € », « 852,80 $ ».
+  function ecrireNatif(valeur, usd) {
+    return Number(valeur || 0).toLocaleString('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:2}) + (usd ? ' $' : ' €');
+  }
+  // Une somme {e: euros, u: dollars} : une devise absente n'est pas ecrite.
+  // `zeroEnDollars` : la devise d'un zero (un chatteur OnlyFans sans pourboire
+  // affichait « 0,00 € » au milieu de ses dollars).
+  function ecrireOrigine(o, zeroEnDollars) {
+    var parts = [];
+    if (Math.abs(o.e) > 0.004) parts.push(ecrireNatif(o.e, false));
+    if (Math.abs(o.u) > 0.004) parts.push(ecrireNatif(o.u, true));
+    return parts.length ? parts.join(' + ') : ecrireNatif(0, !!zeroEnDollars);
+  }
+  function deuxDevises(o) { return !!o && Math.abs(o.e) > 0.004 && Math.abs(o.u) > 0.004; }
   function affiche(dollars) { return enEuros() ? dollars / taux() : dollars; }
   function ecrire(valeur, decimales) {
     var d = decimales === undefined ? 2 : decimales;
@@ -125,11 +162,24 @@
       : '$' + valeur.toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
   }
   function argent(dollars, decimales) { return ecrire(affiche(dollars), decimales); }
+  // Un champ d'une somme de sommer() (v, p, t, pu, od), dans l'affichage choisi.
+  function argentDe(somme, champ) {
+    if (!enOrigine() || !somme.o) return argent(somme[champ]);
+    var tout = somme.o.v;
+    return ecrireOrigine(somme.o[champ], Math.abs(tout.e) < 0.005 && Math.abs(tout.u) > 0.004);
+  }
+  // Une vente seule.
+  function argentVente(t) { return enOrigine() ? ecrireNatif(natif(t.a, !!t.u), !!t.u) : argent(base(t.a, !!t.u)); }
   // Pour le graphique « Revenus par modèle » (revenus_chart.js) : memes regles.
   window.mpRevenueBase = function (montant, usd) { return affiche(base(montant, usd)); };
   window.mpRevenueFormat = function (valeur) { return ecrire(Number(valeur || 0)); };
   function peindreBoutons() {
-    document.querySelectorAll('.mp-fx-cur').forEach(function (b) { b.textContent = enEuros() ? '€ EUR' : '$ USD'; });
+    document.querySelectorAll('.mp-fx-cur').forEach(function (b) {
+      b.textContent = enOrigine() ? '€ + $' : enEuros() ? '€ EUR' : '$ USD';
+      b.title = enOrigine() ? 'Comme MyPuls : MYM en euros, OnlyFans en dollars. Un clic : tout en dollars.'
+        : enEuros() ? 'Tout en euros. Un clic : comme MyPuls (MYM en euros, OnlyFans en dollars).'
+        : 'Tout en dollars. Un clic : tout en euros.';
+    });
     document.querySelectorAll('.mp-fx-mode').forEach(function (b) {
       b.textContent = enBrut() ? 'Brut' : 'Net'; b.dataset.brut = enBrut() ? '1' : '0';
     });
@@ -140,7 +190,11 @@
   }
   window.mpFxToggle = function (quoi) {
     try {
-      if (quoi === 'cur') localStorage.setItem('vabot_dash_cur', enEuros() ? 'USD' : 'EUR');
+      if (quoi === 'cur') {
+        if (enOrigine()) localStorage.setItem(CLE_DEVISE, 'USD');
+        else if (enEuros()) localStorage.removeItem(CLE_DEVISE);
+        else localStorage.setItem(CLE_DEVISE, 'EUR');
+      }
       else if (enBrut()) sessionStorage.removeItem(CLE_BRUT);
       else sessionStorage.setItem(CLE_BRUT, '1');
     } catch (_e) {}
@@ -152,7 +206,7 @@
     peindreBoutons();
     if (typeof window.mpRecompute === 'function') window.mpRecompute();
   };
-  // Les boutons du tableau de bord changent la meme DEVISE : on suit.
+  // Un clic sur les boutons du tableau de bord : on repeint, sans rien y lire.
   document.addEventListener('click', function (event) {
     if (event.target && event.target.closest && event.target.closest('#fx-cur-toggle,#fx-mode-toggle')) setTimeout(window.mpApplyMode, 0);
   });
@@ -237,11 +291,13 @@
   // v ventes, p ventes PPV, t tips (dollars, base choisie) ; np PPV debloques.
   function sommer(txs) {
     // pu / od : media push et media a la demande (cases du bloc du haut).
-    var s = {v:0, p:0, t:0, np:0, pu:0, od:0, n:txs.length};
+    // o : les memes sommes par devise d'origine ({e: euros, u: dollars}).
+    var s = {v:0, p:0, t:0, np:0, pu:0, od:0, n:txs.length,
+      o:{v:{e:0, u:0}, p:{e:0, u:0}, t:{e:0, u:0}, pu:{e:0, u:0}, od:{e:0, u:0}}};
     txs.forEach(function (x) {
-      var b = base(x.a, !!x.u); s.v += b;
-      if (x.k === 'p') { s.p += b; s.np++; } else if (x.k === 't') { s.t += b; }
-      else if (x.k === 'u') { s.pu += b; } else if (x.k === 'd') { s.od += b; }
+      var b = base(x.a, !!x.u), nat = natif(x.a, !!x.u), dv = x.u ? 'u' : 'e'; s.v += b; s.o.v[dv] += nat;
+      if (x.k === 'p') { s.p += b; s.np++; s.o.p[dv] += nat; } else if (x.k === 't') { s.t += b; s.o.t[dv] += nat; }
+      else if (x.k === 'u') { s.pu += b; s.o.pu[dv] += nat; } else if (x.k === 'd') { s.od += b; s.o.od[dv] += nat; }
     });
     return s;
   }
@@ -353,13 +409,13 @@
         var row = body.insertRow(); row.appendChild(nameCell(t.c, t.y));
         row.appendChild(el('td', '', dateLabel(t.d)));
         row.appendChild(el('td', '', t.f || '—'));
-        row.appendChild(el('td', 'mp-revenue-money', argent(base(t.a, !!t.u))));
+        row.appendChild(el('td', 'mp-revenue-money', argentVente(t)));
       });
     } else {
       names.forEach(function (name) {
         var sales = txs.filter(function (t) { return (t.c || '') === name; }), row = body.insertRow();
         row.appendChild(nameCell(name)); row.appendChild(el('td', '', sales.length));
-        row.appendChild(el('td', 'mp-revenue-money', argent(sommer(sales).v)));
+        row.appendChild(el('td', 'mp-revenue-money', argentDe(sommer(sales), 'v')));
       });
     }
     entry.panel.appendChild(ledger);
@@ -369,7 +425,7 @@
       entry.panel.appendChild(more);
     }
     var footer = el('p', 'mp-revenue-note', txs.length + ' ventes dans le journal · ');
-    footer.appendChild(el('span', 'mp-revenue-money', argent(sommer(txs).v) + (enBrut() ? ' brut' : ' net'))); entry.panel.appendChild(footer);
+    footer.appendChild(el('span', 'mp-revenue-money', argentDe(sommer(txs), 'v') + (enBrut() ? ' brut' : ' net'))); entry.panel.appendChild(footer);
     var observed = txs.reduce(function (sum, t) { return sum + Number(t.a || 0); }, 0);
     var reference = (window.__mpPerfCa || {})[entry.name];
     if (!(window.__mpExcluded && window.__mpExcluded.size) && !window.__mpShift && typeof reference === 'number' && Math.abs(reference - observed) > Math.max(1, reference * .05)) {
@@ -880,9 +936,9 @@
       // « nouveau » : aucune trace de lui sur la periode d'avant, ni vente ni message.
       var nouveau = !!complement && !entry.orphan && avant !== null && !avant.connu && !(msgAvant && msgAvant.connu);
       updateAvatars(entry, txs);
-      poser(entry.cV, argent(s.v), s.v, avant && avant.v, nouveau);
-      poser(entry.cP, argent(s.p), s.p, avant && avant.p, nouveau);
-      poser(entry.cT, argent(s.t), s.t, avant && avant.t, nouveau);
+      poser(entry.cV, argentDe(s, 'v'), s.v, avant && avant.v, nouveau);
+      poser(entry.cP, argentDe(s, 'p'), s.p, avant && avant.p, nouveau);
+      poser(entry.cT, argentDe(s, 't'), s.t, avant && avant.t, nouveau);
       entry.chiffres = {v:s.v, p:s.p, t:s.t, m:0, g:0, d:0};
       if (entry.orphan) {
         [entry.cMsg, entry.cEnv, entry.cGold, entry.cDeb, entry.cTaux].forEach(function (c) { c.textContent = '—'; });
@@ -913,9 +969,9 @@
     });
     if (total) {
       total.nom.replaceChildren(el('b', '', 'Total'), el('span', 'mp-t-det', visibles + ' chatteur' + (visibles > 1 ? 's' : '')));
-      poser(total.cV, argent(tous.v), tous.v, tousAvant && tousAvant.v, false);
-      poser(total.cP, argent(tous.p), tous.p, tousAvant && tousAvant.p, false);
-      poser(total.cT, argent(tous.t), tous.t, tousAvant && tousAvant.t, false);
+      poser(total.cV, argentDe(tous, 'v'), tous.v, tousAvant && tousAvant.v, false);
+      poser(total.cP, argentDe(tous, 'p'), tous.p, tousAvant && tousAvant.p, false);
+      poser(total.cT, argentDe(tous, 't'), tous.t, tousAvant && tousAvant.t, false);
       if (aDesMessages) {
         poser(total.cMsg, nombre(totMsg.m), totMsg.m, totMsgAvant.m, false);
         poser(total.cEnv, nombre(totMsg.e), totMsg.e, totMsgAvant.e, false);
@@ -933,19 +989,24 @@
     // Le bloc du haut (facon Dashboard) suit la meme base et la meme devise
     // que la liste : memes sommes, au centime, que la ligne Total.
     var haut = function (cle) { return (section || host).querySelector('[data-mp-stat="' + cle + '"]'); };
-    [['ca_total', tous.v], ['ca_ppv', tous.p], ['ca_tips', tous.t]].forEach(function (b) {
+    [['ca_total', tous.v, 'v'], ['ca_ppv', tous.p, 'p'], ['ca_tips', tous.t, 't']].forEach(function (b) {
       var gros = haut(b[0]);
-      if (gros) gros.textContent = argent(b[1]);
+      if (gros) {
+        gros.textContent = argentDe(tous, b[2]);
+        // Deux devises cote a cote : le gros chiffre prend moins de place.
+        gros.classList.toggle('mp-deux-devises', enOrigine() && deuxDevises(tous.o[b[2]]));
+      }
       var petit = (section || host).querySelector('[data-mp-stat-eur="' + b[0] + '"]');
-      if (petit) petit.textContent = '≈ ' + (enEuros() ? '$' + Math.round(b[1]).toLocaleString('en-US') : Math.round(b[1] / taux()).toLocaleString('fr-FR') + ' €');
+      if (petit) petit.textContent = enOrigine() ? '≈ $' + Math.round(b[1]).toLocaleString('en-US') + ' en tout'
+        : '≈ ' + (enEuros() ? '$' + Math.round(b[1]).toLocaleString('en-US') : Math.round(b[1] / taux()).toLocaleString('fr-FR') + ' €');
     });
     // PPV debloques, et « Unlock ratio » en bas a droite : le MEME calcul que
     // « Taux de déblocage » sur la ligne Total. Deux calculs auraient fini
     // par afficher deux taux differents sur le meme ecran.
     // Media push et media a la demande : un tiret tant que MyPuls n'en
     // envoie pas (zero dirait « il n'y en a pas eu »).
-    [['ca_push', tous.pu], ['ca_demande', tous.od]].forEach(function (b) {
-      var c = haut(b[0]); if (c) c.textContent = b[1] > 0.005 ? argent(b[1]) : '—';
+    [['ca_push', tous.pu, 'pu'], ['ca_demande', tous.od, 'od']].forEach(function (b) {
+      var c = haut(b[0]); if (c) c.textContent = b[1] > 0.005 ? argentDe(tous, b[2]) : '—';
     });
     var enAttente = !complement && !complementErreur ? '…' : '—';
     var hDeb = haut('nb_ppv'), hEnv = haut('ppv_envoyes'), hTaux = haut('unlock_ratio');
@@ -985,14 +1046,15 @@
     if (orphan) {
       // Meme base et meme devise que le reste : avant, des euros MYM et des
       // dollars OnlyFans s'additionnaient ici sous un « € ».
-      var amount = txs.reduce(function (sum,t) { return sum + (((window.__mpCryptoData || {})[t.h] || {}).non_attribue ? base(t.a, !!t.u) : 0); },0);
-      orphan.textContent = 'dont ' + argent(amount) + ' non attribué — non payé';
+      var orphelines = txs.filter(function (t) { return ((window.__mpCryptoData || {})[t.h] || {}).non_attribue; });
+      var sommeOrph = sommer(orphelines), amount = sommeOrph.v;
+      orphan.textContent = 'dont ' + argentDe(sommeOrph, 'v') + ' non attribué — non payé';
       orphan.hidden = amount <= 0;
     }
     target.replaceChildren();
     txs.slice(0, transactionLimit).forEach(function (t) {
       var row = target.insertRow();
-      [dateLabel(t.d), t.c || '—', chatterLabel(t.h) || '—', t.f || '—', money(Number(t.a || 0), currency(t)), t.y || '—'].forEach(function (value) { row.appendChild(el('td','',value)); });
+      [dateLabel(t.d), t.c || '—', chatterLabel(t.h) || '—', t.f || '—', ecrireNatif(natif(t.a, currency(t) === 'USD'), currency(t) === 'USD'), t.y || '—'].forEach(function (value) { row.appendChild(el('td','',value)); });
     });
     if (!txs.length) { var empty = target.insertRow().insertCell(); empty.colSpan = 6; empty.textContent = 'Aucune vente pour ces filtres.'; }
     var more = document.getElementById('mp-revenue-tx-more');
