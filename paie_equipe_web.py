@@ -552,11 +552,19 @@ def _demarrer_fil():
 # ─────────────────────────────── page ────────────────────────────────────
 
 def render_page() -> str:
+    # ?v=<date du fichier> : Cloudflare met en cache les .js, Y COMPRIS un 404.
+    # Au premier déploiement, une requête arrivée avant le redémarrage a fait
+    # garder « 404 » au cache pendant plusieurs minutes : la page restait
+    # vide alors que le serveur répondait. L'adresse change à chaque version.
+    try:
+        v = int((BOT_DIR / "paie_equipe_app.js").stat().st_mtime)
+    except OSError:
+        v = 0
     return (
         "<div id='pe-root' style='max-width:1400px;margin:0 auto;width:100%'>"
         "<div style='display:flex;align-items:center;gap:10px;color:#888;font-size:13px;padding:30px 0'>"
         "Chargement de la paie des équipes…</div></div>"
-        "<script src='/paieequipe/app.js' defer></script>"
+        "<script src='/paieequipe/app.js?v=" + str(v) + "' defer></script>"
     )
 
 
