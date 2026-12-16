@@ -151,12 +151,12 @@ d = {"numero": 108, "pseudo": "x", "du": "2026-12-01", "au": "2026-12-04", "us":
      "subs": 3, "cvr": 10.0, "par_sub": 1.0, "gagne": 2.1, "communs": [], "gid": sv.AGENCY_IG_ID, "paiement": {},
      "conversion": 100 / 3}
 h = sv.page_html(d, "t", JOUR)
-check("colonnes : « Clics comptés GMS » et « Conversion », plus de « Clics US »",
-      "<th>Clics comptés GMS</th>" in h and "<th>Conversion</th>" in h and "Clics US" not in h)
+check("colonnes : « Clics comptés » et « Conversion », plus de « Clics US »",
+      "<th>Clics comptés</th>" in h and "<th>Conversion</th>" in h and "Clics US" not in h)
 check("le pourcentage seul, sans explication", "<td>33,33 %</td>" in h and "message" not in h.lower()
       and "parle" not in h.lower(), h[h.find("<tbody"):][:600])
 check("pas encore lisible : —", "<td>—</td>" in sv.page_html(dict(d, conversion=None), "t", JOUR))
-check("Threads garde « Clics US·UK·CA GMS »", "Clics US·UK·CA GMS" in sv.page_html(dict(d, gid=sv.THREADS_ID), "t", JOUR))
+check("Threads garde « Clics US·UK·CA »", "Clics US·UK·CA" in sv.page_html(dict(d, gid=sv.THREADS_ID), "t", JOUR))
 
 print("6. Isolation")
 check("rien écrit dans le vrai data/", (VRAI.stat().st_mtime if VRAI.exists() else None) == AVANT)

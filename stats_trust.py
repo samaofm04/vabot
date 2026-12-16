@@ -85,7 +85,7 @@ ESSAI_S = 300
 #: Les tris : clé dans l'adresse -> (libellé de colonne, sens par défaut).
 TRIS: Dict[str, Tuple[str, str]] = {
     "nom": ("VA", "asc"),
-    "us": ("Clics comptés GMS", "desc"), "glob": ("Clics globaux GMS", "desc"),
+    "us": ("Clics comptés", "desc"), "glob": ("Clics globaux", "desc"),
     "infloww": ("Clics Infloww", "desc"), "subs": ("Subs", "desc"),
     "cvr": ("CVR", "desc"),
     # 04/12/2026 : part des abonnés qui ont écrit à la model (conversion_va) ;

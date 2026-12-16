@@ -981,8 +981,8 @@ def page_html(d: Dict[str, Any], t: str = "", jour: Optional[dt.date] = None) ->
     corps = (f'<h1>📈 Tes stats · {_e(nom)}</h1><p class="sous">{sous}</p>'
              + _formulaire(t, du, au, jour)
              + '<div class="boite"><table><thead><tr><th class="g">Personne</th>'
-             f'<th>Clics {"FR" if pole else "US·UK·CA" if str(d.get("gid") or "") in GRILLE_CLICS_ICI else "comptés"} GMS</th>'
-             f'<th>Clics globaux GMS</th><th>{"Visites MyPuls" if pole else "Clics Infloww"}</th>'
+             f'<th>Clics {"FR" if pole else "US·UK·CA" if str(d.get("gid") or "") in GRILLE_CLICS_ICI else "comptés"}</th>'
+             f'<th>Clics globaux</th><th>{"Visites MyPuls" if pole else "Clics Infloww"}</th>'
              '<th>Subs</th><th>CVR</th><th>Conversion</th><th>$ / sub</th>'
              '<th>Gagné</th><th>Adresse USDC</th></tr></thead><tbody><tr>'
              f'<td class="nom">{("@" + _e(d["pseudo"])) if d.get("pseudo") else _e(nom)}'

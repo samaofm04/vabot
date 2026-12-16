@@ -211,7 +211,7 @@ html = stats_va.page_html(ch, "t")
 check("en-tête de colonne « Clics US·UK·CA GMS » sur Threads", "Clics US·UK·CA GMS" in html and "11,00" in html
       or "11.00" in html, html[html.find("<table"):html.find("<table") + 400])
 # 04/12/2026 : Instagram et Twitter comptent les pays du tracking, plus les seuls US
-check("Instagram : « Clics comptés GMS »", "Clics comptés GMS" in stats_va.page_html(dict(ch, gid=AG), "t"))
+check("Instagram : « Clics comptés »", "Clics comptés" in stats_va.page_html(dict(ch, gid=AG), "t"))
 stats_va._subs, stats_va._clics_infloww, stats_va._somme_mypuls, stats_va._gagne = _sub
 pod._aujourdhui, pod.clics_du_va = _auj, _cdv
 

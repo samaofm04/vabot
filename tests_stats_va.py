@@ -393,7 +393,7 @@ check("aucun autre VA", "autre_va_secret" not in h and "VA 63" not in h)
 check("la ligne de la page Lia : @ du VA, son numéro dessous",
       re.search(r'<td class="nom">@duc_duchesse<span class="det">Instagram VA 108</span></td>', h))
 check("les colonnes de la page Lia, sans Paiement ni Gain / perte",
-      re.findall(r"<th[^>]*>([^<]*)</th>", h) == ["Personne", "Clics comptés GMS", "Clics globaux GMS", "Clics Infloww",
+      re.findall(r"<th[^>]*>([^<]*)</th>", h) == ["Personne", "Clics comptés", "Clics globaux", "Clics Infloww",
                                                   "Subs", "CVR", "Conversion", "$ / sub", "Gagné", "Adresse USDC"]
       and "Paiement" not in h and "Gain" not in h, re.findall(r"<th[^>]*>([^<]*)</th>", h))
 check("CVR et $ / sub colorés comme la page Lia (rouge sous la moitié du seuil)",
