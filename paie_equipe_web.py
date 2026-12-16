@@ -2,12 +2,14 @@
 
 Ce que fait la page (Finances > Paie équipes) :
 
-- chaque MANAGER saisit les membres de son équipe (noms tels qu'ils
-  apparaissent dans MyPuls) ;
-- la personne qui gère la paye choisit une équipe et une quinzaine, et lit
-  pour chaque membre : le net produit (ventes MyPuls attribuées), sa
-  conversion en dollars, le % appliqué et le montant à verser — avec le
-  calcul écrit en entier pour pouvoir le vérifier ;
+- TOUS les membres sont lus dans MyPuls (/users : pseudo + e-mail) et leurs
+  ventes rattachées par user_id (/team/money) : personne n'a rien à recopier ;
+- la personne qui gère la paye choisit une quinzaine OU une période libre à
+  la minute près, et lit pour chaque membre : le net produit, sa conversion
+  en dollars au cours du jour, le % appliqué et le montant à verser — avec
+  le calcul écrit en entier pour pouvoir le vérifier ;
+- les équipes sont un simple rangement : un manager y place ses membres en
+  les cherchant par pseudo ou e-mail ;
 - les quinzaines se ferment à une DATE et une HEURE fixes (par défaut le 15 à
   23:59 et le dernier jour du mois à 23:59), réglables ; une quinzaine donnée
   peut être décalée à la main (« petites différences ») ;
@@ -66,7 +68,8 @@ BASES = {"amount": "Montant net MyPuls (comme la page Revenus)",
 # ─────────────────────────────── stockage ────────────────────────────────
 
 def _vide() -> dict:
-    return {"settings": {}, "teams": {}, "paid": {}, "period_ends": {}, "rates": {}}
+    return {"settings": {}, "teams": {}, "members": {}, "paid": {}, "period_ends": {},
+            "rates": {}, "legacy": []}
 
 
 def _load() -> dict:
@@ -267,15 +270,103 @@ def liste_periodes(d: dict, nb_passees: int = 8) -> list:
     return out
 
 
+# ───────────────────────── membres (annuaire MyPuls) ─────────────────────
+#
+# CE QUE L'API DONNE VRAIMENT (lu sur /api/doc.json et sur des ventes réelles
+# le 16/12/2026) :
+#   /users       -> user_id, email, is_owner, last_activity_at,
+#                   creators[].pseudo  (le pseudo de la personne, par créatrice)
+#   /team/money  -> attributed_user_id + attributed_user = SON E-MAIL
+#
+# La première version rapprochait les ventes d'un NOM tapé à la main. Or la
+# vente porte l'e-mail et l'équipe se connaît par son pseudo : rien ne pouvait
+# correspondre, tous les membres sortaient « introuvables ». Désormais tout se
+# rattache par user_id, et personne n'a plus rien à recopier : les membres
+# viennent de /users, leurs ventes de /team/money.
+
+ANNUAIRE_CACHE = DATA_DIR / "paie_equipes_annuaire_cache.json"
+TTL_ANNUAIRE = 600
+_ANNUAIRE = {"ts": 0.0, "membres": None}
+
+
+def _lire_annuaire(membres_api) -> dict:
+    """Réponse de /users -> {uid: {uid, email, pseudo, pseudos, is_owner}}. Pur."""
+    from collections import Counter
+    out = {}
+    for m in membres_api or []:
+        if not isinstance(m, dict) or m.get("user_id") is None:
+            continue
+        uid = str(m.get("user_id"))
+        pseudos = [str((c or {}).get("pseudo") or "").strip()
+                   for c in (m.get("creators") or []) if isinstance(c, dict)]
+        pseudos = [p for p in pseudos if p]
+        # Le pseudo le plus fréquent d'abord ; les autres restent cherchables.
+        ordre = [p for p, _n in Counter(pseudos).most_common()]
+        out[uid] = {"uid": uid, "email": str(m.get("email") or "").strip(),
+                    "pseudo": ordre[0] if ordre else "", "pseudos": ordre,
+                    "is_owner": bool(m.get("is_owner")),
+                    "last": str(m.get("last_activity_at") or "")}
+    return out
+
+
+def annuaire(force: bool = False) -> dict:
+    """{ok, membres:{uid:…}, error?}. Cache 10 min, dernier bon relevé gardé
+    sur disque : une panne de /users ne doit pas effacer les pseudos."""
+    if _ANNUAIRE["membres"] is not None and not force and time.time() - _ANNUAIRE["ts"] < TTL_ANNUAIRE:
+        return {"ok": True, "membres": _ANNUAIRE["membres"]}
+    erreur = None
+    try:
+        import mypuls
+        r = mypuls.api_users()
+        if r.get("ok"):
+            membres = _lire_annuaire(r.get("membres"))
+            if membres:
+                _ANNUAIRE.update(ts=time.time(), membres=membres)
+                try:
+                    safe_json.write_text(ANNUAIRE_CACHE, json.dumps(membres, ensure_ascii=False))
+                except Exception:
+                    pass
+                return {"ok": True, "membres": membres}
+            erreur = "MyPuls ne renvoie aucun membre sur /users"
+        else:
+            erreur = str(r.get("error") or "/users indisponible")
+    except Exception as e:
+        erreur = str(e)
+    ancien = _ANNUAIRE["membres"]
+    if ancien is None:
+        try:
+            ancien = json.loads(ANNUAIRE_CACHE.read_text(encoding="utf-8"))
+        except Exception:
+            ancien = None
+    return {"ok": False, "membres": ancien or {}, "error": erreur, "stale": bool(ancien)}
+
+
 # ───────────────────────────── ventes MyPuls ─────────────────────────────
 
+def _vers_paris(d: _dt.datetime) -> _dt.datetime:
+    try:
+        from zoneinfo import ZoneInfo
+        return d.astimezone(ZoneInfo("Europe/Paris")).replace(tzinfo=None)
+    except Exception:
+        # Pas de base de fuseaux (Windows sans tzdata) : MyPuls écrit déjà ses
+        # dates avec le décalage de Paris, on garde l'heure telle qu'écrite.
+        return d.replace(tzinfo=None)
+
+
 def _quand(brut: str):
+    """Date d'une vente, en heure de Paris sans fuseau. Les ventes de l'API
+    arrivent en « 2026-12-16T11:14:11+01:00 »."""
     t = str(brut or "").strip()
     if not t:
         return None
-    t = t.replace("T", " ")[:19]
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S",
-                "%d/%m/%Y %H:%M"):
+    try:
+        d = _dt.datetime.fromisoformat(t.replace("Z", "+00:00"))
+        if d.tzinfo is not None:
+            d = _vers_paris(d)
+        return d.replace(microsecond=0)
+    except ValueError:
+        pass
+    for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M"):
         try:
             return _dt.datetime.strptime(t, fmt)
         except ValueError:
@@ -284,7 +375,7 @@ def _quand(brut: str):
 
 
 def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
-    """Ventes brutes de l'API -> totaux par chatteur, sur [début, fin].
+    """Ventes brutes de l'API -> totaux par MEMBRE (user_id), sur [début, fin].
 
     Pur (aucun réseau) : c'est la partie qui porte de l'argent, testée seule.
     """
@@ -294,8 +385,10 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
     non_attr = {"n": 0, "eur": 0.0, "usd": 0.0}
     n_ok = 0
     for v in ventes or []:
-        nom = str(v.get("attributed_user") or v.get("chatter") or "").strip()
-        cur = "USD" if "USD" in str(v.get("currency") or "").upper() or "$" in str(v.get("currency") or "") else "EUR"
+        mail = str(v.get("attributed_user") or v.get("chatter") or "").strip()
+        uid = v.get("attributed_user_id")
+        dev = str(v.get("currency") or "").upper()
+        cur = "USD" if ("USD" in dev or "$" in dev) else "EUR"
         try:
             montant = float(v.get("amount") or 0)
         except (TypeError, ValueError):
@@ -312,12 +405,17 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
         if quand < debut or quand > fin:
             continue
         n_ok += 1
-        if (not nom) or est_non_attribue(nom):
+        if uid is None and ((not mail) or est_non_attribue(mail)):
             non_attr["n"] += 1
             non_attr["eur" if cur == "EUR" else "usd"] += montant
             continue
-        c = par.setdefault(_cle(nom), {"name": nom, "n": 0, "eur": 0.0, "usd": 0.0,
-                                       "eur_af": 0.0, "usd_af": 0.0})
+        # user_id d'abord ; une vente sans identifiant mais avec un e-mail
+        # reste rattachée à cet e-mail plutôt que de disparaître.
+        cle = str(uid) if uid is not None else "mail:" + mail.lower()
+        c = par.setdefault(cle, {"name": mail, "n": 0, "eur": 0.0, "usd": 0.0,
+                                 "eur_af": 0.0, "usd_af": 0.0})
+        if mail and not c["name"]:
+            c["name"] = mail
         c["n"] += 1
         if cur == "EUR":
             c["eur"] += montant
@@ -335,89 +433,129 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
             "n_ventes": n_ok}
 
 
-def _taux_pour(fin: _dt.datetime) -> dict:
-    """Taux EUR→USD du jour de clôture (BCE), sinon le taux du jour."""
+def _taux_du_jour() -> dict:
     import mypuls
-    try:
-        r = mypuls.get_eur_usd_rate_for_date(fin.strftime("%Y-%m-%d"))
-        if float(r.get("rate") or 0) > 0:
-            return {"rate": float(r["rate"]), "date": r.get("date") or "", "source": "BCE"}
-    except Exception:
-        pass
     try:
         r = mypuls.get_eur_usd_rate()
         return {"rate": float(r.get("rate") or 1.10), "date": r.get("date") or "",
-                "source": r.get("source") or "jour"}
+                "source": "cours du jour (BCE)"}
     except Exception:
         return {"rate": 1.10, "date": "", "source": "défaut"}
 
 
-def relever(d: dict, cle: str) -> dict:
-    """Interroge MyPuls pour une quinzaine. Réseau ; rend un relevé complet."""
+def _taux_pour(fin: _dt.datetime) -> dict:
+    """Taux EUR→USD du jour de clôture (BCE), sinon le cours du jour."""
     import mypuls
-    debut, fin = bornes(d, cle)
-    # L'API filtre par JOUR ; on élargit aux jours entiers puis on coupe à la
-    # seconde ici — la clôture peut tomber en milieu de journée.
-    r = mypuls.api_team_money(debut.strftime("%Y-%m-%d"), fin.strftime("%Y-%m-%d"))
+    try:
+        r = mypuls.get_eur_usd_rate_for_date(fin.strftime("%Y-%m-%d"))
+        if float(r.get("rate") or 0) > 0:
+            return {"rate": float(r["rate"]), "date": r.get("date") or "",
+                    "source": "cours du jour de clôture (BCE)"}
+    except Exception:
+        pass
+    return _taux_du_jour()
+
+
+#: Durée maximale d'une période libre (l'API refuse au-delà de 92 jours).
+JOURS_MAX = 90
+
+
+def plage(d: dict, cle: str = "", debut: str = "", fin: str = "") -> dict:
+    """La période demandée : une quinzaine (cle) ou une plage libre à la minute.
+
+    Rend {ok, key, start, end, custom, label} ou {ok: False, error}.
+    """
+    if debut or fin:
+        try:
+            a = _dt.datetime.strptime(str(debut)[:16], "%Y-%m-%dT%H:%M")
+            b = _dt.datetime.strptime(str(fin)[:16], "%Y-%m-%dT%H:%M").replace(second=59)
+        except ValueError:
+            return {"ok": False, "error": "Dates illisibles : choisis un début et une fin (date et heure)."}
+        if b <= a:
+            return {"ok": False, "error": "La fin doit être après le début."}
+        if (b - a).days > JOURS_MAX:
+            return {"ok": False, "error": "Période trop longue : %d jours au maximum." % JOURS_MAX}
+        return {"ok": True, "custom": True, "start": a, "end": b,
+                "key": "libre|%s|%s" % (a.strftime("%Y-%m-%dT%H:%M"), b.strftime("%Y-%m-%dT%H:%M")),
+                "label": "Du %s au %s" % (_fr(a), _fr(b))}
+    if not _parse_periode(cle):
+        cle = periode_de(d, _maintenant())
+    a, b = bornes(d, cle)
+    return {"ok": True, "custom": False, "start": a, "end": b, "key": cle,
+            "label": libelle_periode(d, cle)}
+
+
+def relever(pl: dict) -> dict:
+    """Interroge MyPuls pour une période. Réseau ; rend un relevé complet."""
+    import mypuls
+    debut, fin = pl["start"], pl["end"]
+    # L'API filtre par jour, dans SON fuseau : on demande un jour de marge de
+    # chaque côté et on coupe ici, à la seconde, sur l'heure de Paris. Sans
+    # marge, une clôture en milieu de journée ou un décalage de fuseau ferait
+    # perdre des ventes sans un mot.
+    r = mypuls.api_team_money((debut - _dt.timedelta(days=1)).strftime("%Y-%m-%d"),
+                              (fin + _dt.timedelta(days=1)).strftime("%Y-%m-%d"))
     if not r.get("ok"):
         return {"ok": False, "error": r.get("error") or "MyPuls indisponible"}
     agg = agreger_ventes(r.get("ventes") or [], debut, fin)
-    agg.update({"ok": True, "period": cle,
+    close = fin < _maintenant()
+    agg.update({"ok": True, "period": pl["key"],
                 "start": debut.strftime("%Y-%m-%dT%H:%M:%S"),
                 "end": fin.strftime("%Y-%m-%dT%H:%M:%S"),
                 "fetched_at": _maintenant().strftime("%Y-%m-%dT%H:%M:%S"),
                 "tronque": bool(r.get("tronque")),
-                "rate": _taux_pour(fin)})
+                # Quinzaine close : le cours du jour de clôture, figé avec le
+                # relevé. Sinon : le cours du marché aujourd'hui.
+                "rate": _taux_pour(fin) if (close and not pl["custom"]) else _taux_du_jour()})
     return agg
 
 
-_CACHE = {}          # cle -> (ts, relevé) pour les quinzaines ouvertes
-_EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par quinzaine
+_CACHE = {}          # cle -> (ts, relevé) pour ce qui n'est pas figé
+_EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par période
+#: Version du format des relevés figés. v2 = ventes rattachées par user_id
+#: (v1 les rangeait par nom : ces relevés-là sont relus, pas réutilisés).
+SIG_V = "v2"
 
 
-def releve_periode(d: dict, cle: str, force: bool = False) -> dict:
-    """Relevé d'une quinzaine : figé sur disque si close, cache 5 min sinon."""
+def releve_periode(pl: dict, force: bool = False) -> dict:
+    """Relevé d'une période : figé sur disque si quinzaine close, cache 5 min sinon."""
     now = _maintenant()
-    debut, fin = bornes(d, cle)
+    cle, debut, fin = pl["key"], pl["start"], pl["end"]
     if debut > now:
         return {"ok": True, "period": cle, "chatters": {}, "future": True,
                 "illisibles": {"n": 0, "eur": 0, "usd": 0},
                 "non_attribue": {"n": 0, "eur": 0, "usd": 0}, "n_ventes": 0,
-                "rate": {"rate": 0, "source": "à venir"}}
-    close = fin < now
-    sig = "%s|%s" % (debut.isoformat(), fin.isoformat())
-    if close and not force:
+                "rate": _taux_du_jour()}
+    figeable = fin < now and not pl["custom"]
+    sig = "%s|%s|%s" % (SIG_V, debut.isoformat(), fin.isoformat())
+    if figeable and not force:
         f = _load_figees().get(cle)
         if f and f.get("sig") == sig:
             f["frozen"] = True
             return f
-    if not close and not force:
+    if not figeable and not force:
         c = _CACHE.get(cle)
         if c and time.time() - c[0] < TTL_OUVERTE and c[1].get("sig") == sig:
             return c[1]
     verrou = _EN_COURS.setdefault(cle, threading.Lock())
     with verrou:
-        r = relever(d, cle)
+        r = relever(pl)
         if not r.get("ok"):
             # Jamais de faux zéro : on rend l'ancien relevé, marqué périmé.
-            ancien = (_load_figees().get(cle) if close else (_CACHE.get(cle) or (0, None))[1])
-            if ancien:
-                ancien = dict(ancien, stale=True, stale_error=r.get("error"))
-                return ancien
+            ancien = (_load_figees().get(cle) if figeable else (_CACHE.get(cle) or (0, None))[1])
+            if ancien and ancien.get("sig") == sig:
+                return dict(ancien, stale=True, stale_error=r.get("error"))
             return r
         r["sig"] = sig
-        if close and not r.get("tronque"):
+        if figeable and not r.get("tronque"):
             with _LOCK:
                 fg = _load_figees()
-                ancien = fg.get(cle) or {}
-                # Le taux saisi à la main survit à un nouveau relevé.
-                if ancien.get("rate_manual"):
-                    r["rate"] = ancien["rate"]
-                    r["rate_manual"] = True
                 fg[cle] = r
                 _save_figees(fg)
             r = dict(r, frozen=True)
         else:
+            if len(_CACHE) > 40:            # les périodes libres s'accumulent
+                _CACHE.clear()
             _CACHE[cle] = (time.time(), r)
         return r
 
@@ -452,66 +590,103 @@ def calcul_membre(stats: dict, pct: float, rate: float, base: str) -> dict:
             "calc": etapes}
 
 
-def _equipe_de(d: dict) -> dict:
-    """Nom de membre (clé) -> id d'équipe."""
-    out = {}
-    for tid, t in d["teams"].items():
-        for m in t.get("members") or []:
-            out[_cle(m.get("name"))] = tid
-    return out
+def _pct_connus() -> dict:
+    """e-mail (minuscules) -> % déjà réglé sur la page Revenus."""
+    try:
+        import mypuls
+        return {str(k).lower(): float(v.get("commission_pct"))
+                for k, v in (mypuls._load_chatters() or {}).items()
+                if isinstance(v, dict) and v.get("commission_pct") is not None}
+    except Exception:
+        return {}
 
 
-def calcul_paie(d: dict, releve: dict, team_ids=None) -> dict:
-    """Paie de chaque équipe sur un relevé. Pur (aucun réseau)."""
+def taux_retenu(d: dict, releve: dict) -> dict:
+    """Le taux appliqué : celui saisi à la main pour cette période, sinon
+    celui du relevé (cours du jour, ou du jour de clôture si figé)."""
+    man = (d.get("rates") or {}).get(releve.get("period") or "")
+    if man:
+        return {"rate": float(man), "source": "saisi à la main", "date": "", "manual": True}
+    r = dict(releve.get("rate") or {})
+    r["rate"] = float(r.get("rate") or 0) or 1.10
+    return r
+
+
+def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
+    """Une ligne par membre : ventes, conversion, %, montant. Pur.
+
+    TOUT LE MONDE Y EST, sans saisie : les membres de /users, plus quiconque a
+    vendu sur la période (un membre retiré de MyPuls depuis reste payable),
+    plus ceux déjà rangés dans une équipe.
+    """
     base = d["settings"].get("base") or "amount"
-    rate = float(((releve.get("rate") or {}).get("rate")) or 0) or 1.10
+    defaut = float(d["settings"].get("default_pct") or 0)
+    rate = taux_retenu(d, releve)["rate"]
     chatters = releve.get("chatters") or {}
     cle_p = releve.get("period") or ""
     paid = d.get("paid") or {}
-    equipes = []
-    tot = {"net_usd": 0.0, "pay": 0.0, "paid": 0.0, "n_membres": 0}
-    for tid, t in sorted(d["teams"].items(), key=lambda kv: _cle(kv[1].get("name"))):
-        if team_ids is not None and tid not in team_ids:
+    reg = d.get("members") or {}
+    connus = _pct_connus()
+    lignes = []
+    for uid in set(membres_api) | set(chatters) | set(reg):
+        a = membres_api.get(uid) or {}
+        c = chatters.get(uid)
+        m = reg.get(uid) or {}
+        if a.get("is_owner") and not c and not m.get("team"):
+            continue                      # un propriétaire sans vente n'est pas un chatteur
+        email = a.get("email") or (c or {}).get("name") or m.get("email") or ""
+        pseudo = a.get("pseudo") or m.get("pseudo") or ""
+        if m.get("pct") is not None:
+            pct, pct_defaut = float(m["pct"]), False
+        else:
+            pct, pct_defaut = float(connus.get(email.lower(), defaut)), True
+        p = paid.get("%s|%s" % (cle_p, uid))
+        if p:
+            # Payé = figé : ce qui a été versé ne bouge plus. L'écart avec le
+            # calcul d'aujourd'hui est signalé.
+            calc = dict(p.get("calc") or {})
+            calc["ecart"] = round(calcul_membre(c, pct, rate, base)["pay"] - float(calc.get("pay") or 0), 2)
+        else:
+            calc = calcul_membre(c, pct, rate, base)
+        calc.update({"uid": uid, "pseudo": pseudo, "email": email,
+                     "pseudos": a.get("pseudos") or ([pseudo] if pseudo else []),
+                     "team": m.get("team") or "", "pct_defaut": pct_defaut and not p,
+                     "connu": uid in membres_api,
+                     "paid": bool(p), "paid_at": (p or {}).get("at"), "paid_by": (p or {}).get("by")})
+        lignes.append(calc)
+    lignes.sort(key=lambda x: (-x["net_usd"], (x["pseudo"] or x["email"]).lower()))
+    tot = {"net_usd": round(sum(x["net_usd"] for x in lignes), 2),
+           "pay": round(sum(x["pay"] for x in lignes), 2),
+           "paid": round(sum(x["pay"] for x in lignes if x["paid"]), 2),
+           "n_membres": len(lignes),
+           "n_vendeurs": sum(1 for x in lignes if x["n"])}
+    return {"rows": lignes, "totals": tot, "rate": rate, "base": base}
+
+
+def migrer_anciens(d: dict, membres_api: dict) -> bool:
+    """Les équipes de la première version listaient des NOMS tapés à la main.
+    On les rattache à un vrai membre (pseudo ou e-mail) ; ce qui ne correspond
+    à personne est gardé dans `legacy` et signalé, jamais jeté en silence."""
+    if not membres_api:
+        return False
+    change = False
+    index = {}
+    for uid, a in membres_api.items():
+        for nom in [a.get("email"), (a.get("email") or "").split("@")[0]] + list(a.get("pseudos") or []):
+            if nom:
+                index.setdefault(_cle(nom), uid)
+    for tid, t in d["teams"].items():
+        anciens = t.pop("members", None)
+        if anciens is None:
             continue
-        lignes = []
-        for m in t.get("members") or []:
-            k = _cle(m.get("name"))
-            pk = "%s|%s" % (cle_p, k)
-            p = paid.get(pk)
-            if p:
-                # Payé = figé : ce qui a été versé ne bouge plus, même si le %
-                # ou les ventes changent après coup. L'écart est signalé.
-                calc = dict(p.get("calc") or {})
-                actuel = calcul_membre(chatters.get(k), float(m.get("pct") or 0), rate, base)
-                calc["ecart"] = round(actuel["pay"] - float(calc.get("pay") or 0), 2)
-            else:
-                calc = calcul_membre(chatters.get(k), float(m.get("pct") or 0), rate, base)
-            calc.update({"name": m.get("name"), "found": k in chatters,
-                         "paid": bool(p), "paid_at": (p or {}).get("at"),
-                         "paid_by": (p or {}).get("by")})
-            lignes.append(calc)
-        lignes.sort(key=lambda x: -x["pay"])
-        st = {"net_usd": round(sum(x["net_usd"] for x in lignes), 2),
-              "pay": round(sum(x["pay"] for x in lignes), 2),
-              "paid": round(sum(x["pay"] for x in lignes if x["paid"]), 2)}
-        for k in ("net_usd", "pay", "paid"):
-            tot[k] += st[k]
-        tot["n_membres"] += len(lignes)
-        equipes.append({"id": tid, "name": t.get("name"), "manager": t.get("manager"),
-                        "rows": lignes, "totals": st})
-    for k in ("net_usd", "pay", "paid"):
-        tot[k] = round(tot[k], 2)
-    # Qui a vendu sans être dans aucune équipe : personne ne doit être oublié.
-    dans = _equipe_de(d)
-    orphelins = []
-    for k, c in chatters.items():
-        if k not in dans:
-            orphelins.append({"name": c["name"], "n": c["n"],
-                              "net_usd": round((c["eur_af" if base == "after_fees" else "eur"]) * rate
-                                               + c["usd_af" if base == "after_fees" else "usd"], 2)})
-    orphelins.sort(key=lambda x: -x["net_usd"])
-    return {"teams": equipes, "totals": tot, "unassigned": orphelins,
-            "rate": rate, "base": base}
+        change = True
+        for m in anciens:
+            uid = index.get(_cle((m or {}).get("name")))
+            if uid and uid not in d["members"]:
+                d["members"][uid] = {"pct": m.get("pct"), "team": tid}
+            elif not uid:
+                d.setdefault("legacy", []).append({"name": m.get("name"), "team": t.get("name")})
+    return change
 
 
 # ───────────────────────── relevé automatique ────────────────────────────
@@ -532,18 +707,16 @@ def _boucle_auto():
             d = _load()
             now = _maintenant()
             nb = len(cutoffs(d["settings"]))
-            cle = _precedente(periode_de(d, now), nb)       # la dernière close
-            _, fin = bornes(d, cle)
-            if now >= fin + _dt.timedelta(minutes=DELAI_RELEVE_MIN):
-                fg = _load_figees().get(cle)
-                debut, _f = bornes(d, cle)
-                sig = "%s|%s" % (debut.isoformat(), fin.isoformat())
+            pl = plage(d, _precedente(periode_de(d, now), nb))     # la dernière close
+            if now >= pl["end"] + _dt.timedelta(minutes=DELAI_RELEVE_MIN):
+                fg = _load_figees().get(pl["key"])
+                sig = "%s|%s|%s" % (SIG_V, pl["start"].isoformat(), pl["end"].isoformat())
                 if (not fg or fg.get("sig") != sig) and \
-                        time.time() - _DERNIER_ESSAI.get(cle, 0) > 3600:
-                    _DERNIER_ESSAI[cle] = time.time()
-                    r = releve_periode(d, cle, force=True)
+                        time.time() - _DERNIER_ESSAI.get(pl["key"], 0) > 3600:
+                    _DERNIER_ESSAI[pl["key"]] = time.time()
+                    r = releve_periode(pl, force=True)
                     print("[paie_equipe] relevé auto %s : %s" % (
-                        cle, "ok" if r.get("frozen") else r.get("error") or "non figé"), flush=True)
+                        pl["key"], "ok" if r.get("frozen") else r.get("error") or "non figé"), flush=True)
         except Exception as e:
             print("[paie_equipe] relevé auto : %s" % e, flush=True)
         time.sleep(300)
@@ -568,7 +741,7 @@ def render_page() -> str:
     except OSError:
         v = 0
     return (
-        "<div id='pe-root' style='max-width:1400px;margin:0 auto;width:100%'>"
+        "<div id='pe-root' style='max-width:1500px;margin:0 auto;width:100%'>"
         "<div style='display:flex;align-items:center;gap:10px;color:#888;font-size:13px;padding:30px 0'>"
         "Chargement de la paie des équipes…</div></div>"
         "<script src='/paieequipe/app.js?v=" + str(v) + "' defer></script>"
@@ -586,8 +759,8 @@ def _pct(v):
 def register(app, is_auth, is_full, username):
     """is_full() : accès complet (owner/admin) ; username() : compte connecté.
 
-    Un rôle restreint (manager) ne voit et ne modifie QUE ses équipes, sans
-    les montants ni les %. La paye et les % sont réservés aux accès complets.
+    Un rôle restreint (manager) range des membres dans SES équipes, sans voir
+    ni montants ni %. La paye et les % sont réservés aux accès complets.
     """
     from flask import request, jsonify, send_file
 
@@ -601,6 +774,23 @@ def register(app, is_auth, is_full, username):
 
     def _ko(msg, code=200):
         return jsonify({"ok": False, "error": msg}), code
+
+    def _admin():
+        return is_auth() and is_full()
+
+    def _plage_requete(d, src):
+        return plage(d, src.get("period") or "", src.get("start") or "", src.get("end") or "")
+
+    def _fiche(d, uid, ann):
+        """Crée au besoin la fiche d'un membre, avec son pseudo et son e-mail
+        (gardés pour rester lisibles si /users ne répond plus)."""
+        a = (ann.get("membres") or {}).get(uid) or {}
+        m = d["members"].setdefault(uid, {})
+        if a.get("pseudo"):
+            m["pseudo"] = a["pseudo"]
+        if a.get("email"):
+            m["email"] = a["email"]
+        return m
 
     @app.route("/paieequipe/app.js")
     def pe_app_js():
@@ -620,77 +810,54 @@ def register(app, is_auth, is_full, username):
         except Exception as e:
             return _ko(str(e))
         full = bool(is_full())
-        periodes = liste_periodes(d)
-        cle = request.args.get("period") or ""
-        if not _parse_periode(cle):
-            cle = next((p["key"] for p in periodes if p["current"]), periodes[0]["key"])
+        refresh = request.args.get("refresh") == "1"
+        ann = annuaire(force=refresh)
+        with _LOCK:
+            d = _load()
+            if migrer_anciens(d, ann.get("membres") or {}):
+                _save(d)
+        pl = _plage_requete(d, request.args)
+        if not pl.get("ok"):
+            return _ko(pl.get("error"))
         mes = {tid: t for tid, t in d["teams"].items() if full or _cle(t.get("manager")) == _moi()}
         out = {"ok": True, "full": full, "me": username() or "",
-               "period": cle, "periods": periodes,
+               "period": pl["key"], "custom": pl["custom"], "label": pl["label"],
+               "start": pl["start"].strftime("%Y-%m-%dT%H:%M:%S"),
+               "end": pl["end"].strftime("%Y-%m-%dT%H:%M:%S"),
+               "now": _maintenant().strftime("%Y-%m-%dT%H:%M:%S"),
+               "periods": liste_periodes(d) if full else [],
                "pct_list_max": PCT_LISTE_MAX, "pct_max": PCT_MAX,
-               "settings": {"cutoffs": cutoffs(d["settings"]),
-                            "base": d["settings"].get("base") or "amount",
-                            "bases": BASES} if full else {},
-               "teams": [{"id": tid, "name": t.get("name"), "manager": t.get("manager"),
-                          "members": [{"name": m.get("name"),
-                                       **({"pct": m.get("pct")} if full else {})}
-                                      for m in t.get("members") or []]}
+               "annuaire": {"ok": ann.get("ok"), "error": ann.get("error"),
+                            "stale": ann.get("stale"), "n": len(ann.get("membres") or {})},
+               "legacy": (d.get("legacy") or []) if full else [],
+               "teams": [{"id": tid, "name": t.get("name"), "manager": t.get("manager")}
                          for tid, t in sorted(mes.items(), key=lambda kv: _cle(kv[1].get("name")))]}
-        if full:
-            r = releve_periode(d, cle, force=request.args.get("refresh") == "1")
-            if not r.get("ok"):
-                out["error_releve"] = r.get("error")
-            else:
-                out["pay"] = calcul_paie(d, r)
-                out["releve"] = {k: r.get(k) for k in ("start", "end", "fetched_at", "n_ventes",
-                                                       "illisibles", "non_attribue", "tronque",
-                                                       "frozen", "stale", "stale_error", "future",
-                                                       "rate", "rate_manual")}
+        if not full:
+            # Le manager voit QUI existe (pseudo, e-mail) pour ranger son
+            # équipe — jamais un montant, jamais un %.
+            reg = d.get("members") or {}
+            out["directory"] = sorted(
+                [{"uid": uid, "pseudo": a.get("pseudo") or "", "email": a.get("email") or "",
+                  "pseudos": a.get("pseudos") or [],
+                  "team": ((reg.get(uid) or {}).get("team") or "") if ((reg.get(uid) or {}).get("team") or "") in mes
+                  else ("autre" if (reg.get(uid) or {}).get("team") else "")}
+                 for uid, a in (ann.get("membres") or {}).items() if not a.get("is_owner")],
+                key=lambda x: (x["pseudo"] or x["email"]).lower())
+            return jsonify(out)
+        out["settings"] = {"cutoffs": cutoffs(d["settings"]),
+                           "base": d["settings"].get("base") or "amount", "bases": BASES,
+                           "default_pct": float(d["settings"].get("default_pct") or 0)}
+        r = releve_periode(pl, force=refresh)
+        if not r.get("ok"):
+            out["error_releve"] = r.get("error")
+        else:
+            out["pay"] = calcul_paie(d, r, ann.get("membres") or {})
+            out["releve"] = {k: r.get(k) for k in ("fetched_at", "n_ventes", "illisibles",
+                                                   "non_attribue", "tronque", "frozen", "stale",
+                                                   "stale_error", "future")}
+            out["releve"]["rate"] = taux_retenu(d, r)
+            out["releve"]["closed"] = pl["end"] < _maintenant()
         return jsonify(out)
-
-    @app.route("/paieequipe/chatters")
-    def pe_chatters():
-        """Noms connus de MyPuls, pour l'autocomplétion. Noms seulement.
-
-        /users NE DONNE PAS LES NOMS : seulement user_id, présence et dernière
-        activité (voir revenus_chatteurs.presence). La première version y
-        cherchait name/username et rendait une liste vide. Le nom d'un membre
-        n'existe que sur ses VENTES (`attributed_user`) : on prend donc ceux
-        qui ont vendu sur la quinzaine en cours et les deux précédentes
-        (relevés en cache ou figés, quelques requêtes au pire), plus les
-        chatteurs déjà connus de la page Revenus.
-        """
-        if not is_auth():
-            return _ko("unauth", 401)
-        noms, sources, erreurs = {}, {"ventes": 0, "revenus": 0}, []
-        try:
-            d = _load()
-            nb = len(cutoffs(d["settings"]))
-            cle = periode_de(d, _maintenant())
-            for _ in range(3):
-                r = releve_periode(d, cle)
-                if r.get("ok"):
-                    for k, c in (r.get("chatters") or {}).items():
-                        if k not in noms:
-                            noms[k] = c["name"]
-                            sources["ventes"] += 1
-                else:
-                    erreurs.append(r.get("error") or "relevé indisponible")
-                cle = _precedente(cle, nb)
-        except Exception as e:
-            erreurs.append(str(e))
-        try:
-            import mypuls
-            from ventes_export import est_non_attribue
-            for k, meta in (mypuls._load_chatters() or {}).items():
-                n = str((meta or {}).get("original_name") or k).strip()
-                if n and _cle(n) not in noms and not est_non_attribue(n):
-                    noms[_cle(n)] = n
-                    sources["revenus"] += 1
-        except Exception as e:
-            erreurs.append(str(e))
-        return jsonify({"ok": True, "names": sorted(noms.values(), key=str.lower),
-                        "sources": sources, "errors": erreurs[:3]})
 
     # ---- équipes (managers ET accès complets) --------------------------------
 
@@ -710,7 +877,7 @@ def register(app, is_auth, is_full, username):
                     return _ko("Équipe introuvable", 404)
             else:
                 tid = uuid.uuid4().hex[:10]
-                t = d["teams"][tid] = {"members": [], "created_at": int(time.time()),
+                t = d["teams"][tid] = {"created_at": int(time.time()),
                                        "manager": username() or ""}
             t["name"] = nom
             if is_full():
@@ -732,43 +899,34 @@ def register(app, is_auth, is_full, username):
             if not t or not _peut_editer(t):
                 return _ko("Équipe introuvable", 404)
             del d["teams"][tid]
+            # Les membres restent (avec leur %), ils redeviennent « sans équipe ».
+            for m in d["members"].values():
+                if m.get("team") == tid:
+                    m["team"] = ""
             _save(d)
         return jsonify({"ok": True})
 
     @app.route("/paieequipe/team/member_add", methods=["POST"])
     def pe_member_add():
+        """Range un membre (uid) dans une équipe. Un membre n'a qu'UNE équipe."""
         if not is_auth():
             return _ko("unauth", 401)
-        nom = re.sub(r"\s+", " ", (request.form.get("name") or "").strip())[:60]
-        if not nom:
-            return _ko("Nom du membre manquant")
-        from ventes_export import est_non_attribue
-        if est_non_attribue(nom):
-            return _ko("« %s » n'est pas une personne : MyPuls l'écrit quand une vente "
-                       "n'est attribuée à personne." % nom)
+        uid = (request.form.get("uid") or "").strip()
+        ann = annuaire()
         with _LOCK:
             d = _load()
+            if uid not in (ann.get("membres") or {}) and uid not in d["members"]:
+                return _ko("Membre inconnu de MyPuls")
             tid = request.form.get("team") or ""
             t = d["teams"].get(tid)
             if not t or not _peut_editer(t):
                 return _ko("Équipe introuvable", 404)
-            ailleurs = _equipe_de(d).get(_cle(nom))
-            if ailleurs:
-                # Un membre dans deux équipes serait payé deux fois.
-                return _ko("%s est déjà dans l'équipe « %s »." % (
-                    nom, d["teams"][ailleurs].get("name")))
-            pct = _pct(request.form.get("pct")) if is_full() else None
-            if pct is None:
-                # Point de départ : le % déjà réglé pour ce chatteur sur la
-                # page Revenus. La personne qui paye le change ensuite.
-                try:
-                    import mypuls
-                    pct = float(mypuls.get_chatter_meta(nom).get("commission_pct") or 0)
-                except Exception:
-                    pct = 0.0
-            t.setdefault("members", []).append({"name": nom, "pct": pct,
-                                                "added_at": int(time.time()),
-                                                "added_by": username() or ""})
+            actuelle = (d["members"].get(uid) or {}).get("team") or ""
+            if actuelle and actuelle != tid and not is_full():
+                autre = d["teams"].get(actuelle) or {}
+                if not _peut_editer(autre):
+                    return _ko("Ce membre est déjà dans l'équipe d'un autre manager.")
+            _fiche(d, uid, ann)["team"] = tid
             _save(d)
         return jsonify({"ok": True})
 
@@ -776,43 +934,41 @@ def register(app, is_auth, is_full, username):
     def pe_member_remove():
         if not is_auth():
             return _ko("unauth", 401)
+        uid = (request.form.get("uid") or "").strip()
         with _LOCK:
             d = _load()
-            t = d["teams"].get(request.form.get("team") or "")
-            if not t or not _peut_editer(t):
+            m = d["members"].get(uid)
+            if not m or not m.get("team"):
+                return _ko("Ce membre n'est dans aucune équipe")
+            t = d["teams"].get(m["team"]) or {}
+            if not _peut_editer(t):
                 return _ko("Équipe introuvable", 404)
-            k = _cle(request.form.get("name"))
-            avant = len(t.get("members") or [])
-            t["members"] = [m for m in t.get("members") or [] if _cle(m.get("name")) != k]
-            if len(t["members"]) == avant:
-                return _ko("Membre introuvable")
+            m["team"] = ""
             _save(d)
         return jsonify({"ok": True})
 
     # ---- paye (accès complets seulement) -------------------------------------
 
-    def _admin():
-        return is_auth() and is_full()
-
     @app.route("/paieequipe/pay/pct", methods=["POST"])
     def pe_pct():
+        """% d'un membre (uid) ou de plusieurs (uids séparés par des virgules)."""
         if not _admin():
             return _ko("Réservé à la personne qui gère la paye", 403)
         pct = _pct(request.form.get("pct"))
         if pct is None:
             return _ko("Pourcentage invalide (0 à %g)" % PCT_MAX)
+        uids = [u.strip() for u in (request.form.get("uids") or request.form.get("uid") or "").split(",") if u.strip()]
+        if not uids or len(uids) > 500:
+            return _ko("Aucun membre désigné")
+        ann = annuaire()
         with _LOCK:
             d = _load()
-            t = d["teams"].get(request.form.get("team") or "")
-            if not t:
-                return _ko("Équipe introuvable", 404)
-            k = _cle(request.form.get("name"))
-            m = next((m for m in t.get("members") or [] if _cle(m.get("name")) == k), None)
-            if not m:
-                return _ko("Membre introuvable")
-            m["pct"] = pct
+            for uid in uids:
+                if not re.match(r"^[\w:@.+\-]{1,120}$", uid):
+                    return _ko("Identifiant de membre invalide")
+                _fiche(d, uid, ann)["pct"] = pct
             _save(d)
-        return jsonify({"ok": True, "pct": pct})
+        return jsonify({"ok": True, "pct": pct, "n": len(uids)})
 
     @app.route("/paieequipe/pay/settings", methods=["POST"])
     def pe_settings():
@@ -835,6 +991,11 @@ def register(app, is_auth, is_full, username):
             base = request.form.get("base")
             if base in BASES:
                 d["settings"]["base"] = base
+            if request.form.get("default_pct") is not None:
+                dp = _pct(request.form.get("default_pct") or "0")
+                if dp is None:
+                    return _ko("% par défaut invalide")
+                d["settings"]["default_pct"] = dp
             _save(d)
         _CACHE.clear()
         return jsonify({"ok": True})
@@ -870,18 +1031,17 @@ def register(app, is_auth, is_full, username):
 
     @app.route("/paieequipe/pay/rate", methods=["POST"])
     def pe_rate():
-        """Taux EUR→USD saisi à la main pour une quinzaine close."""
+        """Taux EUR→USD saisi à la main pour une période (vide = revenir au cours)."""
         if not _admin():
             return _ko("Réservé à la personne qui gère la paye", 403)
-        cle = request.form.get("period") or ""
         with _LOCK:
-            fg = _load_figees()
-            if cle not in fg:
-                return _ko("Quinzaine pas encore figée : le taux se règle après la clôture")
+            d = _load()
+            pl = _plage_requete(d, request.form)
+            if not pl.get("ok"):
+                return _ko(pl.get("error"))
             v = (request.form.get("rate") or "").strip().replace(",", ".")
             if not v:
-                fg[cle]["rate"] = _taux_pour(_dt.datetime.strptime(fg[cle]["end"], "%Y-%m-%dT%H:%M:%S"))
-                fg[cle].pop("rate_manual", None)
+                d["rates"].pop(pl["key"], None)
             else:
                 try:
                     taux = float(v)
@@ -889,50 +1049,47 @@ def register(app, is_auth, is_full, username):
                     return _ko("Taux invalide")
                 if not 0.5 <= taux <= 2:
                     return _ko("Taux hors de toute vraisemblance (0,5 à 2)")
-                fg[cle]["rate"] = {"rate": taux, "date": "", "source": "manuel"}
-                fg[cle]["rate_manual"] = True
-            _save_figees(fg)
+                d["rates"][pl["key"]] = taux
+            _save(d)
         return jsonify({"ok": True})
 
     @app.route("/paieequipe/pay/paid", methods=["POST"])
     def pe_paid():
-        """Marque payé un membre (name) ou toute une équipe (sans name)."""
+        """Marque payés un ou plusieurs membres (uids) pour une quinzaine close."""
         if not _admin():
             return _ko("Réservé à la personne qui gère la paye", 403)
         cle = request.form.get("period") or ""
         if not _parse_periode(cle):
-            return _ko("Quinzaine invalide")
+            return _ko("« Payé » se marque sur une quinzaine, pas sur une période libre.")
         paye = request.form.get("paid") == "1"
+        uids = [u.strip() for u in (request.form.get("uids") or request.form.get("uid") or "").split(",") if u.strip()]
+        if not uids:
+            return _ko("Aucun membre désigné")
+        ann = annuaire()
         with _LOCK:
             d = _load()
-            t = d["teams"].get(request.form.get("team") or "")
-            if not t:
-                return _ko("Équipe introuvable", 404)
-            qui = request.form.get("name")
-            membres = [m for m in t.get("members") or []
-                       if qui is None or _cle(m.get("name")) == _cle(qui)]
-            if not membres:
-                return _ko("Membre introuvable")
+            pl = plage(d, cle)
+            lignes = {}
             if paye:
-                _, fin = bornes(d, cle)
-                if fin >= _maintenant():
-                    return _ko("La quinzaine n'est pas encore close : rien à payer avant %s." % _fr(fin))
-                r = releve_periode(d, cle)
+                if pl["end"] >= _maintenant():
+                    return _ko("La quinzaine n'est pas encore close : rien à payer avant %s." % _fr(pl["end"]))
+                r = releve_periode(pl)
                 if not r.get("ok") or r.get("stale"):
                     return _ko("Relevé MyPuls indisponible : impossible de figer le montant payé.")
-                rate = float((r.get("rate") or {}).get("rate") or 0) or 1.10
-                base = d["settings"].get("base") or "amount"
-            for m in membres:
-                pk = "%s|%s" % (cle, _cle(m.get("name")))
-                if paye:
-                    if pk in d["paid"]:
-                        continue
-                    calc = calcul_membre((r.get("chatters") or {}).get(_cle(m.get("name"))),
-                                         float(m.get("pct") or 0), rate, base)
-                    d["paid"][pk] = {"at": _maintenant().strftime("%Y-%m-%dT%H:%M"),
-                                     "by": username() or "", "team": t.get("name"),
-                                     "calc": calc}
-                else:
+                lignes = {x["uid"]: x for x in calcul_paie(d, r, ann.get("membres") or {})["rows"]}
+            for uid in uids:
+                pk = "%s|%s" % (cle, uid)
+                if not paye:
                     d["paid"].pop(pk, None)
+                    continue
+                if pk in d["paid"]:
+                    continue
+                x = lignes.get(uid)
+                if not x:
+                    return _ko("Membre introuvable sur cette quinzaine")
+                d["paid"][pk] = {"at": _maintenant().strftime("%Y-%m-%dT%H:%M"),
+                                 "by": username() or "",
+                                 "calc": {k: x[k] for k in ("n", "eur", "usd", "eur_usd", "net_usd",
+                                                            "pct", "pay", "calc")}}
             _save(d)
         return jsonify({"ok": True})
