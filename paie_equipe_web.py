@@ -1337,7 +1337,27 @@ def register(app, is_auth, is_full, username):
             # peut pas être lu, quel que soit le reste.
             try:
                 import infloww
+                par_compte = {}
+                if request.args.get("ventes") == "1":
+                    # Ventes de chaque compte lisible sur la période : un compte
+                    # connu du site sous un autre pseudo se reconnaît à son
+                    # nombre de ventes et à son total, identiques chez MyPuls.
+                    d0, d1 = pl["start"], pl["end"]
+                    for x in infloww.creatrices():
+                        ps = str(x.get("userName") or "")
+                        try:
+                            r = infloww.ventes_attribuees(str(x.get("id") or ""), (d0 - _dt.timedelta(days=1)).date(),
+                                                          min((d1 + _dt.timedelta(days=1)).date(),
+                                                              _dt.datetime.now(_dt.timezone.utc).date()))
+                            g = agreger_infloww(r.get("lignes"), d0, d1)
+                            par_compte[ps] = {"n": g["n"], "usd": g["usd"], "sans_n": g["sans_n"],
+                                              "sans_usd": g["sans_usd"], "chatteurs": len(g["par"]),
+                                              "exclues": g["exclues"]}
+                        except Exception as e:
+                            par_compte[ps] = {"erreur": str(e)[:200]}
                 return jsonify({"ok": True, "cle_reglee": bool(infloww.configure()),
+                                "du": pl["start"].isoformat(), "au": pl["end"].isoformat(),
+                                "ventes_par_compte": par_compte,
                                 "comptes_attendus": comptes_infloww(),
                                 "lisibles": sorted(str(x.get("userName") or "") for x in infloww.creatrices()),
                                 "toutes": [{"pseudo": x.get("pseudo"), "nom": x.get("nom"), "statut": x.get("statut")}
