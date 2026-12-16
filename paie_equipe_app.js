@@ -276,9 +276,15 @@
   /* Détail des ventes sans membre : où (créatrice) et sur quoi (type). */
   function typeLabel(k) {
     var p = String(k).split('|');
-    var g = p[0] === 'ppv' ? 'média payant' : (p[0] === 'tip' ? 'pourboire' : p[0]);
-    return p[1] ? g + ' (' + p[1] + ')' : g;
+    // MyPuls donne deja un libelle (« média privé », « pourboires ») : on le garde.
+    if (p[1]) return p[1];
+    return p[0] === 'ppv' ? 'média payant' : (p[0] === 'tip' ? 'pourboire' : p[0]);
   }
+  /* Les méthodes d'attribution de MyPuls, en clair quand le sens est sûr ;
+     sinon le mot de MyPuls tel quel, plutôt qu'une traduction inventée. */
+  var METHODES = {'ppv_sender_notif': 'celui qui a envoyé le média payant',
+                  'previous_message_sender': 'l’auteur du message précédent',
+                  'forced (forcée à la main)': 'attribution forcée à la main', 'forced': 'attribution forcée'};
   function argent(e, u) {
     var out = [];
     if (e) out.push(eur(e));
@@ -324,7 +330,7 @@
       h += '</table></div>';
       var ms = Object.keys(dp.methodes || {});
       if (ms.length) h += '<div class="pe-muted" style="margin-top:10px">Les ventes qui ont un membre lui sont rattachées par : ' +
-        ms.sort(function (a, b) { return dp.methodes[b] - dp.methodes[a]; }).map(function (m) { return esc(m) + ' (' + dp.methodes[m] + ')'; }).join(', ') + '.</div>';
+        ms.sort(function (a, b) { return dp.methodes[b] - dp.methodes[a]; }).map(function (m) { return esc(METHODES[m] || ('« ' + m + ' »')) + ' (' + dp.methodes[m] + ')'; }).join(', ') + '.</div>';
       h += '</div>';
     });
     if (!h) return '';
