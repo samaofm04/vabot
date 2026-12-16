@@ -204,8 +204,8 @@
     }
     h += '<div class="pe-tabs">' +
       tab('all', 'Tout', (rel.n_ventes || 0) + ' vente(s) attribuées ou non') +
-      tab('of', 'OnlyFans', (np.of || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.of_usd) : '')) +
-      tab('mym', 'MyM', (np.mym || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.mym_usd) : '')) + '</div>';
+      tab('of', 'OnlyFans', (np.of || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.of_usd) + ' attribués à des membres' : '')) +
+      tab('mym', 'MyM', (np.mym || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.mym_usd) + ' attribués à des membres' : '')) + '</div>';
     if (!d.plats_ok) h += '<div class="pe-warn">MyPuls n’a pas rendu la liste des créatrices : la plateforme de chaque vente est déduite de sa devise (dollars = OnlyFans, euros = MyM), et la section d’une plateforme ne montre que ceux qui y ont vendu.</div>';
     else if (rel.plat_devinee) h += '<div class="pe-warn" style="opacity:.85">' + rel.plat_devinee + ' vente(s) d’une créatrice absente de la liste MyPuls : classée(s) d’après leur devise.</div>';
     var opts = d.periods.map(function (p) {
