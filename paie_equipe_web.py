@@ -828,7 +828,7 @@ _CACHE = {}          # cle -> (ts, relevé) pour ce qui n'est pas figé
 _EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par période
 #: Version du format des relevés figés. v2 = ventes rattachées par user_id
 #: (v1 les rangeait par nom : ces relevés-là sont relus, pas réutilisés).
-SIG_V = "v5"
+SIG_V = "v6"
 
 
 def _membres_modifies(avant: dict, apres: dict) -> list:

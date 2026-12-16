@@ -251,7 +251,7 @@
     if (rv && rv.membres && rv.membres.length) {
       var noms = {};
       (d.pay && d.pay.rows || []).forEach(function (r) { noms[r.uid] = r.pseudo || r.email; });
-      h += '<div class="pe-warn"><b>MyPuls a changé le chatteur de certaines ventes après la clôture</b> (entre le ' + esc(frDT(rv.avant)) + ' et le ' + esc(frDT(rv.vu)) + '). Les montants ci-dessous sont les nouveaux. Membres concernés : ' +
+      h += '<div class="pe-warn"><b>Le chatteur de certaines ventes a changé après la clôture</b> (entre le ' + esc(frDT(rv.avant)) + ' et le ' + esc(frDT(rv.vu)) + '). Les montants ci-dessous sont les nouveaux. Membres concernés : ' +
         rv.membres.map(function (m) {
           return esc(noms[m.uid] || m.pseudo || m.uid) + ' (' + m.n[0] + ' → ' + m.n[1] + ' vente(s))';
         }).join(', ') + '.</div>';
