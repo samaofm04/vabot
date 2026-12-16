@@ -148,6 +148,38 @@
     if (event.target && event.target.closest && event.target.closest('#fx-cur-toggle,#fx-mode-toggle')) setTimeout(window.mpApplyMode, 0);
   });
 
+  /* ---------- Chatteurs coches / decoches ----------
+     Demande du proprietaire (16/12/2026) : la paie d'un manager se calcule
+     sur les ventes faites a son horaire, mais parfois sur celles de SON
+     equipe. Comme on coche et decoche deja les creatrices, on coche et
+     decoche les chatteurs : « Ventes des chatteurs », la ligne Total, les
+     transactions et le graphique ne comptent que les chatteurs coches.
+     La ligne d'un chatteur decoche reste la, grisee, avec SES chiffres :
+     on voit ce qu'on ecarte, et on la recoche d'un clic.
+     Garde dans sessionStorage : changer de periode recharge la page, et
+     recocher une equipe a chaque quinzaine serait penible. Un bandeau le
+     DIT tant qu'un chatteur est decoche — un total reduit sans explication
+     ferait sous-payer quelqu'un. */
+  var off = new Set();
+  try { (JSON.parse(sessionStorage.getItem('mpChattersOff') || '[]') || []).forEach(function (n) { off.add(String(n)); }); } catch (_e) {}
+  window.__mpChatterOff = off;
+  function garderOff() { try { sessionStorage.setItem('mpChattersOff', JSON.stringify(Array.from(off))); } catch (_e) {} }
+  // Tous les chatteurs de la periode : ceux des lignes ET ceux du journal.
+  function tousLesChatteurs() {
+    var noms = new Set(entries.map(function (e) { return e.name; }));
+    (window.__mpTransactions || []).forEach(function (t) { if (t.h) noms.add(t.h); });
+    return noms;
+  }
+  function cocher(liste) {             // liste : les noms a compter ; null = tout le monde
+    off.clear();
+    if (liste) { var garde = new Set(liste); tousLesChatteurs().forEach(function (n) { if (!garde.has(n)) off.add(n); }); }
+    garderOff();
+    if (typeof window.mpRecompute === 'function') window.mpRecompute();
+  }
+  // Pendant un recalcul sous cases decochees, window.__mpTransactions est
+  // la liste reduite (voir mpRecompute plus bas) : la liste entiere est ici.
+  var ventesToutes = null;
+
   /* ---------- Les ventes, filtrees comme le reste de la page ---------- */
   // sh : [debut, fin] pour un shift, ou [[debut, fin], ...] pour plusieurs
   // (les managers en tiennent deux).
@@ -157,8 +189,9 @@
   }
   function transactions(name) {
     var excluded = window.__mpExcluded || new Set(), sh = window.__mpShift;
-    return (window.__mpTransactions || []).filter(function (t) {
+    return (ventesToutes || window.__mpTransactions || []).filter(function (t) {
       if ((name !== null && t.h !== name) || excluded.has(t.c)) return false;
+      if (name === null && off.has(t.h)) return false;       // un total ne compte que les chatteurs coches
       if (!sh) return true;
       return dansLeShift(typeof t.t === 'number' ? t.t : -1, sh);
     });
@@ -226,8 +259,10 @@
     var excluded = window.__mpExcluded || new Set(), rangs = shiftsChoisis(), qui = name === null ? null : cle(name);
     if (rangs === null) return null;
     var s = {v:0, p:0, t:0, np:0, connu:false};
+    var offCles = new Set(Array.from(off).map(cle));
     complement.ventes_avant.forEach(function (l) {
       if (qui !== null && l[0] !== qui) return;
+      if (qui === null && offCles.has(l[0])) return;
       s.connu = true;
       if (excluded.has(l[1]) || (window.__mpShift && rangs.indexOf(l[2]) < 0)) return;
       s.v += base(l[4], !!l[3]); s.p += base(l[5], !!l[3]); s.t += base(l[6], !!l[3]); s.np += l[7];
@@ -525,6 +560,15 @@
     entry.sous = el('span', 'mp-t-det');
     var qui = el('div', 'mp-t-qui'), bloc = el('div');
     bloc.appendChild(button); bloc.appendChild(entry.sous);
+    entry.compte = el('input', 'mp-t-compte'); entry.compte.type = 'checkbox';
+    entry.compte.title = 'Coché : ses ventes comptent dans « Ventes des chatteurs » et la ligne Total';
+    entry.compte.setAttribute('aria-label', 'Compter les ventes de ' + (orphan ? 'la ligne non attribuée' : entry.label));
+    entry.compte.onchange = function () {
+      if (entry.compte.checked) off.delete(name); else off.add(name);
+      garderOff();
+      if (typeof window.mpRecompute === 'function') window.mpRecompute();
+    };
+    qui.appendChild(entry.compte);
     if (!orphan) qui.appendChild(entry.photo);
     qui.appendChild(bloc);
     cells[0].replaceChildren(qui); cells[0].className = 'mp-t-nom';
@@ -634,6 +678,51 @@
     barreTri.appendChild(b);
   });
   table.before(barreTri);
+  var barreCompte = el('nav', 'mp-t-tris mp-t-compter');
+  barreCompte.setAttribute('aria-label', 'Chatteurs comptés dans les totaux');
+  barreCompte.appendChild(el('span', 'mp-t-lib', 'Compter'));
+  [['Tout cocher', null], ['Tout décocher', []]].forEach(function (b) {
+    var bouton = el('button', '', b[0]); bouton.type = 'button';
+    bouton.onclick = function () { equipeChoisie = ''; cocher(b[1]); };
+    barreCompte.appendChild(bouton);
+  });
+  table.before(barreCompte);
+  var bandeauOff = el('p', 'mp-t-decoches'); bandeauOff.hidden = true; table.before(bandeauOff);
+  // Les equipes de la page « Paie équipes » : un clic coche l'equipe et
+  // elle seule. La route ne repond qu'a qui gere la paye ; refusee ou vide,
+  // aucun bouton n'est pose et tout se coche a la main.
+  var equipeChoisie = '';
+  function peindreCompte() {
+    barreCompte.querySelectorAll('button[data-equipe]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.equipe === equipeChoisie && off.size > 0)); });
+    var presents = tousLesChatteurs(), n = 0;
+    off.forEach(function (nom) { if (presents.has(nom)) n++; });
+    entries.forEach(function (entry) {
+      var coche = !off.has(entry.name);
+      entry.compte.checked = coche; entry.row.classList.toggle('mp-t-off', !coche);
+    });
+    bandeauOff.hidden = !n;
+    if (n) bandeauOff.textContent = n + ' chatteur' + (n > 1 ? 's décochés' : ' décoché') + ' sur ' + presents.size
+      + ' : « Ventes des chatteurs », la ligne Total, le total à payer et les transactions ne comptent que les chatteurs cochés. '
+      + 'Chiffre d’analyse (calcul d’un manager, d’une équipe) — ne paie pas les chatteurs dessus. « Tout cocher » revient au total entier.';
+  }
+  fetch('/paieequipe/equipes.json', {credentials:'same-origin'})
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rep) {
+      if (!rep || !rep.ok || !rep.equipes || !rep.equipes.length) return;
+      barreCompte.appendChild(el('span', 'mp-t-lib mp-t-lib-suite', 'Équipe'));
+      rep.equipes.forEach(function (eq) {
+        var mails = new Set((eq.emails || []).map(cle));
+        var bouton = el('button', '', eq.nom + ' (' + mails.size + ')'); bouton.type = 'button'; bouton.dataset.equipe = eq.id;
+        bouton.title = 'Ne compter que les chatteurs de cette équipe';
+        bouton.onclick = function () {
+          var membres = []; tousLesChatteurs().forEach(function (n) { if (mails.has(cle(n))) membres.push(n); });
+          equipeChoisie = eq.id; cocher(membres);
+        };
+        barreCompte.appendChild(bouton);
+      });
+      peindreCompte();
+    })
+    .catch(function () {});
   var avis = el('p', 'mp-t-avis'); avis.hidden = true; table.after(avis);
   function valeurDeTri(entry) {
     var c = entry.chiffres || {};
@@ -690,7 +779,7 @@
           entry.cGold.textContent = pourcent(msg.e, msg.m, 2);
           entry.cTaux.textContent = pourcent(s.np, msg.e, 1);
           entry.chiffres.m = msg.m; entry.chiffres.g = msg.m ? msg.e / msg.m : 0; entry.chiffres.d = msg.e ? s.np / msg.e : 0;
-          if (entry.row.style.display !== 'none') {
+          if (entry.row.style.display !== 'none' && !off.has(entry.name)) {
             aDesMessages = true; totMsg.m += msg.m; totMsg.e += msg.e;
             if (msgAvant) { totMsgAvant.m += msgAvant.m; totMsgAvant.e += msgAvant.e; }
           }
@@ -699,7 +788,7 @@
           [entry.cMsg, entry.cEnv, entry.cGold, entry.cTaux].forEach(function (c) { c.textContent = vide; });
         }
         poser(entry.cDeb, nombre(s.np), s.np, avant && avant.np, nouveau);
-        if (entry.row.style.display !== 'none') {
+        if (entry.row.style.display !== 'none' && !off.has(entry.name)) {
           visibles++;
           if ((entry.row.querySelector('.mp-paid-cb') || {}).checked) payes++;
           if (entry.sansAdresse) sansAdresse++;
@@ -770,6 +859,7 @@
     else if (messagesOk && !sousShift && complement.messages_par_compte === false) notes.push('Messages et PPV envoyés : tous comptes confondus.');
     if (complement && complement.avant && !complementErreur) notes.unshift('Le petit % compare au ' + dateLabel(complement.avant[0] + 'T00:00').slice(0, 10) + ' → ' + dateLabel(complement.avant[1] + 'T00:00').slice(0, 10) + '. Golden ratio = PPV envoyés ÷ messages envoyés. Taux de déblocage = PPV débloqués ÷ PPV envoyés.');
     avis.textContent = notes.join(' — '); avis.hidden = !notes.length;
+    peindreCompte();
     ranger();
     refreshTransactions();
   }
@@ -803,16 +893,39 @@
   }
   var originalRecompute = window.mpRecompute;
   if (typeof originalRecompute === 'function') window.mpRecompute = function () {
-    var result = originalRecompute.apply(this, arguments);
-    if (!(window.__mpExcluded && window.__mpExcluded.size) && !window.__mpShift) {
-      initialStats.forEach(function (saved) { saved.node.replaceChildren.apply(saved.node, saved.children.map(function (child) { return child.cloneNode(true); })); });
+    // Le recalcul d'origine et le graphique lisent window.__mpTransactions :
+    // on leur donne, le temps du calcul, la liste sans les chatteurs
+    // decoches. Remise en place quoi qu'il arrive : une liste reduite qui
+    // resterait ferait disparaitre des ventes pour de bon.
+    var maitre = window.__mpTransactions, result;
+    try {
+      if (off.size) {
+        ventesToutes = maitre || [];
+        window.__mpTransactions = ventesToutes.filter(function (t) { return !off.has(t.h); });
+      }
+      result = originalRecompute.apply(this, arguments);
+      if (!(window.__mpExcluded && window.__mpExcluded.size) && !window.__mpShift && !off.size) {
+        initialStats.forEach(function (saved) { saved.node.replaceChildren.apply(saved.node, saved.children.map(function (child) { return child.cloneNode(true); })); });
+        entries.forEach(function (entry) {
+          entry.row.style.display = entry.initialDisplay;
+          entry.initialAmounts.forEach(function (saved) { if (saved.node) { saved.node.textContent = saved.text; saved.node.style.color = saved.color; } });
+        });
+      }
+      // Une ligne decochee n'a plus de vente aux yeux du recalcul d'origine,
+      // qui la cache : on la remontre (grisee) tant qu'elle a des ventes
+      // sous les filtres en cours. Son « A payer » n'a pas ete recalcule :
+      // un tiret plutot qu'un montant d'avant le filtre.
       entries.forEach(function (entry) {
-        entry.row.style.display = entry.initialDisplay;
-        entry.initialAmounts.forEach(function (saved) { if (saved.node) { saved.node.textContent = saved.text; saved.node.style.color = saved.color; } });
+        if (!off.has(entry.name)) return;
+        entry.row.style.display = transactions(entry.name).length ? '' : 'none';
+        var paie = entry.row.querySelector('.mp-cell-pay');
+        if (paie) { paie.textContent = '—'; paie.style.color = ''; }
       });
+      refresh();
+      if (typeof window.mpRefreshRevenueChart === 'function') window.mpRefreshRevenueChart();
+    } finally {
+      window.__mpTransactions = maitre; ventesToutes = null;
     }
-    refresh();
-    if (typeof window.mpRefreshRevenueChart === 'function') window.mpRefreshRevenueChart();
     return result;
   };
   var originalToggleEdit = window.mpToggleEdit;

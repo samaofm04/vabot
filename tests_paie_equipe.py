@@ -569,6 +569,15 @@ j = boss.get("/paieequipe/state?period=2026-12-P1").get_json()
 check("après 45 jours : relevé définitif, plus aucun appel", len(APPELS) == n_appels and j["releve"].get("definitif") is True)
 pe._maintenant = _now
 
+# Les équipes, pour cocher une équipe dans la page Revenus
+_m = boss.post("/paieequipe/team/member_add", data={"team": tid, "uid": "101"}).get_json()
+r = boss.get("/paieequipe/equipes.json").get_json()
+eq = {e["nom"]: e for e in r.get("equipes") or []}
+check("jeu d'essai : Alice rangée dans une équipe", _m.get("ok"), "%s %s" % (_m, pe._load()["members"].get("101")))
+check("équipes : rendues avec les e-mails de leurs membres, sans les chatteurs Infloww",
+      r.get("ok") and eq and all(e["emails"] and all("@" in m for m in e["emails"]) for e in eq.values()), str(r)[:200])
+check("équipes : refusées à qui ne gère pas la paye", manu.get("/paieequipe/equipes.json").status_code == 403)
+
 # Pannes MyPuls
 mypuls.api_users = lambda: {"ok": False, "error": "403"}
 pe._ANNUAIRE.update(ts=0.0)

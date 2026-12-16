@@ -1247,6 +1247,24 @@ def register(app, is_auth, is_full, username):
             return "// paie_equipe_app.js manquant", 404
         return send_file(str(p), mimetype="text/javascript", conditional=True)
 
+    @app.route("/paieequipe/equipes.json")
+    def pe_equipes_json():
+        """Les équipes et les e-mails de leurs membres. Lecture seule, sans
+        appel à MyPuls : la page Revenus s'en sert pour cocher une équipe d'un
+        clic (paie d'un manager sur les ventes de son équipe)."""
+        if not _admin():
+            return _ko("Réservé à la personne qui gère la paye", 403)
+        d = _load()
+        out = []
+        for tid, t in (d.get("teams") or {}).items():
+            mails = sorted({str(m.get("email") or "").strip().lower()
+                            for m in (d.get("members") or {}).values()
+                            if m.get("team") == tid and m.get("email")})
+            if mails:        # une équipe sans e-mail connu ne cocherait personne
+                out.append({"id": tid, "nom": t.get("name") or "", "emails": mails})
+        out.sort(key=lambda e: e["nom"].lower())
+        return jsonify({"ok": True, "equipes": out})
+
     @app.route("/paieequipe/state")
     def pe_state():
         if not is_auth():

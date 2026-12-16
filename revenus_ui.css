@@ -299,3 +299,12 @@ body .mp-revenue-section .mp-revenue-chart-avatars button[hidden]{display:none!i
 .mp-revenue-plat{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);font-style:normal;font-size:7px;font-weight:800;line-height:1;letter-spacing:.02em;padding:2px 4px;border-radius:6px;color:#fff;box-shadow:0 0 0 1.5px var(--mpr-detail);white-space:nowrap}
 .mp-revenue-plat-mym{background:#347dff}
 .mp-revenue-plat-of{background:#00afe8}
+/* Chatteurs cochés / décochés : la case en tête de ligne, la ligne grisée. */
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-compte{flex:0 0 auto;width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--mpt-acc)}
+#mp-tab-chatters .mp-revenue-table.mp-trust>tbody>.mp-chatter-row.mp-t-off>td:not(.mp-t-nom){opacity:.36}
+#mp-tab-chatters .mp-revenue-table.mp-trust>tbody>.mp-chatter-row.mp-t-off .mp-t-qui>:not(.mp-t-compte){opacity:.45}
+#mp-tab-chatters .mp-revenue-table.mp-trust>tbody>.mp-chatter-row.mp-t-off .mp-revenue-name{text-decoration:line-through;text-decoration-color:var(--mpt-faible)}
+#mp-tab-chatters .mp-t-compter{margin-top:-4px}
+#mp-tab-chatters .mp-t-compter .mp-t-lib-suite{margin-left:10px}
+#mp-tab-chatters .mp-t-decoches{margin:0 0 12px;padding:9px 13px;border:1px solid var(--mpt-ambre);border-radius:9px;color:var(--mpt-ambre);font-size:12.5px;line-height:1.5}
+
