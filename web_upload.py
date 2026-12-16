@@ -14734,6 +14734,10 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
       Facture
     </button>
+    <button class="item" id="tab-paieequipe" onclick="showTab('finances','paieequipe','Paie équipes','Paie par quinzaine : net par membre, conversion, %, montant')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 11h5M18.5 8.5v5"/></svg>
+      Paie équipes
+    </button>
     <button class="item" id="tab-bilan" onclick="showTab('finances','bilan','Bilan','Évolution mois par mois (données Facture)')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
       Bilan
@@ -17043,6 +17047,10 @@ document.addEventListener('keydown', function(e){
 <!-- BUSINESS - DÉPENSES -->
 <div class="form-section" id="form-facture" style="display:none">
 {facture_html}
+</div>
+
+<div class="form-section" id="form-paieequipe" style="display:none">
+{paieequipe_html}
 </div>
 
 <div class="form-section" id="form-depenses" style="display:none">
@@ -53164,6 +53172,15 @@ def _jbequipe_agir(action: str, f) -> str:
     return None
 
 
+def _render_paieequipe_html() -> str:
+    """Page Paie équipes (paie par quinzaine). Isolée dans paie_equipe_web.py."""
+    try:
+        import paie_equipe_web
+        return paie_equipe_web.render_page()
+    except Exception as e:
+        return f"<div style='color:#f87171;padding:20px'>Paie équipes indisponible : {html_escape(str(e))}</div>"
+
+
 def _render_facture_html() -> str:
     """Page Facture (compta mensuelle OFM). Isolé dans facture_web.py."""
     try:
@@ -60420,6 +60437,9 @@ ROLE_MENU_STRUCTURE = [
     {"section": "Finances", "items": [
         # « Dépenses » ne correspondait à AUCUNE page : la case ne faisait rien.
         {"key": "facture", "name": "Facture (compta mensuelle)", "perms": ["view", "edit"]},
+        # Un manager a qui on coche cette case gere SES equipes (membres
+        # seulement) ; les montants et les % restent aux acces complets.
+        {"key": "paieequipe", "name": "Paie équipes (managers : leurs équipes)", "perms": ["view", "edit"]},
         {"key": "bilan", "name": "Bilan", "perms": ["view"]},
     ]},
     {"section": "Settings", "items": [
@@ -61657,6 +61677,7 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{revenus_html}", _g("revenus", _render_revenus_html))
         .replace("{gmsdash_html}", _g("gmsdash", _render_gmsdash_html))
         .replace("{facture_html}", _g("facture", _render_facture_html))
+        .replace("{paieequipe_html}", _g("paieequipe", _render_paieequipe_html))
         .replace("{depenses_html}", _lazy("depenses"))
         .replace("{paievas_html}", _g("paievas", _render_paievas_html))
         .replace("{biolinks_html}", _lazy("biolinks"))
@@ -64298,6 +64319,10 @@ def create_app():
         # interrupteur des alertes SFS par model : à qui a le planning SFS
         # (le groupe Telegram, /sfssetup/alertes_tg/, reste aux accès complets)
         ("/sfssetup/alertes/", "sfs"),
+        # Un manager saisit les membres de SES equipes (le handler verifie
+        # qu'il en est le manager). La paye elle-meme (/paieequipe/pay/) reste
+        # refusee par defaut, et listee dans _ADMIN_ONLY_WRITE.
+        ("/paieequipe/team/", "paieequipe"),
         "/logout",
         # Le paiement des VA de /infloww/liens : la route exige elle-même la
         # clé de paiement du propriétaire (pas celle du salon) ou une session
@@ -64316,6 +64341,7 @@ def create_app():
     # Écritures réservées aux accès complets, même si un rôle a l'onglet.
     _ADMIN_ONLY_WRITE = (
         "/settings/", "/admin/", "/business/", "/facture/", "/mypuls/",
+        "/paieequipe/pay/",
         "/gms/", "/gmsdash/", "/linkscale/", "/jailbreak/", "/jbactivite/",
         # Équipe : déjà refusée par défaut (absente de l allow-list) ; déclarée
         # ici comme ses voisines pour qu un ajout futur à l allow-list ne
@@ -64358,6 +64384,9 @@ def create_app():
         "/gmsdash/", "/gms/", "/linkscale/", "/settings/role", "/admin/",
         # l'etat des cookies GetMySocial et MyPuls (popup de l'extension)
         "/settings/cookies_etat",
+        # Paie equipes : lisible par qui a l'onglet ; le handler retire les
+        # montants et les % pour un role restreint.
+        "/paieequipe/",
         "/sheets", "/external/list", "/va/get_insta",
         "/sessions/",
         "/mypulslive/", "/mypuls/keys/test",
@@ -64428,6 +64457,7 @@ def create_app():
     # /va/get_insta, endpoints MyPuls agence) restent réservés aux accès complets.
     _READ_PREFIX_TO_TAB = {
         "/facture/": "facture", "/business/": "business",
+        "/paieequipe/": "paieequipe",
         "/jailbreak/": "jailbreak", "/jbactivite/": "jbactivite",
         "/jbequipe/": "jbequipe",
         "/jbanalyse/": "jbanalyse", "/gmsdash/": "gmsdash", "/gms/": "gms",
@@ -64898,6 +64928,7 @@ def create_app():
                 # DOMContentLoaded -> réinjectable tel quel.
                 "jbequipe": _render_jbequipe_html,
                 "facture": _render_facture_html,
+                "paieequipe": _render_paieequipe_html,
                 # Remote 2 : la coquille est inerte sans /parc/app.js, donc
                 # ré-injectable telle quelle par le chargeur paresseux (le JS
                 # se re-exécute sur un #parc-root neuf et se rebranche seul).
@@ -82878,6 +82909,16 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         })
     except Exception as _pp_e:
         log.error(f"photos_profil register échoué: {_pp_e}")
+
+    # Page « Paie équipes » : paie par quinzaine et par équipe (paie_equipe_web.py)
+    try:
+        import paie_equipe_web
+        paie_equipe_web.register(
+            app, is_auth,
+            lambda: _role_allowed_tabs(_live_role()) is None,
+            lambda: (session.get("username") or ""))
+    except Exception as _pe_e:
+        log.error(f"paie_equipe_web register échoué: {_pe_e}")
 
     # Onglet « TikTok Trends » : collecte Apify + classement (veille_tiktok_ui.py)
     try:
