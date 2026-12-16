@@ -8,7 +8,8 @@ redirigés vers un dossier temporaire, l'API MyPuls est bouchonnée AVEC LA FORM
 RÉELLE de ses réponses (relevée le 16/12/2026 sur /api/doc.json et sur des
 ventes réelles), et l'horloge est figée au 16/12/2026 12:00 (heure de Paris).
 
-    /users      -> user_id, email, is_owner, creators[].pseudo
+    /users      -> user_id, email, is_owner, creators[].creator_id / pseudo
+    /creators   -> id, platform (« mym » / « onlyfans »), currency
     /team/money -> attributed_user_id, attributed_user (= l'E-MAIL),
                    date « 2026-12-16T11:14:11+01:00 »
 
@@ -23,7 +24,10 @@ Ce qui est vérifié, parce que chacun de ces points porte de l'argent :
   4. le calcul écrit (conversion, %, montant) ;
   5. les droits : un manager range des membres dans SES équipes sans voir ni
      montant ni %, et ne peut ni payer ni changer un % ;
-  6. « payé » fige le montant versé, même si le % change ensuite.
+  6. « payé » fige le montant versé, même si le % change ensuite ;
+  7. OnlyFans et MyM : une vente va à la plateforme de SA créatrice, la paie
+     se fait sur le net (OnlyFans −20 %), et la section d'une plateforme ne
+     montre que ceux qui y travaillent, avec leurs seules ventes de là.
 """
 import datetime as dt
 import pathlib
@@ -57,7 +61,7 @@ USERS_API = [
      "creators": [{"creator_id": 1, "pseudo": "Alice"}, {"creator_id": 2, "pseudo": "Alice"},
                   {"creator_id": 3, "pseudo": "Lili"}]},
     {"user_id": 102, "email": "bob.k@gmail.com", "is_owner": False,
-     "creators": [{"creator_id": 1, "pseudo": "Bobby"}]},
+     "creators": [{"creator_id": 2, "pseudo": "Bobby"}]},       # OnlyFans seulement
     {"user_id": 103, "email": "eudes@gmail.com", "is_owner": False,
      "creators": [{"creator_id": 1, "pseudo": "Eudes"}]},      # aucune vente
     {"user_id": 1, "email": "patron@gmail.com", "is_owner": True,
@@ -65,19 +69,26 @@ USERS_API = [
 ]
 
 
-def _v(uid, mail, amount, net, cur, date):
+# Créatrices : 1 et 3 sur MyM, 2 sur OnlyFans. La 77 n'est pas dans /creators.
+CREATORS = [{"id": 1, "pseudo": "Lena", "platform": "mym", "currency": "EUR", "active": True},
+            {"id": 2, "pseudo": "Kim", "platform": "onlyfans", "currency": "USD", "active": True},
+            {"id": 3, "pseudo": "Mia", "platform": "mym", "currency": "EUR", "active": True}]
+PLATS = {"1": "mym", "2": "of", "3": "mym"}
+
+
+def _v(uid, mail, amount, net, cur, date, creator=1):
     return {"attributed_user_id": uid, "attributed_user": mail, "amount": amount,
-            "net": net, "currency": cur, "date": date, "kind": "ppv"}
+            "net": net, "currency": cur, "date": date, "kind": "ppv", "creator_id": creator}
 
 
 VENTES = [
     _v(101, "alice@gmail.com", 100, 100, "EUR", "2026-12-01T00:00:00+01:00"),
-    _v(101, "alice@gmail.com", 50, 40, "USD", "2026-12-15T23:59:30+01:00"),
+    _v(101, "alice@gmail.com", 50, 40, "USD", "2026-12-15T23:59:30+01:00", 2),
     _v(101, "alice@gmail.com", 999, 999, "EUR", "2026-12-16T00:00:00+01:00"),
-    _v(102, "bob.k@gmail.com", 200, 160, "USD", "2026-12-10T14:00:00+01:00"),
+    _v(102, "bob.k@gmail.com", 200, 160, "USD", "2026-12-10T14:00:00+01:00", 2),
     _v(None, None, 70, 70, "EUR", "2026-12-05T10:00:00+01:00"),            # non attribuée
     _v(102, "bob.k@gmail.com", 30, 30, "EUR", "pas une date"),
-    _v(999, "ancien@gmail.com", 10, 10, "EUR", "2026-12-08T09:00:00+01:00"),  # parti de MyPuls
+    _v(999, "ancien@gmail.com", 10, 10, "EUR", "2026-12-08T09:00:00+01:00", 77),  # parti de MyPuls
     _v(101, "alice@gmail.com", 5, 5, "EUR", "2026-11-30T23:59:59+01:00"),
 ]
 APPELS = []
@@ -90,6 +101,7 @@ def _api_team_money(start, end, **kw):
 
 mypuls.api_team_money = _api_team_money
 mypuls.api_users = lambda: {"ok": True, "membres": list(USERS_API)}
+mypuls.api_creators_cached = lambda force=False: list(CREATORS)
 mypuls.get_eur_usd_rate_for_date = lambda d: {"rate": 1.1, "date": d, "source": "cache"}
 mypuls.get_eur_usd_rate = lambda force_refresh=False: {"rate": 1.2, "date": "2026-12-16", "source": "test"}
 mypuls._load_chatters = lambda: {"bob.k@gmail.com": {"commission_pct": 9.0}}
@@ -131,6 +143,8 @@ check("pseudo principal = le plus fréquent (Alice, pas Lili)", ann["101"]["pseu
 check("les autres pseudos restent cherchables", "Lili" in ann["101"]["pseudos"])
 check("e-mail gardé", ann["102"]["email"] == "bob.k@gmail.com")
 check("propriétaire repéré", ann["1"]["is_owner"] is True)
+check("ses créatrices sont gardées (pour savoir s'il est sur OnlyFans)", ann["101"]["creators"] == ["1", "2", "3"], str(ann["101"]))
+check("/creators -> plateforme par créatrice", pe.plateformes() == PLATS, str(pe.plateformes()))
 check("date ISO avec décalage lue à l'heure de Paris",
       pe._quand("2026-12-16T11:14:11+01:00") == dt.datetime(2026, 12, 16, 11, 14, 11))
 
@@ -138,7 +152,7 @@ print()
 print("=" * 70)
 print("3) Agrégation des ventes par user_id")
 print("=" * 70)
-a = pe.agreger_ventes(VENTES, dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 15, 23, 59, 59))
+a = pe.agreger_ventes(VENTES, dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 15, 23, 59, 59), PLATS)
 al = a["chatters"].get("101") or {}
 check("Alice (101) : 2 ventes rattachées par identifiant", al.get("n") == 2, str(al))
 check("Alice : vente de 23:59:30 incluse (50 $)", al.get("usd") == 50.0, str(al))
@@ -149,6 +163,17 @@ check("vente non attribuée : payée à personne",
       a["non_attribue"]["n"] == 1 and a["non_attribue"]["eur"] == 70.0 and len(a["chatters"]) == 3)
 check("date illisible comptée à part, pas payée", a["illisibles"]["n"] == 1 and a["illisibles"]["eur"] == 30.0)
 check("membre parti de MyPuls : ses ventes restent", a["chatters"].get("999", {}).get("eur") == 10.0)
+check("Alice : sa part OnlyFans (50 $) et sa part MyM (100 €) séparées",
+      al["of"]["usd"] == 50.0 and al["of"]["n"] == 1 and al["mym"]["eur"] == 100.0 and al["mym"]["n"] == 1, str(al))
+check("les deux parts font le total", al["of"]["n"] + al["mym"]["n"] == al["n"])
+check("non attribuée : rangée dans sa plateforme (MyM)",
+      a["non_attribue"]["mym"]["n"] == 1 and a["non_attribue"]["of"]["n"] == 0, str(a["non_attribue"]))
+check("créatrice inconnue de /creators : classée par devise, et comptée",
+      a["plat_devinee"] == 1 and a["chatters"]["999"]["mym"]["eur"] == 10.0, str(a["plat_devinee"]))
+check("ventes par plateforme : 2 OnlyFans, 3 MyM", a["n_plat"] == {"of": 2, "mym": 3}, str(a["n_plat"]))
+sans = pe.agreger_ventes(VENTES, dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 15, 23, 59, 59))
+check("/creators en panne : dollars = OnlyFans, euros = MyM",
+      sans["chatters"]["102"]["of"]["usd"] == 200.0 and sans["plat_devinee"] == 5, str(sans["plat_devinee"]))
 
 print()
 print("=" * 70)
@@ -160,6 +185,7 @@ check("160 $ × 12 % = 19,20 $", c["pay"] == 19.2, str(c))
 check("l'explication montre chaque étape", len(c["calc"]) == 4 and "12 %" in c["calc"][-1], str(c["calc"]))
 c2 = pe.calcul_membre({"eur": 100, "usd": 50, "eur_af": 100, "usd_af": 40}, 10, 1.1, "after_fees")
 check("base après frais : 150 $ × 10 % = 15 $", c2["pay"] == 15.0, str(c2))
+check("payé sur le net : le brut reste écrit dans l'explication", any("brut" in x for x in c2["calc"]), str(c2["calc"]))
 check("% décimal (7,5 %)", pe.calcul_membre({"usd": 100}, 7.5, 1.1, "amount")["pay"] == 7.5)
 check("aucune vente -> 0", pe.calcul_membre(None, 12, 1.1, "amount")["pay"] == 0)
 
@@ -206,7 +232,13 @@ check("Eudes : trouvé par son pseudo, 0 vente", R["103"]["pseudo"] == "Eudes" a
 check("membre parti : affiché par son e-mail, signalé",
       R["999"]["email"] == "ancien@gmail.com" and R["999"]["connu"] is False, str(R.get("999")))
 check("quinzaine close : cours du jour de clôture (1,1)", j["releve"]["rate"]["rate"] == 1.1, str(j["releve"]["rate"]))
-check("Alice : 100 € × 1,1 + 50 $ = 160 $", R["101"]["net_usd"] == 160.0, str(R["101"]))
+check("base par défaut = le NET : Alice 100 € × 1,1 + 40 $ (50 $ −20 %) = 150 $",
+      R["101"]["net_usd"] == 150.0 and j["pay"]["base"] == "after_fees", str(R["101"]))
+check("Alice travaille sur OnlyFans ET MyM, Bob sur OnlyFans, Eudes sur MyM",
+      R["101"]["plats"] == ["mym", "of"] and R["102"]["plats"] == ["of"] and R["103"]["plats"] == ["mym"],
+      str([R[k]["plats"] for k in ("101", "102", "103")]))
+check("totaux par plateforme : OnlyFans 200 $, MyM 121 $",
+      j["pay"]["totals"]["of_usd"] == 200.0 and j["pay"]["totals"]["mym_usd"] == 121.0, str(j["pay"]["totals"]))
 check("% de départ repris de la page Revenus (Bob 9 %)", R["102"]["pct"] == 9.0 and R["102"]["pct_defaut"], str(R["102"]))
 check("l'API est interrogée avec un jour de marge",
       APPELS and APPELS[-1] == ("2026-11-30", "2026-12-16"), str(APPELS[-1:]))
@@ -224,14 +256,34 @@ check("% > 100 refusé", not r.get_json().get("ok"))
 r = boss.post("/paieequipe/pay/pct", data={"uids": "102,103", "pct": "7,5"})
 check("% appliqué à plusieurs membres d'un coup", r.get_json().get("n") == 2, r.data[:120])
 R = rows(boss.get("/paieequipe/state?period=2026-12-P1").get_json())
-check("Alice : 160 $ × 12 % = 19,20 $", R["101"]["pay"] == 19.2 and not R["101"]["pct_defaut"], str(R["101"]))
-check("Bob : 200 $ × 7,5 % = 15 $", R["102"]["pay"] == 15.0, str(R["102"]))
+check("Alice : 150 $ × 12 % = 18 $", R["101"]["pay"] == 18.0 and not R["101"]["pct_defaut"], str(R["101"]))
+check("Bob : 160 $ net × 7,5 % = 12 $", R["102"]["pay"] == 12.0, str(R["102"]))
+
+# Section OnlyFans / section MyM
+j = boss.get("/paieequipe/state?period=2026-12-P1&plat=of").get_json()
+R = rows(j)
+check("section OnlyFans : Alice et Bob, pas Eudes ni l'ancien", set(R) == {"101", "102"}, str(sorted(R)))
+check("section OnlyFans : Alice n'y a que ses 40 $ net -> 4,80 $",
+      R["101"]["net_usd"] == 40.0 and R["101"]["n"] == 1 and R["101"]["pay"] == 4.8, str(R["101"]))
+check("section OnlyFans : total 200 $", j["pay"]["totals"]["net_usd"] == 200.0, str(j["pay"]["totals"]))
+check("section OnlyFans : l'onglet MyM garde le total de TOUS (121 $), pas celui des seuls membres OnlyFans",
+      j["pay"]["totals"]["mym_usd"] == 121.0 and j["pay"]["totals"]["of_usd"] == 200.0, str(j["pay"]["totals"]))
+j = boss.get("/paieequipe/state?period=2026-12-P1&plat=mym").get_json()
+R = rows(j)
+check("section MyM : Alice, Eudes (y travaille, 0 vente) et l'ancien (y a vendu), pas Bob",
+      set(R) == {"101", "103", "999"}, str(sorted(R)))
+check("section MyM : Alice 100 € × 1,1 = 110 $", R["101"]["net_usd"] == 110.0, str(R["101"]))
+check("les deux sections font le total d'Alice", 40.0 + 110.0 == 150.0)
+boss.post("/paieequipe/pay/settings", data={"base": "amount"})
+check("réglage « brut » : Alice repasse à 160 $",
+      rows(boss.get("/paieequipe/state?period=2026-12-P1").get_json())["101"]["net_usd"] == 160.0)
+boss.post("/paieequipe/pay/settings", data={"base": "after_fees"})
 
 # Période libre : cours du jour, bornes à la minute
 j = boss.get("/paieequipe/state?start=2026-12-09T00:00&end=2026-12-15T23:59").get_json()
 R = rows(j)
-check("période libre : seules les ventes de la plage (Alice 50 $, Bob 200 $)",
-      R["101"]["net_usd"] == 50.0 and R["102"]["net_usd"] == 200.0 and "999" not in R, str({k: v["net_usd"] for k, v in R.items()}))
+check("période libre : seules les ventes de la plage (Alice 40 $, Bob 160 $ net)",
+      R["101"]["net_usd"] == 40.0 and R["102"]["net_usd"] == 160.0 and "999" not in R, str({k: v["net_usd"] for k, v in R.items()}))
 check("période libre : cours du marché du jour (1,2)", j["releve"]["rate"]["rate"] == 1.2 and j["custom"], str(j["releve"]["rate"]))
 r = boss.post("/paieequipe/pay/rate", data={"start": "2026-12-01T00:00", "end": "2026-12-08T23:59", "rate": "1,5"})
 check("taux saisi à la main sur une période libre", r.get_json().get("ok"), r.data[:120])
@@ -248,6 +300,9 @@ tid = (r.get_json() or {}).get("id")
 j = manu.get("/paieequipe/state").get_json()
 check("manager : voit les membres MyPuls à ranger (pseudo + e-mail)",
       {m["pseudo"] for m in j.get("directory") or []} == {"Alice", "Bobby", "Eudes"}, str(j.get("directory")))
+check("manager : voit qui est sur OnlyFans (Bobby) et qui est sur MyM (Eudes)",
+      {m["pseudo"]: m["plats"] for m in j["directory"]} == {"Alice": ["mym", "of"], "Bobby": ["of"], "Eudes": ["mym"]},
+      str([(m["pseudo"], m.get("plats")) for m in j["directory"]]))
 check("manager : ni montants ni % ni propriétaire",
       "pay" not in j and "releve" not in j and all("pct" not in m for m in j["directory"]), str(j)[:200])
 r = manu.post("/paieequipe/team/member_add", data={"team": tid, "uid": "103"})
@@ -280,8 +335,11 @@ r = boss.post("/paieequipe/pay/paid", data={"uids": "101,102", "period": "2026-1
 check("marquer Alice et Bob payés", r.get_json().get("ok"), r.data[:120])
 boss.post("/paieequipe/pay/pct", data={"uid": "101", "pct": "20"})
 R = rows(boss.get("/paieequipe/state?period=2026-12-P1").get_json())
-check("payée : le montant versé reste 19,20 $", R["101"]["pay"] == 19.2 and R["101"]["paid"], str(R["101"]))
-check("payée : l'écart avec le nouveau % est signalé (+12,80 $)", R["101"].get("ecart") == 12.8, str(R["101"]))
+check("payée : le montant versé reste 18 $", R["101"]["pay"] == 18.0 and R["101"]["paid"], str(R["101"]))
+check("payée : l'écart avec le nouveau % est signalé (+12 $)", R["101"].get("ecart") == 12.0, str(R["101"]))
+R = rows(boss.get("/paieequipe/state?period=2026-12-P1&plat=of").get_json())
+check("section OnlyFans : pas de « payé » par moitié, mais on voit que la paie est faite",
+      R["101"]["paid"] is False and R["101"]["paid_tout"] is True and R["101"]["pay"] == 8.0, str(R["101"]))
 r = boss.post("/paieequipe/pay/paid", data={"uid": "101", "period": "2026-12-P2", "paid": "1"})
 check("quinzaine en cours : paiement refusé", not r.get_json().get("ok"))
 r = boss.post("/paieequipe/pay/period_end", data={"period": "2026-12-P1", "end": "2027-01-05T10:00"})

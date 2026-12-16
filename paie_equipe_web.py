@@ -18,10 +18,14 @@ Ce que fait la page (Finances > Paie équipes) :
   « Recalculer » le relit si MyPuls a rattaché des ventes en retard.
 
 RÈGLES D'ARGENT reprises de l'existant (voir mypuls.py / ventes_export.py) :
-- le montant d'une vente est `amount` (la colonne « Montant net » de MyPuls),
-  PAS `net` qui retire déjà 20 % sur OnlyFans. L'autre base (« après frais
-  plateforme ») reste disponible en réglage, explicitement ;
-- EUR (MyM) converti en USD, USD (OnlyFans) pris tel quel ;
+- MyPuls rend deux montants : `amount` (brut) et `net`, identiques sur MyM,
+  différents de 20 % sur OnlyFans (la commission de la plateforme). La paie
+  des chatteurs se fait sur le NET depuis la décision du propriétaire du
+  18/11/2026 (voir mypuls.part_usd_payee) : c'est la base par défaut ici.
+  Le brut reste disponible en réglage, explicitement ;
+- OnlyFans et MyM sont dans la MÊME API : la plateforme d'une vente est celle
+  de sa créatrice (/creators), à défaut sa devise (USD = OnlyFans) ;
+- EUR converti en USD, USD pris tel quel ;
 - les ventes « Indéterminé (Créatrice) » n'appartiennent à personne : jamais
   payées ;
 - une vente dont la date est illisible n'est PAS payée : elle est comptée à
@@ -61,8 +65,18 @@ PCT_MAX = 100.0
 DELAI_RELEVE_MIN = 15
 #: Cache des quinzaines OUVERTES (les closes sont figées sur disque).
 TTL_OUVERTE = 300
-BASES = {"amount": "Montant net MyPuls (comme la page Revenus)",
-         "after_fees": "Après frais plateforme (OF −20 %, MyM déjà net)"}
+BASES = {"after_fees": "Net : OnlyFans après les 20 % de frais, MyM tel quel (règle de la page Revenus)",
+         "amount": "Brut : OnlyFans avant les 20 % de frais"}
+#: La base quand rien n'est réglé. Le NET : décision du propriétaire du
+#: 18/11/2026 pour la paie des chatteurs. Avec le brut, cette page aurait
+#: versé 25 % de plus que la page Revenus sur chaque vente OnlyFans.
+BASE_DEFAUT = "after_fees"
+PLATS = {"of": "OnlyFans", "mym": "MyM"}
+
+
+def _base(d: dict) -> str:
+    b = (d.get("settings") or {}).get("base")
+    return b if b in BASES else BASE_DEFAUT
 
 
 # ─────────────────────────────── stockage ────────────────────────────────
@@ -305,6 +319,10 @@ def _lire_annuaire(membres_api) -> dict:
         out[uid] = {"uid": uid, "email": str(m.get("email") or "").strip(),
                     "pseudo": ordre[0] if ordre else "", "pseudos": ordre,
                     "is_owner": bool(m.get("is_owner")),
+                    # Ses créatrices : c'est ce qui dit s'il travaille sur
+                    # OnlyFans, sur MyM, ou sur les deux.
+                    "creators": sorted({str(c.get("creator_id")) for c in (m.get("creators") or [])
+                                        if isinstance(c, dict) and c.get("creator_id") is not None}),
                     "last": str(m.get("last_activity_at") or "")}
     return out
 
@@ -374,16 +392,48 @@ def _quand(brut: str):
     return None
 
 
-def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
-    """Ventes brutes de l'API -> totaux par MEMBRE (user_id), sur [début, fin].
+def plateformes() -> dict:
+    """{creator_id: "of" | "mym"} d'après /creators, qui donne la plateforme
+    EXPLICITEMENT. Vide si l'API ne répond pas : on retombe alors sur la
+    devise de chaque vente (USD = OnlyFans, EUR = MyM)."""
+    try:
+        import mypuls
+        out = {}
+        for c in mypuls.api_creators_cached() or []:
+            pf = str(c.get("platform") or "").lower()
+            if c.get("id") is None:
+                continue
+            if "onlyfans" in pf or pf == "of":
+                out[str(c.get("id"))] = "of"
+            elif "mym" in pf:
+                out[str(c.get("id"))] = "mym"
+        return out
+    except Exception:
+        return {}
+
+
+def _bloc() -> dict:
+    return {"n": 0, "eur": 0.0, "usd": 0.0, "eur_af": 0.0, "usd_af": 0.0}
+
+
+def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime, plats: dict = None) -> dict:
+    """Ventes brutes de l'API -> totaux par MEMBRE (user_id), sur [début, fin],
+    avec pour chacun sa part OnlyFans (`of`) et sa part MyM (`mym`).
+
+    `plats` : {creator_id: "of"|"mym"} (voir plateformes()). Une vente dont la
+    créatrice n'y est pas est classée par sa devise, et COMPTÉE (`plat_devinee`).
 
     Pur (aucun réseau) : c'est la partie qui porte de l'argent, testée seule.
     """
     from ventes_export import est_non_attribue
+    plats = plats or {}
     par = {}
     illisibles = {"n": 0, "eur": 0.0, "usd": 0.0}
-    non_attr = {"n": 0, "eur": 0.0, "usd": 0.0}
+    non_attr = {"n": 0, "eur": 0.0, "usd": 0.0,
+                "of": {"n": 0, "eur": 0.0, "usd": 0.0}, "mym": {"n": 0, "eur": 0.0, "usd": 0.0}}
     n_ok = 0
+    n_plat = {"of": 0, "mym": 0}
+    devinees = 0
     for v in ventes or []:
         mail = str(v.get("attributed_user") or v.get("chatter") or "").strip()
         uid = v.get("attributed_user_id")
@@ -405,32 +455,39 @@ def agreger_ventes(ventes, debut: _dt.datetime, fin: _dt.datetime) -> dict:
         if quand < debut or quand > fin:
             continue
         n_ok += 1
+        pf = plats.get(str(v.get("creator_id")))
+        if pf not in PLATS:
+            pf = "of" if cur == "USD" else "mym"
+            devinees += 1
+        n_plat[pf] += 1
+        dk = "eur" if cur == "EUR" else "usd"
         if uid is None and ((not mail) or est_non_attribue(mail)):
             non_attr["n"] += 1
-            non_attr["eur" if cur == "EUR" else "usd"] += montant
+            non_attr[dk] += montant
+            non_attr[pf]["n"] += 1
+            non_attr[pf][dk] += montant
             continue
         # user_id d'abord ; une vente sans identifiant mais avec un e-mail
         # reste rattachée à cet e-mail plutôt que de disparaître.
         cle = str(uid) if uid is not None else "mail:" + mail.lower()
-        c = par.setdefault(cle, {"name": mail, "n": 0, "eur": 0.0, "usd": 0.0,
-                                 "eur_af": 0.0, "usd_af": 0.0})
+        c = par.get(cle)
+        if c is None:
+            c = par[cle] = dict(_bloc(), name=mail, of=_bloc(), mym=_bloc())
         if mail and not c["name"]:
             c["name"] = mail
-        c["n"] += 1
-        if cur == "EUR":
-            c["eur"] += montant
-            c["eur_af"] += apres
-        else:
-            c["usd"] += montant
-            c["usd_af"] += apres
+        for b in (c, c[pf]):
+            b["n"] += 1
+            b[dk] += montant
+            b[dk + "_af"] += apres
     for c in par.values():
-        for k in ("eur", "usd", "eur_af", "usd_af"):
-            c[k] = round(c[k], 2)
-    for blk in (illisibles, non_attr):
+        for b in (c, c["of"], c["mym"]):
+            for k in ("eur", "usd", "eur_af", "usd_af"):
+                b[k] = round(b[k], 2)
+    for blk in (illisibles, non_attr, non_attr["of"], non_attr["mym"]):
         blk["eur"] = round(blk["eur"], 2)
         blk["usd"] = round(blk["usd"], 2)
     return {"chatters": par, "illisibles": illisibles, "non_attribue": non_attr,
-            "n_ventes": n_ok}
+            "n_ventes": n_ok, "n_plat": n_plat, "plat_devinee": devinees}
 
 
 def _taux_du_jour() -> dict:
@@ -497,7 +554,7 @@ def relever(pl: dict) -> dict:
                               (fin + _dt.timedelta(days=1)).strftime("%Y-%m-%d"))
     if not r.get("ok"):
         return {"ok": False, "error": r.get("error") or "MyPuls indisponible"}
-    agg = agreger_ventes(r.get("ventes") or [], debut, fin)
+    agg = agreger_ventes(r.get("ventes") or [], debut, fin, plateformes())
     close = fin < _maintenant()
     agg.update({"ok": True, "period": pl["key"],
                 "start": debut.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -514,7 +571,7 @@ _CACHE = {}          # cle -> (ts, relevé) pour ce qui n'est pas figé
 _EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par période
 #: Version du format des relevés figés. v2 = ventes rattachées par user_id
 #: (v1 les rangeait par nom : ces relevés-là sont relus, pas réutilisés).
-SIG_V = "v2"
+SIG_V = "v3"
 
 
 def releve_periode(pl: dict, force: bool = False) -> dict:
@@ -525,6 +582,7 @@ def releve_periode(pl: dict, force: bool = False) -> dict:
         return {"ok": True, "period": cle, "chatters": {}, "future": True,
                 "illisibles": {"n": 0, "eur": 0, "usd": 0},
                 "non_attribue": {"n": 0, "eur": 0, "usd": 0}, "n_ventes": 0,
+                "n_plat": {"of": 0, "mym": 0}, "plat_devinee": 0,
                 "rate": _taux_du_jour()}
     figeable = fin < now and not pl["custom"]
     sig = "%s|%s|%s" % (SIG_V, debut.isoformat(), fin.isoformat())
@@ -577,10 +635,17 @@ def calcul_membre(stats: dict, pct: float, rate: float, base: str) -> dict:
     total = round(eur_en_usd + usd, 2)
     pay = round(total * pct / 100.0, 2)
     etapes = []
+    # Payé sur le net : on écrit d'où il vient, sinon le chiffre ne se
+    # retrouve nulle part sur MyPuls, qui affiche le brut.
+    brut_usd, brut_eur = float(stats.get("usd") or 0), float(stats.get("eur") or 0)
+    if af and abs(brut_eur - eur) >= 0.01:
+        etapes.append("%s brut − frais de la plateforme = %s" % (_fmt(brut_eur, "€"), _fmt(eur, "€")))
     if eur:
         etapes.append("%s × %s = %s" % (_fmt(eur, "€"), ("%.4f" % rate).replace(".", ","),
                                          _fmt(eur_en_usd, "$")))
-    if usd:
+    if af and abs(brut_usd - usd) >= 0.01:
+        etapes.append("%s brut − frais de la plateforme = %s" % (_fmt(brut_usd, "$"), _fmt(usd, "$")))
+    elif usd:
         etapes.append("%s déjà en dollars" % _fmt(usd, "$"))
     if eur and usd:
         etapes.append("%s + %s = %s" % (_fmt(eur_en_usd, "$"), _fmt(usd, "$"), _fmt(total, "$")))
@@ -612,14 +677,29 @@ def taux_retenu(d: dict, releve: dict) -> dict:
     return r
 
 
-def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
+def _usd(stats: dict, rate: float, base: str) -> float:
+    """Le total en dollars d'un bloc de ventes, selon la base de la paie."""
+    stats = stats or {}
+    af = "_af" if base == "after_fees" else ""
+    return round(float(stats.get("eur" + af) or 0) * rate + float(stats.get("usd" + af) or 0), 2)
+
+
+def calcul_paie(d: dict, releve: dict, membres_api: dict, plat: str = "all",
+                plats: dict = None) -> dict:
     """Une ligne par membre : ventes, conversion, %, montant. Pur.
 
     TOUT LE MONDE Y EST, sans saisie : les membres de /users, plus quiconque a
     vendu sur la période (un membre retiré de MyPuls depuis reste payable),
     plus ceux déjà rangés dans une équipe.
+
+    `plat` = "of" ou "mym" : la section d'UNE plateforme. N'y figurent que les
+    membres qui y travaillent (une de leurs créatrices y est) ou qui y ont
+    vendu, avec leurs seules ventes de cette plateforme. « Payé » n'y existe
+    pas : une paie se marque une fois, sur le total, pas deux fois par moitié.
     """
-    base = d["settings"].get("base") or "amount"
+    plat = plat if plat in PLATS else "all"
+    plats = plats or {}
+    base = _base(d)
     defaut = float(d["settings"].get("default_pct") or 0)
     rate = taux_retenu(d, releve)["rate"]
     chatters = releve.get("chatters") or {}
@@ -628,12 +708,26 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
     reg = d.get("members") or {}
     connus = _pct_connus()
     lignes = []
+    tot_plat = {"of": 0.0, "mym": 0.0}
     for uid in set(membres_api) | set(chatters) | set(reg):
         a = membres_api.get(uid) or {}
         c = chatters.get(uid)
         m = reg.get(uid) or {}
         if a.get("is_owner") and not c and not m.get("team"):
             continue                      # un propriétaire sans vente n'est pas un chatteur
+        # Où il travaille : ses créatrices (/users), plus là où il a vendu.
+        ou = {plats[x] for x in (a.get("creators") or []) if x in plats}
+        ou |= {k for k in PLATS if ((c or {}).get(k) or {}).get("n")}
+        of_usd, mym_usd = _usd((c or {}).get("of"), rate, base), _usd((c or {}).get("mym"), rate, base)
+        # Les totaux des onglets se comptent sur TOUT LE MONDE, avant le tri par
+        # section : sinon l'onglet MyM affichait, depuis la section OnlyFans,
+        # le MyM des seuls membres OnlyFans.
+        tot_plat["of"] += of_usd
+        tot_plat["mym"] += mym_usd
+        if plat != "all":
+            if plat not in ou:
+                continue
+            c = (c or {}).get(plat)
         email = a.get("email") or (c or {}).get("name") or m.get("email") or ""
         pseudo = a.get("pseudo") or m.get("pseudo") or ""
         if m.get("pct") is not None:
@@ -641,6 +735,9 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
         else:
             pct, pct_defaut = float(connus.get(email.lower(), defaut)), True
         p = paid.get("%s|%s" % (cle_p, uid))
+        deja = bool(p)
+        if plat != "all":
+            p = None
         if p:
             # Payé = figé : ce qui a été versé ne bouge plus. L'écart avec le
             # calcul d'aujourd'hui est signalé.
@@ -652,6 +749,8 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
                      "pseudos": a.get("pseudos") or ([pseudo] if pseudo else []),
                      "team": m.get("team") or "", "pct_defaut": pct_defaut and not p,
                      "connu": uid in membres_api,
+                     "plats": sorted(ou), "of_usd": of_usd, "mym_usd": mym_usd,
+                     "paid_tout": deja,
                      "paid": bool(p), "paid_at": (p or {}).get("at"), "paid_by": (p or {}).get("by")})
         lignes.append(calc)
     lignes.sort(key=lambda x: (-x["net_usd"], (x["pseudo"] or x["email"]).lower()))
@@ -659,8 +758,9 @@ def calcul_paie(d: dict, releve: dict, membres_api: dict) -> dict:
            "pay": round(sum(x["pay"] for x in lignes), 2),
            "paid": round(sum(x["pay"] for x in lignes if x["paid"]), 2),
            "n_membres": len(lignes),
-           "n_vendeurs": sum(1 for x in lignes if x["n"])}
-    return {"rows": lignes, "totals": tot, "rate": rate, "base": base}
+           "n_vendeurs": sum(1 for x in lignes if x["n"]),
+           "of_usd": round(tot_plat["of"], 2), "mym_usd": round(tot_plat["mym"], 2)}
+    return {"rows": lignes, "totals": tot, "rate": rate, "base": base, "plat": plat}
 
 
 def migrer_anciens(d: dict, membres_api: dict) -> bool:
@@ -812,6 +912,8 @@ def register(app, is_auth, is_full, username):
         full = bool(is_full())
         refresh = request.args.get("refresh") == "1"
         ann = annuaire(force=refresh)
+        plats = plateformes()
+        plat = request.args.get("plat") if request.args.get("plat") in PLATS else "all"
         with _LOCK:
             d = _load()
             if migrer_anciens(d, ann.get("membres") or {}):
@@ -827,6 +929,10 @@ def register(app, is_auth, is_full, username):
                "now": _maintenant().strftime("%Y-%m-%dT%H:%M:%S"),
                "periods": liste_periodes(d) if full else [],
                "pct_list_max": PCT_LISTE_MAX, "pct_max": PCT_MAX,
+               "plat": plat, "plats": PLATS,
+               # False : /creators n'a pas répondu, la plateforme est déduite
+               # de la devise des ventes et l'on ignore qui travaille où.
+               "plats_ok": bool(plats),
                "annuaire": {"ok": ann.get("ok"), "error": ann.get("error"),
                             "stale": ann.get("stale"), "n": len(ann.get("membres") or {})},
                "legacy": (d.get("legacy") or []) if full else [],
@@ -839,20 +945,22 @@ def register(app, is_auth, is_full, username):
             out["directory"] = sorted(
                 [{"uid": uid, "pseudo": a.get("pseudo") or "", "email": a.get("email") or "",
                   "pseudos": a.get("pseudos") or [],
+                  "plats": sorted({plats[x] for x in (a.get("creators") or []) if x in plats}),
                   "team": ((reg.get(uid) or {}).get("team") or "") if ((reg.get(uid) or {}).get("team") or "") in mes
                   else ("autre" if (reg.get(uid) or {}).get("team") else "")}
                  for uid, a in (ann.get("membres") or {}).items() if not a.get("is_owner")],
                 key=lambda x: (x["pseudo"] or x["email"]).lower())
             return jsonify(out)
         out["settings"] = {"cutoffs": cutoffs(d["settings"]),
-                           "base": d["settings"].get("base") or "amount", "bases": BASES,
+                           "base": _base(d), "bases": BASES,
                            "default_pct": float(d["settings"].get("default_pct") or 0)}
         r = releve_periode(pl, force=refresh)
         if not r.get("ok"):
             out["error_releve"] = r.get("error")
         else:
-            out["pay"] = calcul_paie(d, r, ann.get("membres") or {})
+            out["pay"] = calcul_paie(d, r, ann.get("membres") or {}, plat, plats)
             out["releve"] = {k: r.get(k) for k in ("fetched_at", "n_ventes", "illisibles",
+                                                   "n_plat", "plat_devinee",
                                                    "non_attribue", "tronque", "frozen", "stale",
                                                    "stale_error", "future")}
             out["releve"]["rate"] = taux_retenu(d, r)

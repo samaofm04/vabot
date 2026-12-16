@@ -38,6 +38,12 @@
     '#pe-root .pe-err{background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.35);color:#f87171;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:12.5px}',
     '#pe-root .pe-tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700;background:#1d1d28;color:#8f8fa8}',
     '#pe-root .pe-tag.ok{background:rgba(74,222,128,.14);color:#4ade80}',
+    '#pe-root .pe-tag.of{background:rgba(56,189,248,.16);color:#38bdf8}',
+    '#pe-root .pe-tag.mym{background:rgba(244,114,182,.16);color:#f472b6}',
+    '#pe-root .pe-tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}',
+    '#pe-root .pe-tab{background:#12121a;border:1px solid #2a2a35;border-radius:12px;padding:10px 18px;cursor:pointer;font-weight:700;font-size:14px;color:#c8c8d8}',
+    '#pe-root .pe-tab small{display:block;font-weight:500;font-size:11.5px;color:#8f8fa8;margin-top:2px}',
+    '#pe-root .pe-tab.on{border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6 inset;color:#fff}',
     '#pe-root .pe-pick{max-height:260px;overflow:auto;margin-top:8px;border:1px solid #2a2a35;border-radius:10px}',
     '#pe-root .pe-pick div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid #1f1f2a}',
     '#pe-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center}',
@@ -62,11 +68,17 @@
     'body.light #pe-root .pe-warn{color:#a16207}',
     'body.light #pe-root .pe-err{color:#b91c1c}',
     'body.light #pe-root .pe-tag{background:#f2f2f7;color:#5c5c66}',
-    'body.light #pe-root .pe-tag.ok{color:#15803d}'
+    'body.light #pe-root .pe-tag.ok{color:#15803d}',
+    'body.light #pe-root .pe-tag.of{color:#0369a1}',
+    'body.light #pe-root .pe-tag.mym{color:#be185d}',
+    'body.light #pe-root .pe-tab{background:#fff;border-color:rgba(60,60,67,.14);color:#1c1c1e}',
+    'body.light #pe-root .pe-tab small{color:#5c5c66}',
+    'body.light #pe-root .pe-tab.on{border-color:#3b82f6;color:#1c1c1e}'
   ].join('\n');
 
   var S = { data: null, period: null, custom: null, libre: false,
-            q: '', team: 'all', sellers: false, open: {}, pick: {} };
+            q: '', team: 'all', sellers: false, open: {}, pick: {},
+            plat: 'all', mplat: 'all' };
 
   function root() { return document.getElementById('pe-root'); }
   function esc(x) {
@@ -111,6 +123,12 @@
       });
   }
 
+  function platTags(list) {
+    return (list || []).map(function (k) {
+      return ' <span class="pe-tag ' + k + '">' + (k === 'of' ? 'OF' : 'MyM') + '</span>';
+    }).join('');
+  }
+
   /* Paramètres de la période en cours : quinzaine OU plage libre. */
   function periodArgs() {
     if (S.custom) return {start: S.custom.start, end: S.custom.end};
@@ -121,6 +139,7 @@
     var a = periodArgs(), q = [];
     Object.keys(a).forEach(function (k) { q.push(k + '=' + encodeURIComponent(a[k])); });
     if (refresh) q.push('refresh=1');
+    if (S.plat !== 'all') q.push('plat=' + S.plat);
     if (!S.data) root().innerHTML = '<div class="pe-muted" style="padding:30px 0">Lecture des membres et des ventes dans MyPuls…</div>';
     return fetch('/paieequipe/state' + (q.length ? '?' + q.join('&') : ''), {credentials: 'same-origin'})
       .then(function (r) { return r.json(); })
@@ -178,6 +197,17 @@
   function renderFull() {
     var d = S.data, rel = d.releve || {}, h = '';
     var isLibre = S.libre || d.custom;
+    var np = rel.n_plat || {}, tt = (d.pay || {}).totals || {};
+    function tab(k, nom, sous) {
+      return '<div class="pe-tab' + (d.plat === k ? ' on' : '') + '" data-act="plat" data-plat="' + k + '">' + nom +
+        '<small>' + sous + '</small></div>';
+    }
+    h += '<div class="pe-tabs">' +
+      tab('all', 'Tout', (rel.n_ventes || 0) + ' vente(s) attribuées ou non') +
+      tab('of', 'OnlyFans', (np.of || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.of_usd) : '')) +
+      tab('mym', 'MyM', (np.mym || 0) + ' vente(s)' + (d.pay ? ' · ' + usd(tt.mym_usd) : '')) + '</div>';
+    if (!d.plats_ok) h += '<div class="pe-warn">MyPuls n’a pas rendu la liste des créatrices : la plateforme de chaque vente est déduite de sa devise (dollars = OnlyFans, euros = MyM), et la section d’une plateforme ne montre que ceux qui y ont vendu.</div>';
+    else if (rel.plat_devinee) h += '<div class="pe-warn" style="opacity:.85">' + rel.plat_devinee + ' vente(s) d’une créatrice absente de la liste MyPuls : classée(s) d’après leur devise.</div>';
     var opts = d.periods.map(function (p) {
       var tag = p.current ? ' — en cours' : (p.future ? ' — à venir' : ' — close');
       if (p.shifted) tag += ' (clôture décalée)';
@@ -218,7 +248,9 @@
     if (rel.stale) h += '<div class="pe-warn">Relevé périmé : MyPuls n’a pas répondu (' + esc(rel.stale_error || '') + '). Chiffres du dernier relevé réussi.</div>';
     if (rel.tronque) h += '<div class="pe-warn">Relevé incomplet (trop de pages de ventes) : les totaux sont sous-évalués.</div>';
     if (rel.illisibles && rel.illisibles.n) h += '<div class="pe-warn">' + rel.illisibles.n + ' vente(s) avec une date illisible (' + eur(rel.illisibles.eur) + ' + ' + usd(rel.illisibles.usd) + ') : non payées.</div>';
-    if (rel.non_attribue && rel.non_attribue.n) h += '<div class="pe-warn" style="opacity:.85">' + rel.non_attribue.n + ' vente(s) que MyPuls n’attribue à aucun membre : ' + eur(rel.non_attribue.eur) + ' + ' + usd(rel.non_attribue.usd) + '. Elles ne sont payées à personne.</div>';
+    var na = rel.non_attribue || {};
+    if (d.plat !== 'all') na = na[d.plat] || {};
+    if (na.n) h += '<div class="pe-warn" style="opacity:.85">' + na.n + ' vente(s) ' + (d.plat !== 'all' ? d.plats[d.plat] + ' ' : '') + 'que MyPuls n’attribue à aucun membre : ' + eur(na.eur) + ' + ' + usd(na.usd) + ' (brut). Elles ne sont payées à personne.</div>';
     if (d.legacy && d.legacy.length) h += '<div class="pe-warn">Nom(s) saisis à la main avant la mise à jour et introuvables dans MyPuls : ' + esc(d.legacy.map(function (x) { return x.name; }).join(', ')) + '. Retrouve-les dans la liste ci-dessous et range-les dans leur équipe.</div>';
 
     if (!d.pay) return h;
@@ -284,12 +316,14 @@
     var body = document.getElementById('pe-body');
     if (!body) return;
     var d = S.data, rows = visibleRows(), rel = d.releve || {};
-    var canPay = !d.custom && rel.closed && !rel.stale;
+    var sec = d.plat !== 'all';
+    var canPay = !d.custom && rel.closed && !rel.stale && !sec;
     var net = 0, pay = 0, paid = 0, sellers = 0;
     rows.forEach(function (r) { net += r.net_usd; pay += r.pay; if (r.paid) paid += r.pay; if (r.n) sellers++; });
     var h = '<div class="pe-kpis">' +
       '<div class="pe-kpi"><span class="pe-muted">Membres affichés</span><b>' + rows.length + '</b><span class="pe-muted">' + sellers + ' ont vendu · ' + d.pay.totals.n_membres + ' au total</span></div>' +
-      '<div class="pe-kpi"><span class="pe-muted">Ventes (en dollars)</span><b>' + usd(net) + '</b></div>' +
+      '<div class="pe-kpi"><span class="pe-muted">Ventes ' + (sec ? d.plats[d.plat] + ' ' : '') + '(en dollars' + (d.pay.base === 'after_fees' ? ', net' : ', brut') + ')</span><b>' + usd(net) + '</b>' +
+      (sec ? '' : '<span class="pe-muted">OnlyFans ' + usd(rows.reduce(function (a, r) { return a + r.of_usd; }, 0)) + ' · MyM ' + usd(rows.reduce(function (a, r) { return a + r.mym_usd; }, 0)) + '</span>') + '</div>' +
       '<div class="pe-kpi"><span class="pe-muted">Total à verser</span><b class="pe-pay">' + usd(pay) + '</b></div>' +
       '<div class="pe-kpi"><span class="pe-muted">Déjà payé / reste</span><b>' + usd(paid) + '</b><span class="pe-muted">reste ' + usd(r2(pay - paid)) + '</span></div>' +
       '</div>';
@@ -311,7 +345,7 @@
     rows.forEach(function (r) {
       var nom = r.pseudo || r.email || ('membre ' + r.uid);
       h += '<tr' + (r.n ? '' : ' class="pe-zero"') + '><td><a href="#" data-act="toggle-calc" data-uid="' + esc(r.uid) + '" style="color:inherit;text-decoration:none">' +
-        (S.open[r.uid] ? '▾ ' : '▸ ') + '<span class="pe-name">' + esc(nom) + '</span></a>' +
+        (S.open[r.uid] ? '▾ ' : '▸ ') + '<span class="pe-name">' + esc(nom) + '</span></a>' + platTags(r.plats) +
         (r.pseudo && r.email ? '<div class="pe-muted" style="margin-left:14px">' + esc(r.email) + '</div>' : '') +
         (r.connu ? '' : '<div class="pe-muted" style="margin-left:14px">n’est plus dans la liste MyPuls</div>') + '</td>' +
         '<td>' + teamSelect(r) + '</td>' +
@@ -319,11 +353,13 @@
         '<td class="num">' + usd(r.net_usd) + '</td><td>' + (r.paid ? esc(String(r.pct).replace('.', ',')) + ' %' : pctControl(r)) + '</td>' +
         '<td class="num pe-pay">' + usd(r.pay) + (r.ecart ? '<div class="pe-muted" title="Écart entre ce qui a été payé et le calcul actuel">écart ' + usd(r.ecart) + '</div>' : '') + '</td>' +
         '<td>' + (r.paid ? '<span class="pe-tag ok" title="' + esc('par ' + (r.paid_by || '?') + ' le ' + frDT(r.paid_at)) + '">payé</span> <a href="#" class="pe-muted" data-act="unpay" data-uid="' + esc(r.uid) + '">annuler</a>'
-          : (canPay && r.pay > 0 ? '<button class="pe-btn sm" data-act="pay" data-uid="' + esc(r.uid) + '">Marquer payé</button>' : '<span class="pe-muted">—</span>')) + '</td></tr>';
+          : (canPay && r.pay > 0 ? '<button class="pe-btn sm" data-act="pay" data-uid="' + esc(r.uid) + '">Marquer payé</button>'
+            : (sec && r.paid_tout ? '<span class="pe-tag ok" title="Sa paie de la quinzaine est marquée payée dans « Tout »">payé</span>' : '<span class="pe-muted">—</span>'))) + '</td></tr>';
       if (S.open[r.uid]) h += '<tr><td colspan="9"><div class="pe-calc">' + (r.calc || []).map(esc).join('<br>') + '</div></td></tr>';
     });
     h += '</table></div>';
-    if (d.custom) h += '<div class="pe-muted" style="margin-top:10px">« Marquer payé » se fait sur une quinzaine close, pas sur une période libre.</div>';
+    if (sec) h += '<div class="pe-muted" style="margin-top:10px">Section ' + d.plats[d.plat] + ' : seulement les membres qui y travaillent ou y ont vendu, avec leurs seules ventes ' + d.plats[d.plat] + '. « Marquer payé » se fait dans « Tout » : une paie se marque une fois, sur le total.</div>';
+    else if (d.custom) h += '<div class="pe-muted" style="margin-top:10px">« Marquer payé » se fait sur une quinzaine close, pas sur une période libre.</div>';
     body.innerHTML = h + '</div>';
   }
 
@@ -332,6 +368,12 @@
   function renderManager() {
     var d = S.data, h = '';
     if (!d.teams.length) return '<div class="pe-card pe-muted">Aucune équipe pour l’instant. Crée la tienne avec « + Nouvelle équipe ».</div>';
+    if (d.plats_ok) {
+      h += '<div class="pe-row" style="margin-bottom:12px"><span class="pe-muted">Membres à proposer</span>' +
+        [['all', 'Tous'], ['of', 'OnlyFans'], ['mym', 'MyM']].map(function (x) {
+          return '<span class="pe-chip' + (S.mplat === x[0] ? ' on' : '') + '" data-act="mplat" data-plat="' + x[0] + '">' + x[1] + '</span>';
+        }).join('') + '</div>';
+    }
     d.teams.forEach(function (t) {
       var membres = d.directory.filter(function (m) { return m.team === t.id; });
       h += '<div class="pe-card"><div class="pe-row" style="justify-content:space-between;margin-bottom:10px">' +
@@ -339,7 +381,7 @@
         '<div class="pe-row"><button class="pe-btn sm" data-act="team-edit" data-team="' + esc(t.id) + '">Renommer</button>' +
         '<button class="pe-btn sm dng" data-act="team-del" data-team="' + esc(t.id) + '">Supprimer</button></div></div>' +
         '<div class="pe-row" style="margin-bottom:12px">' + (membres.length ? membres.map(function (m) {
-          return '<span class="pe-chip" title="' + esc(m.email) + '">' + esc(m.pseudo || m.email) +
+          return '<span class="pe-chip" title="' + esc(m.email) + '">' + esc(m.pseudo || m.email) + platTags(m.plats) +
             ' <a href="#" data-act="member-del" data-uid="' + esc(m.uid) + '" style="color:inherit;opacity:.6;text-decoration:none;margin-left:4px">✕</a></span>';
         }).join('') : '<span class="pe-muted">Aucun membre.</span>') + '</div>' +
         '<input class="pe-in" data-role="pick" data-team="' + esc(t.id) + '" placeholder="Chercher un membre MyPuls (pseudo ou e-mail)" value="' + esc(S.pick[t.id] || '') + '" style="width:100%">' +
@@ -352,12 +394,13 @@
     var q = norm((S.pick[tid] || '').trim());
     var list = S.data.directory.filter(function (m) {
       if (m.team === tid) return false;
+      if (S.mplat !== 'all' && (m.plats || []).indexOf(S.mplat) === -1) return false;
       if (!q) return true;
       return norm(m.pseudo + ' ' + m.email + ' ' + (m.pseudos || []).join(' ')).indexOf(q) !== -1;
     });
     if (!list.length) return '<div><span class="pe-muted">Aucun membre MyPuls ne correspond.</span></div>';
     return list.slice(0, 60).map(function (m) {
-      return '<div><span><span class="pe-name">' + esc(m.pseudo || m.email) + '</span>' +
+      return '<div><span><span class="pe-name">' + esc(m.pseudo || m.email) + '</span>' + platTags(m.plats) +
         (m.pseudo ? ' <span class="pe-muted">' + esc(m.email) + '</span>' : '') + '</span>' +
         (m.team ? '<span class="pe-muted">déjà dans une équipe</span>'
           : '<button class="pe-btn sm" data-act="member-add" data-team="' + esc(tid) + '" data-uid="' + esc(m.uid) + '">+ Ajouter</button>') + '</div>';
@@ -511,6 +554,8 @@
     else if (act === 'team-edit') openTeam(S.data.teams.filter(function (t) { return t.id === team; })[0]);
     else if (act === 'team-del') deleteTeam(team);
     else if (act === 'team-filter') { S.team = team; render(); }
+    else if (act === 'plat') { S.plat = el.getAttribute('data-plat'); load(); }
+    else if (act === 'mplat') { S.mplat = el.getAttribute('data-plat'); render(); }
     else if (act === 'toggle-calc') { S.open[uid] = !S.open[uid]; renderBody(); }
     else if (act === 'custom-go') {
       var a = document.getElementById('pe-c-start').value, b = document.getElementById('pe-c-end').value;
