@@ -488,6 +488,29 @@ r = boss.post("/paieequipe/team/member_add", data={"team": tid, "uid": "ifw:e1"}
 check("Infloww : Myra se range dans une équipe", r.get_json().get("ok") and pe._load()["members"]["ifw:e1"].get("pseudo") == "Myra", r.data[:120])
 r = boss.post("/paieequipe/team/member_add", data={"team": tid, "uid": "ifw:inconnu"})
 check("Infloww : employé inconnu refusé", not r.get_json().get("ok"))
+# Comptes OnlyFans que MyPuls ne voit pas du tout : lus dans Infloww seul
+LUS.clear()
+infloww.creatrices = lambda: [{"id": "900", "userName": "liasxcret"}, {"id": "901", "userName": "kimof"},
+                              {"id": "902", "userName": "jess"}, {"id": "903", "userName": "lunaw", "nickName": "Luna"},
+                              {"id": "904", "userName": "jess", "name": "Jess bis"}]
+pe._CACHE.clear()
+j = boss.get(URL_L + "&plat=of").get_json()
+R = rows(j)
+cp = {c["nom"]: c for c in j["releve"]["infloww"]["comptes"]}
+check("Infloww seul : Jessye (table du site) et Luna (inconnue du site) sont lues, Kim toujours pas",
+      cp["Jessye"]["etat"] == "lu" and cp["Jessye"]["seul"] is True and cp["Luna"]["etat"] == "lu"
+      and cp["Luna"]["seul"] is True and cp["Lia"].get("seul") is False and cp["Kim"]["etat"] == "mypuls"
+      and sorted(LUS) == ["900", "902", "903", "904"], "%s %s" % (sorted(LUS), sorted(cp)))
+check("Infloww seul : un second compte du même pseudo a sa propre fiche",
+      cp.get("Jess bis (2e compte Infloww)", {}).get("etat") == "lu", str(sorted(cp)))
+check("Infloww seul : Myra cumule ses quatre comptes (4 ventes, 320 $ net)",
+      R["ifw:e1"]["n"] == 4 and R["ifw:e1"]["net_usd"] == 320.0
+      and R["ifw:e1"]["comptes"] == ["Jess bis (2e compte Infloww)", "Jessye", "Lia", "Luna"], str(R["ifw:e1"]))
+check("Infloww seul : ses ventes comptent dans l'onglet OnlyFans, celles de Lia une seule fois",
+      j["releve"]["n_plat"]["of"] == 4 + 3 * 2, str(j["releve"]["n_plat"]))
+check("Infloww seul : types de vente rendus", cp["Luna"]["types"] == {"?": {"n": 2, "usd": 150.0, "sans_n": 1}}, str(cp["Luna"].get("types")))
+check("Infloww seul : rien dans la section MyM", "ifw:e1" not in rows(boss.get(URL_L + "&plat=mym").get_json()))
+
 infloww.creatrices = lambda: [{"id": "901", "userName": "kimof"}]
 pe._CACHE.clear()
 j = boss.get(URL_L + "&plat=of").get_json()

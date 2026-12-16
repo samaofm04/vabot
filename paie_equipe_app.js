@@ -291,15 +291,22 @@
     var ifw = (S.data.releve || {}).infloww;
     if (!ifw || !ifw.comptes) return '';
     var h = '';
+    if (ifw.error && !ifw.comptes.some(function (c) { return c.etat === 'erreur'; }))
+      h += '<div class="pe-err">Infloww n’a pas pu être lu (' + esc(ifw.error) + ') : les chatteurs payés sur Infloww ne sont pas comptés pour l’instant — « Recalculer » relit.</div>';
     ifw.comptes.forEach(function (c) {
       var nom = '<b>' + esc(c.nom) + '</b> (@' + esc(c.pseudo) + ')';
       if (c.etat === 'lu') {
         var ecart = Math.abs((c.usd || 0) - (c.mypuls_usd || 0)) >= 1;
+        var ty = Object.keys(c.types || {}).sort(function (a, b) { return c.types[b].usd - c.types[a].usd; })
+          .map(function (t) { return c.types[t].n + ' « ' + esc(t) + ' » (' + usd(c.types[t].usd) + ')'; }).join(', ');
         h += '<div class="pe-card" style="padding:10px 16px"><span class="pe-tag ifw">Infloww</span> ' + nom +
           ' — chatteurs lus dans Infloww : ' + c.n + ' vente(s), ' + usd(c.usd) + ' brut, ' + c.chatteurs + ' chatteur(s).' +
           (c.sans_n ? ' Dont ' + c.sans_n + ' vente(s) (' + usd(c.sans_usd) + ') sans chatteur dans Infloww : payées à personne.' : '') +
-          '<div class="pe-muted" style="margin-top:4px">MyPuls voit sur ce compte ' + c.mypuls_n + ' vente(s), ' + usd(c.mypuls_usd) + ' brut' +
-          (ecart ? ' — les deux sources ne donnent pas le même total : à regarder avant de payer.' : ' : les deux sources concordent.') +
+          '<div class="pe-muted" style="margin-top:4px">' +
+          (c.seul ? 'Compte absent de MyPuls : ces ventes ne viennent que d’Infloww, sans seconde source pour les recouper.'
+            : 'MyPuls voit sur ce compte ' + c.mypuls_n + ' vente(s), ' + usd(c.mypuls_usd) + ' brut' +
+              (ecart ? ' — les deux sources ne donnent pas le même total : à regarder avant de payer.' : ' : les deux sources concordent.')) +
+          (ty ? ' Par type : ' + ty + '.' : '') +
           (c.exclues ? ' ' + c.exclues + ' vente(s) remboursée(s), exclue(s).' : '') +
           (c.tronque ? ' Lecture Infloww incomplète.' : '') + '</div></div>';
       } else if (c.etat === 'illisible') {
