@@ -65,6 +65,17 @@ PCT_MAX = 100.0
 DELAI_RELEVE_MIN = 15
 #: Cache des quinzaines OUVERTES (les closes sont figées sur disque).
 TTL_OUVERTE = 300
+# Une quinzaine close n'est PAS définitive chez MyPuls. Le 16/12/2026, entre
+# 15 h 51 et 16 h 09, le chatteur de plusieurs ventes de la quinzaine du 1er au
+# 15 a changé (un manager corrige les rattachements avant la paie) : le relevé
+# figé donnait 378 € à un chatteur qui en avait 907, et la page Revenus, qui
+# relit à chaque fois, avait raison contre celle-ci. On relit donc une
+# quinzaine close toutes les dix minutes pendant 45 jours ; le relevé sur
+# disque ne sert plus que de repli si MyPuls ne répond pas, et de point de
+# comparaison pour DIRE ce qui a bougé.
+TTL_CLOSE = 600
+RELECTURE_JOURS = 45
+_RELU = {}
 BASES = {"after_fees": "Net : OnlyFans après les 20 % de frais, MyM tel quel (règle de la page Revenus)",
          "amount": "Brut : OnlyFans avant les 20 % de frais"}
 #: La base quand rien n'est réglé. Le NET : décision du propriétaire du
@@ -810,6 +821,22 @@ _EN_COURS = {}       # cle -> threading.Lock : un seul relevé à la fois par p�
 SIG_V = "v5"
 
 
+def _membres_modifies(avant: dict, apres: dict) -> list:
+    """Les membres dont les ventes ont changé entre deux lectures d'une même
+    période : [{uid, pseudo, n: [avant, après], usd: [avant, après]}], le
+    montant étant le brut tout confondu, en dollars à 1 pour 1 (il ne sert
+    qu'à dire « ça a bougé, et de combien à peu près »)."""
+    out = []
+    for uid in sorted(set(avant) | set(apres)):
+        a, b = avant.get(uid) or {}, apres.get(uid) or {}
+        va = (int(a.get("n") or 0), round(float(a.get("eur") or 0), 2), round(float(a.get("usd") or 0), 2))
+        vb = (int(b.get("n") or 0), round(float(b.get("eur") or 0), 2), round(float(b.get("usd") or 0), 2))
+        if va != vb:
+            out.append({"uid": uid, "pseudo": b.get("pseudo") or a.get("pseudo") or "",
+                        "n": [va[0], vb[0]], "eur": [va[1], vb[1]], "usd": [va[2], vb[2]]})
+    return out
+
+
 def releve_periode(pl: dict, force: bool = False) -> dict:
     """Relevé d'une période : figé sur disque si quinzaine close, cache 5 min sinon."""
     now = _maintenant()
@@ -822,11 +849,14 @@ def releve_periode(pl: dict, force: bool = False) -> dict:
                 "rate": _taux_du_jour()}
     figeable = fin < now and not pl["custom"]
     sig = "%s|%s|%s" % (SIG_V, debut.isoformat(), fin.isoformat())
-    if figeable and not force:
+    fige = None
+    if figeable:
         f = _load_figees().get(cle)
         if f and f.get("sig") == sig:
-            f["frozen"] = True
-            return f
+            fige = f
+            definitif = (now - fin).days > RELECTURE_JOURS
+            if not force and (definitif or time.time() - _RELU.get(cle, 0) < TTL_CLOSE):
+                return dict(f, frozen=True, definitif=definitif)
     if not force:
         # Aussi pour une quinzaine close qu'on n'a pas pu figer (relevé
         # incomplet) : sans ce cache, chaque affichage relisait tout.
@@ -838,12 +868,22 @@ def releve_periode(pl: dict, force: bool = False) -> dict:
         r = relever(pl)
         if not r.get("ok"):
             # Jamais de faux zéro : on rend l'ancien relevé, marqué périmé.
-            ancien = (_load_figees().get(cle) if figeable else (_CACHE.get(cle) or (0, None))[1])
+            ancien = (fige if figeable else (_CACHE.get(cle) or (0, None))[1])
             if ancien and ancien.get("sig") == sig:
-                return dict(ancien, stale=True, stale_error=r.get("error"))
+                # Une minute avant de réessayer : sinon chaque affichage
+                # relançait une lecture vouée à échouer.
+                _RELU[cle] = time.time() - TTL_CLOSE + 60
+                return dict(ancien, frozen=figeable, stale=True, stale_error=r.get("error"))
             return r
         r["sig"] = sig
         if figeable and not r.get("tronque") and not (r.get("infloww") or {}).get("passager"):
+            if fige:
+                bouge = _membres_modifies(fige.get("chatters") or {}, r.get("chatters") or {})
+                if bouge:
+                    r["revision"] = {"avant": fige.get("fetched_at"), "vu": r.get("fetched_at"), "membres": bouge}
+                elif fige.get("revision"):
+                    r["revision"] = fige["revision"]
+            _RELU[cle] = time.time()
             with _LOCK:
                 fg = _load_figees()
                 fg[cle] = r
@@ -1208,6 +1248,7 @@ def register(app, is_auth, is_full, username):
             out["pay"] = calcul_paie(d, r, ann.get("membres") or {}, plat, plats)
             out["releve"] = {k: r.get(k) for k in ("fetched_at", "n_ventes", "illisibles",
                                                    "n_plat", "plat_devinee", "detail", "infloww",
+                                                   "revision", "definitif",
                                                    "non_attribue", "tronque", "frozen", "stale",
                                                    "stale_error", "future")}
             out["releve"]["rate"] = taux_retenu(d, r)

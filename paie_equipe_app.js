@@ -233,7 +233,7 @@
     if (rel.future) etat = 'Cette période n’a pas encore commencé.';
     else if (d.custom) etat = 'Période libre.';
     else if (!rel.closed) etat = 'Quinzaine en cours — les montants bougent jusqu’à la clôture.';
-    else if (rel.frozen) etat = 'Quinzaine close — relevé figé.';
+    else if (rel.frozen) etat = rel.definitif ? 'Quinzaine close depuis plus de 45 jours — relevé définitif.' : 'Quinzaine close — relue dans MyPuls toutes les 10 minutes, car MyPuls corrige encore des rattachements après la clôture.';
     else etat = 'Quinzaine close — relevé pas encore figé.';
     var rate = rel.rate || {};
     h += '<div class="pe-row" style="margin-top:12px;justify-content:space-between">' +
@@ -247,6 +247,15 @@
       '<span class="pe-muted">' + esc(rate.source || '') + (rate.date ? ' — ' + esc(rate.date) : '') + '</span></div></div></div>';
 
     if (d.plat !== 'mym') h += renderInfloww();
+    var rv = rel.revision;
+    if (rv && rv.membres && rv.membres.length) {
+      var noms = {};
+      (d.pay && d.pay.rows || []).forEach(function (r) { noms[r.uid] = r.pseudo || r.email; });
+      h += '<div class="pe-warn"><b>MyPuls a changé le chatteur de certaines ventes après la clôture</b> (entre le ' + esc(frDT(rv.avant)) + ' et le ' + esc(frDT(rv.vu)) + '). Les montants ci-dessous sont les nouveaux. Membres concernés : ' +
+        rv.membres.map(function (m) {
+          return esc(noms[m.uid] || m.pseudo || m.uid) + ' (' + m.n[0] + ' → ' + m.n[1] + ' vente(s))';
+        }).join(', ') + '.</div>';
+    }
     if (d.error_releve) h += '<div class="pe-err">MyPuls ne répond pas pour les ventes : ' + esc(d.error_releve) + '. Aucun montant n’est affiché plutôt qu’un faux zéro.</div>';
     if (rel.stale) h += '<div class="pe-warn">Relevé périmé : MyPuls n’a pas répondu (' + esc(rel.stale_error || '') + '). Chiffres du dernier relevé réussi.</div>';
     if (rel.tronque) h += '<div class="pe-warn">Relevé incomplet (trop de pages de ventes) : les totaux sont sous-évalués.</div>';

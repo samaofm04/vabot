@@ -269,7 +269,7 @@ check("signalements : 1 illisible, 1 non attribuée",
 check("quinzaine close figée sur disque", "2026-12-P1" in pe._load_figees())
 n_appels = len(APPELS)
 boss.get("/paieequipe/state?period=2026-12-P1")
-check("quinzaine figée : plus aucun appel MyPuls", len(APPELS) == n_appels)
+check("quinzaine close : pas de nouvel appel MyPuls dans les dix minutes", len(APPELS) == n_appels)
 
 r = boss.post("/paieequipe/pay/pct", data={"uid": "101", "pct": "12"})
 check("% d'Alice réglé à 12", r.get_json().get("ok"), r.data[:120])
@@ -503,6 +503,42 @@ cp = {c["nom"]: c for c in j["releve"]["infloww"]["comptes"]}
 check("Infloww en panne : erreur nommée, relevé marqué passager (jamais figé), MyPuls intact",
       cp["Lia"]["etat"] == "erreur" and j["releve"]["infloww"]["passager"] is True
       and rows(j)["102"]["net_usd"] == 160.0, str(j["releve"]["infloww"])[:200])
+
+# Une quinzaine close n'est pas définitive : MyPuls corrige des rattachements après coup
+infloww.creatrices = lambda: [{"id": "901", "userName": "kimof"}]
+pe._CACHE.clear()
+boss.get("/paieequipe/state?period=2026-12-P1")
+avant = rows(boss.get("/paieequipe/state?period=2026-12-P1").get_json())
+for v in VENTES:
+    if v.get("attributed_user_id") == 101 and v.get("currency") == "EUR":
+        v["attributed_user_id"], v["attributed_user"] = 102, "bob@x.fr"     # un manager corrige
+        break
+else:
+    check("jeu d'essai : une vente en euros d'Alice à déplacer", False)
+j = boss.get("/paieequipe/state?period=2026-12-P1").get_json()
+check("relue il y a moins de dix minutes : encore l'ancienne répartition",
+      rows(j)["101"]["n"] == avant["101"]["n"] and not j["releve"].get("revision"))
+pe._RELU.clear()
+j = boss.get("/paieequipe/state?period=2026-12-P1").get_json()
+rv = j["releve"].get("revision") or {}
+# Alice et Bob sont déjà payés sur cette quinzaine : leur montant versé reste,
+# et c'est l'« écart » qui dit que le calcul d'aujourd'hui n'est plus le même.
+check("dix minutes plus tard : la correction de MyPuls est prise (écart − pour Alice, + pour Bob)",
+      rows(j)["101"]["pay"] == avant["101"]["pay"]
+      and (rows(j)["101"].get("ecart") or 0) < (avant["101"].get("ecart") or 0)
+      and (rows(j)["102"].get("ecart") or 0) > (avant["102"].get("ecart") or 0),
+      "%s %s" % (rows(j)["101"].get("ecart"), rows(j)["102"].get("ecart")))
+check("… et la page DIT qui a bougé", sorted(m["uid"] for m in rv.get("membres") or []) == ["101", "102"], str(rv)[:200])
+pe._RELU.clear()
+j = boss.get("/paieequipe/state?period=2026-12-P1").get_json()
+check("relecture sans changement : l'avertissement reste", (j["releve"].get("revision") or {}).get("membres") == rv.get("membres"))
+_now = pe._maintenant
+pe._maintenant = lambda: _now() + dt.timedelta(days=60)
+pe._RELU.clear()
+n_appels = len(APPELS)
+j = boss.get("/paieequipe/state?period=2026-12-P1").get_json()
+check("après 45 jours : relevé définitif, plus aucun appel", len(APPELS) == n_appels and j["releve"].get("definitif") is True)
+pe._maintenant = _now
 
 # Pannes MyPuls
 mypuls.api_users = lambda: {"ok": False, "error": "403"}
