@@ -136,7 +136,7 @@
   function signature(etat, extra) {
     const vue = etat.vue;
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, extra || null, vue && [
-      vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned,
+      vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
       vue.waits.map((w) => [w.id, w.mine, w.alert]), vue.alerts.map((a) => [a.id, a.active, a.text]),
       vue.stats && [vue.stats.answers, Math.round((vue.stats.median || 0) / 60), vue.stats.exceeded, vue.stats.verdict],
     ]]);
@@ -156,7 +156,7 @@
       h('div', { classe: 'ya-titre' }, h('b', { texte: etat.nom || 'YouL4b Assistant' }),
         h('span', { texte: !etat.appaire ? 'Non connecté' : etat.role === 'manager' ? 'Manager'
           : vue && vue.shift ? 'En shift depuis ' + heure(vue.shift.started_at)
-            : vue && vue.planned ? 'En pause · créneau ' + vue.planned : 'En pause' })));
+            : vue && vue.rest_today ? 'Jour de repos' : vue && vue.planned ? 'En pause · créneau ' + vue.planned : 'En pause' })));
     const corps = h('div', { classe: 'ya-corps' });
     racine.append(h('div', { classe: 'ya' }, tete, corps));
 

@@ -14,6 +14,7 @@
     <span id="maj" class="doux"></span>
     <label class="doux">Période
       <select id="periode"><option value="1">1 h</option><option value="8" selected>8 h</option><option value="24">24 h</option></select></label>
+    <button id="planning" class="bouton">Planning</button>
     <button id="inviter" class="bouton">Inviter un chatteur</button>
     <button id="effacer" class="bouton rouge">Effacer les données</button>
   </div>
@@ -39,6 +40,14 @@
   <select id="membres" size="9"></select>
   <p id="code" class="code" hidden></p>
   <div class="actions"><button class="bouton" data-fermer>Fermer</button><button id="creer" class="bouton fort">Créer le code</button></div>
+</dialog>
+<dialog id="boite-planning" class="large">
+  <h2>Planning et jours de repos</h2>
+  <p class="doux">Clique sur un jour pour le marquer comme jour de repos chaque semaine, ou sur « Repos ce … » pour une
+  absence prévue ce jour-là seulement. Un chatteur en repos n’est pas compté absent et ne reçoit pas de rappel.</p>
+  <p id="avis-planning" class="avis" hidden></p>
+  <div id="lignes-planning" class="planning"></div>
+  <div class="actions"><button class="bouton" data-fermer>Fermer</button></div>
 </dialog>
 <dialog id="boite-effacer">
   <h2>Effacer les données du rapport ?</h2>

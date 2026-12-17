@@ -14,6 +14,8 @@ par necessite (l'extension n'a pas de session du site) : leur seule serrure est 
     GET  /watchdog/assistant/membres                      -> a qui remettre un code
     POST /watchdog/assistant/inviter    {membre}          -> un code pour ce chatteur
     POST /watchdog/assistant/effacer    {confirmer}       -> le manager efface sa section
+    GET  /watchdog/assistant/creneaux                     -> le planning de sa section, avec les repos
+    POST /watchdog/assistant/repos      {membre, jours | aujourd_hui} -> le manager regle les repos
     GET  /watchdog/extension.zip                          -> l'extension a installer
 """
 import html as _html
@@ -133,11 +135,11 @@ def bloc(moteur_de_page, base, options_membres):
                if lignes else '<p class="petit">Aucun accès pour le moment.</p>')
     if planning:
         oui = lambda valeur: "oui" if valeur else "—"
-        prevu = ("<table><tr><th>Chatteur</th><th>Créneau</th><th>Note</th><th>Extension</th><th>Discord lié</th>"
-                 "<th>Attendu maintenant</th></tr>%s</table>" % "".join(
-                     "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                         e(l["label"]), e(l["slot"] or "à préciser"), e(l["note"]), oui(l["paired"]), oui(l["linked"]),
-                         oui(l["expected"])) for l in planning))
+        prevu = ("<table><tr><th>Chatteur</th><th>Créneau</th><th>Repos</th><th>Note</th><th>Extension</th>"
+                 "<th>Discord lié</th><th>Attendu maintenant</th></tr>%s</table>" % "".join(
+                     "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                         e(l["label"]), e(l["slot"] or "à préciser"), e(l["rest"] or "—"), e(l["note"]), oui(l["paired"]),
+                         oui(l["linked"]), oui(l["expected"])) for l in planning))
         prevu += ('<p class="petit">%d chatteur(s) au planning, dont %d sans extension.</p>' % (
             len(planning), sum(1 for l in planning if not l["paired"])))
     else:
@@ -165,7 +167,9 @@ Un manager peut ensuite remettre lui-même les codes de ses chatteurs depuis son
 <p><b>4. Planning des chatteurs</b> — coller ici la liste des managers telle quelle (« Chatter du salon 14h à 20h »,
 puis pour chacun « Nom mypuls », son e-mail et « Nom discord »). Chaque personne est reconnue par son e-mail MyPuls ;
 l'e-mail n'est pas gardé. Le manager voit alors qui est attendu et absent, et le chatteur est invité à activer son
-assistant à l'heure de son créneau. Rejouer l'import met à jour sans doublon. Heures de l'agence (Paris).</p>
+assistant à l'heure de son créneau. Rejouer l'import met à jour sans doublon. Heures de l'agence (Paris).
+Les <b>jours de repos</b> se règlent par le manager, dans son tableau (bouton « Planning ») ; un jour écrit à côté
+du créneau (« 02-08 / mercredi ») est pris comme jour de repos.</p>
 <form method="post" action="/watchdog/assistant/planning">
 <textarea name="texte" rows="6" style="width:100%%;box-sizing:border-box" placeholder="🔴 Chatter du salon 14h à 20h   Nom mypuls: …   e-mail   Nom discord: <@…>" required></textarea>
 <div class="ligne"><button type="submit" class="fort">Importer la liste</button></div></form>
@@ -340,6 +344,50 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
             return reponse({"ok": False, "erreur": "hors_section"}, 403)
         return reponse({"ok": True, "code": code})
 
+    @app.route("/watchdog/assistant/creneaux")
+    def assistant_creneaux():
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        return reponse({"ok": True, "jours": list(assistant.DAYS), "planning": avec_moteur(
+            lambda moteur: assistant.planning(moteur, time.time(), assistant.scope(ligne)))})
+
+    @app.route("/watchdog/assistant/repos", methods=["POST"])
+    def assistant_repos():
+        """Un manager regle les repos d'un chatteur DE SA SECTION : ses jours de la semaine, ou le jour meme."""
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        demande = corps_json()
+        jours, aujourd_hui = demande.get("jours"), demande.get("aujourd_hui")
+        try:
+            membre = int(demande.get("membre"))
+            if jours is not None:
+                if not isinstance(jours, list) or any(type(j) is not int for j in jours):
+                    raise ValueError
+            if aujourd_hui is not None and type(aujourd_hui) is not bool:
+                raise ValueError
+            if jours is None and aujourd_hui is None:
+                raise ValueError
+        except (TypeError, ValueError):
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+
+        def regler(moteur):
+            section = assistant.scope(ligne)
+            if membre not in {l["user_id"] for l in assistant.planning(moteur, time.time(), section)}:
+                return None
+            assistant.set_rest(moteur, time.time(), "manager:%d" % ligne["id"], membre, weekly=jours, today=aujourd_hui)
+            return assistant.planning(moteur, time.time(), section)
+        try:
+            planning = avec_moteur(regler)
+        except ValueError:
+            return reponse({"ok": False, "erreur": "jours"}, 400)
+        if planning is None:
+            return reponse({"ok": False, "erreur": "hors_section"}, 403)
+        with _VERROU:
+            _CACHE.clear()
+        return reponse({"ok": True, "jours": list(assistant.DAYS), "planning": planning})
+
     @app.route("/watchdog/assistant/effacer", methods=["POST"])
     def assistant_effacer():
         ligne, refuse = acces("manager")
@@ -423,11 +471,12 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
                       'de l\'équipe MyPuls relevé par Watchdog, et le nom ne désigne pas une seule personne. À vérifier '
                       'avec le manager, puis rejouer l\'import.</p>' % (
                           len(bilan["unknown"]), e(", ".join(bilan["unknown"]))))
-        corps += "<table><tr><th>Dans la liste</th><th>Dans MyPuls</th><th>Créneau</th><th>Note</th><th>Discord</th></tr>"
+        corps += ("<table><tr><th>Dans la liste</th><th>Dans MyPuls</th><th>Créneau</th><th>Repos</th><th>Note</th>"
+                  "<th>Discord</th></tr>")
         for ligne in bilan["recognized"]:
-            corps += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                e(ligne["given"]), e(ligne["label"]), e(ligne["slot"] or "à préciser"), e(ligne["note"]),
-                "lié" if ligne["linked"] else "pas d'identifiant")
+            corps += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                e(ligne["given"]), e(ligne["label"]), e(ligne["slot"] or "à préciser"), e(ligne["rest"] or "—"),
+                e(ligne["note"]), "lié" if ligne["linked"] else "pas d'identifiant")
         corps += "</table>"
         if bilan["without_discord"]:
             corps += ('<p class="doux">Sans identifiant Discord (un pseudo a été donné au lieu du numéro) : %s. '

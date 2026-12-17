@@ -10,7 +10,7 @@ Trois niveaux d'alerte, du plus precis au plus large :
   2. « tendance »    trop de depassements sur la derniere demi-heure ;
   3. « inactivite »  plus aucun message envoye alors que des conversations attendent.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import json
 import re
@@ -202,13 +202,85 @@ def slot_text(row):
                                 row['slot_end'] // 60, ' %02d' % (row['slot_end'] % 60) if row['slot_end'] % 60 else '')
 
 
-def _expected(engine, row, now):
-    """Vrai si ce membre est attendu en ce moment, a l'heure de l'agence. Un creneau peut passer minuit."""
+DAYS = ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche')
+_DAY = re.compile(r'\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?\b', re.I)
+
+
+def _in_slot(engine, row, now):
+    """Vrai si l'heure de l'agence tombe dans le creneau de ce membre. Un creneau peut passer minuit."""
     if row is None or row['slot_start'] is None:
         return False
     local = datetime.fromtimestamp(now, ZoneInfo(engine.config.timezone))
     minute, start, end = local.hour * 60 + local.minute, row['slot_start'], row['slot_end']
     return start <= minute < end if start < end else (minute >= start or minute < end)
+
+
+def _shift_day(engine, row, now):
+    """Le jour auquel appartient le creneau en cours ou a venir : celui ou il COMMENCE.
+
+    Un creneau 20 h – 2 h du mercredi dure jusqu'au jeudi 2 h : a 1 h du matin le jeudi, on est
+    encore dans le creneau du mercredi, et c'est le repos du mercredi qui compte.
+    """
+    local = datetime.fromtimestamp(now, ZoneInfo(engine.config.timezone))
+    if row is not None and row['slot_start'] is not None and row['slot_start'] > row['slot_end'] \
+            and local.hour * 60 + local.minute < row['slot_end']:
+        local -= timedelta(days=1)
+    return local.date()
+
+
+def rest_of(engine, user_id, row, now):
+    """Les repos d'un membre : ses jours de la semaine, et s'il est en repos pour le creneau du jour."""
+    day = _shift_day(engine, row, now)
+    weekly, today = [], False
+    for rest in engine.db.execute('SELECT kind, value FROM assistant_rest WHERE user_id=?', (user_id,)):
+        if rest['kind'] == 'weekly':
+            weekly.append(int(rest['value']))
+        elif rest['value'] == day.isoformat():
+            today = True
+    weekly.sort()
+    return dict(weekly=weekly, today=today, resting=today or day.weekday() in weekly, day=DAYS[day.weekday()])
+
+
+def _expected(engine, row, now):
+    """Vrai si ce membre est attendu en ce moment : dans son creneau, et pas en repos."""
+    return _in_slot(engine, row, now) and not rest_of(engine, row['user_id'], row, now)['resting']
+
+
+def set_rest(engine, now, actor, user_id, weekly=None, today=None):
+    """Le manager regle les repos d'un chatteur du planning. weekly remplace la liste ; today ajoute ou retire le jour meme."""
+    row = _roster_row(engine, user_id)
+    if row is None:
+        raise LookupError('membre absent du planning')
+    with engine.tx():
+        if weekly is not None:
+            days = sorted({int(day) for day in weekly})
+            if any(day < 0 or day > 6 for day in days) or len(days) > 6:
+                raise ValueError('jours de repos invalides')      # sept jours de repos : retirer la ligne du planning
+            engine.db.execute("DELETE FROM assistant_rest WHERE user_id=? AND kind='weekly'", (user_id,))
+            engine.db.executemany('INSERT INTO assistant_rest VALUES (?,?,?,?,?)',
+                                  [(user_id, 'weekly', str(day), now, actor) for day in days])
+        if today is not None:
+            day = _shift_day(engine, row, now).isoformat()
+            engine.db.execute("DELETE FROM assistant_rest WHERE user_id=? AND kind='date' AND value=?", (user_id, day))
+            if today:
+                engine.db.execute('INSERT INTO assistant_rest VALUES (?,?,?,?,?)', (user_id, 'date', day, now, actor))
+        # Les repos d'un jour passe ne servent plus a rien.
+        engine.db.execute("DELETE FROM assistant_rest WHERE kind='date' AND set_at<?", (now - 3 * 86400,))
+        engine._audit(actor, 'assistant_rest_set', mypuls_user=user_id)
+    return rest_of(engine, user_id, row, now)
+
+
+def planning(engine, now, platforms=None):
+    """Le planning d'une section, pour que son manager regle les repos."""
+    section = {person['user_id'] for person in roster(engine, platforms)}
+    lines = []
+    for row in engine.db.execute('SELECT * FROM assistant_roster ORDER BY slot_start IS NULL, slot_start, label'):
+        if row['user_id'] in section:
+            rest = rest_of(engine, row['user_id'], row, now)
+            lines.append(dict(user_id=row['user_id'], label=row['label'], slot=slot_text(row), note=row['note'],
+                              weekly=rest['weekly'], rest_today=rest['today'], resting=rest['resting'], day=rest['day'],
+                              in_slot=_in_slot(engine, row, now)))
+    return lines
 
 
 def _roster_row(engine, user_id):
@@ -246,6 +318,10 @@ def import_roster(engine, now, actor, text):
                 label=excluded.label, slot_start=excluded.slot_start, slot_end=excluded.slot_end, note=excluded.note,
                 updated_at=excluded.updated_at, updated_by=excluded.updated_by''',
                 (user_id, label, start, end, entry['note'], now, actor))
+        days = sorted({DAYS.index(day.lower()) for day in _DAY.findall(entry['note'])})
+        if days:
+            # « 02-08 / mercredi » : le jour ecrit a cote du creneau est le jour de repos (precise par le proprietaire).
+            set_rest(engine, now, actor, user_id, weekly=days)
         linked = False
         if entry['discord']:
             try:
@@ -259,15 +335,20 @@ def import_roster(engine, now, actor, text):
         result['without_slot'] += start is None
         row = _roster_row(engine, user_id)
         result['recognized'].append(dict(label=label, given=entry['name'], slot=slot_text(row), note=entry['note'],
-                                         linked=linked))
+                                         linked=linked, rest=rest_text(rest_of(engine, user_id, row, now)['weekly'])))
     with engine.tx():
         engine._audit(actor, 'assistant_roster_imported', recognized=len(result['recognized']),
                       unknown=len(result['unknown']))
     return result
 
 
+def rest_text(weekly):
+    return ', '.join(DAYS[day] for day in weekly)
+
+
 def clear_roster(engine, now, actor):
     with engine.tx():
+        engine.db.execute('DELETE FROM assistant_rest')
         removed = engine.db.execute('DELETE FROM assistant_roster').rowcount
         engine._audit(actor, 'assistant_roster_cleared', removed=removed)
     return removed
@@ -278,6 +359,7 @@ def roster_table(engine, now):
     paired = {row['user_id'] for row in engine.db.execute(
         "SELECT user_id FROM assistant_access WHERE kind='token' AND role='chatter' AND revoked_at IS NULL")}
     return [dict(user_id=row['user_id'], label=row['label'], slot=slot_text(row), note=row['note'],
+                 rest=rest_text(rest_of(engine, row['user_id'], row, now)['weekly']),
                  expected=_expected(engine, row, now), paired=row['user_id'] in paired,
                  linked=engine.active_link(row['user_id']) is not None)
             for row in engine.db.execute('SELECT * FROM assistant_roster ORDER BY slot_start IS NULL, slot_start, label')]
@@ -417,6 +499,7 @@ def chatter_view(engine, user_id, now):
                 shift=None, working_without_shift=bool(working) and shift is None,
                 planned=slot_text(planned) if planned is not None else '',
                 expected_now=shift is None and _expected(engine, planned, now),
+                rest_today=planned is not None and rest_of(engine, user_id, planned, now)['resting'],
                 models=[c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators], waits=[], alerts=[],
                 last_sent_at=last_sent, stats=None, shift_stats=None)
     if shift is None:
@@ -546,15 +629,19 @@ def team_view(engine, now, platforms=None, hours=8):
             active += row['cleared_at'] is None
         stats = _stats(engine, user_id, now - window, now, ids)
         planned = _roster_row(engine, user_id)
-        expected = _expected(engine, planned, now)
-        if not (working or shift or expected or sum(alerts.values()) or stats['exceeded']):
+        in_slot = _in_slot(engine, planned, now)
+        resting = planned is not None and rest_of(engine, user_id, planned, now)['resting']
+        expected = in_slot and not resting
+        if not (working or shift or in_slot or sum(alerts.values()) or stats['exceeded']):
             idle += 1
             continue
         people.append(dict(
             user_id=user_id, label=labels[user_id], working_on=sorted(working), last_sent_at=last_sent,
-            planned=slot_text(planned) if planned is not None else '', expected=expected,
+            planned=slot_text(planned) if planned is not None else '', expected=expected, resting=resting,
             # « absent » : attendu sur son creneau, sans shift ouvert et sans un seul message recent.
-            state='shift' if shift else 'sans_assistant' if working else 'absent' if expected else 'pause',
+            # « repos » : c'est l'heure de son creneau, mais son manager l'a mis en repos ce jour-la.
+            state='shift' if shift else 'sans_assistant' if working else 'absent' if expected
+            else 'repos' if in_slot and resting else 'pause',
             shift_started_at=shift['started_at'] if shift else None, paired=user_id in seen,
             extension_seen_at=seen.get(user_id), alerts=alerts, active_alerts=active, stats=stats,
             verdict=_verdict(engine, stats)))

@@ -81,6 +81,9 @@ CREATE INDEX IF NOT EXISTS assistant_alerts_by_time ON assistant_alerts(at);
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,
     slot_end INTEGER, note TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL, updated_by TEXT NOT NULL);
+-- Jours de repos, regles par le manager : kind='weekly' (value '0' lundi .. '6' dimanche) ou 'date' ('AAAA-MM-JJ').
+CREATE TABLE IF NOT EXISTS assistant_rest(user_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+    set_at REAL NOT NULL, set_by TEXT NOT NULL, PRIMARY KEY(user_id, kind, value));
 '''
 
 

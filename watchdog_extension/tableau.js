@@ -5,7 +5,8 @@
   const $ = (id) => document.getElementById(id);
   const SECTIONS = { mym: 'MYM', onlyfans: 'OnlyFans' };
   const VERDICTS = { bon: 'Bon rythme', moyen: 'À surveiller', mauvais: 'Trop lent', neutre: '—' };
-  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', absent: 'Absent', pause: 'En pause' };
+  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', absent: 'Absent', repos: 'En repos', pause: 'En pause' };
+  const INITIALES = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
   const GENRES = { wait: 'Attente', trend: 'Tendance', idle: 'Inactivité' };
   const FINS = { chatter: '', lost: ' · extension fermée' };
   // Les alertes recues, en clair : seules celles qui existent sont montrees.
@@ -134,6 +135,35 @@
     $('creer').disabled = false;
     $('code').hidden = false;
     $('code').textContent = reponse.code === 200 && reponse.donnees && reponse.donnees.ok ? reponse.donnees.code : 'Code non créé';
+  });
+  // --- Planning : le manager regle les jours de repos de ses chatteurs.
+  function planifier(reponse) {
+    const bon = reponse.code === 200 && reponse.donnees && reponse.donnees.ok;
+    $('avis-planning').hidden = bon;
+    if (!bon) { $('avis-planning').textContent = 'Le planning n’a pas pu être lu ou modifié. Réessaie dans un instant.'; return; }
+    const jours = reponse.donnees.jours, lignes = reponse.donnees.planning;
+    const regler = async (corps) => { planifier(await appel('/watchdog/assistant/repos', corps)); actualiser(); };
+    $('lignes-planning').replaceChildren(...(lignes.length ? lignes.map((l) => {
+      const semaine = h('div', { classe: 'jours' }, ...jours.map((nom, i) => {
+        const actif = l.weekly.includes(i);
+        const bouton = h('button', { classe: 'jour' + (actif ? ' actif' : ''), type: 'button', title: (actif ? 'En repos le ' : 'Travaille le ') + nom,
+          'aria-pressed': String(actif), 'aria-label': 'Repos le ' + nom, texte: INITIALES[i] });
+        bouton.addEventListener('click', () => regler({ membre: l.user_id, jours: actif ? l.weekly.filter((j) => j !== i) : l.weekly.concat(i) }));
+        return bouton;
+      }));
+      const ceJour = h('button', { classe: 'jour long' + (l.rest_today ? ' actif' : ''), type: 'button', 'aria-pressed': String(l.rest_today),
+        texte: (l.rest_today ? 'En repos ce ' : 'Repos ce ') + l.day });
+      ceJour.addEventListener('click', () => regler({ membre: l.user_id, aujourd_hui: !l.rest_today }));
+      return h('div', { classe: 'ligne-planning' },
+        h('div', { classe: 'nom' }, h('b', { texte: l.label }),
+          h('span', { texte: (l.slot || 'créneau à préciser') + (l.weekly.length ? ' · repos : ' + l.weekly.map((j) => jours[j]).join(', ') : '') })),
+        semaine, ceJour);
+    }) : [h('p', { classe: 'vide', texte: 'Aucun chatteur de ta section n’est au planning. Le propriétaire l’importe depuis la page Watchdog du site.' })]));
+  }
+  $('planning').addEventListener('click', async () => {
+    $('lignes-planning').replaceChildren(); $('avis-planning').hidden = true;
+    $('boite-planning').showModal();
+    planifier(await appel('/watchdog/assistant/creneaux'));
   });
   $('effacer').addEventListener('click', () => $('boite-effacer').showModal());
   $('confirmer').addEventListener('click', async () => {
