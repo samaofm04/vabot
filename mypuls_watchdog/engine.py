@@ -212,6 +212,53 @@ class Engine:
             self.db.execute('DELETE FROM simulated_messages WHERE at<?', (limit,))
         return removed
 
+    # --- sections de managers, effacement du rapport ----------------------
+    def manager_room(self, creator_id):
+        """Le salon ou part la notification de ce createur : le sien, celui de sa plateforme, ou le commun."""
+        config = self.config
+        own = config.manager_channels.get(str(creator_id))
+        if own:
+            return own
+        row = self.db.execute('SELECT platform FROM creators WHERE creator_id=?', (creator_id,)).fetchone()
+        return config.manager_channels_by_platform.get(row['platform'] if row else None) or config.manager_channel
+
+    def report_floor(self, creator_id):
+        """Instant du dernier effacement pour ce createur : rien d'anterieur ne compte plus au rapport."""
+        return float(self.meta('report_from:%d' % creator_id, '0'))
+
+    def erase_report(self, now, actor, platforms=None):
+        """Le manager a releve son rapport : on efface ce qui l'a nourri, et le compteur repart de `now`.
+
+        Sont supprimes, pour les createurs vises : les episodes clos, leurs decisions, leurs envois, les
+        textes simules. LES ATTENTES ENCORE OUVERTES RESTENT : les effacer les ferait redecouvrir au releve
+        suivant et re-alerter. Leur depassement deja signale ne compte plus au rapport suivant.
+        Rend le decompte ; inscrit au journal QUI a efface, jamais quoi.
+        """
+        creators = [row['creator_id'] for row in self.db.execute('SELECT creator_id, platform FROM creators')
+                    if platforms is None or row['platform'] in platforms]
+        counts = dict(creators=len(creators), episodes=0, decisions=0)
+        with self.tx():
+            for creator_id in creators:
+                closed = [row['id'] for row in self.db.execute(
+                    "SELECT id FROM episodes WHERE creator_id=? AND state!='open'", (creator_id,))]
+                for start in range(0, len(closed), 400):
+                    part = closed[start:start + 400]
+                    marks = ','.join('?' * len(part))
+                    self.db.execute('''DELETE FROM simulated_messages WHERE idempotency_key IN
+                        (SELECT idempotency_key FROM outbox WHERE occurrence_id IN
+                            (SELECT id FROM occurrences WHERE episode_id IN (%s)))''' % marks, part)
+                    self.db.execute('''DELETE FROM outbox WHERE occurrence_id IN
+                        (SELECT id FROM occurrences WHERE episode_id IN (%s))''' % marks, part)
+                    counts['decisions'] += self.db.execute(
+                        'DELETE FROM occurrences WHERE episode_id IN (%s)' % marks, part).rowcount
+                    self.db.execute('DELETE FROM manager_actions WHERE episode_id IN (%s)' % marks, part)
+                    counts['episodes'] += self.db.execute(
+                        'DELETE FROM episodes WHERE id IN (%s)' % marks, part).rowcount
+                self.db.execute('DELETE FROM coverage_gaps WHERE creator_id=? AND end<=?', (creator_id, now))
+                self._set_meta('report_from:%d' % creator_id, repr(now))
+            self._audit(actor, 'report_erased', platforms=sorted(platforms) if platforms else 'all', **counts)
+        return counts
+
     # --- releves ---------------------------------------------------------
     def last_ok_poll(self, creator_id):
         return self.db.execute("SELECT * FROM polls WHERE creator_id=? AND status='ok' ORDER BY started_at DESC LIMIT 1",
@@ -589,7 +636,7 @@ class Engine:
                 personne n'est designe qu'il doit le savoir.
                 """
                 verdict = record(decision, reason, target, basis, recipient, candidates=people)
-                where = config.manager_channels.get(str(episode['creator_id'])) or config.manager_channel
+                where = self.manager_room(episode['creator_id'])
                 if where and (people or config.manager_alert_unstaffed):
                     if config.allowed_recipients and where not in config.allowed_recipients:
                         record('held', 'recipient_not_allowed', target, basis, rule=MANAGER_RULE, candidates=people)

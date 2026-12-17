@@ -37,6 +37,9 @@ class Config:
     # Ou le manager recoit chaque depassement : un salon pour tous, ou un par createur.
     manager_channel: str | None = None
     manager_channels: dict = field(default_factory=dict)       # {"<creator_id>": "channel:<id>"}
+    # Une section de managers par plateforme (decision du proprietaire) : {"mym": "channel:<id>", "onlyfans": ...}.
+    # Ordre de choix : le salon du createur, sinon celui de sa plateforme, sinon le salon commun.
+    manager_channels_by_platform: dict = field(default_factory=dict)
     # Le proprietaire veut suivre les chatteurs « pendant qu'ils travaillent » : un modele sans personne
     # dessus (la nuit, par exemple) compte au rapport mais ne sonne pas chez le manager.
     manager_alert_unstaffed: bool = False

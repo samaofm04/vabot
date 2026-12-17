@@ -38,6 +38,7 @@ def exceeded(occurrence):
     return occurrence['decision'] in ('send', 'held') or occurrence['reason'] in ESTABLISHED
 
 
+PLATFORMS = {'mym': 'MYM', 'onlyfans': 'OnlyFans'}
 CLOSE_LABELS = {'no_reply_required': 'aucune réponse nécessaire', 'resolved_elsewhere': 'résolu ailleurs',
                 'test_complete': 'fin de test'}
 
@@ -60,7 +61,8 @@ def member_label(engine, user_id, creator_id=None):
     return next((a['pseudo'] for a in attachments if a['pseudo']), 'membre n° %d' % user_id)
 
 
-def build(engine, start, end, now):
+def build(engine, start, end, now, platforms=None):
+    """`platforms` restreint le bilan a une section (par exemple {'mym'}) ; None = toute l'agence."""
     db = engine.db
     threshold = engine.config.threshold_seconds
     creators, chatters = [], {}
@@ -69,6 +71,9 @@ def build(engine, start, end, now):
                  | {row['creator_id'] for row in engine.watched_creators()})
     for creator_id in ids:
         info = known.get(creator_id)
+        if platforms is not None and (info is None or info['platform'] not in platforms):
+            continue
+        floor = engine.report_floor(creator_id)
         episodes = db.execute('''SELECT * FROM episodes WHERE creator_id=? AND anchor_at<?
             AND (state='open' OR closed_at>=?) ORDER BY anchor_at''', (creator_id, end, start)).fetchall()
         counts = dict(open=0, answered=0, gone_unverified=0, closed_manual=0, expired=0)
@@ -92,7 +97,8 @@ def build(engine, start, end, now):
                 LEFT JOIN outbox x ON x.occurrence_id=o.id WHERE o.episode_id=? AND o.rule=?''',
                 (episode['id'], RULE)).fetchone()
             label = None
-            if occurrence and exceeded(occurrence):
+            # Un depassement signale avant le dernier effacement a deja ete rendu au manager : il ne recompte pas.
+            if occurrence and exceeded(occurrence) and occurrence['due_at'] >= floor:
                 target = occurrence['target_user']
                 if target is not None:
                     entry = chatters.setdefault(target, dict(answered=[], reminders=0, exceeded=0, creators=set()))
@@ -153,7 +159,7 @@ def build(engine, start, end, now):
                         longest=max(delays) if delays else None,
                         over_threshold=sum(1 for d in delays if d > threshold)),
             open=sorted(opened, key=lambda e: e['anchor_at']), manual=manual, reminders=reminders, not_sent=not_sent,
-            exceeded=sorted(over, key=lambda e: e['due_at']),
+            exceeded=sorted(over, key=lambda e: e['due_at']), reset_at=floor or None,
             uncertain=uncertain, last_ok=last_ok['finished_at'] if last_ok else None,
             last_error=last_any['error'] if last_any and last_any['status'] == 'error' else None,
             observed_since=first_ok, gaps=gaps))
@@ -166,7 +172,8 @@ def build(engine, start, end, now):
                            reminders=entry['reminders'], exceeded=entry['exceeded']))
     people.sort(key=lambda p: (-p['exceeded'], -p['answered'], p['label']))
     return dict(start=start, end=end, now=now, threshold=threshold, sends_enabled=engine.sends_enabled(),
-                channel=engine.config.channel, creators=creators, chatters=people)
+                channel=engine.config.channel, creators=creators, chatters=people,
+                platforms=sorted(platforms) if platforms is not None else None)
 
 
 def render(report, timezone_name='Europe/Paris', show_fan_names=True, open_limit=15):
@@ -279,10 +286,16 @@ def render_short(report, timezone_name='Europe/Paris', show_fan_names=True, limi
     over.sort(key=lambda item: item['due_at'])
     answered = sum(creator['counts']['answered'] for creator in report['creators'])
     waiting = sum(creator['counts']['open'] for creator in report['creators'])
-    head = ['Rapport Watchdog · %s → %s' % (clock(report['start'], True), clock(min(report['end'], report['now']), True)),
+    section = ' · section %s' % ' + '.join(PLATFORMS.get(name, name) for name in report['platforms']) \
+        if report.get('platforms') else ''
+    resets = [creator['reset_at'] for creator in report['creators'] if creator.get('reset_at')]
+    head = ['Rapport Watchdog%s · %s → %s' % (section, clock(report['start'], True),
+                                               clock(min(report['end'], report['now']), True)),
             'Limite : %s · %d dépassement(s), dont %d sans chatteur désigné · %d réponse(s) vérifiée(s) · %d en attente' % (
                 duration(report['threshold']), len(over), sum(1 for item in over if item['target'] is None),
                 answered, waiting)]
+    if resets and max(resets) > report['start']:
+        head.append('Données effacées le %s : le compteur est reparti de là.' % clock(max(resets), True))
     people = ['', 'Par chatteur']
     listed = [person for person in report['chatters'] if person['exceeded'] or person['answered']]
     for person in listed[:15]:
@@ -301,6 +314,8 @@ def render_short(report, timezone_name='Europe/Paris', show_fan_names=True, limi
         models.append('  %s : %d dépassement(s) · %d en attente%s' % (
             creator['pseudo'], len(creator['exceeded']), creator['counts']['open'],
             ' · médiane %s' % duration(delays['median']) if delays['count'] else ''))
+    if len(models) == 2:
+        models.append('  rien sur la période')
     lines = head + people + models
     details = []
     for item in reversed(over):                                   # les plus recents d'abord

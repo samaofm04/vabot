@@ -167,6 +167,11 @@ def _envoi():
     brut = brut if isinstance(brut, dict) else {}
     return {"mode": brut.get("mode") if brut.get("mode") in MODES else "simulation",
             "salon": _chiffres_seuls(brut.get("salon")), "salon_nom": str(brut.get("salon_nom") or "")[:80],
+            # Une section de managers par plateforme ; le salon ci-dessus sert de salon commun (ou de repli).
+            "salon_mym": _chiffres_seuls(brut.get("salon_mym")),
+            "salon_mym_nom": str(brut.get("salon_mym_nom") or "")[:80],
+            "salon_of": _chiffres_seuls(brut.get("salon_of")),
+            "salon_of_nom": str(brut.get("salon_of_nom") or "")[:80],
             "chatteurs": _chiffres_seuls(brut.get("chatteurs")),
             "chatteurs_nom": str(brut.get("chatteurs_nom") or "")[:80],
             "test": _chiffres_seuls(brut.get("test")),
@@ -195,16 +200,39 @@ def _bot():
             "cle_publique": cle if len(cle) == 64 and all(c in "0123456789abcdef" for c in cle) else ""}
 
 
+#: Les sections de managers : champ de la page -> (titre, plateformes couvertes ; None = toute l'agence).
+SECTIONS = {"salon": ("salon commun des managers", None),
+            "salon_mym": ("salon des managers MYM", ("mym",)),
+            "salon_of": ("salon des managers OnlyFans", ("onlyfans",))}
+
+
+def _salons_manager(envoi):
+    """{identifiant du salon: plateformes dont il repond}. Le rapport et l'effacement suivent ce decoupage."""
+    return {envoi[champ]: plateformes for champ, (_titre, plateformes) in SECTIONS.items() if envoi[champ]}
+
+
+def _managers_couverts(envoi):
+    """Vrai si chaque plateforme a un salon de managers : le commun, ou les deux sections."""
+    return bool(envoi["salon"] or (envoi["salon_mym"] and envoi["salon_of"]))
+
+
 def _mode_applique(envoi, bot):
-    """Le mode reellement en vigueur : sans jeton ou sans salon, on reste en simulation."""
-    if envoi["mode"] != "simulation" and bot["token"] and envoi["salon"]:
+    """Le mode reellement en vigueur : sans jeton ou sans salon de managers, on reste en simulation."""
+    if envoi["mode"] != "simulation" and bot["token"] and _managers_couverts(envoi):
         return envoi["mode"]
     return "simulation"
 
 
 def _appliquer(configuration, envoi, mode):
     """Traduit le mode en reglages de Watchdog. UNE seule table : le collecteur et le bilan lisent la meme."""
-    salon = "channel:" + (envoi["salon"] or "0")       # « 0 » : salon pas encore choisi, simulation seulement
+    if envoi["salon"]:
+        salon = "channel:" + envoi["salon"]
+    else:
+        # « 0 » : salon commun pas encore choisi. En simulation on montre quand meme les notifications ;
+        # en vrai, les deux sections couvrent tout (cf. _managers_couverts) et il n'y a pas de salon commun.
+        salon = "channel:0" if mode == "simulation" else None
+    sections = {plateforme: "channel:" + envoi[champ] for champ, plateforme in
+                (("salon_mym", "mym"), ("salon_of", "onlyfans")) if envoi[champ]}
     if envoi["chatteurs"]:
         chatteurs = "channel:" + envoi["chatteurs"]
     else:
@@ -213,10 +241,11 @@ def _appliquer(configuration, envoi, mode):
         chatteurs = "channel:1" if mode == "simulation" else None
     configuration.channel = "simulation" if mode == "simulation" else "discord"
     configuration.manager_channel = salon
+    configuration.manager_channels_by_platform = sections
     configuration.chatter_channel = chatteurs
     if mode == "test":
         # Tant que cette liste n'est pas vide, RIEN ne part vers un autre destinataire.
-        configuration.allowed_recipients = ([salon] + ([chatteurs] if chatteurs else [])
+        configuration.allowed_recipients = ([s for s in [salon, *sections.values(), chatteurs] if s]
                                             + (["user:" + envoi["test"]] if envoi["test"] else []))
     else:
         configuration.allowed_recipients = []
@@ -545,6 +574,9 @@ def chiffres():
         # Des oui/non seulement : ni jeton, ni identifiant de salon, ni nom de bot.
         etat["alertes"] = {"mode_demande": envoi["mode"], "mode_applique": _ETAT["mode"],
                            "bot_enregistre": bool(bot["token"]), "salon_manager_choisi": bool(envoi["salon"]),
+                           "section_mym_choisie": bool(envoi["salon_mym"]),
+                           "section_onlyfans_choisie": bool(envoi["salon_of"]),
+                           "effacements": _ETAT.get("effacements", 0),
                            "salon_chatteurs_choisi": bool(envoi["chatteurs"]),
                            "cle_des_interactions": bool(bot["cle_publique"]),
                            "rapports_demandes": _ETAT.get("rapports", 0),
@@ -633,16 +665,29 @@ def bilan(heures=8):
         moteur.close()
 
 
-def rapport_court(heures=8):
-    """Le rapport du manager en un message Discord. AVEC les noms : ne sort que vers le salon du manager."""
+def rapport_court(heures=8, plateformes=None):
+    """Le rapport du manager en un message Discord. AVEC les noms : ne sort que vers un salon de managers.
+
+    `plateformes` : la section du salon d'ou vient la demande (None = toute l'agence).
+    """
     from mypuls_watchdog import report
     if not BASE.exists():
         return "Watchdog n'a encore rien relevé."
     moteur = _moteur_de_page()
     try:
         maintenant, configuration = time.time(), moteur.config
-        return report.render_short(report.build(moteur, maintenant - heures * 3600, maintenant, maintenant),
-                                   configuration.timezone, configuration.reminder_shows_fan_name)
+        bilan_section = report.build(moteur, maintenant - heures * 3600, maintenant, maintenant,
+                                     platforms=set(plateformes) if plateformes else None)
+        return report.render_short(bilan_section, configuration.timezone, configuration.reminder_shows_fan_name)
+    finally:
+        moteur.close()
+
+
+def effacer_rapport(acteur, plateformes=None):
+    """Le manager a releve son rapport et demande l'effacement. Rend le decompte de ce qui a ete supprime."""
+    moteur = _moteur_de_page()
+    try:
+        return moteur.erase_report(time.time(), acteur, set(plateformes) if plateformes else None)
     finally:
         moteur.close()
 
@@ -732,10 +777,15 @@ puis lui donner accès aux deux salons (voir et écrire).</li>
 « Interactions Endpoint URL » l'adresse <b>__ADRESSE__</b> puis enregistrer. __CLE__</li></ol>
 <form method="post" action="/watchdog/discord" autocomplete="off"><div class="ligne">
 <label>Jeton du bot <input type="password" name="jeton" size="34" autocomplete="new-password" placeholder="__JETON_AIDE__"></label>
-<label>Salon du manager (identifiant) <input name="salon" size="22" inputmode="numeric" value="__SALON__"></label>
+<label>Salon commun des managers (identifiant) <input name="salon" size="22" inputmode="numeric" value="__SALON__"></label>
+<label>Salon des managers MYM <input name="salon_mym" size="22" inputmode="numeric" value="__SALON_MYM__"></label>
+<label>Salon des managers OnlyFans <input name="salon_of" size="22" inputmode="numeric" value="__SALON_OF__"></label>
 <label>Salon des chatteurs (identifiant) <input name="chatteurs" size="22" inputmode="numeric" value="__CHATTEURS__"></label>
 <label>Compte de test (identifiant) <input name="test" size="22" inputmode="numeric" value="__TEST__"></label>
 <button type="submit" class="fort">Enregistrer</button></div></form>
+<p class="petit">Managers : soit un salon commun, soit une section par plateforme (MYM, OnlyFans) — une notification part
+dans la section de la plateforme du modèle, à défaut dans le salon commun. Le rapport et l'effacement demandés dans une
+section ne portent que sur ses modèles.</p>
 <p class="petit">Identifiant : dans Discord, Paramètres → Avancés → « Mode développeur », puis clic droit sur le salon
 ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__</p>
 </div>
@@ -754,7 +804,9 @@ ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__<
 <p class="petit"><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas. <b>Test</b> : rien ne part ailleurs que
 dans les deux salons et vers le compte de test. <b>Réel</b> : les alertes des chatteurs partent dans leur salon (avec une
 mention du chatteur s'il est lié), les notifications du manager dans le sien. Le rapport se demande dans le salon du
-manager : commande <b>/rapport</b> ou boutons ; il n'est visible que de la personne qui le demande.</p>
+manager : commande <b>/rapport</b> ou boutons ; il n'est visible que de la personne qui le demande. Une fois le rapport
+relevé, le manager efface lui-même les données : bouton « Effacer les données » ou commande <b>/effacer</b>, avec une
+confirmation.</p>
 </div>
 <h2>Chatteurs ↔ comptes Discord</h2>
 <p>La liaison sert à <b>mentionner</b> le chatteur dans le salon (il reçoit la notification Discord). Sans liaison,
@@ -794,7 +846,8 @@ def _page(heures, message="", adresse="/watchdog/interactions"):
         phrase = "Coupe-circuit enclenché : aucune alerte ne part ni ne se simule. Les attentes restent suivies."
     elif mode == "simulation" and envoi["mode"] != "simulation":
         phrase = ("Mode « %s » demandé, mais il manque %s : Watchdog reste en simulation." % (
-            MODES[envoi["mode"]], "le jeton du bot" if not bot["token"] else "le salon du manager"))
+            MODES[envoi["mode"]], "le jeton du bot" if not bot["token"] else
+            "un salon de managers (le commun, ou les deux sections)"))
     else:
         phrase = {"simulation": "Aucun message n'est envoyé : les alertes sont simulées et s'affichent plus bas.",
                   "test": "Seuls le salon du manager et le compte de test reçoivent des messages.",
@@ -844,8 +897,11 @@ def _page(heures, message="", adresse="/watchdog/interactions"):
             .replace("__JETON_AIDE__", "laisser vide pour garder le jeton actuel" if bot["token"] else "coller le jeton ici")
             .replace("__SALON_NOM__", " ".join(
                 "%s : <b>#%s</b>." % (titre, e(nom)) for titre, nom in (
-                    ("Salon du manager", envoi["salon_nom"]), ("Salon des chatteurs", envoi["chatteurs_nom"])) if nom))
+                    ("Managers", envoi["salon_nom"]), ("Managers MYM", envoi["salon_mym_nom"]),
+                    ("Managers OnlyFans", envoi["salon_of_nom"]), ("Chatteurs", envoi["chatteurs_nom"])) if nom))
             .replace("__SALON__", e(envoi["salon"]))
+            .replace("__SALON_MYM__", e(envoi["salon_mym"]))
+            .replace("__SALON_OF__", e(envoi["salon_of"]))
             .replace("__CHATTEURS__", e(envoi["chatteurs"]))
             .replace("__ADRESSE__", e(adresse))
             .replace("__CLE__", "" if bot["cle_publique"] or not bot["token"] else
@@ -938,35 +994,37 @@ def register(app, is_auth, is_admin, rig_ok):
                                       "enregistre": time.time()}, backup=False)
             notes.append("Bot « %s » enregistré." % str(donnees.get("username") or "")[:80])
         bot = _bot()
-        saisie = {"salon": ("salon du manager", _chiffres_seuls(request.form.get("salon"))),
+        saisie = {"salon": ("salon commun des managers", _chiffres_seuls(request.form.get("salon"))),
+                  "salon_mym": ("salon des managers MYM", _chiffres_seuls(request.form.get("salon_mym"))),
+                  "salon_of": ("salon des managers OnlyFans", _chiffres_seuls(request.form.get("salon_of"))),
                   "chatteurs": ("salon des chatteurs", _chiffres_seuls(request.form.get("chatteurs"))),
                   "test": ("compte de test", _chiffres_seuls(request.form.get("test")))}
         for champ, (titre, valeur) in saisie.items():
             if (request.form.get(champ) or "").strip() and not valeur:
                 notes.append("Identifiant du %s invalide (des chiffres seulement) : ignoré." % titre)
-        noms, serveur = {"salon": "", "chatteurs": ""}, ""
-        for champ in ("salon", "chatteurs"):
+        noms, serveurs = {champ: "" for champ in (*SECTIONS, "chatteurs")}, set()
+        for champ in noms:
             titre, valeur = saisie[champ]
             if valeur and bot["token"]:
                 code, donnees = _discord(bot, "GET", "/channels/" + valeur)
                 if code == 200:
                     noms[champ] = str(donnees.get("name") or "")[:80]
-                    if champ == "salon":
-                        serveur = _chiffres_seuls(donnees.get("guild_id"))
+                    if champ in SECTIONS and _chiffres_seuls(donnees.get("guild_id")):
+                        serveurs.add(_chiffres_seuls(donnees.get("guild_id")))
                 else:
                     notes.append("Le bot ne voit pas encore le %s (%s) : l'inviter sur le serveur et lui donner "
                                  "accès à ce salon." % (titre, code or "pas de réponse"))
-        _ecrire_envoi(salon=saisie["salon"][1], salon_nom=noms["salon"], chatteurs=saisie["chatteurs"][1],
-                      chatteurs_nom=noms["chatteurs"], test=saisie["test"][1])
-        notes.append("Salon du manager %s, salon des chatteurs %s." % (
-            "enregistré" if saisie["salon"][1] else "vide", "enregistré" if saisie["chatteurs"][1] else "vide"))
-        if serveur and bot["id"]:
-            # La commande /rapport, sur ce serveur seulement. La rejouer la remplace : sans effet.
+        _ecrire_envoi(test=saisie["test"][1], **{champ: saisie[champ][1] for champ in noms},
+                      **{champ + "_nom": nom for champ, nom in noms.items()})
+        notes.append("Enregistré : %s." % (", ".join(
+            saisie[champ][0] for champ in noms if saisie[champ][1]) or "aucun salon"))
+        for serveur in sorted(serveurs) if bot["id"] else []:
+            # Les commandes /rapport et /effacer, sur ce serveur seulement. Les rejouer les remplace : sans effet.
             import watchdog_discord
             code, _donnees = _discord(bot, "PUT", "/applications/%s/guilds/%s/commands" % (bot["id"], serveur),
-                                      [watchdog_discord.COMMANDE])
-            notes.append("Commande /rapport installée." if code == 200 else
-                         "Commande /rapport non installée (%s) : réinviter le bot avec le lien de la page."
+                                      watchdog_discord.COMMANDES)
+            notes.append("Commandes /rapport et /effacer installées." if code == 200 else
+                         "Commandes non installées (%s) : réinviter le bot avec le lien de la page."
                          % (code or "pas de réponse"))
         return retour(" ".join(notes))
 
@@ -982,8 +1040,8 @@ def register(app, is_auth, is_admin, rig_ok):
         if mode != "simulation":
             if not bot["token"]:
                 return retour("Enregistrer d'abord le jeton du bot.")
-            if not envoi["salon"]:
-                return retour("Enregistrer d'abord le salon du manager.")
+            if not _managers_couverts(envoi):
+                return retour("Enregistrer d'abord un salon de managers : le commun, ou les deux sections.")
         if mode == "reel" and request.form.get("confirme") != "oui":
             return retour("Cocher la confirmation pour passer en réel.")
         _ecrire_envoi(mode=mode)
@@ -1005,11 +1063,11 @@ def register(app, is_auth, is_admin, rig_ok):
             return refus()
         from mypuls_watchdog.delivery import DeliveryFailed, DeliveryUncertain, DiscordChannel
         envoi, bot = _envoi(), _bot()
-        if not bot["token"] or not envoi["salon"]:
-            return retour("Il faut d'abord le jeton du bot et le salon du manager.")
+        if not bot["token"] or not _salons_manager(envoi):
+            return retour("Il faut d'abord le jeton du bot et un salon de managers.")
         canal, notes = DiscordChannel(bot["token"]), []
         reference = "T-%d" % int(time.time())
-        cibles = [("salon du manager", "channel:" + envoi["salon"])]
+        cibles = [(SECTIONS[champ][0], "channel:" + envoi[champ]) for champ in SECTIONS if envoi[champ]]
         if envoi["chatteurs"]:
             cibles.append(("salon des chatteurs", "channel:" + envoi["chatteurs"]))
         if envoi["test"]:
@@ -1019,14 +1077,14 @@ def register(app, is_auth, is_admin, rig_ok):
                 canal.send(cible, "Watchdog · message d'essai envoyé depuis la page du site. S'il arrive ici, "
                                   "le bot est bien branché. (réf. %s)" % reference,
                            "%s%d" % (reference, len(notes)))
-                notes.append("%s : reçu." % nom.capitalize())
+                notes.append("%s : reçu." % (nom[:1].upper() + nom[1:]))
             except (DeliveryFailed, DeliveryUncertain) as probleme:
                 aide = {"discord_403": "le bot n'a pas le droit d'écrire là",
                         "discord_404": "salon introuvable pour le bot",
                         "discord_401": "jeton refusé"}.get(probleme.code, "")
                 if probleme.code.startswith("dm_channel_refused") or probleme.code == "discord_403" and cible[0] == "u":
                     aide = "le bot ne peut pas écrire en privé à ce compte (pas de serveur commun, ou messages privés fermés)"
-                notes.append("%s : échec (%s%s)." % (nom.capitalize(), probleme.code, " — " + aide if aide else ""))
+                notes.append("%s : échec (%s%s)." % (nom[:1].upper() + nom[1:], probleme.code, " — " + aide if aide else ""))
         return retour(" ".join(notes))
 
     @app.route("/watchdog/panneau", methods=["POST"])
@@ -1036,14 +1094,18 @@ def register(app, is_auth, is_admin, rig_ok):
             return refus()
         import watchdog_discord
         envoi, bot = _envoi(), _bot()
-        if not bot["token"] or not envoi["salon"]:
-            return retour("Il faut d'abord le jeton du bot et le salon du manager.")
-        code, _donnees = _discord(bot, "POST", "/channels/%s/messages" % envoi["salon"], watchdog_discord.panneau())
-        if code not in (200, 201):
-            return retour("Boutons non postés (%s) : le bot doit voir le salon et pouvoir y écrire."
-                          % (code or "pas de réponse"))
-        return retour("Boutons de rapport postés dans le salon du manager. Ils ne répondent qu'une fois l'adresse "
-                      "des interactions enregistrée dans le portail Discord.")
+        if not bot["token"] or not _salons_manager(envoi):
+            return retour("Il faut d'abord le jeton du bot et un salon de managers.")
+        notes = []
+        for champ in SECTIONS:
+            if not envoi[champ]:
+                continue
+            code, _donnees = _discord(bot, "POST", "/channels/%s/messages" % envoi[champ], watchdog_discord.panneau())
+            notes.append("%s : %s." % (SECTIONS[champ][0][:1].upper() + SECTIONS[champ][0][1:], "boutons postés" if code in (200, 201) else
+                                      "échec (%s), le bot doit voir le salon et pouvoir y écrire"
+                                      % (code or "pas de réponse")))
+        return retour(" ".join(notes) + " Ils ne répondent qu'une fois l'adresse des interactions enregistrée "
+                      "dans le portail Discord.")
 
     @app.route("/watchdog/interactions", methods=["POST"])
     def watchdog_interactions():
@@ -1069,18 +1131,39 @@ def register(app, is_auth, is_admin, rig_ok):
         if interaction.get("type") == 1:               # le « ping » de Discord a l'enregistrement de l'adresse
             return jsonify({"type": 1})
         heures = watchdog_discord.heures_demandees(interaction)
-        if heures is None:
+        effacement = watchdog_discord.effacement_demande(interaction)
+        if heures is None and effacement is None:
             return jsonify({"type": 4, "data": {"content": "Commande inconnue.", "flags": 64}})
-        if str(interaction.get("channel_id") or "") != _envoi()["salon"]:
+        salons = _salons_manager(_envoi())
+        salon = str(interaction.get("channel_id") or "")
+        if salon not in salons:
             return jsonify({"type": 4, "data": {"flags": 64,
-                            "content": "Le rapport se demande dans le salon du manager."}})
+                            "content": "Cette commande ne fonctionne que dans un salon de managers."}})
+        # LA SECTION EST CELLE DU SALON : un manager MYM ne lit ni n'efface les donnees d'OnlyFans.
+        plateformes = salons[salon]
+        section = "" if plateformes is None else " de la section %s" % " + ".join(
+            {"mym": "MYM", "onlyfans": "OnlyFans"}[nom] for nom in plateformes)
+        if effacement == "demande":
+            return jsonify({"type": 4, "data": watchdog_discord.confirmation(section)})
+        if effacement == "confirme":
+            membre = interaction.get("member") if isinstance(interaction.get("member"), dict) else {}
+            auteur = membre.get("user") if isinstance(membre.get("user"), dict) else {}
+            try:
+                compte = effacer_rapport("discord:" + (_chiffres_seuls(auteur.get("id")) or "inconnu"), plateformes)
+                _ETAT["effacements"] = _ETAT.get("effacements", 0) + 1
+                texte = ("Données du rapport%s effacées : %d discussion(s) close(s) supprimée(s). Le compteur "
+                         "repart de maintenant ; les attentes en cours restent suivies." % (section, compte["episodes"]))
+            except Exception as probleme:
+                texte = "Effacement impossible pour le moment (%s) : rien n'a été supprimé." % type(probleme).__name__
+            # Type 7 : remplace le message de confirmation, dont le bouton disparait.
+            return jsonify({"type": 7, "data": {"content": texte, "components": []}})
         jeton_reponse, application = str(interaction.get("token") or ""), str(interaction.get("application_id") or "")
 
         def envoyer():
             # Discord veut une reponse en moins de trois secondes : on accuse reception tout de
             # suite et le rapport suit. Une panne ici ne doit rien toucher d'autre.
             try:
-                texte = rapport_court(heures).replace("`", "'")
+                texte = rapport_court(heures, plateformes).replace("`", "'")
             except Exception as probleme:
                 texte = "Rapport indisponible pour le moment (%s)." % type(probleme).__name__
             _discord(bot, "PATCH", "/webhooks/%s/%s/messages/@original" % (application, jeton_reponse),

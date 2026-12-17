@@ -20,21 +20,50 @@ COMMANDE = {
                  "description": "Période en heures (8 par défaut)"}],
 }
 
+EFFACER = {
+    "name": "effacer", "type": 1,
+    "description": "Efface les données du rapport une fois relevées : le compteur repart de zéro",
+}
+COMMANDES = [COMMANDE, EFFACER]
+
 #: Les boutons du panneau : (heures, libelle). L'identifiant porte la periode.
 BOUTONS = ((1, "Rapport 1 h"), (8, "Rapport 8 h"), (24, "Rapport 24 h"))
 PREFIXE = "wd:rapport:"
+ID_EFFACER, ID_CONFIRMER = "wd:effacer", "wd:effacer:oui"
 
 
 def panneau():
     """Le message a boutons poste dans le salon du manager."""
     return {
         "content": "**Rapport Watchdog** — choisir la période. Le rapport n'est visible que de la personne "
-                   "qui le demande. La commande `/rapport` fait la même chose.",
+                   "qui le demande. Une fois les informations relevées, « Effacer les données » remet le "
+                   "compteur à zéro. Les commandes `/rapport` et `/effacer` font la même chose.",
         "components": [{"type": 1, "components": [
             {"type": 2, "style": 1 if heures == 8 else 2, "label": libelle, "custom_id": PREFIXE + str(heures)}
-            for heures, libelle in BOUTONS]}],
+            for heures, libelle in BOUTONS] + [
+            {"type": 2, "style": 4, "label": "Effacer les données", "custom_id": ID_EFFACER}]}],
         "allowed_mentions": {"parse": []},
     }
+
+
+def confirmation(section):
+    """La question posee avant d'effacer : on n'efface jamais sur un seul clic."""
+    return {"flags": 64, "allowed_mentions": {"parse": []},
+            "content": "Effacer **définitivement** les données du rapport%s ? Les discussions closes, leurs "
+                       "dépassements et les compteurs par chatteur seront supprimés. Les attentes en cours "
+                       "restent suivies. Rien ne pourra être récupéré." % section,
+            "components": [{"type": 1, "components": [
+                {"type": 2, "style": 4, "label": "Oui, effacer", "custom_id": ID_CONFIRMER}]}]}
+
+
+def effacement_demande(interaction):
+    """'demande' (commande ou bouton), 'confirme' (le second clic), ou None."""
+    donnees = interaction.get("data") if isinstance(interaction.get("data"), dict) else {}
+    if interaction.get("type") == 2 and donnees.get("name") == EFFACER["name"]:
+        return "demande"
+    if interaction.get("type") == 3:
+        return {ID_EFFACER: "demande", ID_CONFIRMER: "confirme"}.get(str(donnees.get("custom_id") or ""))
+    return None
 
 
 def heures_demandees(interaction):
