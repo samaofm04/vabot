@@ -5268,6 +5268,12 @@ def _part_us(clics: Any, us: Any) -> str:
     affiché tel quel."""
     if clics is None or not us:
         return ""
+    if SOURCE_LIENS == "openscale":
+        # panneau YouLab ELITE, vu en ligne le 17/12/2026 : « 169 750 % des
+        # US ». Les clics OpenScale ne sont comptés que depuis le 11/12 et
+        # seulement sur les pages preess.me, alors que le lien de suivi
+        # reçoit aussi le trafic des anciens liens : le rapport ne dit rien
+        return ""
     return f'<div class="det">{_dec(100 * int(clics) / int(us), 0)}\u00a0% des US</div>'
 
 

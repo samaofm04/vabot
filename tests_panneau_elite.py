@@ -264,6 +264,9 @@ check("4i. la clé et le profil suivent dans chaque lien de la page",
       all(("k=" + cle_elite in a and "c=elite" in a) for a in re.findall(r'href="(\?[^"]*)"', h_va)),
       [a for a in re.findall(r'href="(\?[^"]*)"', h_va) if "c=elite" not in a][:3])
 
+check("4i bis. pas de « % des US » sur ce panneau (clics OpenScale partiels), il reste sur JESSY LE RETOUR",
+      "des US" not in tx and el._part_us(100, 4) == "" and "500\u00a0% des US" in em._part_us(100, 4),
+      em._part_us(100, 4))
 h_pr = el.page({"du": "2026-12-16", "au": "2026-12-17"}, cle="", paie=True, lien_perso=True)
 tp = texte(h_pr)
 check("4j. vue du propriétaire : Jerry, Rina, Laboule dits « hors de la liste », Jyanih « pas encore relié »",
