@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS simulated_messages(idempotency_key TEXT PRIMARY KEY, 
     body TEXT NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
     details TEXT NOT NULL);
+-- L'assistant (extension) : acces par code puis jeton (empreintes seulement), shifts, alertes montrees.
+CREATE TABLE IF NOT EXISTS assistant_access(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL, user_id INTEGER, label TEXT NOT NULL, platforms TEXT, created_at REAL NOT NULL,
+    created_by TEXT NOT NULL, expires_at REAL, used_at REAL, revoked_at REAL, last_seen_at REAL);
+CREATE TABLE IF NOT EXISTS assistant_shifts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, started_at REAL NOT NULL,
+    last_seen_at REAL NOT NULL, ended_at REAL, end_basis TEXT, summary TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_shift ON assistant_shifts(user_id) WHERE ended_at IS NULL;
+CREATE TABLE IF NOT EXISTS assistant_alerts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL,
+    ref TEXT NOT NULL, creator_id INTEGER, at REAL NOT NULL, cleared_at REAL, facts TEXT NOT NULL,
+    UNIQUE(user_id, kind, ref));
+CREATE INDEX IF NOT EXISTS assistant_alerts_by_time ON assistant_alerts(at);
 '''
 
 
@@ -255,7 +266,19 @@ class Engine:
                     counts['episodes'] += self.db.execute(
                         'DELETE FROM episodes WHERE id IN (%s)' % marks, part).rowcount
                 self.db.execute('DELETE FROM coverage_gaps WHERE creator_id=? AND end<=?', (creator_id, now))
+                self.db.execute('DELETE FROM assistant_alerts WHERE creator_id=? AND cleared_at IS NOT NULL',
+                                (creator_id,))
                 self._set_meta('report_from:%d' % creator_id, repr(now))
+            # Alertes de tendance ou d'inactivite et bilans de shift : ceux des membres qui ne travaillent
+            # QUE sur les createurs effaces (un chatteur a cheval sur deux sections garde les siens).
+            watched = {row['creator_id'] for row in self.watched_creators()}
+            for member in self.db.execute('SELECT user_id, creators FROM members').fetchall():
+                attached = {a['creator_id'] for a in json.loads(member['creators'])} & watched
+                if attached and attached <= set(creators):
+                    self.db.execute('DELETE FROM assistant_alerts WHERE user_id=? AND creator_id IS NULL '
+                                    'AND cleared_at IS NOT NULL', (member['user_id'],))
+                    self.db.execute('DELETE FROM assistant_shifts WHERE user_id=? AND ended_at IS NOT NULL',
+                                    (member['user_id'],))
             self._audit(actor, 'report_erased', platforms=sorted(platforms) if platforms else 'all', **counts)
         return counts
 

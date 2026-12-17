@@ -50,6 +50,12 @@ class Config:
     # et coute moitie moins d'appels qu'une lecture a chaque releve.
     activity_refresh_seconds: int = 120
     reminder_shows_fan_name: bool = True
+    # --- L'assistant du chatteur (extension du navigateur) ---
+    assistant_trend_window_seconds: int = 1800     # « ces trente dernieres minutes »
+    assistant_trend_exceeded: int = 3              # depassements dans la fenetre : le temps de reponse « n'est pas bon »
+    assistant_idle_seconds: int = 600              # sans message envoye, avec des attentes : alerte d'inactivite
+    assistant_shift_lost_seconds: int = 1200       # extension muette : le shift est clos a sa derniere nouvelle
+    assistant_code_hours: int = 48                 # duree de vie d'un code d'appairage
     channel: str = 'simulation'                    # 'simulation' ou 'discord'
     # Tant que cette liste n'est pas vide, aucun envoi ne part vers un autre destinataire.
     allowed_recipients: list = field(default_factory=list)
@@ -69,7 +75,9 @@ class Config:
             raise ValueError('routing_policy')
         for name in ('threshold_seconds', 'poll_interval_seconds', 'tick_seconds', 'freshness_seconds',
                      'coverage_gap_seconds', 'late_limit_seconds', 'window_hours', 'absence_confirmations',
-                     'max_requests_per_minute', 'working_window_seconds', 'activity_refresh_seconds'):
+                     'max_requests_per_minute', 'working_window_seconds', 'activity_refresh_seconds',
+                     'assistant_trend_window_seconds', 'assistant_trend_exceeded', 'assistant_idle_seconds',
+                     'assistant_shift_lost_seconds', 'assistant_code_hours'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)

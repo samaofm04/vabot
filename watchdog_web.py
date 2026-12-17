@@ -577,6 +577,7 @@ def chiffres():
                            "section_mym_choisie": bool(envoi["salon_mym"]),
                            "section_onlyfans_choisie": bool(envoi["salon_of"]),
                            "effacements": _ETAT.get("effacements", 0),
+                           "assistant": _chiffres_assistant(),
                            "salon_chatteurs_choisi": bool(envoi["chatteurs"]),
                            "cle_des_interactions": bool(bot["cle_publique"]),
                            "rapports_demandes": _ETAT.get("rapports", 0),
@@ -764,6 +765,7 @@ ol{margin:6px 0 6px 20px;padding:0;color:#a9adb8}.petit{font-size:13px;color:#8b
 <form method="post" action="/watchdog/collecte"><input type="hidden" name="etat" value="__ACTION__">
 <button type="submit">__BOUTON__</button></form></p>
 __MESSAGE__
+__ASSISTANT__
 <h2>Alertes Discord <span class="etat __MODE_CLASSE__">__MODE__</span></h2>
 <p>__MODE_PHRASE__</p>
 <div class="bloc">
@@ -917,8 +919,42 @@ def _page(heures, message="", adresse="/watchdog/interactions"):
             .replace("__LIAISONS__", liaisons)
             .replace("__MESSAGE__", '<p class="msg">%s</p>' % e(message) if message else "")
             # Les textes venus des donnees en DERNIER : ils ne doivent pas etre relus comme un gabarit.
+            .replace("__ASSISTANT__", _bloc_assistant(options))
             .replace("__SIMULES__", simules)
             .replace("__BILAN__", e(texte)))
+
+
+def _bloc_assistant(options):
+    """La section « Assistant » de la page. Une panne ici ne doit pas emporter le reste de la page."""
+    try:
+        import watchdog_assistant
+        return watchdog_assistant.bloc(_moteur_de_page, BASE, options)
+    except Exception as probleme:
+        return '<p class="msg">Assistant indisponible (%s).</p>' % type(probleme).__name__
+
+
+def _chiffres_assistant():
+    """Des comptes seulement : aucun nom, aucun code, aucun jeton."""
+    try:
+        import watchdog_assistant
+        compte = dict(watchdog_assistant.COMPTEURS)
+        compte["version_extension"] = watchdog_assistant.version()
+        connexion = _lecture()
+        if connexion is not None:
+            try:
+                compte["shifts_ouverts"] = connexion.execute(
+                    "SELECT COUNT(*) FROM assistant_shifts WHERE ended_at IS NULL").fetchone()[0]
+                compte["extensions_appairees"] = connexion.execute(
+                    "SELECT COUNT(*) FROM assistant_access WHERE kind='token' AND revoked_at IS NULL").fetchone()[0]
+                compte["alertes_24h"] = {l[0]: l[1] for l in connexion.execute(
+                    "SELECT kind, COUNT(*) FROM assistant_alerts WHERE at>=? GROUP BY kind", (time.time() - 86400,))}
+            except sqlite3.Error:
+                pass                     # base d'avant l'assistant : le collecteur la mettra a niveau
+            finally:
+                connexion.close()
+        return compte
+    except Exception as probleme:
+        return {"erreur": type(probleme).__name__}
 
 
 def register(app, is_auth, is_admin, rig_ok):
@@ -1216,5 +1252,11 @@ def register(app, is_auth, is_admin, rig_ok):
             return jsonify(chiffres())
         except Exception as probleme:
             return jsonify({"ok": False, "error": type(probleme).__name__}), 500
+
+    try:
+        import watchdog_assistant
+        watchdog_assistant.register(app, refus, retour, _moteur_de_page, BASE, effacer_rapport)
+    except Exception as probleme:        # l'assistant ne doit jamais empecher le site ni la collecte de demarrer
+        _ETAT["assistant"] = type(probleme).__name__
 
     demarrer()

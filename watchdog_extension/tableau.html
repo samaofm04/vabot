@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tableau des managers — YouL4b Assistant</title>
+<link rel="stylesheet" href="tableau.css">
+</head>
+<body>
+<header class="haut">
+  <div class="marque"><span class="logo"><i></i></span>
+    <div><h1>Tableau des managers</h1><p id="qui">Chargement…</p></div></div>
+  <div class="outils">
+    <span id="maj" class="doux"></span>
+    <label class="doux">Période
+      <select id="periode"><option value="1">1 h</option><option value="8" selected>8 h</option><option value="24">24 h</option></select></label>
+    <button id="inviter" class="bouton">Inviter un chatteur</button>
+    <button id="effacer" class="bouton rouge">Effacer les données</button>
+  </div>
+</header>
+<p id="avis" class="avis" hidden></p>
+<main id="contenu" hidden>
+  <section class="tuiles" id="tuiles"></section>
+  <div class="colonnes">
+    <div class="large">
+      <section class="carte"><h2>Chatteurs <span id="autres" class="doux"></span></h2><div class="defile"><table id="chatteurs"></table></div></section>
+      <section class="carte"><h2>Shifts terminés <span class="doux">24 dernières heures</span></h2><div class="defile"><table id="shifts"></table></div></section>
+    </div>
+    <div class="etroit">
+      <section class="carte"><h2>Fil des alertes</h2><div id="fil" class="fil"></div></section>
+      <section class="carte"><h2>Modèles</h2><div id="modeles" class="modeles"></div></section>
+    </div>
+  </div>
+</main>
+<dialog id="boite-inviter">
+  <h2>Inviter un chatteur</h2>
+  <p class="doux">Le code sert une seule fois, pendant 48 heures. Le chatteur le saisit dans son extension.</p>
+  <input id="filtre" placeholder="Chercher un nom…" autocomplete="off">
+  <select id="membres" size="9"></select>
+  <p id="code" class="code" hidden></p>
+  <div class="actions"><button class="bouton" data-fermer>Fermer</button><button id="creer" class="bouton fort">Créer le code</button></div>
+</dialog>
+<dialog id="boite-effacer">
+  <h2>Effacer les données du rapport ?</h2>
+  <p>Les discussions closes, leurs dépassements, les alertes réglées et les bilans de shift de ta section seront supprimés
+  <strong>définitivement</strong>. Les attentes en cours restent suivies.</p>
+  <div class="actions"><button class="bouton" data-fermer>Annuler</button><button id="confirmer" class="bouton rouge plein">Oui, effacer</button></div>
+</dialog>
+<script src="tableau.js"></script>
+</body>
+</html>

@@ -1,0 +1,422 @@
+"""L'assistant du chatteur et le tableau du manager, servis a l'extension du navigateur.
+
+Decision de l'agence : plutot que de remplir Discord, chaque chatteur active une extension
+pendant qu'il chatte. Elle lui montre ses attentes et ses alertes ; le manager voit, en direct,
+qui a recu quelle alerte, puis le bilan de chaque shift.
+
+Rien ici n'appelle MyPuls : tout se lit dans la base que le collecteur tient deja a jour.
+Trois niveaux d'alerte, du plus precis au plus large :
+  1. « attente »     une conversation a depasse la limite (depassement ETABLI par le moteur) ;
+  2. « tendance »    trop de depassements sur la derniere demi-heure ;
+  3. « inactivite »  plus aucun message envoye alors que des conversations attendent.
+"""
+import hashlib
+import json
+import secrets
+from statistics import median
+
+from . import report
+from .engine import RULE
+
+#: Sans 0/O ni 1/I : un code se dicte et se recopie.
+ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+ROLES = ('chatter', 'manager')
+PLATFORMS = ('mym', 'onlyfans')
+KINDS = {'wait': 1, 'trend': 2, 'idle': 3}
+
+
+def _digest(secret):
+    return hashlib.sha256(secret.encode('utf-8')).hexdigest()
+
+
+def _minutes(seconds):
+    return int(max(0, seconds) // 60)
+
+
+# --- acces : un code a usage unique, echange contre un jeton que personne ne voit ---------------
+def issue_code(engine, now, actor, role, user_id=None, label=None, platforms=None):
+    """Rend un code d'appairage (XXXX-XXXX), valable une fois et quelques heures.
+
+    Seule son empreinte est gardee : la base ne permet pas de le retrouver.
+    """
+    if role not in ROLES:
+        raise ValueError('role')
+    if role == 'chatter':
+        if engine.db.execute('SELECT 1 FROM members WHERE user_id=?', (user_id,)).fetchone() is None:
+            raise ValueError('unknown_member')
+        label, platforms = report.member_label(engine, user_id), None
+    else:
+        label, user_id = ' '.join(str(label or '').split())[:60], None
+        if not label:
+            raise ValueError('label')
+        if platforms is not None:
+            platforms = sorted(set(platforms))
+            if not platforms or not set(platforms) <= set(PLATFORMS):
+                raise ValueError('platforms')
+    code = ''.join(secrets.choice(ALPHABET) for _ in range(8))
+    with engine.tx():
+        engine.db.execute('''INSERT INTO assistant_access(kind, digest, role, user_id, label, platforms, created_at,
+            created_by, expires_at) VALUES ('code',?,?,?,?,?,?,?,?)''',
+            (_digest(code), role, user_id, label, json.dumps(platforms) if platforms else None, now, actor,
+             now + engine.config.assistant_code_hours * 3600))
+        engine._audit(actor, 'assistant_code_issued', role=role, user_id=user_id)
+    return code[:4] + '-' + code[4:]
+
+
+def pair(engine, now, code):
+    """Echange un code valide contre un jeton. None si le code est faux, deja utilise ou perime."""
+    code = ''.join(c for c in str(code or '').upper() if c in ALPHABET)
+    if len(code) != 8:
+        return None
+    token = secrets.token_urlsafe(32)
+    with engine.tx():
+        row = engine.db.execute("SELECT * FROM assistant_access WHERE kind='code' AND digest=?",
+                                (_digest(code),)).fetchone()
+        if row is None or row['used_at'] is not None or row['revoked_at'] is not None or row['expires_at'] < now:
+            return None
+        engine.db.execute('UPDATE assistant_access SET used_at=? WHERE id=?', (now, row['id']))
+        engine.db.execute('''INSERT INTO assistant_access(kind, digest, role, user_id, label, platforms, created_at,
+            created_by, last_seen_at) VALUES ('token',?,?,?,?,?,?,?,?)''',
+            (_digest(token), row['role'], row['user_id'], row['label'], row['platforms'], now,
+             'code:%d' % row['id'], now))
+        engine._audit('code:%d' % row['id'], 'assistant_paired', role=row['role'], user_id=row['user_id'])
+    return dict(token=token, role=row['role'], label=row['label'])
+
+
+def authenticate(engine, now, token):
+    """La ligne d'acces de ce jeton, ou None. Note au passage que l'extension est vivante."""
+    if not token or len(token) > 200:
+        return None
+    row = engine.db.execute("SELECT * FROM assistant_access WHERE kind='token' AND digest=? AND revoked_at IS NULL",
+                            (_digest(token),)).fetchone()
+    if row is not None and now - (row['last_seen_at'] or 0) >= 60:
+        with engine.tx():
+            engine.db.execute('UPDATE assistant_access SET last_seen_at=? WHERE id=?', (now, row['id']))
+    return row
+
+
+def scope(access):
+    """Les plateformes d'un manager : un ensemble, ou None pour toute l'agence."""
+    return set(json.loads(access['platforms'])) if access['platforms'] else None
+
+
+def revoke(engine, now, actor, access_id):
+    """Coupe un acces (code ou jeton). Un jeton coupe cesse de repondre a l'appel suivant."""
+    with engine.tx():
+        done = engine.db.execute('UPDATE assistant_access SET revoked_at=? WHERE id=? AND revoked_at IS NULL',
+                                 (now, access_id)).rowcount
+        if done:
+            engine._audit(actor, 'assistant_access_revoked', access_id=access_id)
+    return bool(done)
+
+
+def accesses(engine, now):
+    """Pour la page du proprietaire : les acces en vigueur et les codes en attente. Jamais de secret."""
+    rows = engine.db.execute('''SELECT * FROM assistant_access WHERE revoked_at IS NULL
+        AND (kind='token' OR (used_at IS NULL AND expires_at>=?)) ORDER BY role DESC, label, created_at''', (now,))
+    return [dict(id=row['id'], kind=row['kind'], role=row['role'], label=row['label'], user_id=row['user_id'],
+                 platforms=json.loads(row['platforms']) if row['platforms'] else None, created_at=row['created_at'],
+                 expires_at=row['expires_at'], last_seen_at=row['last_seen_at']) for row in rows]
+
+
+# --- shifts : le chatteur dit quand il commence et quand il finit ------------------------------
+def _open_shift(engine, user_id):
+    return engine.db.execute('SELECT * FROM assistant_shifts WHERE user_id=? AND ended_at IS NULL',
+                             (user_id,)).fetchone()
+
+
+def _stats(engine, user_id, start, end, creator_ids=None):
+    """Reponses et depassements attribues a ce chatteur sur une periode."""
+    waits = [row['response_at'] - row['anchor_at'] for row in engine.db.execute(
+        '''SELECT creator_id, anchor_at, response_at FROM episodes WHERE state='answered' AND response_author=?
+           AND response_at>=? AND response_at<=?''', (user_id, start, end))
+        if creator_ids is None or row['creator_id'] in creator_ids]
+    over = sum(1 for row in engine.db.execute(
+        '''SELECT o.*, e.creator_id FROM occurrences o JOIN episodes e ON e.id=o.episode_id
+           WHERE o.rule=? AND o.target_user=? AND o.due_at>=? AND o.due_at<=?''', (RULE, user_id, start, end))
+        if report.exceeded(row) and row['due_at'] >= engine.report_floor(row['creator_id'])
+        and (creator_ids is None or row['creator_id'] in creator_ids))
+    return dict(answers=len(waits), median=median(waits) if waits else None,
+                longest=max(waits) if waits else None, exceeded=over)
+
+
+def _verdict(engine, stats):
+    config = engine.config
+    if stats['exceeded'] >= config.assistant_trend_exceeded or (
+            stats['answers'] >= 5 and stats['median'] >= config.threshold_seconds):
+        return 'mauvais'
+    if stats['exceeded'] or (stats['median'] is not None and stats['median'] >= 0.6 * config.threshold_seconds):
+        return 'moyen'
+    return 'bon' if stats['answers'] else 'neutre'
+
+
+def start_shift(engine, user_id, now):
+    with engine.tx():
+        if _open_shift(engine, user_id) is None:
+            engine.db.execute('INSERT INTO assistant_shifts(user_id, started_at, last_seen_at) VALUES (?,?,?)',
+                              (user_id, now, now))
+
+
+def end_shift(engine, user_id, now, basis='chatter'):
+    """Clot le shift et fige son bilan : il reste lisible par le manager apres la purge du detail."""
+    shift = _open_shift(engine, user_id)
+    if shift is None:
+        return None
+    end = min(now, shift['last_seen_at']) if basis == 'lost' else now
+    summary = _stats(engine, user_id, shift['started_at'], end)
+    summary['alerts'] = {kind: 0 for kind in KINDS}
+    for row in engine.db.execute('SELECT kind, COUNT(*) AS n FROM assistant_alerts WHERE user_id=? AND at>=? AND at<=? '
+                                 'GROUP BY kind', (user_id, shift['started_at'], end)):
+        summary['alerts'][row['kind']] = row['n']
+    summary['verdict'] = _verdict(engine, summary)
+    with engine.tx():
+        engine.db.execute('UPDATE assistant_shifts SET ended_at=?, end_basis=?, summary=? WHERE id=?',
+                          (end, basis, json.dumps(summary), shift['id']))
+        engine.db.execute('UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND cleared_at IS NULL',
+                          (end, user_id))
+    return summary
+
+
+def expire_shifts(engine, now):
+    """Extension fermee sans prevenir : le shift s'arrete a sa derniere nouvelle."""
+    limit = now - engine.config.assistant_shift_lost_seconds
+    for row in engine.db.execute('SELECT user_id FROM assistant_shifts WHERE ended_at IS NULL AND last_seen_at<?',
+                                 (limit,)).fetchall():
+        end_shift(engine, row['user_id'], now, basis='lost')
+
+
+# --- ce que voit le chatteur -------------------------------------------------------------------
+def _attached(engine, member, platforms=None):
+    ids = {a['creator_id'] for a in json.loads(member['creators'])}
+    return [c for c in engine.watched_creators()
+            if c['creator_id'] in ids and (platforms is None or c['platform'] in platforms)]
+
+
+def _sent(engine, user_id):
+    return {row['creator_id']: row['last_sent_at'] for row in
+            engine.db.execute('SELECT creator_id, last_sent_at FROM activity WHERE user_id=?', (user_id,))}
+
+
+def _waits(engine, user_id, creators, now):
+    """Les conversations en attente qui regardent ce chatteur, et les depassements qui le concernent.
+
+    Une attente designee a un AUTRE chatteur n'est pas montree. Une attente que rien ne permet
+    d'attribuer est montree a tous ceux qui travaillent sur le modele, comme « personne ne l'a prise ».
+    """
+    config, names = engine.config, {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
+    waits = []
+    for creator_id in names:
+        for episode in engine.db.execute(
+                "SELECT * FROM episodes WHERE state='open' AND creator_id=? AND absent_polls=0 ORDER BY anchor_at",
+                (creator_id,)).fetchall():
+            target, _basis = engine.route(episode, now)
+            mine = target == user_id or (target is None and episode['last_responder'] == user_id)
+            if target is not None and not mine:
+                continue
+            occurrence = engine.db.execute('SELECT * FROM occurrences WHERE episode_id=? AND rule=?',
+                                           (episode['id'], RULE)).fetchone()
+            alert = None
+            if occurrence is not None and report.exceeded(occurrence):
+                if occurrence['target_user'] == user_id or (occurrence['target_user'] is None and mine):
+                    alert = 'direct'
+                elif occurrence['target_user'] is None and user_id in json.loads(occurrence['candidates'] or '[]'):
+                    alert = 'shared'
+            waits.append(dict(
+                id=episode['id'], creator_id=creator_id, model=names[creator_id],
+                fan=(episode['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
+                anchor_at=episode['anchor_at'], waited=now - episode['anchor_at'], mine=mine,
+                over=now - episode['anchor_at'] >= config.threshold_seconds, alert=alert))
+    return waits
+
+
+def _raise(engine, user_id, kind, ref, now, creator_id, facts):
+    """Inscrit une alerte une seule fois. Rend True si elle est nouvelle."""
+    return bool(engine.db.execute(
+        'INSERT OR IGNORE INTO assistant_alerts(user_id, kind, ref, creator_id, at, facts) VALUES (?,?,?,?,?,?)',
+        (user_id, kind, ref, creator_id, now, json.dumps(facts, ensure_ascii=False))).rowcount)
+
+
+def chatter_view(engine, user_id, now):
+    """Tout ce que l'extension montre a un chatteur. Tient aussi le shift en vie et inscrit ses alertes."""
+    config = engine.config
+    member = engine.db.execute('SELECT * FROM members WHERE user_id=?', (user_id,)).fetchone()
+    if member is None or not member['present']:
+        return dict(known=False, now=now)
+    expire_shifts(engine, now)
+    creators = _attached(engine, member)
+    sent = _sent(engine, user_id)
+    last_sent = max(sent.values()) if sent else None
+    working = [c for c in creators if sent.get(c['creator_id'], 0) >= now - config.working_window_seconds]
+    shift = _open_shift(engine, user_id)
+    view = dict(known=True, now=now, label=report.member_label(engine, user_id), threshold=config.threshold_seconds,
+                shift=None, working_without_shift=bool(working) and shift is None,
+                models=[c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators], waits=[], alerts=[],
+                last_sent_at=last_sent, stats=None, shift_stats=None)
+    if shift is None:
+        return view
+    # Les modeles ou il a ecrit dans l'heure ; en debut de shift, tous ceux auxquels il est rattache.
+    recent = [c for c in creators if sent.get(c['creator_id'], 0) >= now - 3600]
+    waits = _waits(engine, user_id, recent or creators, now)
+    window = config.assistant_trend_window_seconds
+    stats = _stats(engine, user_id, now - window, now)
+    with engine.tx():
+        if now - shift['last_seen_at'] >= 30:
+            engine.db.execute('UPDATE assistant_shifts SET last_seen_at=? WHERE id=?', (now, shift['id']))
+        # 1. Les attentes qui ont depasse la limite.
+        current = set()
+        for wait in waits:
+            if wait['alert']:
+                current.add(wait['id'])
+                _raise(engine, user_id, 'wait', wait['id'], now, wait['creator_id'],
+                       dict(model=wait['model'], fan=wait['fan'], shared=wait['alert'] == 'shared',
+                            anchor_at=wait['anchor_at']))
+        for row in engine.db.execute("SELECT id, ref FROM assistant_alerts WHERE user_id=? AND kind='wait' "
+                                     "AND cleared_at IS NULL", (user_id,)).fetchall():
+            if row['ref'] not in current:
+                engine.db.execute('UPDATE assistant_alerts SET cleared_at=? WHERE id=?', (now, row['id']))
+        # 2. La tendance : une seule alerte par fenetre.
+        latest = engine.db.execute("SELECT MAX(at) AS at FROM assistant_alerts WHERE user_id=? AND kind='trend'",
+                                   (user_id,)).fetchone()['at']
+        if _verdict(engine, stats) == 'mauvais' and (latest is None or now - latest >= window):
+            _raise(engine, user_id, 'trend', str(int(now)), now, None,
+                   dict(exceeded=stats['exceeded'], median=stats['median'], answers=stats['answers']))
+        engine.db.execute("UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND kind='trend' "
+                          "AND cleared_at IS NULL AND at<?", (now, user_id, now - window))
+        # 3. L'inactivite : seulement si l'on SAIT qui envoie quoi (lecture des envois recente).
+        since = max(last_sent or 0, shift['started_at'])
+        pending = [w for w in waits if w['mine'] or len(working) <= 1]
+        fresh = all((engine.activity_since(c['creator_id']) or 0) >= now - 2 * config.activity_refresh_seconds
+                    - config.poll_interval_seconds for c in (recent or creators))
+        idle_ref = 'I%d' % int(since)
+        if config.activity_tracking and fresh and creators and pending and now - since >= config.assistant_idle_seconds:
+            _raise(engine, user_id, 'idle', idle_ref, now, None, dict(idle=now - since, pending=len(pending)))
+        else:
+            idle_ref = None
+        for row in engine.db.execute("SELECT id, ref FROM assistant_alerts WHERE user_id=? AND kind='idle' "
+                                     "AND cleared_at IS NULL", (user_id,)).fetchall():
+            if row['ref'] != idle_ref:
+                engine.db.execute('UPDATE assistant_alerts SET cleared_at=? WHERE id=?', (now, row['id']))
+    by_wait = {wait['id']: wait for wait in waits}
+    for row in engine.db.execute('''SELECT * FROM assistant_alerts WHERE user_id=? AND at>=?
+            AND (cleared_at IS NULL OR cleared_at>=?) ORDER BY cleared_at IS NOT NULL, at DESC LIMIT 30''',
+            (user_id, shift['started_at'], now - 900)):
+        facts = json.loads(row['facts'])
+        if row['kind'] == 'wait' and row['cleared_at'] is None and row['ref'] in by_wait:
+            facts['waited'] = by_wait[row['ref']]['waited']
+        if row['kind'] == 'idle' and row['cleared_at'] is None:
+            facts.update(idle=now - since, pending=len(pending))
+        view['alerts'].append(dict(id=row['id'], kind=row['kind'], level=KINDS[row['kind']], at=row['at'],
+                                   active=row['cleared_at'] is None, text=text(engine, row['kind'], facts, now)))
+    stats['verdict'] = _verdict(engine, stats)
+    shift_stats = _stats(engine, user_id, shift['started_at'], now)
+    shift_stats['verdict'] = _verdict(engine, shift_stats)
+    view.update(shift=dict(started_at=shift['started_at']), waits=waits, stats=stats, shift_stats=shift_stats)
+    return view
+
+
+def text(engine, kind, facts, now):
+    """La phrase montree au chatteur (et au manager, dans le fil des alertes)."""
+    limit = _minutes(engine.config.threshold_seconds)
+    if kind == 'wait':
+        waited = _minutes(facts['waited']) if 'waited' in facts else None
+        if facts.get('shared'):
+            return '%s (%s) attend%s et personne ne l\'a pris. Qui s\'en occupe ?' % (
+                facts['fan'], facts['model'], ' depuis %d min' % waited if waited is not None else '')
+        return 'Tu n\'as pas répondu à %s (%s)%s. La limite est de %d min.' % (
+            facts['fan'], facts['model'], ' depuis %d min' % waited if waited is not None else '', limit)
+    if kind == 'trend':
+        detail = '%d dépassement(s) de la limite de %d min' % (facts['exceeded'], limit)
+        if facts.get('median') is not None:
+            detail += ', médiane de réponse %d min' % _minutes(facts['median'])
+        return 'Ton temps de réponse des %d dernières minutes n\'est pas bon : %s.' % (
+            _minutes(engine.config.assistant_trend_window_seconds), detail)
+    return ('Tu n\'as plus envoyé de message depuis %d min alors que %d conversation(s) attendent sur tes modèles.'
+            % (_minutes(facts['idle']), facts['pending']))
+
+
+# --- ce que voit le manager --------------------------------------------------------------------
+def roster(engine, platforms=None):
+    """Les membres d'une section, pour leur remettre un code. Dit qui a deja l'extension."""
+    paired = {row['user_id'] for row in engine.db.execute(
+        "SELECT user_id FROM assistant_access WHERE kind='token' AND role='chatter' AND revoked_at IS NULL")}
+    people = []
+    for member in engine.db.execute('SELECT * FROM members WHERE present=1 AND is_owner=0').fetchall():
+        creators = _attached(engine, member, platforms)
+        if creators:
+            people.append(dict(user_id=member['user_id'], label=report.member_label(engine, member['user_id']),
+                               models=[c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators],
+                               paired=member['user_id'] in paired))
+    return sorted(people, key=lambda p: p['label'].lower())
+
+
+def team_view(engine, now, platforms=None, hours=8):
+    """Le tableau du manager : qui chatte, qui a recu quelle alerte, les attentes, les shifts termines."""
+    config = engine.config
+    expire_shifts(engine, now)
+    creators = [c for c in engine.watched_creators() if platforms is None or c['platform'] in platforms]
+    ids = {c['creator_id'] for c in creators}
+    names = {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
+    since, window = now - hours * 3600, config.assistant_trend_window_seconds
+    seen = {row['user_id']: row['seen'] for row in engine.db.execute(
+        "SELECT user_id, MAX(last_seen_at) AS seen FROM assistant_access WHERE kind='token' AND role='chatter' "
+        "AND revoked_at IS NULL GROUP BY user_id")}
+    people, labels, idle = [], {}, 0
+    for member in engine.db.execute('SELECT * FROM members WHERE present=1 AND is_owner=0').fetchall():
+        user_id = member['user_id']
+        attached = [c for c in _attached(engine, member, platforms)]
+        if not attached:
+            continue
+        labels[user_id] = report.member_label(engine, user_id)
+        sent = {c: at for c, at in _sent(engine, user_id).items() if c in ids}
+        last_sent = max(sent.values()) if sent else None
+        working = [names[c] for c, at in sent.items() if at >= now - config.working_window_seconds]
+        shift = _open_shift(engine, user_id)
+        alerts = {kind: 0 for kind in KINDS}
+        active = 0
+        for row in engine.db.execute('SELECT kind, cleared_at FROM assistant_alerts WHERE user_id=? AND at>=?',
+                                     (user_id, since)):
+            alerts[row['kind']] += 1
+            active += row['cleared_at'] is None
+        stats = _stats(engine, user_id, now - window, now, ids)
+        if not (working or shift or sum(alerts.values()) or stats['exceeded']):
+            idle += 1
+            continue
+        people.append(dict(
+            user_id=user_id, label=labels[user_id], working_on=sorted(working), last_sent_at=last_sent,
+            state='shift' if shift else 'sans_assistant' if working else 'pause',
+            shift_started_at=shift['started_at'] if shift else None, paired=user_id in seen,
+            extension_seen_at=seen.get(user_id), alerts=alerts, active_alerts=active, stats=stats,
+            verdict=_verdict(engine, stats)))
+    order = {'mauvais': 0, 'moyen': 1, 'bon': 2, 'neutre': 3}
+    people.sort(key=lambda p: (order[p['verdict']], -p['active_alerts'], -sum(p['alerts'].values()), p['label'].lower()))
+    models = []
+    for creator in creators:
+        open_rows = engine.db.execute("SELECT anchor_at FROM episodes WHERE state='open' AND creator_id=? "
+                                      "AND absent_polls=0", (creator['creator_id'],)).fetchall()
+        waits = [now - row['anchor_at'] for row in open_rows]
+        models.append(dict(model=names[creator['creator_id']], platform=creator['platform'], open=len(waits),
+                           over=sum(1 for w in waits if w >= config.threshold_seconds),
+                           oldest=max(waits) if waits else None))
+    models.sort(key=lambda m: (-m['over'], -m['open'], m['model'].lower()))
+    feed = []
+    for row in engine.db.execute('SELECT * FROM assistant_alerts WHERE at>=? ORDER BY at DESC LIMIT 200', (since,)):
+        if row['user_id'] not in labels or (row['creator_id'] is not None and row['creator_id'] not in ids):
+            continue
+        feed.append(dict(id=row['id'], at=row['at'], user_id=row['user_id'], label=labels[row['user_id']],
+                         kind=row['kind'], level=KINDS[row['kind']], active=row['cleared_at'] is None,
+                         text=text(engine, row['kind'], json.loads(row['facts']), now)))
+        if len(feed) == 60:
+            break
+    shifts = []
+    for row in engine.db.execute('SELECT * FROM assistant_shifts WHERE ended_at IS NOT NULL AND ended_at>=? '
+                                 'ORDER BY ended_at DESC LIMIT 100', (now - 86400,)):
+        if row['user_id'] in labels:
+            shifts.append(dict(user_id=row['user_id'], label=labels[row['user_id']], started_at=row['started_at'],
+                               ended_at=row['ended_at'], basis=row['end_basis'], summary=json.loads(row['summary'])))
+    return dict(now=now, threshold=config.threshold_seconds, hours=hours,
+                platforms=sorted(platforms) if platforms is not None else None, people=people, others=idle,
+                models=models, feed=feed, shifts=shifts,
+                totals=dict(on_shift=sum(1 for p in people if p['state'] == 'shift'),
+                            without_assistant=sum(1 for p in people if p['state'] == 'sans_assistant'),
+                            active_alerts=sum(p['active_alerts'] for p in people),
+                            open=sum(m['open'] for m in models), over=sum(m['over'] for m in models)))
