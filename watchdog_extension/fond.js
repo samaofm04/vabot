@@ -39,7 +39,7 @@ async function etat() {
 function pastille(vue, role) {
   let texte = '', couleur = '#5b6475';
   if (role === 'chatter' && vue && vue.known) {
-    if (!vue.shift) { texte = vue.working_without_shift ? '!' : ''; couleur = '#d98a1f'; }
+    if (!vue.shift) { texte = vue.working_without_shift || vue.expected_now ? '!' : ''; couleur = '#d98a1f'; }
     else {
       const alertes = vue.alerts.filter((a) => a.active).length;
       if (alertes) { texte = String(alertes); couleur = '#e5484d'; }
@@ -65,12 +65,15 @@ async function notifier(vue) {
     });
   }
   const changements = { notifiees: Array.from(vues).slice(-300) };
-  // Il chatte sans avoir active l'assistant : on le lui rappelle, au plus toutes les dix minutes.
-  if (vue.working_without_shift && Date.now() - (garde.rappel_shift || 0) > 600000) {
+  // Il chatte sans avoir active l'assistant, ou son creneau a commence : on le lui rappelle, au plus toutes les dix minutes.
+  if ((vue.working_without_shift || vue.expected_now) && Date.now() - (garde.rappel_shift || 0) > 600000) {
     changements.rappel_shift = Date.now();
     chrome.notifications.create('shift', {
-      type: 'basic', iconUrl: 'icones/128.png', title: 'Active ton assistant',
-      message: 'Tu chattes en ce moment : clique sur « Commencer mon shift » pour suivre tes temps de réponse.',
+      type: 'basic', iconUrl: 'icones/128.png',
+      title: vue.working_without_shift ? 'Active ton assistant' : 'Ton créneau a commencé',
+      message: vue.working_without_shift
+        ? 'Tu chattes en ce moment : clique sur « Commencer mon shift » pour suivre tes temps de réponse.'
+        : 'Tu es attendu sur ' + vue.planned + ' : clique sur « Commencer mon shift » quand tu commences à chatter.',
       priority: 1,
     });
   }

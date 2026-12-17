@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const SECTIONS = { mym: 'MYM', onlyfans: 'OnlyFans' };
   const VERDICTS = { bon: 'Bon rythme', moyen: 'À surveiller', mauvais: 'Trop lent', neutre: '—' };
-  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', pause: 'En pause' };
+  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', absent: 'Absent', pause: 'En pause' };
   const GENRES = { wait: 'Attente', trend: 'Tendance', idle: 'Inactivité' };
   const FINS = { chatter: '', lost: ' · extension fermée' };
   // Les alertes recues, en clair : seules celles qui existent sont montrees.
@@ -59,6 +59,7 @@
     $('tuiles').replaceChildren(...[
       [t.on_shift, 'chatteurs en shift', t.on_shift ? 'vert' : ''],
       [t.without_assistant, 'chattent sans assistant', t.without_assistant ? 'orange' : ''],
+      [t.absent || 0, 'attendus et absents', t.absent ? 'rouge' : ''],
       [t.active_alerts, 'alertes en cours', t.active_alerts ? 'rouge' : ''],
       [t.open, 'conversations en attente', ''],
       [t.over, 'au-delà de ' + minutes(vue.threshold), t.over ? 'rouge' : ''],
@@ -70,6 +71,7 @@
       vue.people.map((p) => h('tr', null,
         h('td', { classe: 'nom' }, h('b', { texte: p.label }), h('span', { texte: p.working_on.length ? p.working_on.join(', ') : 'aucun message récent' })),
         h('td', null, h('span', { classe: 'puce ' + p.state, texte: ETATS[p.state] + (p.shift_started_at ? ' · ' + heure(p.shift_started_at) : '') }),
+          p.planned ? h('div', { classe: 'doux', texte: 'créneau ' + p.planned }) : null,
           !p.paired ? h('div', { classe: 'doux', texte: 'extension non installée' }) : null),
         h('td', { texte: p.last_sent_at ? depuis(vue.now - p.last_sent_at) : '—' }),
         h('td', { classe: 'num', texte: String(p.stats.answers) }),

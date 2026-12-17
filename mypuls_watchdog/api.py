@@ -57,6 +57,12 @@ def urllib_transport(method, url, headers, timeout):
         raise ApiError('network') from None
 
 
+def email_digest(email):
+    """Empreinte d'une adresse, insensible a la casse et aux espaces. Sert a comparer, pas a retrouver."""
+    import hashlib
+    return hashlib.sha256(email.strip().lower().encode('utf-8')).hexdigest()
+
+
 class MyPulsClient:
     def __init__(self, token, *, transport=urllib_transport, clock=time.time, max_per_minute=50,
                  base_url=BASE_URL, timeout=20):
@@ -162,7 +168,11 @@ class MyPulsClient:
                             'roles': [r for r in c.get('roles') or [] if isinstance(r, str)]}
                            for c in row.get('creators') or [] if isinstance(c, dict)
                            and isinstance(c.get('creator_id'), int)]
+            # L'e-mail ne sort pas du client. Son EMPREINTE, si : elle permet de reconnaitre un membre dans
+            # une liste fournie par le proprietaire (planning) sans jamais garder l'adresse.
+            email = row.get('email')
             members.append({'user_id': row['user_id'], 'is_owner': bool(row.get('is_owner')),
+                            'email_digest': email_digest(email) if isinstance(email, str) and '@' in email else None,
                             'active_now': bool(row.get('is_active_now')),
                             'last_activity_at': parse_time(row.get('last_activity_at')),
                             'creators': attachments})

@@ -101,12 +101,13 @@ def version():
 def bloc(moteur_de_page, base, options_membres):
     """La section « Assistant » de /watchdog/ : telechargement, codes, acces en vigueur. Jamais de secret."""
     e = _html.escape
-    acces, en_shift = [], 0
+    acces, en_shift, planning = [], 0, []
     if base.exists():
         from mypuls_watchdog import assistant
         try:
             moteur = moteur_de_page()
             try:
+                planning = assistant.roster_table(moteur, time.time())
                 acces = assistant.accesses(moteur, time.time())
                 en_shift = moteur.db.execute(
                     "SELECT COUNT(*) FROM assistant_shifts WHERE ended_at IS NULL").fetchone()[0]
@@ -130,6 +131,17 @@ def bloc(moteur_de_page, base, options_membres):
                        e(a["label"]), "Manager" if a["role"] == "manager" else "Chatteur", e(section), etat, a["id"]))
     tableau = ("<table><tr><th>Nom</th><th>Rôle</th><th>Section</th><th>État</th><th></th></tr>%s</table>" % lignes
                if lignes else '<p class="petit">Aucun accès pour le moment.</p>')
+    if planning:
+        oui = lambda valeur: "oui" if valeur else "—"
+        prevu = ("<table><tr><th>Chatteur</th><th>Créneau</th><th>Note</th><th>Extension</th><th>Discord lié</th>"
+                 "<th>Attendu maintenant</th></tr>%s</table>" % "".join(
+                     "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                         e(l["label"]), e(l["slot"] or "à préciser"), e(l["note"]), oui(l["paired"]), oui(l["linked"]),
+                         oui(l["expected"])) for l in planning))
+        prevu += ('<p class="petit">%d chatteur(s) au planning, dont %d sans extension.</p>' % (
+            len(planning), sum(1 for l in planning if not l["paired"])))
+    else:
+        prevu = '<p class="petit">Aucun planning pour le moment.</p>'
     return """<h2>Assistant du chatteur <span class="etat %s">%d en shift</span></h2>
 <p>L'extension que le chatteur active pendant qu'il chatte : elle lui montre ses attentes, ses alertes et son temps de
 réponse. Le manager y voit en direct qui a reçu quelle alerte, puis le bilan de chaque shift. Elle ne lit rien dans
@@ -150,7 +162,20 @@ Un manager peut ensuite remettre lui-même les codes de ses chatteurs depuis son
 <label>Chatteur <select name="membre">%s</select></label>
 <button type="submit">Code chatteur</button></form></div>
 <p><b>3. Accès en vigueur</b></p>%s
-</div>""" % ("oui" if en_shift else "mi", en_shift, e(version() or "?"), options_membres, tableau)
+<p><b>4. Planning des chatteurs</b> — coller ici la liste des managers telle quelle (« Chatter du salon 14h à 20h »,
+puis pour chacun « Nom mypuls », son e-mail et « Nom discord »). Chaque personne est reconnue par son e-mail MyPuls ;
+l'e-mail n'est pas gardé. Le manager voit alors qui est attendu et absent, et le chatteur est invité à activer son
+assistant à l'heure de son créneau. Rejouer l'import met à jour sans doublon. Heures de l'agence (Paris).</p>
+<form method="post" action="/watchdog/assistant/planning">
+<textarea name="texte" rows="6" style="width:100%%;box-sizing:border-box" placeholder="🔴 Chatter du salon 14h à 20h   Nom mypuls: …   e-mail   Nom discord: <@…>" required></textarea>
+<div class="ligne"><button type="submit" class="fort">Importer la liste</button></div></form>
+<div class="ligne">
+<form method="post" action="/watchdog/assistant/codes"><button type="submit">Créer les codes manquants</button></form>
+<form method="post" action="/watchdog/assistant/planning"><input type="hidden" name="action" value="vider">
+<label><input type="checkbox" name="confirme" value="oui" required> vider le planning</label>
+<button type="submit">Vider</button></form></div>
+%s
+</div>""" % ("oui" if en_shift else "mi", en_shift, e(version() or "?"), options_membres, tableau, prevu)
 
 
 _PAGE_CODE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Code d'accès</title>
@@ -163,6 +188,24 @@ a{color:#8ab4ff}p{margin:.5em 0}small{color:#9aa3b2}</style></head><body><main>
 <p>À saisir dans l'extension. Il sert une seule fois et expire dans 48 heures.</p>
 <p><small>Cette page ne le réaffichera pas : le noter ou le transmettre maintenant.</small></p>
 <p><a href="/watchdog/">← Retour à Watchdog</a></p></main></body></html>"""
+
+
+_PAGE_LISTE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>__TITRE__</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<style>body{font:15px/1.5 system-ui,sans-serif;background:#0f1115;color:#e8e8ea;margin:0;padding:28px}
+main{max-width:760px;margin:0 auto;padding:24px;border:1px solid #2a2f3a;border-radius:14px;background:#161a22}
+h1{font-size:19px;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin:14px 0}
+th{text-align:left;color:#9aa3b2;font-weight:500;font-size:13px;padding:0 10px 6px 0}
+td{padding:7px 10px 7px 0;border-top:1px solid #2a2f3a}code{font:700 16px ui-monospace,Consolas,monospace;
+letter-spacing:.08em;color:#7ee0a1;user-select:all}a{color:#8ab4ff}small,.doux{color:#9aa3b2}
+.avis{padding:10px 12px;border-radius:10px;background:rgba(240,162,59,.12);border:1px solid rgba(240,162,59,.3);color:#f6c583}
+</style></head><body><main><h1>__TITRE__</h1>__CORPS__<p><a href="/watchdog/">← Retour à Watchdog</a></p></main></body></html>"""
+
+
+def _page_liste(titre, corps):
+    from flask import Response
+    return Response(_PAGE_LISTE.replace("__TITRE__", _html.escape(titre)).replace("__CORPS__", corps),
+                    mimetype="text/html", headers={"Cache-Control": "no-store"})
 
 
 def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
@@ -346,6 +389,68 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         page = (_PAGE_CODE.replace("__ROLE__", "manager" if role == "manager" else "chatteur")
                 .replace("__CODE__", _html.escape(code)).replace("__NOM__", _html.escape(nom)))
         return Response(page, mimetype="text/html", headers={"Cache-Control": "no-store"})
+
+    @app.route("/watchdog/assistant/planning", methods=["POST"])
+    def assistant_planning():
+        """Le proprietaire colle la liste des managers. Rend ce qui a ete reconnu ET ce qui ne l'a pas ete."""
+        if refus():
+            return refus()
+        if not base.exists():
+            return retour("Watchdog n'a encore rien relevé : pas de planning possible pour l'instant.")
+        e = _html.escape
+        if (request.form.get("action") or "") == "vider":
+            if request.form.get("confirme") != "oui":
+                return retour("Cocher la case pour vider le planning.")
+            nombre = avec_moteur(lambda moteur: assistant.clear_roster(moteur, time.time(), "site"))
+            with _VERROU:
+                _CACHE.clear()
+            return retour("Planning vidé : %d ligne(s) retirée(s). Les accès et les liaisons Discord restent." % nombre)
+        texte = (request.form.get("texte") or "")[:60000]
+
+        def importer(moteur):
+            if not moteur.is_manager("site"):
+                moteur.grant_manager("site", by="site-admin")       # meme acteur que les liaisons de la page
+            return assistant.import_roster(moteur, time.time(), "site", texte)
+        bilan = avec_moteur(importer)
+        with _VERROU:
+            _CACHE.clear()
+        if not bilan["recognized"] and not bilan["unknown"]:
+            return retour("Aucune ligne « Nom mypuls : … » trouvée dans le texte collé.")
+        corps = '<p class="doux">%d personne(s) reconnue(s), %d liée(s) à leur compte Discord.</p>' % (
+            len(bilan["recognized"]), bilan["linked"])
+        if bilan["unknown"]:
+            corps += ('<p class="avis"><b>%d ligne(s) non reconnue(s)</b> : %s. L\'e-mail ne correspond à aucun membre '
+                      'de l\'équipe MyPuls relevé par Watchdog, et le nom ne désigne pas une seule personne. À vérifier '
+                      'avec le manager, puis rejouer l\'import.</p>' % (
+                          len(bilan["unknown"]), e(", ".join(bilan["unknown"]))))
+        corps += "<table><tr><th>Dans la liste</th><th>Dans MyPuls</th><th>Créneau</th><th>Note</th><th>Discord</th></tr>"
+        for ligne in bilan["recognized"]:
+            corps += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                e(ligne["given"]), e(ligne["label"]), e(ligne["slot"] or "à préciser"), e(ligne["note"]),
+                "lié" if ligne["linked"] else "pas d'identifiant")
+        corps += "</table>"
+        if bilan["without_discord"]:
+            corps += ('<p class="doux">Sans identifiant Discord (un pseudo a été donné au lieu du numéro) : %s. '
+                      'Sans effet sur l\'assistant.</p>' % e(", ".join(bilan["without_discord"])))
+        return _page_liste("Planning importé", corps)
+
+    @app.route("/watchdog/assistant/codes", methods=["POST"])
+    def assistant_codes():
+        """Un code pour chaque chatteur du planning qui n'a pas encore l'extension. Montres une seule fois."""
+        if refus():
+            return refus()
+        if not base.exists():
+            return retour("Watchdog n'a encore rien relevé.")
+        e = _html.escape
+        codes = avec_moteur(lambda moteur: assistant.issue_missing_codes(moteur, time.time(), "site"))
+        if not codes:
+            return retour("Aucun code à créer : le planning est vide, ou tout le monde a déjà l'extension.")
+        corps = ('<p class="doux">%d code(s), valables une fois pendant 48 heures. <b>Cette page ne les réaffichera '
+                 'pas</b> : les transmettre maintenant. Relancer « Créer les codes manquants » annule ceux-ci et en '
+                 'crée de nouveaux.</p><table><tr><th>Chatteur</th><th>Créneau</th><th>Code</th></tr>' % len(codes))
+        for nom, creneau, code in codes:
+            corps += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (e(nom), e(creneau or "—"), e(code))
+        return _page_liste("Codes des chatteurs", corps + "</table>")
 
     @app.route("/watchdog/assistant/revoquer", methods=["POST"])
     def assistant_revoquer():

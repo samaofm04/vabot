@@ -28,6 +28,9 @@ demander un nouveau code.
   le code d'un chatteur de sa section ; « Effacer les données » remet les compteurs à zéro
   une fois le rapport relevé.
 
+Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
+et ton manager voit que tu es attendu.
+
 ## Les trois alertes
 
 | Alerte | Quand |

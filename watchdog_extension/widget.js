@@ -76,7 +76,7 @@
     bulle.append(point, texte);
     if (!etat.appaire) texte.textContent = 'Assistant';
     else if (!vue || !vue.known) texte.textContent = '…';
-    else if (!vue.shift) texte.textContent = vue.working_without_shift ? 'Activer' : 'Pause';
+    else if (!vue.shift) texte.textContent = vue.working_without_shift || vue.expected_now ? 'Activer' : 'Pause';
     else if (!vue.waits.length) texte.textContent = '✓';
     else {
       texte.textContent = A.chrono(Math.max.apply(null, vue.waits.map((w) => A.attendu(w, etat))));

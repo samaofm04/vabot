@@ -10,12 +10,16 @@ Trois niveaux d'alerte, du plus precis au plus large :
   2. « tendance »    trop de depassements sur la derniere demi-heure ;
   3. « inactivite »  plus aucun message envoye alors que des conversations attendent.
 """
+from datetime import datetime
 import hashlib
 import json
+import re
 import secrets
 from statistics import median
+from zoneinfo import ZoneInfo
 
 from . import report
+from .api import email_digest
 from .engine import RULE
 
 #: Sans 0/O ni 1/I : un code se dicte et se recopie.
@@ -117,6 +121,166 @@ def accesses(engine, now):
     return [dict(id=row['id'], kind=row['kind'], role=row['role'], label=row['label'], user_id=row['user_id'],
                  platforms=json.loads(row['platforms']) if row['platforms'] else None, created_at=row['created_at'],
                  expires_at=row['expires_at'], last_seen_at=row['last_seen_at']) for row in rows]
+
+
+def issue_missing_codes(engine, now, actor):
+    """Un code pour chaque chatteur du planning qui n'a pas encore l'extension. Rend [(nom, creneau, code)].
+
+    Un code encore en attente pour la meme personne est annule : un seul code valable a la fois.
+    """
+    paired = {row['user_id'] for row in engine.db.execute(
+        "SELECT user_id FROM assistant_access WHERE kind='token' AND role='chatter' AND revoked_at IS NULL")}
+    issued = []
+    for row in engine.db.execute('SELECT * FROM assistant_roster ORDER BY slot_start IS NULL, slot_start, label').fetchall():
+        if row['user_id'] in paired:
+            continue
+        with engine.tx():
+            engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE kind='code' AND user_id=? "
+                              "AND used_at IS NULL AND revoked_at IS NULL", (now, row['user_id']))
+        try:
+            issued.append((row['label'], slot_text(row), issue_code(engine, now, actor, 'chatter', row['user_id'])))
+        except ValueError:
+            continue                      # membre sorti de l'equipe MyPuls depuis l'import
+    return issued
+
+
+# --- planning : qui est attendu, et quand ------------------------------------------------------
+_HEADER = re.compile(r'(\d{1,2})\s*h\s*(\d{2})?\s*(?:à|a|-|–|—)\s*(\d{1,2})\s*h\s*(\d{2})?', re.I)
+_ENTRY = re.compile(r'nom\s*mypuls\s*:', re.I)
+_DISCORD = re.compile(r'nom\s*discord\s*:', re.I)
+_EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+_MENTION = re.compile(r'<@!?(\d{15,21})>')
+_SHORT = re.compile(r'(?<!\d)(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)')
+
+
+def parse_roster(text):
+    """Lit la liste telle que les managers l'ecrivent. Pur : ne touche a rien.
+
+        🔴 Chatter du salon 14h à 20h
+        Nom mypuls:Prenom  adresse@exemple  Nom discord: <@123456789012345678>
+
+    Le creneau vient du titre qui precede ; un creneau ecrit dans le nom Discord (« 02-08 ») prime.
+    """
+    text = ' '.join(str(text or '').split())
+    entries, slot, cursor = [], None, 0
+    starts = [m for m in _ENTRY.finditer(text)]
+    for index, match in enumerate(starts):
+        header = None
+        for header in _HEADER.finditer(text, cursor, match.start()):
+            pass
+        if header is not None:
+            slot = (int(header.group(1)) % 24 * 60 + int(header.group(2) or 0),
+                    int(header.group(3)) % 24 * 60 + int(header.group(4) or 0))
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        chunk = text[match.end():end]
+        trailing = _HEADER.search(chunk)
+        cursor = match.end()
+        if trailing is not None:
+            # Le titre de la section suivante est colle a la fin de cette ligne : il ne lui appartient pas.
+            cut = chunk.rfind(' ', 0, max(0, chunk.rfind('salon', 0, trailing.start())))
+            cut = chunk.rfind('🔴', 0, trailing.start()) if '🔴' in chunk[:trailing.start()] else cut
+            chunk = chunk[:cut if cut > 0 else trailing.start()]
+        who, discord = (_DISCORD.split(chunk, 1) + [''])[:2]
+        email = _EMAIL.search(who)
+        name = ' '.join(_EMAIL.sub(' ', who).split())[:60]
+        mention = _MENTION.search(discord)
+        own, note = slot, ''
+        if mention is None:
+            short = _SHORT.search(discord)
+            if short is not None:
+                own = (int(short.group(1)) % 24 * 60, int(short.group(2)) % 24 * 60)
+                note = ' '.join(discord[short.end():].strip(' /').split())[:80]
+        entries.append(dict(name=name, email=email.group(0) if email else None,
+                            discord=mention.group(1) if mention else None, slot=own, note=note))
+    return entries
+
+
+def slot_text(row):
+    if row['slot_start'] is None:
+        return ''
+    return '%d h%s – %d h%s' % (row['slot_start'] // 60, ' %02d' % (row['slot_start'] % 60) if row['slot_start'] % 60 else '',
+                                row['slot_end'] // 60, ' %02d' % (row['slot_end'] % 60) if row['slot_end'] % 60 else '')
+
+
+def _expected(engine, row, now):
+    """Vrai si ce membre est attendu en ce moment, a l'heure de l'agence. Un creneau peut passer minuit."""
+    if row is None or row['slot_start'] is None:
+        return False
+    local = datetime.fromtimestamp(now, ZoneInfo(engine.config.timezone))
+    minute, start, end = local.hour * 60 + local.minute, row['slot_start'], row['slot_end']
+    return start <= minute < end if start < end else (minute >= start or minute < end)
+
+
+def _roster_row(engine, user_id):
+    return engine.db.execute('SELECT * FROM assistant_roster WHERE user_id=?', (user_id,)).fetchone()
+
+
+def import_roster(engine, now, actor, text):
+    """Range la liste du proprietaire. Rend ce qui a ete reconnu et ce qui ne l'a pas ete : rien n'est ecarte en silence.
+
+    Chaque ligne est rattachee a un membre MyPuls par l'empreinte de son e-mail, a defaut par un nom
+    qui ne designe qu'une seule personne. L'e-mail lui-meme n'est jamais garde.
+    """
+    by_digest = {row['email_digest']: row['user_id'] for row in engine.db.execute('SELECT * FROM member_keys')}
+    by_name = {}
+    for member in engine.db.execute('SELECT user_id, creators FROM members WHERE present=1 AND is_owner=0'):
+        for attachment in json.loads(member['creators']):
+            if attachment['pseudo']:
+                by_name.setdefault(attachment['pseudo'].strip().lower(), set()).add(member['user_id'])
+    known = {row['user_id'] for row in engine.db.execute('SELECT user_id FROM members WHERE present=1')}
+    result = dict(recognized=[], unknown=[], linked=0, without_slot=0, without_discord=[])
+    seen = set()
+    for entry in parse_roster(text):
+        user_id = by_digest.get(email_digest(entry['email'])) if entry['email'] else None
+        if user_id not in known:
+            same = by_name.get(entry['name'].strip().lower(), set())
+            user_id = next(iter(same)) if len(same) == 1 else None
+        if user_id is None or user_id in seen:
+            result['unknown'].append(entry['name'] or 'ligne sans nom')
+            continue
+        seen.add(user_id)
+        label = report.member_label(engine, user_id)
+        start, end = entry['slot'] if entry['slot'] else (None, None)
+        with engine.tx():
+            engine.db.execute('''INSERT INTO assistant_roster VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+                label=excluded.label, slot_start=excluded.slot_start, slot_end=excluded.slot_end, note=excluded.note,
+                updated_at=excluded.updated_at, updated_by=excluded.updated_by''',
+                (user_id, label, start, end, entry['note'], now, actor))
+        linked = False
+        if entry['discord']:
+            try:
+                engine.link(actor, user_id, 'user:' + entry['discord'], method='planning')
+                linked = True
+                result['linked'] += 1
+            except (LookupError, PermissionError, ValueError):
+                linked = False
+        else:
+            result['without_discord'].append(label)
+        result['without_slot'] += start is None
+        row = _roster_row(engine, user_id)
+        result['recognized'].append(dict(label=label, given=entry['name'], slot=slot_text(row), note=entry['note'],
+                                         linked=linked))
+    with engine.tx():
+        engine._audit(actor, 'assistant_roster_imported', recognized=len(result['recognized']),
+                      unknown=len(result['unknown']))
+    return result
+
+
+def clear_roster(engine, now, actor):
+    with engine.tx():
+        removed = engine.db.execute('DELETE FROM assistant_roster').rowcount
+        engine._audit(actor, 'assistant_roster_cleared', removed=removed)
+    return removed
+
+
+def roster_table(engine, now):
+    """Le planning en vigueur, pour la page du proprietaire."""
+    paired = {row['user_id'] for row in engine.db.execute(
+        "SELECT user_id FROM assistant_access WHERE kind='token' AND role='chatter' AND revoked_at IS NULL")}
+    return [dict(user_id=row['user_id'], label=row['label'], slot=slot_text(row), note=row['note'],
+                 expected=_expected(engine, row, now), paired=row['user_id'] in paired,
+                 linked=engine.active_link(row['user_id']) is not None)
+            for row in engine.db.execute('SELECT * FROM assistant_roster ORDER BY slot_start IS NULL, slot_start, label')]
 
 
 # --- shifts : le chatteur dit quand il commence et quand il finit ------------------------------
@@ -248,8 +412,11 @@ def chatter_view(engine, user_id, now):
     last_sent = max(sent.values()) if sent else None
     working = [c for c in creators if sent.get(c['creator_id'], 0) >= now - config.working_window_seconds]
     shift = _open_shift(engine, user_id)
+    planned = _roster_row(engine, user_id)
     view = dict(known=True, now=now, label=report.member_label(engine, user_id), threshold=config.threshold_seconds,
                 shift=None, working_without_shift=bool(working) and shift is None,
+                planned=slot_text(planned) if planned is not None else '',
+                expected_now=shift is None and _expected(engine, planned, now),
                 models=[c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators], waits=[], alerts=[],
                 last_sent_at=last_sent, stats=None, shift_stats=None)
     if shift is None:
@@ -378,17 +545,22 @@ def team_view(engine, now, platforms=None, hours=8):
             alerts[row['kind']] += 1
             active += row['cleared_at'] is None
         stats = _stats(engine, user_id, now - window, now, ids)
-        if not (working or shift or sum(alerts.values()) or stats['exceeded']):
+        planned = _roster_row(engine, user_id)
+        expected = _expected(engine, planned, now)
+        if not (working or shift or expected or sum(alerts.values()) or stats['exceeded']):
             idle += 1
             continue
         people.append(dict(
             user_id=user_id, label=labels[user_id], working_on=sorted(working), last_sent_at=last_sent,
-            state='shift' if shift else 'sans_assistant' if working else 'pause',
+            planned=slot_text(planned) if planned is not None else '', expected=expected,
+            # « absent » : attendu sur son creneau, sans shift ouvert et sans un seul message recent.
+            state='shift' if shift else 'sans_assistant' if working else 'absent' if expected else 'pause',
             shift_started_at=shift['started_at'] if shift else None, paired=user_id in seen,
             extension_seen_at=seen.get(user_id), alerts=alerts, active_alerts=active, stats=stats,
             verdict=_verdict(engine, stats)))
     order = {'mauvais': 0, 'moyen': 1, 'bon': 2, 'neutre': 3}
-    people.sort(key=lambda p: (order[p['verdict']], -p['active_alerts'], -sum(p['alerts'].values()), p['label'].lower()))
+    people.sort(key=lambda p: (order[p['verdict']], p['state'] != 'absent', -p['active_alerts'],
+                               -sum(p['alerts'].values()), p['label'].lower()))
     models = []
     for creator in creators:
         open_rows = engine.db.execute("SELECT anchor_at FROM episodes WHERE state='open' AND creator_id=? "
@@ -418,5 +590,6 @@ def team_view(engine, now, platforms=None, hours=8):
                 models=models, feed=feed, shifts=shifts,
                 totals=dict(on_shift=sum(1 for p in people if p['state'] == 'shift'),
                             without_assistant=sum(1 for p in people if p['state'] == 'sans_assistant'),
+                            absent=sum(1 for p in people if p['state'] == 'absent'),
                             active_alerts=sum(p['active_alerts'] for p in people),
                             open=sum(m['open'] for m in models), over=sum(m['over'] for m in models)))

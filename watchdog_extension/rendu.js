@@ -121,7 +121,7 @@
   function niveau(etat) {
     const vue = etat.vue;
     if (!etat.appaire || etat.role !== 'chatter' || !vue || !vue.known) return 'gris';
-    if (!vue.shift) return vue.working_without_shift ? 'orange' : 'gris';
+    if (!vue.shift) return vue.working_without_shift || vue.expected_now ? 'orange' : 'gris';
     if (vue.alerts.some((a) => a.active)) return 'rouge';
     const seuil = vue.threshold;
     if (vue.waits.some((w) => attendu(w, etat) >= seuil * 0.7)) return 'orange';
@@ -136,7 +136,7 @@
   function signature(etat, extra) {
     const vue = etat.vue;
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, extra || null, vue && [
-      vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift,
+      vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned,
       vue.waits.map((w) => [w.id, w.mine, w.alert]), vue.alerts.map((a) => [a.id, a.active, a.text]),
       vue.stats && [vue.stats.answers, Math.round((vue.stats.median || 0) / 60), vue.stats.exceeded, vue.stats.verdict],
     ]]);
@@ -155,7 +155,8 @@
       h('div', { classe: 'ya-logo ' + couleur }, h('i')),
       h('div', { classe: 'ya-titre' }, h('b', { texte: etat.nom || 'YouL4b Assistant' }),
         h('span', { texte: !etat.appaire ? 'Non connecté' : etat.role === 'manager' ? 'Manager'
-          : vue && vue.shift ? 'En shift depuis ' + heure(vue.shift.started_at) : 'En pause' })));
+          : vue && vue.shift ? 'En shift depuis ' + heure(vue.shift.started_at)
+            : vue && vue.planned ? 'En pause · créneau ' + vue.planned : 'En pause' })));
     const corps = h('div', { classe: 'ya-corps' });
     racine.append(h('div', { classe: 'ya' }, tete, corps));
 
@@ -202,6 +203,7 @@
 
     if (!vue.shift) {
       if (vue.working_without_shift) corps.append(h('p', { classe: 'ya-avis', texte: 'Tu chattes en ce moment, mais ton assistant est en pause.' }));
+      else if (vue.expected_now) corps.append(h('p', { classe: 'ya-avis', texte: 'Ton créneau (' + vue.planned + ') a commencé.' }));
       corps.append(
         h('p', { classe: 'ya-texte' }, 'Active l’assistant quand tu commences à chatter : il te montre qui attend, depuis combien de temps, et te prévient avant que ça dérape.'),
         h('button', { classe: 'ya-bouton', texte: 'Commencer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('debut'); } }),

@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS assistant_alerts(id INTEGER PRIMARY KEY, user_id INTE
     ref TEXT NOT NULL, creator_id INTEGER, at REAL NOT NULL, cleared_at REAL, facts TEXT NOT NULL,
     UNIQUE(user_id, kind, ref));
 CREATE INDEX IF NOT EXISTS assistant_alerts_by_time ON assistant_alerts(at);
+-- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
+CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,
+    slot_end INTEGER, note TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL, updated_by TEXT NOT NULL);
 '''
 
 
@@ -201,6 +205,9 @@ class Engine:
                     updated_at=excluded.updated_at''',
                     (member['user_id'], int(member['is_owner']), int(member['active_now']),
                      member.get('last_activity_at'), json.dumps(member['creators']), now))
+                if member.get('email_digest'):
+                    self.db.execute('INSERT OR REPLACE INTO member_keys VALUES (?,?)',
+                                    (member['user_id'], member['email_digest']))
             self._set_meta('members_updated_at', repr(now))
 
     def watched_creators(self):
