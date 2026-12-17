@@ -3505,7 +3505,43 @@ CRYPTO_NETWORKS = {
     "SOL": ["Solana", "Ethereum", "BSC"],
     "TRX": ["Tron"],
 }
+
+# Mobile money. Proprietaire, 17/12/2026 : des chatteurs de Madagascar et du
+# Benin ne prennent pas la paie en crypto mais sur leur telephone (MoMo,
+# envoye par TapTap Send). Range dans les MEMES champs que la crypto — ce
+# type, l'operateur a la place de la blockchain, le numero a la place de
+# l'adresse — et pas dans un second jeu de cles : tout ce qui lit deja une
+# adresse de paiement (page, managers, patch chatter-crypto-display du
+# serveur) le voit sans rien changer. Un second chemin aurait laisse ces
+# chatteurs « a renseigner » partout ou on l'aurait oublie.
+MOBILE_MONEY = "MOMO"
+CRYPTO_NETWORKS[MOBILE_MONEY] = ["MVola", "Orange Money", "Airtel Money",        # Madagascar
+                                 "MTN MoMo", "Moov Money", "Celtiis Cash",       # Benin
+                                 "Wave", "Autre"]
+# Ce que l'ecran ecrit a la place du code (les cryptos s'ecrivent telles quelles).
+PAIEMENT_LIBELLES = {MOBILE_MONEY: "Mobile money"}
 CRYPTO_TYPES = list(CRYPTO_NETWORKS.keys())
+
+
+def erreur_paiement(crypto_type: str, address: str) -> str:
+    """Chaine vide si l'adresse va avec le moyen de paiement, sinon la raison du refus.
+
+    Sans ca, une adresse crypto collee avec « Mobile money » choisi (ou
+    l'inverse) s'enregistrait telle quelle, et l'erreur ne se voyait qu'au
+    moment de payer. Un numero : des chiffres, avec + espaces . - ( ) admis.
+    """
+    t = (crypto_type or "").strip().upper()
+    a = (address or "").strip()
+    if not a:
+        return ""
+    numero = all(ch.isdigit() or ch in "+ .-()" for ch in a)
+    chiffres = sum(ch.isdigit() for ch in a)
+    if t == MOBILE_MONEY:
+        if not numero or not 6 <= chiffres <= 15:
+            return "Numéro de mobile money illisible (attendu : des chiffres, ex. +261 34 12 345 67)"
+    elif t and numero and chiffres <= 15:
+        return "Ceci ressemble à un numéro de téléphone : choisis « Mobile money »"
+    return ""
 
 
 def set_crypto_address(name: str, crypto_type: str, network: str, address: str):

@@ -277,12 +277,17 @@ def enregistrer(champs: dict) -> dict:
         if "crypto_type" in champs:
             t = str(champs.get("crypto_type") or "").strip().upper()
             if t and t not in mypuls.CRYPTO_TYPES:
-                raise ValueError("Crypto inconnue : %s" % t)
+                raise ValueError("Moyen de paiement inconnu : %s" % t)
             fiche["crypto_type"] = t
         if "crypto_network" in champs:
             fiche["crypto_network"] = str(champs.get("crypto_network") or "").strip()[:30]
         if "crypto_address" in champs:
             fiche["crypto_address"] = str(champs.get("crypto_address") or "").strip()[:120]
+        # Meme controle que pour les chatteurs (mypuls.erreur_paiement) : un
+        # numero sous une crypto, ou une adresse crypto sous « Mobile money ».
+        refus = mypuls.erreur_paiement(fiche.get("crypto_type") or "", fiche.get("crypto_address") or "")
+        if refus and ("crypto_type" in champs or "crypto_address" in champs):
+            raise ValueError(refus)
         fiche["maj"] = time.time()
         _ecrire(d)
         return dict(fiche)

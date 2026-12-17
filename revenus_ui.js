@@ -582,6 +582,12 @@
      reste ecrite ; une capture sans adresse est montree telle quelle (on ne
      fabrique pas un QR a partir d'une image). */
   function reseauDe(c) { return String(c.network || '').split('(')[0].trim(); }
+  /* Mobile money (MVola, MTN MoMo, Moov…) : proprietaire, 17/12/2026 — des
+     chatteurs de Madagascar et du Benin ne prennent pas de crypto. Memes
+     champs (type, reseau = operateur, adresse = numero) ; le code du type et
+     son libelle viennent du serveur, une seule table (mypuls.py). */
+  function estMomo(c) { return !!c.type && String(c.type).toUpperCase() === window.__mpMobileMoney; }
+  function libelleType(type) { return (window.__mpPaiementLibelles || {})[String(type).toUpperCase()] || type; }
   function logosDe(c) {
     var logos = window.__mpAdresseLogos || {};
     if (String(c.type || '').toUpperCase() !== 'USDC' || !logos.usdc) return null;
@@ -593,10 +599,19 @@
     });
     return box;
   }
+  // La pastille du mobile money porte l'OPERATEUR (MVola, MTN MoMo…) : c'est
+  // lui qu'on choisit dans l'application d'envoi. « Mobile money » + l'operateur
+  // cote a cote debordaient de la colonne (164 px pour 136) sur la paye voisine.
+  function pastilleMomo(c, classe) {
+    var operateur = reseauDe(c), pastille = el('span', classe, (operateur && operateur !== 'Autre') ? operateur : libelleType(c.type));
+    pastille.title = libelleType(c.type) + (operateur ? ' · ' + operateur : '');
+    return pastille;
+  }
   function ligneReseau(c) {
     var ligne = el('span', 'mp-t-adrr'), logos = logosDe(c), reseau = reseauDe(c);
+    if (estMomo(c)) { ligne.appendChild(pastilleMomo(c, 'mp-t-crypto mp-t-crypto-momo')); return ligne; }
     if (logos) ligne.appendChild(logos);
-    else if (c.type) ligne.appendChild(el('span', 'mp-t-crypto mp-t-crypto-' + String(c.type).toLowerCase(), c.type));
+    else if (c.type) ligne.appendChild(el('span', 'mp-t-crypto mp-t-crypto-' + String(c.type).toLowerCase(), libelleType(c.type)));
     if (reseau) ligne.appendChild(el('span', 'mp-t-reseau', reseau));
     return ligne;
   }
@@ -649,7 +664,10 @@
       manque.onclick = modifier; cell.appendChild(manque);
       return;
     }
-    var adr = String(c.address || ''), dessin = adr ? (window.__mpAdresseQr || {})[adr] : '';
+    // Un numero de telephone n'a pas de QR : il se recopie dans l'application
+    // d'envoi. Il est donc ecrit EN ENTIER, et un clic le copie.
+    var momo = estMomo(c);
+    var adr = String(c.address || ''), dessin = (adr && !momo) ? (window.__mpAdresseQr || {})[adr] : '';
     var bloc = el('div', 'mp-t-adrb'), texte = el('span', 'mp-t-adrt');
     if (dessin) {
       var qr = el('button', 'mp-t-qr'); qr.type = 'button'; qr.title = adr;
@@ -669,10 +687,23 @@
       capture.onclick = function () { if (typeof window.mpEnlargeImg === 'function') window.mpEnlargeImg(image.src); };
       bloc.appendChild(capture);
     }
-    texte.appendChild(el('span', 'mp-t-adr', adr ? (adr.length <= 11 ? adr : adr.slice(0, 4) + '…' + adr.slice(-4)) : (c.has_screenshot ? 'capture' : 'sans adresse')));
-    if (adr) texte.lastChild.title = adr;
+    if (momo && adr) {
+      var numero = el('button', 'mp-t-adr mp-t-numero', adr); numero.type = 'button';
+      numero.title = 'Copier le numéro';
+      numero.setAttribute('aria-label', 'Copier le numéro de mobile money de ' + entry.label);
+      numero.onclick = function () {
+        copierTexte(adr, function (ok) {
+          numero.textContent = ok ? 'Copié ✓' : 'Copie refusée';
+          setTimeout(function () { numero.textContent = adr; }, 1400);
+        });
+      };
+      texte.appendChild(numero);
+    } else {
+      texte.appendChild(el('span', 'mp-t-adr', adr ? (adr.length <= 11 ? adr : adr.slice(0, 4) + '…' + adr.slice(-4)) : (c.has_screenshot ? 'capture' : (momo ? 'sans numéro' : 'sans adresse'))));
+      if (adr) texte.lastChild.title = adr;
+    }
     if (c.type || c.network) texte.appendChild(ligneReseau(c));
-    var bouton = el('button', 'mp-t-modif', adr ? 'Modifier' : '+ adresse'); bouton.type = 'button';
+    var bouton = el('button', 'mp-t-modif', adr ? 'Modifier' : (momo ? '+ numéro' : '+ adresse')); bouton.type = 'button';
     bouton.setAttribute('aria-label', (adr ? 'Modifier' : 'Renseigner') + ' l’adresse de paiement de ' + entry.label);
     bouton.onclick = modifier; texte.appendChild(bouton);
     bloc.appendChild(texte); cell.appendChild(bloc);

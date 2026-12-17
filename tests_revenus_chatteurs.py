@@ -1082,14 +1082,39 @@ def test_managers(tmp):
                               ({"role": "manager", "nom": "   "}, "nom vide"),
                               ({"role": "patron", "nom": "X"}, "role inconnu"),
                               ({"id": "m_inconnu", "pct": 1}, "fiche inexistante"),
-                              ({"id": g["id"], "crypto_type": "DOGE"}, "crypto inconnue")):
+                              ({"id": g["id"], "crypto_type": "DOGE"}, "crypto inconnue"),
+                              ({"id": g["id"], "crypto_type": "USDC", "crypto_address": "+229 97 00 00 00"},
+                               "un numero de telephone sous une crypto"),
+                              ({"id": g["id"], "crypto_type": "MOMO", "crypto_address": "0xabc"},
+                               "une adresse crypto sous « Mobile money »")):
             try:
                 rm.enregistrer(mauvais)
                 refuse = False
             except ValueError:
                 refuse = True
             check("refuse : " + quoi, refuse)
-        check("... et un refus n'a rien ecrit de travers", len(rm.personnes()) == 1 and rm.trouver(g["id"])["pct"] == 3.5)
+        check("... et un refus n'a rien ecrit de travers", len(rm.personnes()) == 1 and rm.trouver(g["id"])["pct"] == 3.5
+              and rm.trouver(g["id"])["crypto_address"] == "0xabc" and rm.trouver(g["id"])["crypto_type"] == "USDC")
+        # 17/12/2026 : des chatteurs (Madagascar, Benin) sont payes en mobile
+        # money. Memes champs que la crypto : operateur = reseau, numero = adresse.
+        rm.enregistrer({"id": g["id"], "crypto_type": "momo", "crypto_network": "MVola",
+                        "crypto_address": " +261 34 12 345 67 "})
+        g3 = rm.trouver(g["id"])
+        check("mobile money : un manager peut etre paye sur son numero (operateur + numero), le reste ne bouge pas",
+              g3["crypto_type"] == mypuls.MOBILE_MONEY and g3["crypto_network"] == "MVola"
+              and g3["crypto_address"] == "+261 34 12 345 67" and g3["pct"] == 3.5, g3)
+        rm.enregistrer({"id": g["id"], "crypto_type": "usdc", "crypto_network": "", "crypto_address": "0xabc"})
+        check("mobile money : la liste des operateurs est proposee avec les cryptos, sous un libelle lisible",
+              mypuls.MOBILE_MONEY in mypuls.CRYPTO_TYPES and "MVola" in mypuls.CRYPTO_NETWORKS[mypuls.MOBILE_MONEY]
+              and "MTN MoMo" in mypuls.CRYPTO_NETWORKS[mypuls.MOBILE_MONEY]
+              and mypuls.PAIEMENT_LIBELLES[mypuls.MOBILE_MONEY] == "Mobile money")
+        check("mobile money : controle de l'adresse -- numero accepte, lettres refusees, numero refuse sous une crypto, "
+              "adresse crypto et champ vide acceptes",
+              mypuls.erreur_paiement("MOMO", "+229 01 97 00 00 00") == "" and mypuls.erreur_paiement("momo", "0340012345") == ""
+              and mypuls.erreur_paiement("MOMO", "7Yk3mPq9RtVbN2cX") != "" and mypuls.erreur_paiement("MOMO", "12") != ""
+              and mypuls.erreur_paiement("USDC", "+261 34 12 345 67") != ""
+              and mypuls.erreur_paiement("USDC", "0xabc") == "" and mypuls.erreur_paiement("MOMO", "") == ""
+              and mypuls.erreur_paiement("", "0340012345") == "")
 
         # ---- heures libres (« shift 8-12 », « 22h-4h »)
         check("heures : 8h-12h = 8, 9, 10, 11 ; 22h-4h passe minuit ; « de 8 h a 8 h » = la journee",
@@ -1614,6 +1639,21 @@ def test_site(tmp):
             mypuls.set_crypto_address("mazid", "USDC", "Solana", ADR_SOL)
             mypuls.set_crypto_address("Baadooo", "ETH", "Ethereum (ERC20)", ADR_LONGUE)
             mypuls.set_crypto_file("moyle@example.com", "moyle.png")
+            # Mobile money (17/12/2026) : numero invente, enregistre PAR LA ROUTE.
+            NUMERO = "+261 34 12 345 67"
+            admin.post("/mypuls/chatter/set_crypto", data={"name": "Tsiry", "crypto_type": "momo",
+                                                           "crypto_network": "MVola", "crypto_address": NUMERO})
+            fiche_momo = mypuls.get_chatter_meta("Tsiry")
+            check("mobile money : la route enregistre l'operateur et le numero d'un chatteur",
+                  fiche_momo["crypto_type"] == mypuls.MOBILE_MONEY and fiche_momo["crypto_network"] == "MVola"
+                  and fiche_momo["crypto_address"] == NUMERO, fiche_momo)
+            admin.post("/mypuls/chatter/set_crypto", data={"name": "Tsiry", "crypto_type": "MOMO",
+                                                           "crypto_network": "MVola", "crypto_address": ADR_SOL})
+            admin.post("/mypuls/chatter/set_crypto", data={"name": "mazid", "crypto_type": "USDC",
+                                                           "crypto_network": "Solana", "crypto_address": NUMERO})
+            check("... une adresse crypto sous « Mobile money », un numero sous une crypto : refuses, rien n'est ecrase",
+                  mypuls.get_chatter_meta("Tsiry")["crypto_address"] == NUMERO
+                  and mypuls.get_chatter_meta("mazid")["crypto_address"] == ADR_SOL)
             # ---- la page
             # Comme en ligne le 18/11/2026 : la lecture par cookie ne rend rien.
             mypuls.list_creators = lambda force_refresh=False: {"ok": False, "error": "cookie"}
@@ -1698,7 +1738,22 @@ def test_site(tmp):
             check("... la case sait ouvrir le QR en grand, copier l'adresse, montrer la capture et renseigner l'adresse",
                   all(x in page for x in ("function ouvrirQr(", "mp-qr-zoom", "Adresse copiée", "mp-t-capture",
                                           "'à renseigner'", "mp-t-modif")))
+            check("mobile money : la page porte le numero ENTIER du chatteur, son operateur, et aucun QR pour lui",
+                  crypto.get("Tsiry", {}).get("type") == mypuls.MOBILE_MONEY and crypto.get("Tsiry", {}).get("address") == NUMERO
+                  and crypto.get("Tsiry", {}).get("network") == "MVola" and NUMERO not in dessins, crypto.get("Tsiry"))
+            check("... le formulaire propose « Mobile money » et ses operateurs, deja choisi chez ce chatteur, avec les bons mots",
+                  "<option value='MOMO' selected>Mobile money</option>" in page
+                  and "<option value='MOMO'>Mobile money</option>" in page
+                  and 'window.__mpMobileMoney = "MOMO"' in page and '"MOMO": ["MVola"' in page
+                  and ">Opérateur</label>" in page and ">Numéro</label>" in page and ">Blockchain</label>" in page)
+            check("... la case sait ecrire le numero en entier, le copier, et changer les mots du formulaire",
+                  all(x in page for x in ("function estMomo(", "mp-t-numero", "Copier le numéro", "'+ numéro'",
+                                          "labNet.textContent = momo ? 'Opérateur' : 'Blockchain'")))
             import revenus_ui
+            check("... un numero de mobile money n'a pas de QR, meme lu directement dans les fiches",
+                  revenus_ui.qr_des_adresses({"a": {"crypto_type": "momo", "crypto_address": NUMERO},
+                                              "b": {"crypto_type": "USDC", "crypto_address": ADR_SOL}})
+                  == {ADR_SOL: qr_code.svg(ADR_SOL)})
             check("... fiches illisibles (pas un dictionnaire, adresse vide) : ignorees sans casser",
                   revenus_ui.qr_des_adresses({"a": "x", "b": {"crypto_address": "  "}, "c": None,
                                               "d": {"crypto_address": ADR_SOL}}) == {ADR_SOL: qr_code.svg(ADR_SOL)})

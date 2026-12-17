@@ -37145,7 +37145,14 @@ body.light .mypuls-bar{background:#e5e7eb}
             "ETH": "#627eea",
             "SOL": "#9945ff",
             "TRX": "#ef4444",
+            mypuls.MOBILE_MONEY: "#0d9488",
         }.get(crypto_type, "#888")
+        # Mobile money : memes champs que la crypto (mypuls.MOBILE_MONEY), mais
+        # l'ecran parle d'operateur et de numero, et le numero s'ecrit en entier.
+        est_momo = crypto_type == mypuls.MOBILE_MONEY
+        type_label = mypuls.PAIEMENT_LIBELLES.get(crypto_type, crypto_type)
+        if est_momo:
+            addr_short = crypto_address
 
         name_url_safe = c["name"].replace(" ", "%20")
 
@@ -37178,7 +37185,7 @@ body.light .mypuls-bar{background:#e5e7eb}
             info_html = (
                 f"<div style='display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;flex:1'>"
                 f"<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>"
-                f"<span style='background:{type_color};color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.04em'>{crypto_type}</span>"
+                f"<span style='background:{type_color};color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.04em'>{type_label}</span>"
                 + (f"<span style='font-size:10px;color:#888'>{crypto_network.split('(')[0].strip()}</span>" if crypto_network else "")
                 + "</div>"
                 + (
@@ -37214,21 +37221,23 @@ body.light .mypuls-bar{background:#e5e7eb}
             # Colonne gauche : type + reseau + adresse
             f"<form method='POST' action='/mypuls/chatter/set_crypto' style='display:flex;flex-direction:column;gap:10px'>"
             f"<input type='hidden' name='name' value='{name_esc}'>"
-            f"<div><label style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>Réseau</label>"
+            f"<div><label style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>Moyen de paiement</label>"
             f"<select name='crypto_type' class='mp-edit-type' data-row='{i}' onchange='mpUpdateInlineNetworks({i})' style='margin-top:4px;width:100%'>"
             f"<option value=''>—</option>"
+            # La liste vient de mypuls.CRYPTO_TYPES, celle que la route accepte :
+            # ecrite ici en dur, elle proposait 4 cryptos et rien d'autre.
             + "".join(
-                f"<option value='{t}'{' selected' if crypto_type==t else ''}>{t}</option>"
-                for t in ["USDC", "ETH", "SOL", "TRX"]
+                f"<option value='{t}'{' selected' if crypto_type==t else ''}>{mypuls.PAIEMENT_LIBELLES.get(t, t)}</option>"
+                for t in mypuls.CRYPTO_TYPES
             )
             + f"</select></div>"
-            f"<div><label style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>Blockchain</label>"
+            f"<div><label class='mp-edit-lab-net' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Opérateur' if est_momo else 'Blockchain'}</label>"
             f"<select name='crypto_network' class='mp-edit-network' data-row='{i}' data-saved=\"{crypto_network.replace(chr(34), '&quot;')}\" style='margin-top:4px;width:100%'>"
-            f"<option value=''>Choisis d'abord un réseau</option>"
+            f"<option value=''>Choisis d'abord un moyen de paiement</option>"
             f"</select></div>"
-            f"<div><label style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>Adresse</label>"
+            f"<div><label class='mp-edit-lab-adr' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Numéro' if est_momo else 'Adresse'}</label>"
             f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
-            f"<input type='text' name='crypto_address' value='{crypto_address.replace(chr(39), '&#39;')}' placeholder='0x… / T… / …' style='flex:1;font-family:monospace;font-size:12px'>"
+            f"<input type='text' name='crypto_address' value='{crypto_address.replace(chr(39), '&#39;')}' placeholder='{'+261 34 12 345 67' if est_momo else '0x… / T… / …'}' style='flex:1;font-family:monospace;font-size:12px'>"
             + (
                 f"<button type='button' onclick=\"mpCopyAddr('{crypto_address.replace(chr(39), chr(92)+chr(39))}', this)\" "
                 f"style='background:transparent;border:1px solid #2a2a2a;color:#888;padding:0 10px;border-radius:6px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px' title='Copier'>"
@@ -37460,6 +37469,10 @@ body.light .mypuls-bar{background:#e5e7eb}
         "</table>"
         f"<script>window.__mpCryptoData = {crypto_data_json};</script>"
         f"<script>window.__mpNetworks = {networks_js};</script>"
+        # Le code du mobile money et les libelles : une seule table (mypuls),
+        # lue par le formulaire ci-dessous et par revenus_ui.js.
+        f"<script>window.__mpMobileMoney = {_json_mod.dumps(mypuls.MOBILE_MONEY)};"
+        f"window.__mpPaiementLibelles = {_json_mod.dumps(mypuls.PAIEMENT_LIBELLES, ensure_ascii=False)};</script>"
         f"<script>window.__mpTransactions = {transactions_js};</script>"
         f"<script>window.__mpChattersBase = {chatters_base_js};</script>"
         f"<script>window.__mpPerfCa = {perf_ca_js};</script>"
@@ -37543,9 +37556,23 @@ function mpUpdateInlineNetworks(rowIdx){
   var t = typeSel.value;
   var nets = (window.__mpNetworks || {})[t] || [];
   var savedNet = netSel.getAttribute('data-saved') || netSel.value || '';
+  /* Mobile money : memes champs, autres mots. Le formulaire est rendu par
+     le serveur avec les mots du moyen ENREGISTRE ; sans ceci, choisir
+     « Mobile money » laissait « Blockchain » et « Adresse » au-dessus
+     d'un operateur et d'un numero. */
+  var momo = (t === window.__mpMobileMoney);
+  var boite = typeSel.closest('form');
+  if(boite){
+    var labNet = boite.querySelector('.mp-edit-lab-net');
+    var labAdr = boite.querySelector('.mp-edit-lab-adr');
+    var champAdr = boite.querySelector('input[name="crypto_address"]');
+    if(labNet) labNet.textContent = momo ? 'Opérateur' : 'Blockchain';
+    if(labAdr) labAdr.textContent = momo ? 'Numéro' : 'Adresse';
+    if(champAdr) champAdr.placeholder = momo ? '+261 34 12 345 67' : '0x… / T… / …';
+  }
   netSel.innerHTML = '';
   if(!t){
-    netSel.innerHTML = '<option value="">Choisis d\\'abord un réseau</option>';
+    netSel.innerHTML = '<option value="">Choisis d\\'abord un moyen de paiement</option>';
     return;
   }
   nets.forEach(function(n){
@@ -76020,7 +76047,9 @@ def create_app():
                             "paye": revenus_managers.payes(debut, fin),
                             "paye_montants": revenus_managers.montants_payes(debut, fin),
                             "frais_of": revenus_chatteurs.FRAIS_OF,
-                            "cryptos": mypuls.CRYPTO_NETWORKS})
+                            "cryptos": mypuls.CRYPTO_NETWORKS,
+                            "mobile_money": mypuls.MOBILE_MONEY,
+                            "libelles": mypuls.PAIEMENT_LIBELLES})
         except Exception as e:
             return jsonify({"ok": False, "erreur": f"{type(e).__name__} : {e}"})
 
@@ -76145,15 +76174,22 @@ def create_app():
         if not name:
             return _error("✕ Nom du chatteur manquant")
         if crypto_type and crypto_type not in mypuls.CRYPTO_TYPES:
-            return _error(f"✕ Crypto inconnue ({crypto_type})")
+            return _error(f"✕ Moyen de paiement inconnu ({crypto_type})")
+        # Un numero sous une crypto, ou une adresse crypto sous « Mobile
+        # money » : refuse ici, pas decouvert le jour de la paie.
+        refus = mypuls.erreur_paiement(crypto_type, address)
+        if refus:
+            return _error(f"✕ {refus}")
         mypuls.set_crypto_address(name, crypto_type, network, address)
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
             pass
         if crypto_type:
-            return _success(f"✓ {name} → {crypto_type} ({network or 'pas de réseau'})")
-        return _success(f"✓ Infos crypto effacées pour {name}")
+            libelle = mypuls.PAIEMENT_LIBELLES.get(crypto_type, crypto_type)
+            sans = "opérateur non précisé" if crypto_type == mypuls.MOBILE_MONEY else "pas de réseau"
+            return _success(f"✓ {name} → {libelle} ({network or sans})")
+        return _success(f"✓ Infos de paiement effacées pour {name}")
 
     @app.route("/mypuls/chatter/upload_crypto", methods=["POST"])
     def mypuls_chatter_upload_crypto():

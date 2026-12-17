@@ -55,7 +55,8 @@ body.light .mpm-personne:hover{background:rgba(0,0,0,.025)}
 .mpm-pct{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px;min-width:64px;background:var(--mpm-champ);border:1px solid var(--mpm-bord);border-radius:8px;padding:6px 10px;font-size:15px;font-weight:700}
 .mpm-pct i{font-style:normal;font-size:12px;font-weight:500;color:var(--mpm-faible)}
 .mpm-crypto{display:inline-block;margin-right:7px;padding:2px 6px;border-radius:5px;background:#71717a;color:#fff;font-size:10px;font-weight:800}
-.mpm-crypto[data-type=USDC]{background:#2775ca}.mpm-crypto[data-type=SOL]{background:#9945ff}.mpm-crypto[data-type=ETH]{background:#627eea}.mpm-crypto[data-type=TRX]{background:#eb0029}
+.mpm-crypto[data-type=USDC]{background:#2775ca}.mpm-crypto[data-type=SOL]{background:#9945ff}.mpm-crypto[data-type=ETH]{background:#627eea}.mpm-crypto[data-type=TRX]{background:#eb0029}.mpm-crypto[data-type=MOMO]{background:#0d9488}
+.mpm-adr-num{display:inline-block;white-space:nowrap;color:var(--mpm-texte,inherit);font-weight:600}
 .mpm-adr{font-family:ui-monospace,Menlo,monospace;font-size:12px;font-weight:500;color:var(--mpm-faible)}
 /* La case « Paye » : dessinee, la case native sortait en carre gris plein sur le theme sombre. */
 body .mp-revenue-section .mpm input.mpm-paye{-webkit-appearance:none;appearance:none;width:20px!important;height:20px!important;min-height:0;padding:0!important;margin:0!important;border:1.5px solid var(--mpm-faible)!important;border-radius:5px!important;background:transparent!important;box-shadow:none!important;cursor:pointer;vertical-align:middle}

@@ -50,9 +50,18 @@ def qr_des_adresses(fiches=None):
         print(f"[revenus] QR des adresses indisponibles : {type(e).__name__}: {e}", flush=True)
         return {}
     dessins, rates = {}, []
+    try:
+        import mypuls as _mp
+        momo = _mp.MOBILE_MONEY
+    except Exception:                                        # noqa: BLE001
+        momo = None
     for fiche in (fiches or {}).values():
         adresse = str(fiche.get('crypto_address') or '') if isinstance(fiche, dict) else ''
         if not adresse.strip() or adresse in dessins:
+            continue
+        # Mobile money : un numero de telephone, pas une adresse a scanner.
+        # La page l'ecrit en entier et le copie d'un clic (revenus_ui.js).
+        if momo and str(fiche.get('crypto_type') or '').strip().upper() == momo:
             continue
         try:
             dessins[adresse] = qr_code.svg(adresse.strip())

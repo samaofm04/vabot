@@ -247,6 +247,10 @@ body.light #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-initiales{backgroun
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-crypto-eth{background:#627eea}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-crypto-sol{background:#9945ff}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-crypto-trx{background:#ef4444}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-crypto-momo{background:#0d9488}
+/* Le numero de mobile money : un bouton (un clic le copie) qui garde l'allure du texte d'adresse. */
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-numero{min-height:0!important;margin:0;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;color:var(--mpt-texte,inherit)!important;font:600 11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;cursor:copy}
+#mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-numero:hover{text-decoration:underline}
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-adr{font:500 10.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mpt-faible);overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #mp-tab-chatters .mp-revenue-table.mp-trust button.mp-t-adresse .mp-t-det{margin-top:0;font-size:10.5px}
 /* L'adresse de paiement comme chez les VA (stats_va) : le QR a droite, l'adresse courte et le reseau a sa gauche.

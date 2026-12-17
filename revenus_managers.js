@@ -237,14 +237,24 @@
     PORTEES.forEach(function (p) { boite.appendChild(el('span', fiche.portee === p[0] ? 'mpm-on' : '', p[1])); });
     return boite;
   }
+  /* Mobile money (MVola, MTN MoMo…) : memes champs que la crypto, le code et
+     le libelle viennent du serveur (mypuls.MOBILE_MONEY, PAIEMENT_LIBELLES). */
+  function estMomo(type) { return !!type && type === (data || {}).mobile_money; }
+  function libelleType(type) { return (((data || {}).libelles) || {})[type] || type; }
   function peindreAdresse(cible, fiche) {
     cible.replaceChildren();
     if (!fiche.crypto_address) { cible.appendChild(el('span', 'mpm-manque', 'à renseigner')); return; }
+    var momo = estMomo(fiche.crypto_type), operateur = String(fiche.crypto_network || '').trim();
     if (fiche.crypto_type) {
-      var t = el('span', 'mpm-crypto', fiche.crypto_type); t.dataset.type = fiche.crypto_type; cible.appendChild(t);
+      // Mobile money : la pastille porte l'operateur (c'est lui qu'on choisit
+      // dans l'application d'envoi), comme dans la liste des chatteurs.
+      var t = el('span', 'mpm-crypto', (momo && operateur && operateur !== 'Autre') ? operateur : libelleType(fiche.crypto_type));
+      t.dataset.type = fiche.crypto_type; cible.appendChild(t);
     }
     var a = String(fiche.crypto_address);
-    var court = el('span', 'mpm-adr', a.length > 16 ? a.slice(0, 6) + '…' + a.slice(-4) : a);
+    // Un numero de mobile money se recopie a la main dans l'application
+    // d'envoi : jamais abrege ni coupe en deux lignes, contrairement a une adresse crypto.
+    var court = el('span', 'mpm-adr' + (momo ? ' mpm-adr-num' : ''), (a.length > 16 && !momo) ? a.slice(0, 6) + '…' + a.slice(-4) : a);
     court.title = a + (fiche.crypto_network ? ' · ' + fiche.crypto_network : '');
     cible.appendChild(court);
   }
@@ -496,8 +506,10 @@
     boite.appendChild(el('hr'));
 
     var type = el('select'), reseau = el('select'), adr = el('input');
-    [''].concat(Object.keys(data.cryptos || {})).forEach(function (t) {
-      var o = el('option', '', t || '—'); o.value = t; if (t === (fiche.crypto_type || '')) o.selected = true; type.appendChild(o);
+    // Le serveur rend les cles triees (ETH, MOMO, SOL…) : les cryptos d'abord,
+    // le mobile money en dernier, comme dans le formulaire des chatteurs.
+    [''].concat(Object.keys(data.cryptos || {}).sort(function (a, b) { return (estMomo(a) ? 1 : 0) - (estMomo(b) ? 1 : 0); })).forEach(function (t) {
+      var o = el('option', '', t ? libelleType(t) : '—'); o.value = t; if (t === (fiche.crypto_type || '')) o.selected = true; type.appendChild(o);
     });
     function reseaux() {
       reseau.replaceChildren();
@@ -506,12 +518,22 @@
       });
     }
     reseaux();
-    type.onchange = function () { fiche.crypto_type = type.value; fiche.crypto_network = ''; fiche.modifie = true; reseaux(); };
+    type.onchange = function () { fiche.crypto_type = type.value; fiche.crypto_network = ''; fiche.modifie = true; reseaux(); mots(); };
     reseau.onchange = function () { fiche.crypto_network = reseau.value; fiche.modifie = true; };
     adr.type = 'text'; adr.value = fiche.crypto_address || ''; adr.placeholder = 'Adresse de paiement'; adr.spellcheck = false;
     adr.oninput = function () { fiche.crypto_address = adr.value; fiche.modifie = true; };
-    var deux = el('div', 'mpm-deux'); deux.appendChild(champ('Crypto', type)); deux.appendChild(champ('Réseau', reseau));
-    boite.appendChild(deux); boite.appendChild(champ('Adresse', adr));
+    var champReseau = champ('Réseau', reseau), champAdr = champ('Adresse', adr);
+    // Les mots suivent le moyen choisi : un operateur et un numero pour le
+    // mobile money, un reseau et une adresse pour une crypto.
+    function mots() {
+      var momo = estMomo(type.value);
+      champReseau.firstChild.textContent = momo ? 'Opérateur' : 'Réseau';
+      champAdr.firstChild.textContent = momo ? 'Numéro' : 'Adresse';
+      adr.placeholder = momo ? '+261 34 12 345 67' : 'Adresse de paiement';
+    }
+    mots();
+    var deux = el('div', 'mpm-deux'); deux.appendChild(champ('Paiement', type)); deux.appendChild(champReseau);
+    boite.appendChild(deux); boite.appendChild(champAdr);
 
     var etat = el('div', 'mpm-etat'); etat.hidden = true; boite.appendChild(etat);
     var ok = el('button', 'mpm-btn mpm-btn-plein', 'Enregistrer'); ok.type = 'button';
