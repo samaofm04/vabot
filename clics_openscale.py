@@ -39,6 +39,16 @@ def slug(adresse: Any) -> str:
     return s.rsplit("/", 1)[-1] if "preess.me/" in s else ""
 
 
+def releve_a() -> Optional[int]:
+    """L'heure (epoch) du dernier relevé du service, None si le fichier manque
+    ou ne la porte pas : une page qui montre ces clics dit quand ils datent."""
+    e = _etat()
+    try:
+        return int(e["quand"]) if e and e.get("quand") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def clics(adresses: Iterable[Any], periodes: List[Tuple[dt.date, dt.date]],
           pays: Iterable[str]) -> Optional[List[Tuple[int, int]]]:
     """[(clics des `pays`, clics tous pays)] des pages, une paire par période

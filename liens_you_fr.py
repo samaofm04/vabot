@@ -561,6 +561,45 @@ def _gms(ids: Tuple[str, ...], du: str, au: str) -> Dict[str, Any]:
     return {"clics": out, "rates": rates}
 
 
+# ─────────────────────────────────────────────────── pages preess.me ──
+# Propriétaire, 17/12/2026, devant la page de Lia où la colonne Clics ne
+# montrait que des « — » : « fixe ça […] pour voir les clics sur preess,
+# marché FR ». Depuis le 11/12 les VA postent des pages preess.me (OpenScale)
+# et GetMySocial ne voit plus rien : la colonne restait vide pour Lia, et à
+# zéro pour les autres. Les deux s'additionnent, comme sur le podium (15/12) :
+# un passage n'est compté que d'un côté.
+
+#: Au-delà, la page dit de quand datent les clics preess (le service du VPS
+#: les relit toutes les 10 min ; arrêté, ils restaient figés sans un mot).
+PREESS_VIEUX_S = 45 * 60
+
+
+def _pages_preess(p: Mapping[str, Any], model: str) -> List[str]:
+    """Les adresses preess.me de ce VA pour cette model. Par les REGISTRES du
+    service, jamais par le nom de la page : « lolaglow » est le lien Va IG
+    d'un VA sur GetMySocial et la page preess d'un AUTRE (relevé du 17/12)."""
+    import liens_pole_us as lpu
+    urls: List[str] = []
+    uid = str(p.get("uid") or "")
+    if uid.isdigit():
+        try:
+            urls += lpu.liens(uid) if model == "lia" else (
+                lpu.liens_fr(uid, model) if model in lpu.MODELS_FR else [])
+        except Exception as e:                               # noqa: BLE001
+            print(f"[liens-you-fr] pages preess de {uid} illisibles : {type(e).__name__}: {e}", flush=True)
+    # un lien du registre ou posé à la main dont l'adresse EST une page preess
+    # (les liens JB créés depuis le 16/12 le sont tous)
+    urls += [l["url"] for l in p.get("liens") or () if "preess.me/" in str(l.get("url") or "")]
+    vus: set = set()
+    out = []
+    for u in urls:
+        k = _norm_url(u)
+        if k not in vus:
+            vus.add(k)
+            out.append(u)
+    return out
+
+
 # ─────────────────────────────────────────────────────────────── tableau ──
 
 def _aujourdhui() -> dt.date:
@@ -621,13 +660,39 @@ def tableau(model: str, du: str, au: str, guild: Any = None) -> Dict[str, Any]:
         elif g.get("erreur"):
             avert.append(f"Clics GetMySocial non lus : {g['erreur']}")
         elif gv.get("rates"):
-            avert.append(f"{gv['rates']} lien(s) GetMySocial non relu(s) : « — » à leur ligne.")
+            avert.append(f"{gv['rates']} lien(s) GetMySocial non relu(s) : « — » à leur ligne "
+                         "(ou ses seuls clics preess, et la ligne le dit).")
+
+    # clics des pages preess.me : fichier du service, None s'il manque
+    import clics_openscale
+    d0, d1 = dt.date.fromisoformat(du), dt.date.fromisoformat(au)
+    preess_de = {p["uid"]: _pages_preess(p, model) for p in gens}
+    preess_lu = True
+    if any(preess_de.values()):
+        quand = clics_openscale.releve_a()
+        if clics_openscale.clics([], [(d0, d1)], ("FR",)) is None:
+            preess_lu = False
+            avert.append("Clics preess non lus (fichier des clics OpenScale absent du serveur) : "
+                         "« — » aux lignes des VA qui ont une page preess.")
+        elif quand and time.time() - quand > PREESS_VIEUX_S:
+            avert.append("Clics preess : dernier relevé il y a "
+                         f"{int((time.time() - quand) // 60)} min (attendu : toutes les 10 min).")
 
     lignes = []
     manquants = 0
     for p in gens:
         clics = fr = 0
-        clics_ok = bool(ids) and any(l["link_id"] for l in p["liens"])
+        pages = preess_de.get(p["uid"]) or []
+        a_gms = bool(ids) and any(l["link_id"] for l in p["liens"])
+        clics_ok = a_gms or bool(pages)
+        gms_rate = False
+        if pages:
+            op = clics_openscale.clics(pages, [(d0, d1)], ("FR",)) if preess_lu else None
+            if op is None:
+                clics_ok = False
+            else:
+                fr += op[0][0]
+                clics += op[0][1]
         visites = subs_of = subs_mym = 0
         # un tracking derrière deux pages (liaberry et liasweetie, tous deux
         # vers c152) ne compte qu'une fois : sinon ses subs doublaient
@@ -636,7 +701,11 @@ def tableau(model: str, du: str, au: str, guild: Any = None) -> Dict[str, Any]:
             if l["link_id"]:
                 v = gm.get(l["link_id"])
                 if v is None:
-                    clics_ok = False
+                    # GetMySocial muet : sa page preess, lue, reste montrée
+                    # (c'est elle qu'il poste), et la ligne le dit
+                    gms_rate = True
+                    if not pages:
+                        clics_ok = False
                 else:
                     clics += v[0]
                     fr += v[1]
@@ -656,16 +725,18 @@ def tableau(model: str, du: str, au: str, guild: Any = None) -> Dict[str, Any]:
                 else:
                     subs_of += s
         subs = subs_of + subs_mym
+        a_page = a_gms or bool(pages)
         lignes.append({"uid": p["uid"], "pseudo": p["pseudo"], "liens": p["liens"],
+                       "preess": pages, "gms_rate": gms_rate and clics_ok,
                        "clics": clics if clics_ok else None, "fr": fr if clics_ok else None,
                        "visites": visites if par_url else None,
                        "subs_of": subs_of, "subs_mym": subs_mym,
                        "subs": subs if par_url else None,
-                       # sans page GetMySocial (Lia : un tracking seul), le
-                       # CVR se prend sur les clics du bouton OF/MYM, et c'est dit
+                       # sans aucune page (un tracking seul), le CVR se prend
+                       # sur les clics du bouton OF/MYM, et c'est dit
                        "cvr": ((subs / clics) if clics_ok and clics else
-                               (subs / visites) if not ids and visites else None),
-                       "cvr_bouton": not ids})
+                               (subs / visites) if not a_page and visites else None),
+                       "cvr_bouton": not a_page})
     if manquants:
         avert.append(f"{manquants} tracking(s) absent(s) de la réponse MyPuls : leurs subs ne sont pas comptés.")
     return {"model": model, "nom": cfg["nom"], "du": du, "au": au, "lignes": lignes,
@@ -840,7 +911,13 @@ def page_html(t: Mapping[str, Any], cle: str = "", tri: str = "subs", sens: str 
         return txt
 
     for x in lignes:
-        det_liens = (" · ".join(_un_lien(l) for l in x["liens"])
+        # ses pages preess d'abord (celles qu'il poste), sans redire un lien
+        # du registre qui en est déjà une
+        deja = {_norm_url(l["url"]) for l in x["liens"] if l["url"]}
+        det_liens = (" · ".join(
+            [f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{e(u.rstrip("/").split("/")[-1])}</a>'
+             for u in x.get("preess") or () if _norm_url(u) not in deja]
+            + [_un_lien(l) for l in x["liens"]])
                      or '<span class="faible">aucun lien</span>')
         det_subs = ""
         if x["subs"]:
@@ -852,6 +929,8 @@ def page_html(t: Mapping[str, Any], cle: str = "", tri: str = "subs", sens: str 
             det_subs = f'<div class="det">{" + ".join(parts)}</div>'
         det_fr = (f'<div class="det">dont {_nb(x["fr"])} FR</div>'
                   if x["fr"] is not None and x["clics"] else "")
+        if x.get("gms_rate"):
+            det_fr += '<div class="det">preess seul, GetMySocial non relu</div>'
         corps.append(
             f'<tr><td class="nom"><b>{e(x["pseudo"])}</b><div class="det">{det_liens}</div></td>'
             f'<td class="n">{_nb(x["clics"])}{det_fr}</td>'
@@ -928,13 +1007,14 @@ def page_html(t: Mapping[str, Any], cle: str = "", tri: str = "subs", sens: str 
         f'{avert}{ajout}'
         '<div class="boite"><table><thead><tr>'
         + _th("nom", "VA", num=False)
-        + _th("clics", "Clics", titre="Clics sur la page GetMySocial du VA, tous pays")
+        + _th("clics", "Clics", titre="Clics sur les pages du VA (preess.me + GetMySocial), tous pays")
         + _th("visites", "Clics OF/MYM", titre="Clics sur les boutons OnlyFans / MYM (MyPuls)")
         + _th("subs", "Subs", titre="Nouveaux abonnés des trackings du VA (MyPuls), OF + MYM")
-        + _th("cvr", "CVR", titre="Subs ÷ clics GetMySocial")
+        + _th("cvr", "CVR", titre="Subs ÷ clics des pages du VA")
         + f'</tr></thead><tbody>{"".join(corps)}</tbody>{pied}</table></div>'
         '<p class="note">Subs : MyPuls, OnlyFans et MYM, bornes incluses (heure de Paris). '
-        'CVR = subs ÷ clics GetMySocial. Chiffres relus toutes les 15 min.</p>'
+        'Clics : pages preess.me (relevées toutes les 10 min) + GetMySocial. '
+        'CVR = subs ÷ clics des pages. Chiffres relus toutes les 15 min.</p>'
         '</body></html>')
 
 
@@ -956,7 +1036,7 @@ def page(args: Mapping[str, Any], cle: str = "", guild: Any = None, admin: bool 
             t["lignes"] = [x for x in t["lignes"] if str(x.get("uid")) == solo[0]]
             # rien qui nomme les autres VA (« Sans le rôle … : a, b, c »)
             t["avert"] = [a for a in t["avert"]
-                          if a.startswith(("MyPuls", "Subs non lus", "Clics GetMySocial"))]
+                          if a.startswith(("MyPuls", "Subs non lus", "Clics GetMySocial", "Clics preess"))]
         return page_html(t, cle=cle, tri=str(args.get("tri") or "subs"),
                          sens=str(args.get("sens") or "desc"), admin=admin,
                          message=str(args.get("m") or "")[:400], solo=solo)
