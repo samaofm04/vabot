@@ -64537,6 +64537,8 @@ def create_app():
         "/sheets", "/external/list", "/va/get_insta",
         "/sessions/",
         "/mypulslive/", "/mypuls/keys/test",
+        # Watchdog : le bilan porte les pseudos des fans et des chatteurs.
+        "/watchdog/",
         # Le jeton de synchro ouvre la Bibliotheque 2 en lecture, en
         # enumeration et en ECRITURE, sans cookie : /sync/list et /sync/file
         # n'exigent que lui. Un compte restreint pouvait donc le recopier et
@@ -83068,6 +83070,15 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
             lambda: (session.get("username") or ""))
     except Exception as _pe_e:
         log.error(f"paie_equipe_web register échoué: {_pe_e}")
+
+    # Watchdog : conversations sans reponse, lues par l'API MyPuls
+    # (watchdog_web.py). Un fil a part, en lecture seule ; s'il ne se charge
+    # pas, le site demarre exactement comme avant.
+    try:
+        import watchdog_web
+        watchdog_web.register(app, is_auth, _is_admin, _rig_ok)
+    except Exception as _wd_e:
+        log.error(f"watchdog_web register échoué: {_wd_e}")
 
     # Onglet « TikTok Trends » : collecte Apify + classement (veille_tiktok_ui.py)
     try:
