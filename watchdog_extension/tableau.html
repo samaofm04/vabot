@@ -25,9 +25,10 @@
       <div class="profil"><b id="moi">Chargement…</b><span id="section"></span></div>
     </div>
   </aside>
+
   <div class="page">
-    <header class="barre">
-      <div><h1 id="titre">En direct</h1><p id="sous-titre" class="doux"></p></div>
+    <header class="page-tete">
+      <div><h1 id="titre">En direct</h1><p id="sous-titre" class="page-sous"></p></div>
       <div class="outils">
         <span id="maj" class="doux"></span>
         <label class="doux periode">Période
@@ -37,60 +38,81 @@
     </header>
     <p id="avis" class="avis" hidden></p>
 
-    <main id="vue-direct" class="vue" hidden>
+    <!-- Tout est pose sur une seule grille de 12 colonnes : 6 tuiles de 2, la pile de 8, la colonne de droite de 4. -->
+    <main id="vue-direct" class="vue grille" hidden>
       <section class="tuiles" id="tuiles" aria-label="Chiffres du moment"></section>
-      <div class="colonnes">
-        <div class="large">
-          <section class="carte"><h2>Chatteurs <span id="autres" class="doux"></span></h2><div class="defile"><table id="chatteurs"></table></div></section>
-          <section class="carte"><h2>Modèles</h2><div id="modeles" class="modeles"></div></section>
+
+      <div class="cote">
+      <details class="carte rapport" id="rapport">
+        <summary>
+          <span class="rapport-titre"><b>Rapport</b><span id="rapport-periode" class="doux"></span></span>
+          <span id="rapport-resume" class="rapport-resume"></span>
+          <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+        </summary>
+        <div>
+          <p class="aide">Une ligne par chatteur. Clique sur un nom pour voir à qui il n’a pas répondu à temps.</p>
+          <div id="lignes-rapport" class="lignes-rapport"></div>
         </div>
-        <div class="etroit">
-          <details class="carte rapport" id="rapport">
-            <summary>
-              <span class="rapport-titre"><b>Rapport</b><span id="rapport-periode" class="doux"></span></span>
-              <span id="rapport-resume" class="rapport-resume"></span>
-              <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
-            </summary>
-            <p class="doux note">Une ligne par chatteur. Clique sur un nom pour voir à qui il n’a pas répondu à temps.</p>
-            <div id="lignes-rapport" class="lignes-rapport"></div>
-            <h3>Shifts terminés <span class="doux">24 dernières heures</span></h3>
-            <div id="shifts" class="lignes-rapport"></div>
-          </details>
-          <section class="carte"><h2>Alertes des chatteurs <em id="nb-alertes" class="compteur" hidden></em></h2>
-            <p class="doux note">Leurs propres conversations et leur rythme.</p><div id="fil" class="fil"></div></section>
-          <section class="carte"><h2>Subs non pris <em id="nb-libres" class="compteur" hidden></em></h2>
-            <p class="doux note">Des fans qui attendent et que personne ne tient.</p><div id="libres" class="fil"></div></section>
+        <div>
+          <h3>Shifts terminés <span>24 dernières heures</span></h3>
+          <div id="shifts" class="lignes-rapport"></div>
         </div>
+      </details>
+      <section class="carte">
+        <header class="carte-tete"><h2>Modèles</h2><span class="doux">attentes par créatrice</span></header>
+        <div id="modeles" class="modeles"></div>
+      </section>
+      </div>
+
+      <div class="pile">
+        <section class="carte c-4 m-6 s-12">
+          <header class="carte-tete"><h2>Alertes des chatteurs</h2><em id="nb-alertes" class="compteur" hidden></em>
+            <span class="doux">leurs conversations, leur rythme</span></header>
+          <div id="fil" class="rangees"></div>
+        </section>
+        <section class="carte c-4 m-6 s-12">
+          <header class="carte-tete"><h2>Subs non pris</h2><em id="nb-libres" class="compteur" hidden></em>
+            <span class="doux">personne ne les tient</span></header>
+          <div id="libres" class="rangees"></div>
+        </section>
+        <section class="carte c-8 m-12">
+          <header class="carte-tete"><h2>Chatteurs</h2><span id="autres" class="doux"></span></header>
+          <div class="defile"><table id="chatteurs"></table></div>
+        </section>
       </div>
     </main>
 
-    <main id="vue-acces" class="vue" hidden>
-      <div class="colonnes egales">
-        <section class="carte">
-          <h2>Ajouter un chatteur</h2>
-          <p class="doux note">Choisis le chatteur : tu obtiens un code à lui remettre. Il le saisit dans son extension. Le code sert une
+    <main id="vue-acces" class="vue grille" hidden>
+      <section class="carte c-6 m-12">
+        <header class="carte-tete"><h2>Ajouter un chatteur</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Choisis le chatteur : tu obtiens un code à lui remettre. Il le saisit dans son extension. Le code sert une
           seule fois, pendant 48 heures.</p>
           <div id="code-cadre" class="code-cadre" hidden>
             <span class="doux" id="code-pour"></span><p id="code" class="code"></p>
             <button id="copier" class="bouton" type="button">Copier le code</button>
           </div>
           <input id="filtre" placeholder="Chercher un nom…" autocomplete="off" aria-label="Chercher un chatteur">
-          <div id="membres" class="liste"></div>
-        </section>
-        <section class="carte">
-          <h2>Accès en service <em id="nb-acces2" class="compteur" hidden></em></h2>
-          <p class="doux note">Les extensions connectées et les codes pas encore utilisés. Retirer un accès coupe l’extension tout de suite.</p>
-          <div id="acces" class="liste"></div>
-        </section>
-      </div>
+        </div>
+        <div id="membres" class="liste"></div>
+      </section>
+      <section class="carte c-6 m-12">
+        <header class="carte-tete"><h2>Accès en service</h2><em id="nb-acces2" class="compteur" hidden></em></header>
+        <div class="carte-corps">
+          <p class="aide">Les extensions connectées et les codes pas encore utilisés. Retirer un accès coupe l’extension tout de suite.</p>
+        </div>
+        <div id="acces" class="liste"></div>
+      </section>
     </main>
 
-    <main id="vue-planning" class="vue" hidden>
-      <section class="carte">
-        <h2>Planning et jours de repos</h2>
-        <p class="doux note">Clique sur un jour pour le marquer comme jour de repos chaque semaine, ou sur « Repos ce … » pour une
-        absence prévue ce jour-là seulement. Un chatteur en repos n’est pas compté absent et ne reçoit pas de rappel.</p>
-        <p id="avis-planning" class="avis" hidden></p>
+    <main id="vue-planning" class="vue grille" hidden>
+      <section class="carte c-12">
+        <header class="carte-tete"><h2>Planning et jours de repos</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Clique sur un jour pour le marquer comme jour de repos chaque semaine, ou sur « Repos ce … » pour une
+          absence prévue ce jour-là seulement. Un chatteur en repos n’est pas compté absent et ne reçoit pas de rappel.</p>
+          <p id="avis-planning" class="avis" hidden></p>
+        </div>
         <div id="lignes-planning" class="planning"></div>
       </section>
     </main>
@@ -100,7 +122,7 @@
   <h2>Effacer les données du rapport ?</h2>
   <p>Les discussions closes, leurs dépassements, les alertes réglées et les bilans de shift de ta section seront supprimés
   <strong>définitivement</strong>. Les attentes en cours restent suivies.</p>
-  <div class="actions"><button class="bouton" data-fermer type="button">Annuler</button><button id="confirmer" class="bouton rouge plein" type="button">Oui, effacer</button></div>
+  <div class="actions"><button class="bouton" data-fermer type="button">Annuler</button><button id="confirmer" class="bouton danger" type="button">Oui, effacer</button></div>
 </dialog>
 <script src="tableau.js"></script>
 </body>

@@ -5,93 +5,100 @@
   // couleurs de SENS (vert / orange / rouge) reservees au temps d'attente.
   const STYLE = `
 :host, .ya { all: initial; }
-.ya { --fond:#0f0f0f; --carte:#1a1a1a; --carte2:#1f1f1f; --trait:#2a2a2a; --trait2:#3a3a3a; --texte:#eee; --texte2:#aaa;
-  --doux:#888; --bleu:#3b82f6; --bleu-clair:#60a5fa; --vert:#4ade80; --orange:#fbbf24; --rouge:#f87171;
+.ya { --fond:#0f0f0f; --rail:#0a0a0a; --carte:#1a1a1a; --carte2:#1f1f1f; --trait:#2a2a2a; --filet:#242424; --trait2:#3a3a3a;
+  --texte:#eee; --texte2:#aaa; --doux:#888; --bleu:#3b82f6; --bleu-clair:#60a5fa; --vert:#4ade80; --orange:#fbbf24; --rouge:#f87171;
   display:block; box-sizing:border-box; width:340px; max-width:100%; color:var(--texte); background:var(--fond);
-  font:13px/1.45 Inter,-apple-system,"Segoe UI",Roboto,system-ui,sans-serif; letter-spacing:-.01em; -webkit-font-smoothing:antialiased; }
+  font:13px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; letter-spacing:-.01em; -webkit-font-smoothing:antialiased; }
 .ya *, .ya *::before, .ya *::after { box-sizing:border-box; }
-.ya-tete { display:flex; align-items:center; gap:10px; padding:12px 14px; background:#0a0a0a; border-bottom:1px solid var(--trait); }
-.ya-logo { width:28px; height:28px; border-radius:8px; flex:none; display:grid; place-items:center;
-  background:linear-gradient(135deg,rgba(59,130,246,.22),rgba(168,85,247,.16)); box-shadow:0 0 0 1px rgba(59,130,246,.25) inset; }
-.ya-logo i { width:9px; height:9px; border-radius:50%; background:var(--doux); }
+/* Une seule echelle d'espacement (4, 8, 12, 16 px) et une marge de 16 px partout : tout tombe sur les memes lignes. */
+.ya-tete { display:flex; align-items:center; gap:12px; min-height:56px; padding:12px 16px; background:var(--rail); border-bottom:1px solid var(--carte); }
+.ya-logo { width:32px; height:32px; border-radius:8px; flex:none; display:grid; place-items:center;
+  background:linear-gradient(135deg,rgba(59,130,246,.15),rgba(168,85,247,.10)); box-shadow:0 0 0 1px rgba(59,130,246,.2) inset; }
+.ya-logo i { width:10px; height:10px; border-radius:50%; background:var(--doux); }
 .ya-logo.vert i { background:var(--vert); box-shadow:0 0 0 3px rgba(74,222,128,.16); }
 .ya-logo.orange i { background:var(--orange); box-shadow:0 0 0 3px rgba(251,191,36,.16); }
 .ya-logo.rouge i { background:var(--rouge); box-shadow:0 0 0 3px rgba(248,113,113,.2); animation:ya-pouls 1.4s ease-in-out infinite; }
 @keyframes ya-pouls { 50% { box-shadow:0 0 0 7px rgba(248,113,113,0); } }
 .ya-titre { flex:1; min-width:0; }
-.ya-titre b { display:block; font-weight:650; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ya-titre span { color:var(--doux); font-size:11.5px; }
-.ya-corps { padding:12px 14px 14px; display:flex; flex-direction:column; gap:12px; }
+.ya-titre b { display:block; font-weight:650; font-size:14px; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ya-titre span { color:var(--doux); font-size:12px; }
+.ya-corps { padding:16px; display:flex; flex-direction:column; gap:16px; }
+.ya-bloc { display:flex; flex-direction:column; gap:8px; }
 .ya-puce { font-size:11px; font-weight:650; padding:3px 9px; border-radius:999px; white-space:nowrap;
   background:rgba(136,136,136,.14); color:var(--texte2); }
-.ya-puce.bon { background:rgba(74,222,128,.13); color:var(--vert); }
-.ya-puce.moyen { background:rgba(251,191,36,.13); color:var(--orange); }
+.ya-puce.bon { background:rgba(74,222,128,.12); color:var(--vert); }
+.ya-puce.moyen { background:rgba(251,191,36,.12); color:var(--orange); }
 .ya-puce.mauvais { background:rgba(248,113,113,.14); color:var(--rouge); }
 /* Le rapport : un cadre replie en haut a droite, qui se deplie d'un clic. */
 .ya-rapport-bouton { all:unset; box-sizing:border-box; cursor:pointer; display:flex; align-items:center; gap:6px; flex:none;
-  padding:4px 6px 4px 4px; border-radius:999px; border:1px solid var(--trait); }
+  height:32px; padding:0 8px 0 4px; border-radius:999px; border:1px solid var(--trait); }
 .ya-rapport-bouton:hover { border-color:var(--trait2); }
 .ya-rapport-bouton:focus-visible, .ya-bouton:focus-visible, .ya-ecarter:focus-visible, .ya-lien:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
 .ya-rapport-bouton svg { width:12px; height:12px; color:var(--doux); transition:transform .18s ease; }
 .ya-rapport-bouton[aria-expanded="true"] svg { transform:rotate(180deg); }
-.ya-rapport { display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:12px; background:var(--carte);
-  border:1px solid var(--trait); box-shadow:0 1px 0 rgba(255,255,255,.03) inset; }
+.ya-rapport { display:flex; flex-direction:column; gap:8px; padding:16px; border-radius:12px; background:var(--carte); border:1px solid var(--trait); }
 .ya-rapport[hidden] { display:none; }
-.ya-rapport h4 { all:unset; display:block; color:var(--doux); font-size:10px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }
-.ya-ligne { display:flex; justify-content:space-between; gap:10px; color:var(--texte2); font-size:12px; }
-.ya-ligne b { color:var(--texte); font-weight:600; font-variant-numeric:tabular-nums; }
-.ya-bouton { all:unset; box-sizing:border-box; display:block; width:100%; text-align:center; cursor:pointer;
-  padding:10px 12px; border-radius:8px; font:600 13px/1.2 inherit; color:#fff; background:var(--bleu); }
+.ya-rapport h4 { all:unset; display:block; color:var(--doux); font-size:10px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; }
+.ya-rapport h4:not(:first-child) { margin-top:8px; }
+.ya-ligne { display:flex; justify-content:space-between; gap:12px; color:var(--texte2); font-size:12.5px; }
+.ya-ligne b { color:var(--texte); font-weight:600; font-variant-numeric:tabular-nums; text-align:right; }
+.ya-bouton { all:unset; box-sizing:border-box; display:block; width:100%; height:40px; line-height:40px; text-align:center; cursor:pointer;
+  padding:0 12px; border-radius:8px; font-weight:600; font-size:13px; color:#fff; background:var(--bleu); }
 .ya-bouton:hover { background:#2563eb; }
-.ya-bouton.discret { background:transparent; color:var(--texte2); border:1px solid var(--trait); font-weight:500; padding:8px 12px; }
+.ya-bouton.discret { height:36px; line-height:34px; background:transparent; color:var(--texte2); border:1px solid var(--trait); font-weight:500; }
 .ya-bouton.discret:hover { color:var(--texte); border-color:var(--trait2); background:transparent; }
 .ya-bouton[disabled] { opacity:.55; cursor:default; }
 .ya-texte { color:var(--texte2); margin:0; }
-.ya-avis { margin:0; padding:9px 11px; border-radius:8px; background:rgba(251,191,36,.1); color:#fcd980; border:1px solid rgba(251,191,36,.26); }
-.ya-avis.rouge { background:rgba(248,113,113,.1); color:#fca5a5; border-color:rgba(248,113,113,.3); }
-.ya-champ { all:unset; box-sizing:border-box; width:100%; padding:10px 12px; border-radius:8px; background:var(--carte);
-  border:1px solid var(--trait); color:var(--texte); font:600 16px/1.2 ui-monospace,Consolas,monospace; letter-spacing:.14em;
+.ya-avis { margin:0; padding:10px 12px; border-radius:8px; background:rgba(251,191,36,.08); color:#fcd980; border:1px solid rgba(251,191,36,.26); }
+.ya-avis.rouge { background:rgba(248,113,113,.08); color:#fca5a5; border-color:rgba(248,113,113,.3); }
+/* Le champ est plus sombre que ce qui le porte : il se lit comme un creux. */
+.ya-champ { all:unset; box-sizing:border-box; width:100%; height:44px; padding:0 12px; border-radius:6px; background:var(--fond);
+  border:1px solid #333; color:var(--texte); font:600 16px/1.2 ui-monospace,Consolas,monospace; letter-spacing:.14em;
   text-transform:uppercase; text-align:center; }
-.ya-champ:focus { border-color:var(--bleu); box-shadow:0 0 0 3px rgba(59,130,246,.2); }
+.ya-champ:focus { border-color:var(--bleu); box-shadow:0 0 0 3px rgba(59,130,246,.15); }
 .ya-champ::placeholder { color:#666; letter-spacing:.08em; }
-.ya-chiffres { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
-.ya-chiffre { background:var(--carte2); border:1px solid var(--trait); border-radius:10px; padding:8px 10px; }
-.ya-chiffre b { display:block; font:700 17px/1.15 inherit; color:var(--bleu); font-variant-numeric:tabular-nums; }
-.ya-chiffre span { color:var(--doux); font-size:10.5px; text-transform:uppercase; letter-spacing:.4px; }
+/* Trois chiffres dans une seule boite, separes par un filet. */
+.ya-chiffres { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1px; background:var(--trait); border:1px solid var(--trait);
+  border-radius:10px; overflow:hidden; }
+.ya-chiffre { background:var(--carte2); padding:10px; min-width:0; }
+.ya-chiffre b { display:block; font-weight:700; font-size:20px; line-height:1.2; color:var(--bleu); font-variant-numeric:tabular-nums; }
+.ya-chiffre span { display:block; color:var(--doux); font-size:10px; text-transform:uppercase; letter-spacing:.4px; white-space:nowrap; }
 .ya-chiffre.alerte b { color:var(--rouge); }
-.ya-chiffre.calme b { color:var(--texte); }
+.ya-chiffre.calme b { color:var(--doux); }
 .ya-rubrique { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--doux); font-size:10px;
-  text-transform:uppercase; letter-spacing:1.2px; font-weight:700; margin-bottom:-4px; }
-.ya-rubrique em { font-style:normal; display:inline-block; min-width:18px; text-align:center; margin-left:6px; padding:1px 6px;
+  text-transform:uppercase; letter-spacing:1.5px; font-weight:700; }
+.ya-rubrique em { font-style:normal; display:inline-block; min-width:20px; text-align:center; margin-left:8px; padding:1px 6px;
   border-radius:999px; background:var(--carte2); color:var(--texte2); letter-spacing:0; }
 .ya-rubrique em.vif { background:rgba(248,113,113,.16); color:var(--rouge); }
-.ya-rubrique small { font-size:10px; letter-spacing:.3px; text-transform:none; font-weight:500; }
-.ya-liste { display:flex; flex-direction:column; gap:6px; max-height:176px; overflow:auto; scrollbar-width:thin; scrollbar-color:#333 transparent; }
-.ya-alerte { padding:9px 11px; border-radius:8px; background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.28);
-  border-left-width:3px; color:#fde6a8; }
-.ya-alerte.passee { background:transparent; border-color:var(--trait); color:var(--doux); }
-.ya-alerte small { display:block; margin-top:3px; color:var(--doux); font-size:11px; }
-.ya-attente { position:relative; overflow:hidden; display:flex; align-items:center; gap:8px; padding:8px 6px 8px 11px;
-  border-radius:8px; background:var(--carte); border:1px solid var(--trait); flex:none; }
-.ya-attente .qui { flex:1; min-width:0; }
+.ya-rubrique small { font-size:11px; letter-spacing:0; text-transform:none; font-weight:400; }
+/* Les attentes : une seule carte, des lignes separees par un filet. */
+.ya-liste { max-height:192px; overflow:auto; border:1px solid var(--trait); border-radius:10px; background:var(--carte);
+  scrollbar-width:thin; scrollbar-color:#333 transparent; }
+.ya-alerte { padding:10px 12px; border-radius:8px; background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.26); color:#fde6a8; }
+.ya-alerte.passee { padding:0; background:transparent; border:0; color:var(--texte2); font-size:12.5px; }
+.ya-alerte small { display:block; margin-top:2px; color:var(--doux); font-size:11px; }
+.ya-attente { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto 24px; align-items:center; column-gap:8px;
+  padding:10px 8px 10px 12px; }
+.ya-attente + .ya-attente { border-top:1px solid var(--filet); }
+.ya-attente .qui { min-width:0; }
 .ya-attente .qui b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ya-attente .qui span { display:block; color:var(--doux); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ya-attente time { font:650 14px/1 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; color:var(--vert); }
 .ya-attente i { position:absolute; left:0; bottom:0; height:2px; width:0; background:var(--vert); transition:width 1s linear; }
 .ya-attente.proche time { color:var(--orange); } .ya-attente.proche i { background:var(--orange); }
 .ya-attente.depasse time { color:var(--rouge); } .ya-attente.depasse i { background:var(--rouge); }
-.ya-attente.depasse { border-color:rgba(248,113,113,.4); background:rgba(248,113,113,.05); }
-.ya-ecarter { all:unset; box-sizing:border-box; cursor:pointer; flex:none; width:24px; height:24px; border-radius:6px; display:grid;
+.ya-attente.depasse { background:rgba(248,113,113,.05); }
+.ya-ecarter { all:unset; box-sizing:border-box; cursor:pointer; width:24px; height:24px; border-radius:6px; display:grid;
   place-items:center; color:#666; font:15px/1 system-ui,sans-serif; }
 .ya-ecarter:hover { color:var(--texte); background:var(--carte2); }
-.ya-calme { color:var(--doux); padding:9px 11px; border:1px dashed var(--trait); border-radius:8px; font-size:12px; }
-.ya-calme b { color:var(--vert); font-weight:600; margin-right:6px; }
-.ya-legende { display:flex; gap:12px; color:var(--doux); font-size:10.5px; }
-.ya-legende span { display:flex; align-items:center; gap:5px; }
-.ya-legende span::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--vert); }
+.ya-calme { color:var(--doux); padding:10px 12px; border:1px solid var(--trait); border-radius:10px; font-size:12.5px; }
+.ya-calme b { color:var(--vert); font-weight:600; margin-right:8px; }
+.ya-legende { display:flex; gap:12px; color:var(--doux); font-size:11px; }
+.ya-legende span { display:flex; align-items:center; gap:6px; }
+.ya-legende span::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--vert); }
 .ya-legende span.o::before { background:var(--orange); } .ya-legende span.r::before { background:var(--rouge); }
-.ya-pied { display:flex; gap:8px; align-items:center; justify-content:space-between; color:var(--doux); font-size:11px; }
-.ya-lien { all:unset; cursor:pointer; color:var(--bleu-clair); font-size:11px; }
+.ya-pied { display:flex; gap:8px; align-items:center; justify-content:space-between; color:var(--doux); font-size:11.5px; }
+.ya-lien { all:unset; cursor:pointer; color:var(--bleu-clair); font-size:11.5px; }
 .ya-lien:hover { text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris { color:var(--doux); text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris:hover { color:var(--texte); }
@@ -195,13 +202,14 @@
 
   function rubrique(corps, titre, attentes, vide, etat, actions, droite) {
     const hors = attentes.filter((a) => a.over || a.alert).length;
-    corps.append(h('div', { classe: 'ya-rubrique' },
+    const bloc = h('div', { classe: 'ya-bloc' }, h('div', { classe: 'ya-rubrique' },
       h('span', null, titre, h('em', { classe: hors ? 'vif' : null, texte: String(attentes.length) })),
       droite ? h('small', { texte: droite }) : null));
-    if (!attentes.length) { corps.append(h('div', { classe: 'ya-calme' }, h('b', { texte: '✓' }), vide)); return; }
+    corps.append(bloc);
+    if (!attentes.length) { bloc.append(h('div', { classe: 'ya-calme' }, h('b', { texte: '✓' }), vide)); return; }
     const liste = h('div', { classe: 'ya-liste' });
     for (const attente of attentes) liste.append(ligneAttente(attente, etat, actions));
-    corps.append(liste);
+    bloc.append(liste);
   }
 
   function rapport(vue) {
@@ -322,10 +330,11 @@
     rubrique(corps, 'Tes conversations', miennes, 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
     rubrique(corps, 'Subs non pris', libres, 'Aucun sub sans chatteur sur tes modèles.', etat, actions);
 
-    corps.append(h('div', { classe: 'ya-legende' }, h('span', { texte: 'à temps' }), h('span', { classe: 'o', texte: 'bientôt la limite' }),
-      h('span', { classe: 'r', texte: 'hors limite' })));
+    const sous = h('div', { classe: 'ya-bloc' }, h('div', { classe: 'ya-legende' }, h('span', { texte: 'à temps' }),
+      h('span', { classe: 'o', texte: 'bientôt la limite' }), h('span', { classe: 'r', texte: 'hors limite' })));
+    corps.append(sous);
     if (vue.dismissed) {
-      corps.append(h('div', { classe: 'ya-pied' }, h('span', { texte: vue.dismissed + ' conversation(s) écartée(s) de ta liste' }),
+      sous.append(h('div', { classe: 'ya-pied' }, h('span', { texte: vue.dismissed + ' conversation(s) écartée(s) de ta liste' }),
         h('button', { classe: 'ya-lien', texte: 'Remettre', surclick: (e) => { e.currentTarget.disabled = true; actions.remettre(); } })));
     }
     corps.append(h('button', { classe: 'ya-bouton discret', texte: 'Terminer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('fin'); } }));

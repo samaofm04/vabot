@@ -151,13 +151,13 @@
     $('tuiles').replaceChildren(...[
       [t.on_shift, 'en shift', t.on_shift ? 'vert' : 'vide', t.without_assistant ? t.without_assistant + ' sans assistant' : 'tous avec l’assistant'],
       [t.absent || 0, 'absents', t.absent ? 'rouge' : 'vide', 'attendus sur leur créneau'],
-      [t.active_alerts, 'alertes en cours', t.active_alerts ? 'rouge' : 'vide', 'chez les chatteurs'],
+      [t.active_alerts, 'alertes', t.active_alerts ? 'rouge' : 'vide', 'en cours chez les chatteurs'],
       [t.free || 0, 'subs non pris', t.free_over ? 'rouge' : t.free ? '' : 'vide', (t.free_over || 0) + ' hors limite'],
       [t.open, 'en attente', t.open ? '' : 'vide', 'conversations, tous modèles'],
       [t.over, 'hors limite', t.over ? 'rouge' : 'vide', 'au-delà de ' + minutes(vue.threshold)],
-    ].map((x) => h('div', { classe: 'tuile ' + x[2] }, h('b', { texte: String(x[0]) }), h('span', { texte: x[1] }), h('small', { texte: x[3] }))));
+    ].map((x) => h('div', { classe: 'tuile c-2 m-4 s-6 ' + x[2] }, h('b', { texte: String(x[0]) }), h('span', { texte: x[1] }), h('small', { texte: x[3] }))));
 
-    $('autres').textContent = vue.others ? '· ' + vue.others + ' autre(s) sans activité' : '';
+    $('autres').textContent = vue.others ? vue.others + ' autre(s) sans activité' : '';
     tableau($('chatteurs'),
       [['Chatteur'], ['État'], ['Réponses', 'num'], ['Moyenne', 'num'], ['Hors limite', 'num'], ['Alertes reçues'], ['30 min']],
       vue.people.map((p) => h('tr', null,
@@ -177,17 +177,19 @@
     for (const identifiant of ouverts) chargerDetailSilencieux(identifiant);
 
     compteur($('nb-alertes'), vue.feed.filter((f) => f.active).length);
-    $('fil').replaceChildren(...(vue.feed.length ? vue.feed.map((f) => h('div', { classe: 'evenement n' + f.level + (f.active ? ' actif' : '') },
-      h('header', null, h('b', { texte: f.label }), h('span', { texte: GENRES[f.kind] + ' · ' + heure(f.at) + (f.active ? ' · en cours' : ' · réglée') })),
-      h('p', { texte: f.text }))) : [h('p', { classe: 'vide', texte: 'Aucune alerte sur la période.' })]));
+    $('fil').replaceChildren(...(vue.feed.length ? vue.feed.map((f) => h('div', { classe: 'rangee n' + f.level + (f.active ? ' actif' : '') },
+      h('i', { classe: 'point' }),
+      h('div', { classe: 'qui' }, h('b', { texte: f.label }), h('span', { texte: f.text })),
+      h('div', { classe: 'quand' }, h('b', { texte: heure(f.at) }), h('span', { texte: GENRES[f.kind] + (f.active ? ' · en cours' : ' · réglée') })))) : [h('p', { classe: 'vide', texte: 'Aucune alerte sur la période.' })]));
 
     const libres = vue.free || [];
     compteur($('nb-libres'), t.free || 0, !t.free_over);
-    $('libres').replaceChildren(...(libres.length ? libres.map((f) => h('div', { classe: 'libre' + (f.over ? ' depasse' : '') },
+    $('libres').replaceChildren(...(libres.length ? libres.map((f) => h('div', { classe: 'rangee libre actif' + (f.over ? ' n1' : '') },
+      h('i', { classe: 'point' }),
       h('div', { classe: 'qui' }, h('b', { texte: f.fan + ' · ' + f.model }),
         h('span', { texte: (f.left_by ? 'tenu par ' + f.left_by + ', qui n’y travaille plus · ' : 'jamais pris · ')
           + (f.at_work.length ? 'au travail : ' + f.at_work.join(', ') : 'personne au travail sur ce modèle') })),
-      h('time', { texte: minutes(f.waited) }))) : [h('p', { classe: 'vide', texte: 'Aucun sub sans chatteur en ce moment.' })]));
+      h('div', { classe: 'quand' }, h('b', { texte: minutes(f.waited) }), h('span', { texte: f.over ? 'hors limite' : 'en attente' })))) : [h('p', { classe: 'vide', texte: 'Aucun sub sans chatteur en ce moment.' })]));
 
     $('modeles').replaceChildren(...(vue.models.length ? vue.models.map((m) => h('div', { classe: 'modele' },
       h('header', null, h('b', { texte: m.model }), h('small', { texte: SECTIONS[m.platform] || '' })),
@@ -238,12 +240,12 @@
       const etat = a.kind === 'code' ? ['bleu', 'Code en attente'] : a.on_shift ? ['shift', 'En shift'] : ['', 'Connecté'];
       const precision = a.kind === 'code' ? 'expire dans ' + minutes(a.expires_at - maintenant)
         : a.last_seen_at ? 'extension vue ' + depuis(maintenant - a.last_seen_at) : 'extension jamais vue';
-      const retirer = h('button', { classe: 'bouton petit rouge', type: 'button', texte: a.kind === 'code' ? 'Annuler' : 'Retirer' });
+      const retirer = h('button', { classe: 'bouton petit', type: 'button', texte: a.kind === 'code' ? 'Annuler' : 'Retirer' });
       // Deux clics : le premier arme le bouton quelques secondes, le second retire.
       retirer.addEventListener('click', async () => {
         if (!retirer.dataset.arme) {
-          retirer.dataset.arme = '1'; retirer.classList.add('plein'); retirer.textContent = 'Confirmer';
-          setTimeout(() => { delete retirer.dataset.arme; retirer.classList.remove('plein'); retirer.textContent = a.kind === 'code' ? 'Annuler' : 'Retirer'; }, 4000);
+          retirer.dataset.arme = '1'; retirer.classList.add('danger'); retirer.textContent = 'Confirmer';
+          setTimeout(() => { delete retirer.dataset.arme; retirer.classList.remove('danger'); retirer.textContent = a.kind === 'code' ? 'Annuler' : 'Retirer'; }, 4000);
           return;
         }
         retirer.disabled = true;
