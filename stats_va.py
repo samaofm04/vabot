@@ -213,7 +213,17 @@ def _clics_infloww(trackings: List[str], du: str, au: str, toujours: bool) -> Di
 #: La grille de paie de TRUST INSTAGRAM (propriétaire, 03/11/2026, « comme pour
 #: la paye Instagram ») : TOUS les subs d'une quinzaine au prix du palier que
 #: leur nombre total sur la quinzaine atteint.
-GRILLE = ((1250, 1.20), (1000, 1.00), (800, 0.90), (500, 0.80), (0, 0.70))
+#: Depuis la quinzaine du 16/12/2026 (propriétaire, 17/12/2026, « pour les
+#: trust laisse bien les sub », « trust twitter instagram et elite », la grille
+#: aux couronnes collée) : 1,00 $ de 0 à 999, 1,10 $ de 1000 à 1249, 1,20 $ de
+#: 1250 à 1499, 1,50 $ de 1500 à 2999, 2,00 $ dès 3000. Le sub ne redescend donc
+#: plus sous 1 $ après les deux quinzaines à prix unique (PRIX_UNIQUE).
+GRILLE = ((3000, 2.00), (1500, 1.50), (1250, 1.20), (1000, 1.10), (0, 1.00))
+#: Le premier jour de la première quinzaine payée à GRILLE. Les quinzaines
+#: d'avant gardent la grille sous laquelle elles ont été payées (GRILLE_AVANT) :
+#: sans ça, « depuis toujours » recomptait octobre à 1 $ au lieu de 0,70.
+GRILLE_DEPUIS = "2026-12-16"
+GRILLE_AVANT = ((1250, 1.20), (1000, 1.00), (800, 0.90), (500, 0.80), (0, 0.70))
 #: Un prix unique par sub, pour UNE quinzaine (sa clé : son premier jour) et par
 #: serveur : il passe devant GRILLE, qui reste telle quelle. Propriétaire, le
 #: 16/11/2026 : « sur Twitter et sur Instagram, durant cette quinzaine, je vais
@@ -221,6 +231,8 @@ GRILLE = ((1250, 1.20), (1000, 1.00), (800, 0.90), (500, 0.80), (0, 0.70))
 #: te redis si je continue [...] tu gardes bien le truc. Si je te dis vas-y
 #: remets, tu remets ». Threads n'y est pas : il est payé aux clics.
 #: La quinzaine d'après retombe SEULE sur la grille (rien à faire le 01/12).
+#: Depuis le 16/12, la grille elle-même part de 1 $ (GRILLE) : plus de ligne à
+#: ajouter ici pour « laisser les subs à 1 $ ».
 #: POUR CONTINUER : ajouter la quinzaine suivante ("2026-12-01": {...}).
 #: POUR REVENIR tout de suite à la grille : retirer la ligne — mais pas une fois
 #: la quinzaine payée à 1 $, sinon « depuis toujours » la recompte à la grille.
@@ -302,14 +314,16 @@ def _gagne_clics(gid: str, uid: str, d0: str, d1: str) -> Optional[float]:
 def prix_du_sub(n: int, gid: Any = "", q0: Any = "") -> float:
     """Le prix d'un sub quand la quinzaine en compte `n` en tout : le prix
     unique de cette quinzaine (`q0`, son premier jour) sur ce serveur s'il y en
-    a un (PRIX_UNIQUE), sinon le palier de GRILLE."""
+    a un (PRIX_UNIQUE), sinon le palier de la grille de cette quinzaine
+    (GRILLE_AVANT avant GRILLE_DEPUIS, GRILLE ensuite et sans quinzaine)."""
     unique = (PRIX_UNIQUE.get(str(q0)) or {}).get(str(gid))
     if unique is not None:
         return float(unique)
-    for seuil, prix in GRILLE:
+    grille = GRILLE_AVANT if q0 and str(q0) < GRILLE_DEPUIS else GRILLE
+    for seuil, prix in grille:
         if n >= seuil:
             return prix
-    return GRILLE[-1][1]
+    return grille[-1][1]
 
 
 def _somme_mypuls(urls: List[str], a: str, b: str, champ: str) -> Optional[int]:

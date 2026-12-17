@@ -228,8 +228,17 @@ check("clics Infloww depuis toujours : Lia + ancien Emy (905 + 40)", D["toujours
 check("clics Infloww d'une période : Lia, par différence de relevés",
       [D[k]["infloww"] for k in ("aujourdhui", "periode", "precedente", "libre")] == [12, 107, 798, 0],
       [D[k]["infloww"] for k in ("aujourdhui", "periode", "precedente", "libre")])
-check("la grille : 0,70 $ jusqu'à 499, 0,80 dès 500, 0,90 dès 800, 1 dès 1000, 1,20 dès 1250",
-      [sv.prix_du_sub(n) for n in (0, 499, 500, 799, 800, 999, 1000, 1249, 1250, 5000)]
+# La grille aux couronnes (propriétaire, 17/12/2026, TRUST TWITTER, TRUST
+# INSTAGRAM et ELITE) vaut dès la quinzaine du 16/12 ; avant, l'ancienne.
+_N = (0, 499, 500, 799, 800, 999, 1000, 1249, 1250, 1499, 1500, 2999, 3000, 9000)
+check("la grille depuis le 16/12 : 1 $ jusqu'à 999, 1,10 dès 1000, 1,20 dès 1250, 1,50 dès 1500, 2 $ dès 3000",
+      [sv.prix_du_sub(n, GID, "2026-12-16") for n in _N]
+      == [1.00] * 6 + [1.10, 1.10, 1.20, 1.20, 1.50, 1.50, 2.00, 2.00]
+      and [sv.prix_du_sub(n) for n in _N] == [sv.prix_du_sub(n, GID, "2027-01-01") for n in _N]
+      == [sv.prix_du_sub(n, GID, "2026-12-16") for n in _N],
+      [sv.prix_du_sub(n, GID, "2026-12-16") for n in _N])
+check("la grille d'avant le 16/12 : 0,70 $ jusqu'à 499, 0,80 dès 500, 0,90 dès 800, 1 dès 1000, 1,20 dès 1250",
+      [sv.prix_du_sub(n, GID, "2026-11-01") for n in (0, 499, 500, 799, 800, 999, 1000, 1249, 1250, 5000)]
       == [0.70, 0.70, 0.80, 0.80, 0.90, 0.90, 1.00, 1.00, 1.20, 1.20])
 check("Gagné d'une quinzaine : ses subs × le prix de son palier (17 × 0,70)", D["precedente"]["gagne"] == 11.9,
       D["precedente"]["gagne"])
@@ -255,9 +264,11 @@ check("prix unique en place : 1 $ pour les quinzaines du 16/11 et du 01/12, TRUS
 check("ce prix passe devant la grille, quel que soit le nombre de subs",
       [sv.prix_du_sub(n, sv.TWITTER_ID, "2026-11-16") for n in (0, 499, 800, 1250)] == [1.0] * 4
       and sv.prix_du_sub(10, sv.AGENCY_IG_ID, "2026-11-16") == 1.0)
-check("la quinzaine d'avant et celle d'après restent à la grille, Threads aussi (payé aux clics)",
-      sv.prix_du_sub(10, sv.TWITTER_ID, "2026-11-01") == 0.70 and sv.prix_du_sub(10, sv.TWITTER_ID, "2026-12-16") == 0.70
+check("la quinzaine d'avant reste à l'ancienne grille, celle d'après prend la nouvelle, Threads hors prix unique",
+      sv.prix_du_sub(10, sv.TWITTER_ID, "2026-11-01") == 0.70 and sv.prix_du_sub(10, sv.TWITTER_ID, "2026-12-16") == 1.00
       and sv.prix_du_sub(1300, sv.AGENCY_IG_ID, "2026-12-16") == 1.20
+      and sv.prix_du_sub(1600, sv.TWITTER_ID, "2026-12-16") == 1.50
+      and sv.prix_du_sub(1300, sv.AGENCY_IG_ID, "2026-12-01") == 1.00
       and sv.prix_du_sub(10, sv.THREADS_ID, "2026-11-16") == 0.70)
 _sauve_pu = sv.PRIX_UNIQUE
 sv.PRIX_UNIQUE = {P["precedente"][0]: {GID: 1.0}}

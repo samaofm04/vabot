@@ -104,7 +104,8 @@ check("page de stats ouverte, bandeau ELITE INSTAGRAM",
       E in sv.SERVEURS and sv.MARQUES[E][0] == "ELITE INSTAGRAM")
 check("prix du sub LU chez TRUST INSTAGRAM, quinzaine à prix unique comprise",
       all(sv.prix_du_sub(n, E, q) == sv.prix_du_sub(n, AG, q)
-          for n in (0, 10, 600, 1300) for q in list(sv.PRIX_UNIQUE) + ["2020-01-01"]))
+          for n in (0, 10, 600, 1300, 1600, 3000) for q in list(sv.PRIX_UNIQUE) + ["2020-01-01", "2026-12-16"])
+      and sv.prix_du_sub(10, E, "2026-12-16") == 1.00 and sv.prix_du_sub(1600, E, "2026-12-16") == 1.50)
 check("subs comptés sur les trackings de sa fiche", subs_va.disponible(E))
 _vrai = lv.lien_de
 try:
