@@ -16,9 +16,11 @@ Ce qui est vérifié (infloww_liens, profil « elite ») :
     les autres pages du dossier sont dites au propriétaire, pas aux VA ;
   - les clics viennent du relevé OpenScale (US et tous pays), bornés à la
     période, sans aucun appel GetMySocial ;
-  - « Subs comptés » = subs − 35 %, exact ; « Gagné » = subs comptés × 1 $ ;
-    rien avant le 16/12/2026 ni « depuis toujours » ; la règle est écrite sur
-    la page que lisent les VA ;
+  - la page en ligne ne montre que les chiffres relevés : ni « Subs comptés »,
+    ni « Gagné », ni règle de paie, ni « 35 % » (propriétaire, 17/12 au soir) ;
+  - le mécanisme PAIE_REDUITE, éteint sur ce panneau, reste vérifié : « Subs
+    comptés » = subs − 35 %, exact ; « Gagné » = subs comptés × 1 $ ; rien
+    avant sa date ni « depuis toujours » ; quand il sert, sa règle est écrite ;
   - sans période, la page s'ouvre sur la quinzaine en cours ; « depuis
     toujours » se demande par v=tout et les liens de la page le gardent ;
   - une clé à elle : la clé de JESSY LE RETOUR n'ouvre pas ce panneau, la
@@ -170,6 +172,27 @@ def rangee(h, nom):
 def lignes_de(t):
     return {x["cle"]: x for x in t["lignes"]}
 
+
+# ─── 0. la page telle qu'elle est en ligne : les chiffres, pas de paie ────
+check("0a. réglage en ligne : pas de paie réduite, pas de colonne Gagné",
+      el.PAIE_REDUITE is None and el.COLONNE_GAGNE is False)
+_h0 = el.page({"du": "2026-12-16", "au": "2026-12-17"}, cle=el.cle_page(), paie=False)
+_t0 = texte(_h0)
+check("0b. page des VA : ni « 35 », ni « Subs comptés », ni « Gagné », ni « Rémunération », ni « retirés »",
+      not re.search(r"35|Subs comptés|Gagné|Rémunération|retirés|par sub compté", _t0),
+      re.findall(r"35|Subs comptés|Gagné|Rémunération|retirés", _t0))
+check("0c. les vrais chiffres y sont : Tsiry 100 subs, 39 clics US, 57 clics globaux",
+      re.search(r"\|\s*39\s*\|\s*57\s*\|", rangee(_h0, "Tsiry")) and re.search(r"\|\s*100\s*\|", rangee(_h0, "Tsiry")),
+      rangee(_h0, "Tsiry"))
+_hp0 = texte(el.page({"du": "2026-12-16", "au": "2026-12-17"}, cle="", paie=True, lien_perso=True))
+check("0d. vue du propriétaire : rien non plus sur 35 %", not re.search(r"35|Subs comptés|retirés", _hp0),
+      re.findall(r"35|Subs comptés|retirés", _hp0))
+check("0e. trier par subs_comptes ou gagne : refusé, la colonne n'existe pas",
+      el._tri_valide("subs_comptes", "desc")[0] != "subs_comptes" and el._tri_valide("gagne", "desc")[0] != "gagne")
+
+# la suite vérifie le mécanisme PAIE_REDUITE lui-même, rallumé pour ce fichier
+el.PAIE_REDUITE = {"prix": 1.0, "reduction_pct": 35, "depuis": "2026-12-16"}
+el.COLONNE_GAGNE = True
 
 # ─── 1. les personnes : le dossier OpenScale, la liste du propriétaire ────
 g = el.liens_gms()

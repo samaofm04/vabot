@@ -6710,11 +6710,14 @@ REGLAGES["elite"] = {
     "PERIODE_INFLOWW_DEPUIS": "2026-11-01", "MYPULS_CREATOR_ID": 4126,
     "RELEVES_PRINCIPALE_NOM": "infloww_liens_releves_principale_emy_2639487016566802.json",
     "INFLOWW_CREATOR_ID": "2639487016566802",
-    "CLICS_GLOBAUX": True, "COLONNE_GAGNE": True,
-    # 1 $ par sub compté, 35 % des subs retirés ; à partir de la quinzaine du
-    # 16/12/2026, celle de la demande (une période d'avant n'a pas été payée
-    # ainsi : « — »)
-    "PAIE_REDUITE": {"prix": 1.0, "reduction_pct": 35, "depuis": "2026-12-16"},
+    # Propriétaire, 17/12/2026 au soir : il ne veut plus que la page parle de
+    # paie réduite (« faut surtout pas le dire »). La page ne montre donc plus
+    # que les chiffres relevés : ni « Subs comptés », ni « Gagné », ni règle.
+    # Elle n'annonce AUCUN tarif tant que le sien n'est pas arrêté : un tarif
+    # écrit ici doit être celui qui est réellement payé (PAIE_REDUITE, quand
+    # il sert, s'affiche toujours avec sa colonne et sa règle).
+    "CLICS_GLOBAUX": True, "COLONNE_GAGNE": False,
+    "PAIE_REDUITE": None,
     "SANS_VUE_PAIE": True, "VUE_DEFAUT_QUINZAINE": True,
     # sa clé à elle : le lien privé de l'équipe
     "CLE_VA_OUVERTE": True, "CLE_FICHIER": DATA_DIR / "infloww_liens_cle_elite",
