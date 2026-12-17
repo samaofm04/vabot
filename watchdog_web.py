@@ -19,7 +19,10 @@ et tout ce fichier en decoule :
 - ses donnees vivent dans `data/watchdog/`, a part ;
 - un fichier `data/watchdog/arret` (ou le bouton de la page) l'arrete net.
 
-LES ALERTES. A sept minutes, le chatteur est alerte et le manager est notifie.
+LES ALERTES. A sept minutes, le chatteur est alerte dans le salon des chatteurs
+et le manager est notifie dans le sien : deux salons, deux textes. Le manager
+demande son rapport dans Discord (commande /rapport ou boutons), Discord
+appelant alors /watchdog/interactions (cf. watchdog_discord.py).
 Par defaut c'est une SIMULATION : les textes sont ranges dans la base et
 montres sur la page, rien ne sort du serveur. Un envoi reel passe par un bot
 Discord DEDIE (pas celui de l'agence) dont le proprietaire colle lui-meme le
@@ -164,6 +167,8 @@ def _envoi():
     brut = brut if isinstance(brut, dict) else {}
     return {"mode": brut.get("mode") if brut.get("mode") in MODES else "simulation",
             "salon": _chiffres_seuls(brut.get("salon")), "salon_nom": str(brut.get("salon_nom") or "")[:80],
+            "chatteurs": _chiffres_seuls(brut.get("chatteurs")),
+            "chatteurs_nom": str(brut.get("chatteurs_nom") or "")[:80],
             "test": _chiffres_seuls(brut.get("test")),
             # Le coupe-circuit : faux = plus rien ne part ni ne se simule, les episodes continuent.
             "envois": brut.get("envois") is not False}
@@ -183,8 +188,11 @@ def _bot():
     import safe_json
     brut = safe_json.load(DISCORD, default={})
     brut = brut if isinstance(brut, dict) else {}
+    cle = str(brut.get("cle_publique") or "").strip().lower()
     return {"token": str(brut.get("token") or ""), "nom": str(brut.get("nom") or "")[:80],
-            "id": _chiffres_seuls(brut.get("id"))}
+            "id": _chiffres_seuls(brut.get("id")),
+            # La cle PUBLIQUE de l'application : elle sert a verifier que c'est bien Discord qui appelle.
+            "cle_publique": cle if len(cle) == 64 and all(c in "0123456789abcdef" for c in cle) else ""}
 
 
 def _mode_applique(envoi, bot):
@@ -197,11 +205,19 @@ def _mode_applique(envoi, bot):
 def _appliquer(configuration, envoi, mode):
     """Traduit le mode en reglages de Watchdog. UNE seule table : le collecteur et le bilan lisent la meme."""
     salon = "channel:" + (envoi["salon"] or "0")       # « 0 » : salon pas encore choisi, simulation seulement
+    if envoi["chatteurs"]:
+        chatteurs = "channel:" + envoi["chatteurs"]
+    else:
+        # Pas de salon des chatteurs : en simulation on montre quand meme leurs alertes (salon fictif « 1 »),
+        # en vrai on retombe sur le message prive au chatteur lie.
+        chatteurs = "channel:1" if mode == "simulation" else None
     configuration.channel = "simulation" if mode == "simulation" else "discord"
     configuration.manager_channel = salon
+    configuration.chatter_channel = chatteurs
     if mode == "test":
         # Tant que cette liste n'est pas vide, RIEN ne part vers un autre destinataire.
-        configuration.allowed_recipients = [salon] + (["user:" + envoi["test"]] if envoi["test"] else [])
+        configuration.allowed_recipients = ([salon] + ([chatteurs] if chatteurs else [])
+                                            + (["user:" + envoi["test"]] if envoi["test"] else []))
     else:
         configuration.allowed_recipients = []
     return configuration
@@ -529,6 +545,10 @@ def chiffres():
         # Des oui/non seulement : ni jeton, ni identifiant de salon, ni nom de bot.
         etat["alertes"] = {"mode_demande": envoi["mode"], "mode_applique": _ETAT["mode"],
                            "bot_enregistre": bool(bot["token"]), "salon_manager_choisi": bool(envoi["salon"]),
+                           "salon_chatteurs_choisi": bool(envoi["chatteurs"]),
+                           "cle_des_interactions": bool(bot["cle_publique"]),
+                           "rapports_demandes": _ETAT.get("rapports", 0),
+                           "interactions_refusees": _ETAT.get("refus", 0),
                            "compte_de_test_choisi": bool(envoi["test"]), "coupe_circuit": not envoi["envois"]}
     except Exception as probleme:
         etat["alertes"] = {"erreur": type(probleme).__name__}
@@ -613,6 +633,20 @@ def bilan(heures=8):
         moteur.close()
 
 
+def rapport_court(heures=8):
+    """Le rapport du manager en un message Discord. AVEC les noms : ne sort que vers le salon du manager."""
+    from mypuls_watchdog import report
+    if not BASE.exists():
+        return "Watchdog n'a encore rien relevé."
+    moteur = _moteur_de_page()
+    try:
+        maintenant, configuration = time.time(), moteur.config
+        return report.render_short(report.build(moteur, maintenant - heures * 3600, maintenant, maintenant),
+                                   configuration.timezone, configuration.reminder_shows_fan_name)
+    finally:
+        moteur.close()
+
+
 def _moteur_de_page():
     """Un moteur le temps d'une page, avec les MEMES reglages que le collecteur. A fermer par l'appelant."""
     from mypuls_watchdog import config as reglages
@@ -692,11 +726,14 @@ __MESSAGE__
 <ol><li>Sur <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> :
 « New Application », puis l'onglet « Bot » → « Reset Token » et copier le jeton.</li>
 <li>Coller le jeton ci-dessous (il reste sur le serveur, la page ne le réaffiche jamais).</li>
-<li>Inviter le bot sur le serveur avec le lien qui apparaît ici une fois le jeton enregistré.
-Pour écrire en privé à un chatteur, le bot doit être sur un serveur où ce chatteur se trouve.</li></ol>
+<li>Inviter le bot sur le serveur de l'agence avec le lien qui apparaît ici une fois le jeton enregistré,
+puis lui donner accès aux deux salons (voir et écrire).</li>
+<li>Pour le rapport à la demande : dans le portail, onglet « General Information », coller dans
+« Interactions Endpoint URL » l'adresse <b>__ADRESSE__</b> puis enregistrer. __CLE__</li></ol>
 <form method="post" action="/watchdog/discord" autocomplete="off"><div class="ligne">
 <label>Jeton du bot <input type="password" name="jeton" size="34" autocomplete="new-password" placeholder="__JETON_AIDE__"></label>
 <label>Salon du manager (identifiant) <input name="salon" size="22" inputmode="numeric" value="__SALON__"></label>
+<label>Salon des chatteurs (identifiant) <input name="chatteurs" size="22" inputmode="numeric" value="__CHATTEURS__"></label>
 <label>Compte de test (identifiant) <input name="test" size="22" inputmode="numeric" value="__TEST__"></label>
 <button type="submit" class="fort">Enregistrer</button></div></form>
 <p class="petit">Identifiant : dans Discord, Paramètres → Avancés → « Mode développeur », puis clic droit sur le salon
@@ -706,6 +743,7 @@ ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__<
 <p><b>2. Le mode</b></p>
 <div class="ligne">
 <form method="post" action="/watchdog/essai"><button type="submit">Envoyer un message d'essai</button></form>
+<form method="post" action="/watchdog/panneau"><button type="submit">Poster les boutons de rapport chez le manager</button></form>
 <form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="simulation"><button type="submit">Simulation</button></form>
 <form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="test"><button type="submit" class="fort">Test</button></form>
 <form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="reel">
@@ -713,13 +751,14 @@ ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__<
 <button type="submit" class="rouge">Réel</button></form>
 <form method="post" action="/watchdog/envois"><input type="hidden" name="etat" value="__COUPE_ACTION__">
 <button type="submit" class="__COUPE_CLASSE__">__COUPE_BOUTON__</button></form></div>
-<p class="petit"><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas. <b>Test</b> : seuls le salon du manager
-et le compte de test reçoivent quelque chose ; liez un chatteur au compte de test pour voir son alerte.
-<b>Réel</b> : chaque chatteur lié reçoit ses alertes en privé, le manager reçoit tout dans son salon.</p>
+<p class="petit"><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas. <b>Test</b> : rien ne part ailleurs que
+dans les deux salons et vers le compte de test. <b>Réel</b> : les alertes des chatteurs partent dans leur salon (avec une
+mention du chatteur s'il est lié), les notifications du manager dans le sien. Le rapport se demande dans le salon du
+manager : commande <b>/rapport</b> ou boutons ; il n'est visible que de la personne qui le demande.</p>
 </div>
 <h2>Chatteurs ↔ comptes Discord</h2>
-<p>Un chatteur n'est alerté que s'il est lié à un compte Discord. Sans liaison, le manager est quand même prévenu.
-__NB_MEMBRES__</p>
+<p>La liaison sert à <b>mentionner</b> le chatteur dans le salon (il reçoit la notification Discord). Sans liaison,
+l'alerte part quand même, avec son pseudo MyPuls. __NB_MEMBRES__</p>
 <div class="bloc">
 <form method="post" action="/watchdog/liaison"><input type="hidden" name="action" value="lier"><div class="ligne">
 <label>Chatteur <select name="membre">__OPTIONS__</select></label>
@@ -736,7 +775,7 @@ __SIMULES__
 </body></html>"""
 
 
-def _page(heures, message=""):
+def _page(heures, message="", adresse="/watchdog/interactions"):
     """La page du proprietaire. Tout ce qui vient des donnees est echappe ; le bilan passe en dernier."""
     e = _html.escape
     try:
@@ -764,7 +803,8 @@ def _page(heures, message=""):
         bot_texte = "enregistré : <b>%s</b>" % e(bot["nom"] or "bot sans nom")
         invitation = ("" if not bot["id"] else
                       '<br>Lien d\'invitation du bot : <a target="_blank" rel="noopener" href="https://discord.com/oauth2/'
-                      'authorize?client_id=%s&amp;scope=bot&amp;permissions=3072">inviter le bot sur le serveur</a>.'
+                      'authorize?client_id=%s&amp;scope=bot%%20applications.commands&amp;permissions=3072">inviter le bot '
+                      'sur le serveur</a>.'
                       % e(bot["id"]))
     else:
         bot_texte, invitation = "aucun jeton enregistré pour l'instant.", ""
@@ -787,7 +827,8 @@ def _page(heures, message=""):
         fuseau = ZoneInfo((reglages.load(REGLAGES) if REGLAGES.exists() else reglages.Config()).timezone)
         simules = "<pre>" + "\n".join("%s → %s\n   %s" % (
             datetime.fromtimestamp(l["at"], fuseau).strftime("%d/%m %H:%M"),
-            "manager" if str(l["recipient"]).startswith("channel:") else "chatteur", e(str(l["body"])))
+            "salon du manager" if str(l["body"]).startswith("⏱") else "salon des chatteurs"
+            if str(l["recipient"]).startswith("channel:") else "chatteur, en privé", e(str(l["body"])))
             for l in tableau["simules"]) + "</pre>"
     else:
         simules = '<p class="petit">Aucune pour le moment (elles apparaissent en mode simulation, à chaque dépassement).</p>'
@@ -801,8 +842,14 @@ def _page(heures, message=""):
             .replace("__MODE__", MODES[mode] if envoi["envois"] else "Coupé")
             .replace("__BOT__", bot_texte)
             .replace("__JETON_AIDE__", "laisser vide pour garder le jeton actuel" if bot["token"] else "coller le jeton ici")
-            .replace("__SALON_NOM__", ("Salon enregistré : <b>#%s</b>." % e(envoi["salon_nom"])) if envoi["salon_nom"] else "")
+            .replace("__SALON_NOM__", " ".join(
+                "%s : <b>#%s</b>." % (titre, e(nom)) for titre, nom in (
+                    ("Salon du manager", envoi["salon_nom"]), ("Salon des chatteurs", envoi["chatteurs_nom"])) if nom))
             .replace("__SALON__", e(envoi["salon"]))
+            .replace("__CHATTEURS__", e(envoi["chatteurs"]))
+            .replace("__ADRESSE__", e(adresse))
+            .replace("__CLE__", "" if bot["cle_publique"] or not bot["token"] else
+                     "La clé de l'application n'a pas pu être lue : ré-enregistrer le jeton.")
             .replace("__TEST__", e(envoi["test"]))
             .replace("__INVITATION__", invitation)
             .replace("__COUPE_ACTION__", "off" if envoi["envois"] else "on")
@@ -839,7 +886,7 @@ def register(app, is_auth, is_admin, rig_ok):
             heures = max(1, min(72, int(request.args.get("heures") or 8)))
         except ValueError:
             heures = 8
-        return _page(heures, (request.args.get("msg") or "")[:300])
+        return _page(heures, (request.args.get("msg") or "")[:300], "https://%s/watchdog/interactions" % request.host)
 
     @app.route("/watchdog/etat")
     def watchdog_etat():
@@ -883,25 +930,44 @@ def register(app, is_auth, is_admin, rig_ok):
                 return retour("Jeton refusé par Discord (%s) : rien n'a été enregistré." % (code or "pas de réponse"))
             DOSSIER.mkdir(parents=True, exist_ok=True)
             # Sans copie .prev : un ancien jeton ne doit pas trainer a cote du nouveau.
+            # La cle publique de l'application : sans elle, /watchdog/interactions refuse tout.
+            code_app, application = _discord({"token": jeton}, "GET", "/applications/@me")
             safe_json.write(DISCORD, {"token": jeton, "nom": str(donnees.get("username") or "")[:80],
-                                      "id": str(donnees.get("id")), "enregistre": time.time()}, backup=False)
+                                      "id": str((application.get("id") if code_app == 200 else "") or donnees.get("id")),
+                                      "cle_publique": str(application.get("verify_key") or "") if code_app == 200 else "",
+                                      "enregistre": time.time()}, backup=False)
             notes.append("Bot « %s » enregistré." % str(donnees.get("username") or "")[:80])
         bot = _bot()
-        salon, test = _chiffres_seuls(request.form.get("salon")), _chiffres_seuls(request.form.get("test"))
-        for champ, valeur in (("salon", salon), ("compte de test", test)):
-            if (request.form.get("salon" if champ == "salon" else "test") or "").strip() and not valeur:
-                notes.append("Identifiant du %s invalide (des chiffres seulement) : ignoré." % champ)
-        nom = ""
-        if salon and bot["token"]:
-            code, donnees = _discord(bot, "GET", "/channels/" + salon)
-            if code == 200:
-                nom = str(donnees.get("name") or "")[:80]
-            else:
-                notes.append("Le bot ne voit pas encore ce salon (%s) : l'inviter sur le serveur et lui donner "
-                             "accès au salon." % (code or "pas de réponse"))
-        _ecrire_envoi(salon=salon, salon_nom=nom, test=test)
-        notes.append("Salon du manager %s, compte de test %s." % ("enregistré" if salon else "vide",
-                                                                 "enregistré" if test else "vide"))
+        saisie = {"salon": ("salon du manager", _chiffres_seuls(request.form.get("salon"))),
+                  "chatteurs": ("salon des chatteurs", _chiffres_seuls(request.form.get("chatteurs"))),
+                  "test": ("compte de test", _chiffres_seuls(request.form.get("test")))}
+        for champ, (titre, valeur) in saisie.items():
+            if (request.form.get(champ) or "").strip() and not valeur:
+                notes.append("Identifiant du %s invalide (des chiffres seulement) : ignoré." % titre)
+        noms, serveur = {"salon": "", "chatteurs": ""}, ""
+        for champ in ("salon", "chatteurs"):
+            titre, valeur = saisie[champ]
+            if valeur and bot["token"]:
+                code, donnees = _discord(bot, "GET", "/channels/" + valeur)
+                if code == 200:
+                    noms[champ] = str(donnees.get("name") or "")[:80]
+                    if champ == "salon":
+                        serveur = _chiffres_seuls(donnees.get("guild_id"))
+                else:
+                    notes.append("Le bot ne voit pas encore le %s (%s) : l'inviter sur le serveur et lui donner "
+                                 "accès à ce salon." % (titre, code or "pas de réponse"))
+        _ecrire_envoi(salon=saisie["salon"][1], salon_nom=noms["salon"], chatteurs=saisie["chatteurs"][1],
+                      chatteurs_nom=noms["chatteurs"], test=saisie["test"][1])
+        notes.append("Salon du manager %s, salon des chatteurs %s." % (
+            "enregistré" if saisie["salon"][1] else "vide", "enregistré" if saisie["chatteurs"][1] else "vide"))
+        if serveur and bot["id"]:
+            # La commande /rapport, sur ce serveur seulement. La rejouer la remplace : sans effet.
+            import watchdog_discord
+            code, _donnees = _discord(bot, "PUT", "/applications/%s/guilds/%s/commands" % (bot["id"], serveur),
+                                      [watchdog_discord.COMMANDE])
+            notes.append("Commande /rapport installée." if code == 200 else
+                         "Commande /rapport non installée (%s) : réinviter le bot avec le lien de la page."
+                         % (code or "pas de réponse"))
         return retour(" ".join(notes))
 
     @app.route("/watchdog/mode", methods=["POST"])
@@ -944,12 +1010,15 @@ def register(app, is_auth, is_admin, rig_ok):
         canal, notes = DiscordChannel(bot["token"]), []
         reference = "T-%d" % int(time.time())
         cibles = [("salon du manager", "channel:" + envoi["salon"])]
+        if envoi["chatteurs"]:
+            cibles.append(("salon des chatteurs", "channel:" + envoi["chatteurs"]))
         if envoi["test"]:
             cibles.append(("compte de test", "user:" + envoi["test"]))
         for nom, cible in cibles:
             try:
                 canal.send(cible, "Watchdog · message d'essai envoyé depuis la page du site. S'il arrive ici, "
-                                  "le bot est bien branché. (réf. %s)" % reference, reference + cible[:1].upper())
+                                  "le bot est bien branché. (réf. %s)" % reference,
+                           "%s%d" % (reference, len(notes)))
                 notes.append("%s : reçu." % nom.capitalize())
             except (DeliveryFailed, DeliveryUncertain) as probleme:
                 aide = {"discord_403": "le bot n'a pas le droit d'écrire là",
@@ -959,6 +1028,69 @@ def register(app, is_auth, is_admin, rig_ok):
                     aide = "le bot ne peut pas écrire en privé à ce compte (pas de serveur commun, ou messages privés fermés)"
                 notes.append("%s : échec (%s%s)." % (nom.capitalize(), probleme.code, " — " + aide if aide else ""))
         return retour(" ".join(notes))
+
+    @app.route("/watchdog/panneau", methods=["POST"])
+    def watchdog_panneau():
+        """Poste dans le salon du manager le message a boutons qui donne le rapport."""
+        if refus():
+            return refus()
+        import watchdog_discord
+        envoi, bot = _envoi(), _bot()
+        if not bot["token"] or not envoi["salon"]:
+            return retour("Il faut d'abord le jeton du bot et le salon du manager.")
+        code, _donnees = _discord(bot, "POST", "/channels/%s/messages" % envoi["salon"], watchdog_discord.panneau())
+        if code not in (200, 201):
+            return retour("Boutons non postés (%s) : le bot doit voir le salon et pouvoir y écrire."
+                          % (code or "pas de réponse"))
+        return retour("Boutons de rapport postés dans le salon du manager. Ils ne répondent qu'une fois l'adresse "
+                      "des interactions enregistrée dans le portail Discord.")
+
+    @app.route("/watchdog/interactions", methods=["POST"])
+    def watchdog_interactions():
+        """Discord appelle ici quand un manager demande son rapport (commande ou bouton).
+
+        ROUTE PUBLIQUE : la signature de Discord est sa seule serrure, verifiee
+        AVANT de lire quoi que ce soit du corps. Elle ne fait qu'une chose, rendre
+        le rapport, et seulement a qui le demande DEPUIS LE SALON DU MANAGER.
+        """
+        import watchdog_discord
+        bot, corps = _bot(), request.get_data(cache=False)
+        if (not bot["cle_publique"] or len(corps) > 65536 or not watchdog_discord.signature_valide(
+                bot["cle_publique"], request.headers.get("X-Signature-Ed25519", ""),
+                request.headers.get("X-Signature-Timestamp", ""), corps)):
+            _ETAT["refus"] = _ETAT.get("refus", 0) + 1
+            return jsonify({"error": "signature"}), 401
+        try:
+            interaction = json.loads(corps.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return jsonify({"error": "corps"}), 400
+        if not isinstance(interaction, dict):
+            return jsonify({"error": "corps"}), 400
+        if interaction.get("type") == 1:               # le « ping » de Discord a l'enregistrement de l'adresse
+            return jsonify({"type": 1})
+        heures = watchdog_discord.heures_demandees(interaction)
+        if heures is None:
+            return jsonify({"type": 4, "data": {"content": "Commande inconnue.", "flags": 64}})
+        if str(interaction.get("channel_id") or "") != _envoi()["salon"]:
+            return jsonify({"type": 4, "data": {"flags": 64,
+                            "content": "Le rapport se demande dans le salon du manager."}})
+        jeton_reponse, application = str(interaction.get("token") or ""), str(interaction.get("application_id") or "")
+
+        def envoyer():
+            # Discord veut une reponse en moins de trois secondes : on accuse reception tout de
+            # suite et le rapport suit. Une panne ici ne doit rien toucher d'autre.
+            try:
+                texte = rapport_court(heures).replace("`", "'")
+            except Exception as probleme:
+                texte = "Rapport indisponible pour le moment (%s)." % type(probleme).__name__
+            _discord(bot, "PATCH", "/webhooks/%s/%s/messages/@original" % (application, jeton_reponse),
+                     {"content": "```\n%s\n```" % texte[:1900], "allowed_mentions": {"parse": []}})
+
+        if not (application.isdigit() and re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", jeton_reponse)):
+            return jsonify({"error": "corps"}), 400
+        _ETAT["rapports"] = _ETAT.get("rapports", 0) + 1
+        threading.Thread(target=envoyer, name="watchdog-rapport", daemon=True).start()
+        return jsonify({"type": 5, "data": {"flags": 64}})      # « réfléchit… », visible du seul demandeur
 
     @app.route("/watchdog/liaison", methods=["POST"])
     def watchdog_liaison():

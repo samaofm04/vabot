@@ -32,7 +32,7 @@ class SimulationChannel:
     def __init__(self, engine):
         self.engine = engine
 
-    def send(self, recipient, text, key):
+    def send(self, recipient, text, key, mention=None):
         self.engine.db.execute('INSERT OR IGNORE INTO simulated_messages VALUES (?,?,?,?)',
                                (key, recipient, text, self.engine.clock()))
         return 'simulation:' + key
@@ -100,11 +100,13 @@ class DiscordChannel:
             self._dm[identifier] = str(data['id'])
         return self._dm[identifier]
 
-    def send(self, recipient, text, key):
+    def send(self, recipient, text, key, mention=None):
         channel = self._channel(recipient)
+        # Personne n'est notifie par accident : seule la mention voulue, d'un seul compte, est autorisee.
+        allowed = {'parse': [], 'users': [mention]} if mention else {'parse': []}
         status, data = self._call('POST', '/channels/%s/messages' % channel,
                                   {'content': text, 'nonce': key, 'enforce_nonce': True,
-                                   'allowed_mentions': {'parse': []}})
+                                   'allowed_mentions': allowed})
         if status in (200, 201) and 'id' in data:
             return 'discord:' + str(data['id'])
         if status == 429:
@@ -156,11 +158,20 @@ def compose(engine, row, now):
             else:
                 who = 'Aucun chatteur au travail ni présent sur ce modèle.'
         return '⏱ %s. %s (réf. %s)' % (head, who, row['idempotency_key'])
+    in_channel = str(row.get('recipient') or '').startswith('channel:')
     if row['target_user'] is None:
+        names = [member_label(engine, user, episode['creator_id']) for user in row.get('candidates') or []]
         ask = "Personne n'est identifié sur cette conversation : qui peut y répondre ?"
+        if in_channel and names:
+            ask = 'Sur ce modèle : %s. Qui prend cette conversation ?' % ', '.join(names)
     else:
         ask = ("Merci d'y répondre au plus vite, ou de signaler au manager qu'aucune réponse n'est nécessaire. "
                'Les dépassements figurent au rapport.')
+        if in_channel:
+            # Dans un salon commun, il faut dire a qui l'alerte s'adresse.
+            who = '<@%s>' % row['mention'] if row.get('mention') else member_label(
+                engine, row['target_user'], episode['creator_id'])
+            head = '%s · %s' % (who, head)
     return '%s. La limite de %d min est dépassée. %s (réf. %s)' % (
         head, engine.config.threshold_seconds // 60, ask, row['idempotency_key'])
 
@@ -212,15 +223,21 @@ def deliver(engine, channel, now=None):
         creator = engine.db.execute('SELECT * FROM creators WHERE creator_id=?', (episode['creator_id'],)).fetchone()
         reminder = engine.db.execute('SELECT decision, reason FROM occurrences WHERE episode_id=? AND rule=?',
                                      (row['episode_id'], RULE)).fetchone()
+        mention = None
+        if row['rule'] == RULE and row['target_user'] is not None and row['recipient'].startswith('channel:'):
+            link = engine.active_link(row['target_user'])
+            kind, _, account = (link['recipient'] if link else '').partition(':')
+            mention = account if kind == 'user' and account.isdigit() else None
         text = compose(engine, dict(episode=episode, creator=creator, target_user=row['target_user'],
                                     idempotency_key=row['idempotency_key'], rule=row['rule'], reminder=reminder,
-                                    candidates=json.loads(row['candidates'] or '[]')), now)
+                                    candidates=json.loads(row['candidates'] or '[]'),
+                                    recipient=row['recipient'], mention=mention), now)
         # « sending » est ecrit AVANT l'appel : une coupure ici laisse une trace incertaine, pas un doublon.
         with engine.tx():
             engine.db.execute("UPDATE outbox SET state='sending', attempts=attempts+1, updated_at=? WHERE id=?",
                               (now, row['id']))
         try:
-            reference = channel.send(row['recipient'], text, row['idempotency_key'])
+            reference = channel.send(row['recipient'], text, row['idempotency_key'], mention=mention)
         except DeliveryUncertain as problem:
             mark(row['id'], 'uncertain', error=problem.code)
         except DeliveryFailed as problem:

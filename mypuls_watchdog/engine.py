@@ -588,7 +588,6 @@ class Engine:
                 Le manager est prevenu que le chatteur le soit ou non — c'est justement quand
                 personne n'est designe qu'il doit le savoir.
                 """
-                people = self.suspects(episode, now)
                 verdict = record(decision, reason, target, basis, recipient, candidates=people)
                 where = config.manager_channels.get(str(episode['creator_id'])) or config.manager_channel
                 if where and (people or config.manager_alert_unstaffed):
@@ -617,14 +616,22 @@ class Engine:
             if late:
                 return record('not_sent', 'late')
             target, basis = self.route(episode, now)
+            people = self.suspects(episode, now)
             recipient = None
             if target is not None:
                 link = self.active_link(target)
-                if link is None:
+                if config.chatter_channel:
+                    # Salon commun : l'alerte y part toujours, la liaison ne sert qu'a mentionner le chatteur.
+                    recipient = config.chatter_channel
+                elif link is None:
                     return finish('not_sent', 'recipient_not_linked', target, basis)
-                recipient = link['recipient']
+                else:
+                    recipient = link['recipient']
             else:
                 recipient = config.team_channels.get(str(episode['creator_id']))
+                if recipient is None and config.chatter_channel and people:
+                    # Plusieurs chatteurs sur le modele : on le dit dans leur salon, sans designer personne.
+                    recipient = config.chatter_channel
                 if recipient is None:
                     # Personne d'identifiable : « a verifier » dans le bilan, sans rappel nominatif.
                     return finish('not_sent', basis)

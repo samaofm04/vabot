@@ -260,3 +260,69 @@ def render(report, timezone_name='Europe/Paris', show_fan_names=True, open_limit
     if not report['creators']:
         lines.append('Aucun modèle observé pour le moment.')
     return '\n'.join(lines)
+
+
+def render_short(report, timezone_name='Europe/Paris', show_fan_names=True, limit=1900):
+    """Le rapport du manager en un message : depassements par chatteur, par modele, puis les derniers.
+
+    Tient dans `limit` caracteres (un message Discord en porte 2000) : ce qui depasse est
+    compte, jamais coupe au milieu d'une ligne.
+    """
+    zone = ZoneInfo(timezone_name)
+
+    def clock(seconds, with_day=False):
+        moment = datetime.fromtimestamp(seconds, zone)
+        text = '%d h %02d' % (moment.hour, moment.minute)
+        return moment.strftime('%d/%m ') + text if with_day else text
+
+    over = [dict(item, model=creator['pseudo']) for creator in report['creators'] for item in creator['exceeded']]
+    over.sort(key=lambda item: item['due_at'])
+    answered = sum(creator['counts']['answered'] for creator in report['creators'])
+    waiting = sum(creator['counts']['open'] for creator in report['creators'])
+    head = ['Rapport Watchdog · %s → %s' % (clock(report['start'], True), clock(min(report['end'], report['now']), True)),
+            'Limite : %s · %d dépassement(s), dont %d sans chatteur désigné · %d réponse(s) vérifiée(s) · %d en attente' % (
+                duration(report['threshold']), len(over), sum(1 for item in over if item['target'] is None),
+                answered, waiting)]
+    people = ['', 'Par chatteur']
+    listed = [person for person in report['chatters'] if person['exceeded'] or person['answered']]
+    for person in listed[:15]:
+        people.append('  %s : %d dépassement(s) · %d réponse(s)%s' % (
+            person['label'], person['exceeded'], person['answered'],
+            ', médiane %s' % duration(person['median']) if person['median'] is not None else ''))
+    if len(listed) > 15:
+        people.append('  … et %d autre(s)' % (len(listed) - 15))
+    if not listed:
+        people.append('  aucune réponse ni dépassement attribué sur la période')
+    models = ['', 'Par modèle']
+    for creator in sorted(report['creators'], key=lambda c: (-len(c['exceeded']), c['pseudo'])):
+        if not creator['total']:
+            continue
+        delays = creator['delays']
+        models.append('  %s : %d dépassement(s) · %d en attente%s' % (
+            creator['pseudo'], len(creator['exceeded']), creator['counts']['open'],
+            ' · médiane %s' % duration(delays['median']) if delays['count'] else ''))
+    lines = head + people + models
+    details = []
+    for item in reversed(over):                                   # les plus recents d'abord
+        name = item['fan'] if show_fan_names and item['fan'] else 'E-' + item['id'][:6].upper()
+        who = item['target_label'] or ('non désigné' if item['candidates'] else 'personne sur le modèle')
+        end = ('répondu après %s' % duration(item['waited']) if item['state'] == 'answered'
+               else 'en attente depuis %s' % duration(item['waited']) if item['state'] == 'open' else 'clos')
+        details.append('  ⚠ %s · %s · %s · %s · %s' % (clock(item['due_at']), item['model'], name, who, end))
+    text = '\n'.join(lines)
+    kept = []
+    for line in details:
+        rest = len(details) - len(kept) - 1
+        tail = '\n  … et %d autre(s) plus ancien(s)' % rest if rest else ''
+        if len(text) + len('\n\nDerniers dépassements\n' + '\n'.join(kept + [line])) + len(tail) > limit:
+            break
+        kept.append(line)
+    if kept:
+        text += '\n\nDerniers dépassements\n' + '\n'.join(kept)
+        if len(kept) < len(details):
+            text += '\n  … et %d autre(s) plus ancien(s)' % (len(details) - len(kept))
+    if len(text) > limit:                                          # beaucoup de modeles : on coupe a la ligne
+        cut = text[:limit - 30].rsplit('\n', 1)[0]
+        text = cut + '\n  … (rapport abrégé)'
+    return text
+

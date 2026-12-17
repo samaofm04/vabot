@@ -31,6 +31,9 @@ class Config:
     creators: list | None = None                   # None = tous les createurs actifs du perimetre
     excluded_creators: list = field(default_factory=list)
     team_channels: dict = field(default_factory=dict)          # {"<creator_id>": "channel:<id>"}
+    # Salon commun des chatteurs (decision du proprietaire) : chaque alerte y est postee, avec une mention
+    # du chatteur s'il est lie a un compte Discord. Sans ce salon : message prive au chatteur lie.
+    chatter_channel: str | None = None
     # Ou le manager recoit chaque depassement : un salon pour tous, ou un par createur.
     manager_channel: str | None = None
     manager_channels: dict = field(default_factory=dict)       # {"<creator_id>": "channel:<id>"}
