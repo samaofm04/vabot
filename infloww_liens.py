@@ -151,6 +151,43 @@ LIEN_AFFILIATIONS = True
 # que les US) entre Clics US et Subs.
 CLICS_GLOBAUX = False
 MARQUE = "Infloww · YouL4b"
+# ─── Page « Tracking Sub – YouLab ELITE » (?c=elite, 17/12/2026) ──────────
+# Propriétaire : « créer un deuxième panneau de tracking, indépendant de
+# celui de YouLab Instagram, réservé à l'équipe ELITE […] tous les stats, il
+# faut que ça vienne [d'OpenScale] ». Réglages posés dans REGLAGES["elite"].
+#: « openscale » : les personnes sont les pages d'un dossier OpenScale
+#: (DOSSIER_OPENSCALE, lu dans data/pages_openscale.json) et les clics ceux de
+#: ces pages (clics_openscale) ; plus aucun appel GetMySocial pour cette page.
+SOURCE_LIENS = ""
+DOSSIER_OPENSCALE = ""
+#: Non vide : {clé de personne (podium_discord.personne) : nom affiché}. Seules
+#: ces personnes sont sur la page ; les autres pages du dossier sont comptées
+#: et dites au propriétaire (jamais écartées en silence), comme une personne
+#: de la liste qui n'a aucune page.
+PERSONNES_SEULES: Dict[str, str] = {}
+#: Personnes de la liste du propriétaire dont on ne sait pas encore quelle
+#: page est la leur : dites au propriétaire, sans ligne inventée.
+PERSONNES_A_TROUVER: Tuple[str, ...] = ()
+#: Paie de la page : `prix` $ par sub COMPTÉ, après une réduction de
+#: `reduction_pct` % sur les subs (« rémunération fixe de 1 $ par sub »,
+#: « réduction de 35 % sur les subs comptabilisés pour la rémunération,
+#: indiquée aux VA »). Colonne « Subs comptés » + « Gagné », sur une période
+#: qui commence le `depuis` ou après ; « — » sinon (depuis toujours compris :
+#: les subs d'avant la règle n'ont pas été payés ainsi).
+PAIE_REDUITE: Optional[Dict[str, Any]] = None
+#: Titre de la page ; vide : « Liens de suivi · <créatrice> ».
+TITRE_PAGE = ""
+#: True : pas de vue paiement (Paiement, Gain / perte) même pour le
+#: propriétaire -- elle relève des lignes sur GetMySocial, que cette page n'a
+#: pas. L'admin connecté y lit à la place le lien privé de l'équipe.
+SANS_VUE_PAIE = False
+#: True : sans période dans l'adresse, la page s'ouvre sur la quinzaine en
+#: cours (celle que la paie compte) ; « depuis toujours » se demande par
+#: « v=tout », que les liens de la page portent d'eux-mêmes. Le lien privé de
+#: l'équipe n'a ainsi pas de date qui vieillit.
+VUE_DEFAUT_QUINZAINE = False
+#: Les pays de la colonne « Clics US » quand les clics viennent d'OpenScale.
+PAYS_US_OPENSCALE: Tuple[str, ...] = ("US",)
 GUILD ="1535758943324999711"        # serveur Youl4b (seul : Bixby n'est pas sur YouCham)
 SALON = "1553218920842928219"        # salon « inflow-resultat », public : les VA le voient
 BOT_APP = "1552785601051365516"      # application Discord de Bixby
@@ -319,7 +356,8 @@ US_PERIODES_GARDE_S = 45 * 86400     # au-delà, une période plus consultée so
 
 # « gain » : la colonne Gain / perte (le paiement, page seulement) ; une
 # personne sans réglage n'a pas de gain et va en bas, dans les deux sens
-TRIS = ("nom", "us", "glob", "clics_cvr", "clics", "subs", "cvr", "par_sub", "gagne", "gain", "equipe")
+TRIS = ("nom", "us", "glob", "clics_cvr", "clics", "subs", "subs_comptes", "cvr", "par_sub", "gagne", "gain",
+        "equipe")
 #: L'ordre de la page sans « ?tri= ». « equipe » (page JESSY LE RETOUR) : par
 #: groupe de manager comme sur GetMySocial, puis par numéro de VA (PAR_EQUIPE).
 TRI_DEFAUT = "nom"
@@ -437,7 +475,43 @@ def liens_gms(maintenant: Optional[float] = None) -> Dict[str, Any]:
     return _sans_desactives(_liens_gms_tous(maintenant))
 
 
+def _liens_openscale() -> Dict[str, Any]:
+    """La liste des pages du dossier OpenScale de la page, à la forme des
+    liens GetMySocial (id, display_name, url, status, created_at) : le reste
+    du module les range par personne et rattache leur lien de suivi comme
+    avant. `hors_liste` : les personnes du dossier que PERSONNES_SEULES ne
+    nomme pas ; `sans_page` : celles de la liste qui n'ont aucune page. Ne
+    lève pas."""
+    try:
+        import clics_openscale as _co
+        pages = _co.pages(DOSSIER_OPENSCALE)
+    except Exception as e:                                   # noqa: BLE001
+        return {"liens": [], "repli": f"pages OpenScale illisibles : {type(e).__name__} : {e}"[:300]}
+    if pages is None:
+        return {"liens": [], "repli": "la liste des pages OpenScale n'est pas publiée "
+                                      "(data/pages_openscale.json, service openscale-clics)"}
+    liens: List[Dict[str, Any]] = []
+    hors: Dict[str, int] = {}
+    vus: set = set()
+    for slug_, p in sorted(pages.items()):
+        titre = str(p.get("titre") or slug_)
+        qui = pd.personne(titre)[0]
+        if PERSONNES_SEULES and qui not in PERSONNES_SEULES:
+            hors[qui] = hors.get(qui, 0) + 1
+            continue
+        vus.add(qui)
+        liens.append({"id": f"os:{slug_}", "shortcode": slug_, "display_name": titre,
+                      "url": str(p.get("dest") or ""), "created_at": p.get("cree"),
+                      # « paused » dans OpenScale = coupé, comme « inactive » chez GetMySocial
+                      "status": "active" if str(p.get("statut") or "") == "active" else "inactive"})
+    return {"liens": liens, "repli": "",
+            "hors_liste": [f"{k} ({n} page{'s' if n > 1 else ''})" for k, n in sorted(hors.items())],
+            "sans_page": sorted(v for k, v in PERSONNES_SEULES.items() if k not in vus)}
+
+
 def _liens_gms_tous(maintenant: Optional[float] = None) -> Dict[str, Any]:
+    if SOURCE_LIENS == "openscale":
+        return _liens_openscale()
     maintenant = time.time() if maintenant is None else maintenant
     copie = _copie_gms()
     if copie and maintenant - copie["t"] < GMS_FRAIS_S:
@@ -747,12 +821,45 @@ def _us_cache() -> Dict[str, Any]:
     return _lire_json(US_FICHIER)
 
 
+def _us_openscale(ents: Mapping[str, Mapping[str, Any]], du: str = "", au: str = ""
+                  ) -> Dict[str, Dict[str, Any]]:
+    """Les clics des pages OpenScale de chaque personne, à la forme de
+    us_depuis_cache : « us » = clics des PAYS_US_OPENSCALE, « glob » = tous
+    pays. Sans période : du premier jour publié à aujourd'hui. Le fichier
+    manque : « absent », jamais un zéro inventé. Aucun appel réseau."""
+    auj = _aujourdhui()
+    try:
+        import clics_openscale as _co
+        d0 = dt.date.fromisoformat(du) if du else PLANCHER
+        d1 = dt.date.fromisoformat(au) if au else dt.date.fromisoformat(auj)
+    except Exception as e:                                   # noqa: BLE001
+        return {cle: {"us": None, "glob": None, "etat": "rate", "jour": "", "note": "",
+                      "raison": f"{type(e).__name__}: {e}"[:120]} for cle in ents}
+    out: Dict[str, Dict[str, Any]] = {}
+    for cle, e in ents.items():
+        adresses = [f"https://preess.me/{str(i)[3:]}" for i in e.get("ids") or [] if str(i).startswith("os:")]
+        try:
+            r = _co.clics(adresses, [(d0, d1)], PAYS_US_OPENSCALE)
+        except Exception as ex:                              # noqa: BLE001
+            out[cle] = {"us": None, "glob": None, "etat": "rate", "jour": "", "note": "",
+                        "raison": f"{type(ex).__name__}: {ex}"[:120]}
+            continue
+        if not r:
+            out[cle] = {"us": None, "glob": None, "etat": "absent", "jour": "", "raison": "", "note": ""}
+        else:
+            out[cle] = {"us": int(r[0][0]), "glob": int(r[0][1]), "etat": "ok", "jour": auj,
+                        "raison": "", "note": ""}
+    return out
+
+
 def us_depuis_cache(ents: Mapping[str, Mapping[str, Any]], cache: Optional[Mapping[str, Any]] = None,
                     jour: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     """{clé: {us, jour, etat, raison}}. etat : « ok » (relevé du jour, sur les
     liens d'aujourd'hui), « ancien » (valeur d'un autre jour ou d'une autre
     liste de liens), « rate » (le dernier essai a échoué : l'ancienne valeur
     reste), « absent » (jamais relevé). Jamais un zéro inventé."""
+    if SOURCE_LIENS == "openscale":
+        return _us_openscale(ents)
     cache = _us_cache() if cache is None else cache
     jour = jour or _aujourdhui()
     pers = cache.get("personnes") or {}
@@ -802,6 +909,8 @@ def _pause_gms() -> int:
     épuisé), 0 si la voie est libre. Le 26/09, le quota du jour était déjà à
     zéro au petit matin : sans ce test, les vingt-huit relevés partaient l'un
     après l'autre pour rien."""
+    if SOURCE_LIENS == "openscale":
+        return 0                    # cette page n'appelle jamais GetMySocial
     try:
         import gms
         return max(0, int(gms.pause_restante() or 0))
@@ -1666,6 +1775,8 @@ def us_periode_depuis_cache(ents: Mapping[str, Mapping[str, Any]], du: str, au: 
     pris après la fin de la période, ou il y a moins de 2 h si elle finit
     aujourd'hui), « ancien » (relevé pris avant la fin de la période, ou sur
     d'autres liens), « rate », « absent ». Jamais un zéro inventé."""
+    if SOURCE_LIENS == "openscale":
+        return _us_openscale(ents, du, au)
     cache = _us_periodes_cache() if cache is None else cache
     jour = jour or _aujourdhui()
     maintenant = time.time() if maintenant is None else maintenant
@@ -2062,7 +2173,9 @@ def _equiper(ligne: Dict[str, Any], liens: List[Mapping[str, Any]]) -> None:
                 break
     if m:
         ligne["num"] = int(m.group(1))
-    ligne["nom"] = nom_propre(ligne.get("cle"))
+    # page YouLab ELITE : le nom que le propriétaire donne à la personne
+    # (« Mr Robot », « Leo Printsyyy »), sinon le nom propre du lien
+    ligne["nom"] = PERSONNES_SEULES.get(str(ligne.get("cle") or "")) or nom_propre(ligne.get("cle"))
 
 
 def _cle_nom(nom: Any) -> Tuple[Tuple[int, Any], ...]:
@@ -2500,6 +2613,60 @@ def _quinzaine_de_la_vue(t: Mapping[str, Any]) -> Optional[Tuple[dt.date, dt.dat
     return None
 
 
+def _noter_openscale(t: Dict[str, Any], g: Mapping[str, Any]) -> Dict[str, Any]:
+    """Page lue dans OpenScale : ce que la liste des pages a laissé dehors
+    (personnes hors liste, personnes de la liste sans page) et l'heure du
+    relevé des clics, pour que la page le dise. Sans effet ailleurs."""
+    if SOURCE_LIENS != "openscale":
+        return t
+    t["hors_liste"] = list(g.get("hors_liste") or [])
+    t["sans_page"] = list(g.get("sans_page") or [])
+    try:
+        import clics_openscale as _co
+        t["openscale_a"] = _co.releve_a()
+        t["openscale_depuis"] = str((_co._etat() or {}).get("depuis") or "")
+    except Exception:                                        # noqa: BLE001
+        t["openscale_a"] = None
+    return t
+
+
+def subs_comptes(subs: Any, regle: Optional[Mapping[str, Any]] = None) -> Optional[Fraction]:
+    """Les subs comptés pour la paie : subs − reduction_pct %, en fraction
+    exacte (35 % de 7 subs = 4,55, pas 4,5500000001) ; None sans nombre."""
+    regle = regle if regle is not None else PAIE_REDUITE
+    if not regle or subs is None:
+        return None
+    return Fraction(int(subs) * (100 - int(regle["reduction_pct"])), 100)
+
+
+def _ajouter_gagne_reduit(t: Dict[str, Any]) -> Dict[str, Any]:
+    """PAIE_REDUITE : « Subs comptés » (subs − 35 %) et « Gagné » (subs comptés
+    × prix), sur une période qui commence le `depuis` de la règle ou après.
+    Une ligne à trou (lien de suivi introuvable) n'a pas de montant : un sub
+    manquant ferait un mauvais prix. Le total qui en manquerait un : « — »."""
+    regle = PAIE_REDUITE or {}
+    per = t.get("periode") or {}
+    du = str(per.get("du") or "")
+    payable = bool(du) and du >= str(regle.get("depuis") or "")
+    t["paie_reduite"] = {"prix": float(regle.get("prix") or 0), "reduction_pct": int(regle.get("reduction_pct") or 0),
+                         "depuis": str(regle.get("depuis") or ""), "payable": payable}
+    lignes = t.get("lignes") or []
+    comptes: List[Fraction] = []
+    for x in lignes:
+        n = subs_comptes(x.get("subs")) if payable and not x.get("a_trou") else None
+        x["subs_comptes"] = None if n is None else float(n)
+        x["gagne"] = None if n is None else float(round(n * Fraction(str(regle.get("prix") or 0)), 2))
+        if n is not None:
+            comptes.append(n)
+    if not isinstance(t.get("totaux"), dict):
+        t["totaux"] = {}
+    complet = bool(lignes) and len(comptes) == len(lignes)
+    tot = sum(comptes, Fraction(0))
+    t["totaux"]["subs_comptes"] = float(tot) if complet else None
+    t["totaux"]["gagne"] = float(round(tot * Fraction(str(regle.get("prix") or 0)), 2)) if complet else None
+    return t
+
+
 def _ajouter_gagne(t: Dict[str, Any]) -> Dict[str, Any]:
     """La colonne « Gagné » (COLONNE_GAGNE) : subs de la vue × prix au sub de
     chaque VA (son réglage, sinon PAIE_PAGE). « — » quand ce n'est pas
@@ -2508,6 +2675,8 @@ def _ajouter_gagne(t: Dict[str, Any]) -> Dict[str, Any]:
     pour tout le monde (le système du 04/11 remplace les réglages d'avant)."""
     if not COLONNE_GAGNE or t.get("erreur"):
         return t
+    if PAIE_REDUITE:
+        return _ajouter_gagne_reduit(t)
     if PAIE_GRILLE:
         q = _quinzaine_de_la_vue(t)
         payable = q is not None and q[0].isoformat() >= str(PAIE_GRILLE.get("depuis") or "")
@@ -2560,7 +2729,9 @@ def tableau(us: str = "page") -> Dict[str, Any]:
         erreur = erreur or (f"GetMySocial n'a pas répondu ({g['repli']}) et le site n'a "
                             f"aucune liste de secours pour « {NOM_EQUIPE} »")
     try:
-        if us == "calcul":
+        if SOURCE_LIENS == "openscale":
+            pass                    # clics lus dans le fichier publié, rien à relever
+        elif us == "calcul":
             releve_us(ents)
         elif us == "page":
             _us_pour_la_page(ents)
@@ -2585,7 +2756,7 @@ def tableau(us: str = "page") -> Dict[str, Any]:
         # page Lia : MyPuls muet, la dernière lecture réussie -- dite, pas
         # passée pour neuve
         t["perime"] = str(i["perime"])
-    return _ajouter_gagne(t)
+    return _ajouter_gagne(_noter_openscale(t, g))
 
 
 def tableau_periode(du: str, au: str, us: str = "page") -> Dict[str, Any]:
@@ -2631,7 +2802,7 @@ def tableau_periode(du: str, au: str, us: str = "page") -> Dict[str, Any]:
                   desactives=int(g.get("desactives") or 0),
                   desactives_gardes=bool(g.get("desactives_gardes")))
     liens = m.get("liens") or []
-    if not erreur:
+    if not erreur and SOURCE_LIENS != "openscale":
         try:
             if us == "calcul":
                 r = releve_us_periode(ents, du, au)
@@ -2654,7 +2825,7 @@ def tableau_periode(du: str, au: str, us: str = "page") -> Dict[str, Any]:
                    partenaire=part, bornes=(du, au), fins=fins, clics_cvr=cc, **commun)
     if raison_cc:
         t["cvr_panne"] = raison_cc
-    return _ajouter_gagne(t)
+    return _ajouter_gagne(_noter_openscale(t, g))
 
 
 # ─── le paiement des VA, et ce qu'ils rapportent ─────────────────────────
@@ -3031,12 +3202,19 @@ def lire_paie() -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
     return out, mauvais
 
 
+def _v_tout(du: str, au: str) -> str:
+    """« tout » quand une adresse SANS période doit rester « depuis toujours »
+    sur une page qui s'ouvre d'office sur la quinzaine (VUE_DEFAUT_QUINZAINE) ;
+    "" partout ailleurs : les adresses des autres pages ne changent pas."""
+    return "tout" if VUE_DEFAUT_QUINZAINE and not (du or au) else ""
+
+
 def _requete_page(tri: str, sens: str, cle: str, du: str = "", au: str = "") -> str:
     """« ?tri=…&du=…&k=… » brut (pas pour un href : _lien_page l'échappe)."""
     from urllib.parse import quote
     defaut = (tri, sens) == (TRI_DEFAUT, "asc")
     paires = (("tri", "" if defaut else tri), ("sens", "" if defaut else sens),
-              ("du", du), ("au", au), ("k", cle), ("c", PROFIL))
+              ("du", du), ("au", au), ("v", _v_tout(du, au)), ("k", cle), ("c", PROFIL))
     return "?" + "&".join(f"{k}={quote(str(v), safe='')}" for k, v in paires if v)
 
 
@@ -4940,7 +5118,7 @@ def _tri_valide(tri: Any, sens: Any) -> Tuple[str, str]:
     # page Lia : pas de colonne des clics du lien de suivi, pas de tri dessus
     if (tri not in TRIS or (tri == "clics" and not CLICS_OF) or (tri == "glob" and not CLICS_GLOBAUX)
             or (tri == "clics_cvr" and not COLONNE_CLICS_CVR) or (tri == "gagne" and not COLONNE_GAGNE)
-            or (tri == "equipe" and not PAR_EQUIPE)):
+            or (tri == "equipe" and not PAR_EQUIPE) or (tri == "subs_comptes" and not PAIE_REDUITE)):
         return TRI_DEFAUT, "asc"
     sens = str(sens or "")
     if sens not in SENS:
@@ -4994,7 +5172,7 @@ def _lien_tri(col: str, tri: str, sens: str, cle: str, du: str = "", au: str = "
         nouveau = "asc" if col == "nom" else "desc"
     # la période et la clé suivent : trier ne ramène pas à « depuis toujours »,
     # et un VA sans compte ne perd pas l'accès
-    return _adresse(("tri", col), ("sens", nouveau), ("du", du), ("au", au), ("k", cle))
+    return _adresse(("tri", col), ("sens", nouveau), ("du", du), ("au", au), ("v", _v_tout(du, au)), ("k", cle))
 
 
 def _detail_simple(x: Mapping[str, Any], source: str) -> str:
@@ -5127,6 +5305,30 @@ def _dets_partenaire(x: Mapping[str, Any]) -> Tuple[str, str, str]:
     return clics, subs, par_sub
 
 
+def _subs_c(v: Any) -> str:
+    """Des subs comptés : « 442 », « 110,5 », « 4,55 » -- jamais arrondis, le
+    VA doit retrouver son montant à la main."""
+    if v is None:
+        return "—"
+    return _dec(v, 2).rstrip("0").rstrip(",")
+
+
+def _regle_reduite(t: Mapping[str, Any]) -> str:
+    """La règle de paie de la page, en clair pour les VA (PAIE_REDUITE)."""
+    r = t.get("paie_reduite") or {}
+    if not r:
+        return ""
+    pct = int(r.get("reduction_pct") or 0)
+    txt = (f"<b>Rémunération</b> : {_dollars(r.get('prix'))} par sub compté. "
+           f"<b>{pct} % des subs sont retirés du compte</b> : Subs comptés = Subs − {pct} %, "
+           f"Gagné = Subs comptés × {_dollars(r.get('prix'))}.")
+    if not r.get("payable"):
+        txt += (" Le montant se lit sur une période"
+                + (f" à partir du {_jour_court(r['depuis'])}" if r.get("depuis") else "")
+                + " (une quinzaine, par exemple) : « — » ici.")
+    return f'<p class="legende">{txt}</p>'
+
+
 def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri: str, sens: str,
                      cle: str, du: str = "", au: str = "", source: str = "Infloww",
                      paie: Optional[Mapping[str, Any]] = None) -> str:
@@ -5154,6 +5356,12 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
         cols = cols[:k] + (("clics_cvr", "Clics\u00a0Infloww", "n"),) + cols[k:]
         # « les clics US, c'est quoi ? C'est les clics sur GetMySocial ? » : dit
         cols = tuple((c, t + "\u00a0GMS", cl) if c in ("us", "glob") else (c, t, cl) for c, t, cl in cols)
+    if PAIE_REDUITE:
+        # page YouLab ELITE : la réduction est dite dans l'en-tête même, là où
+        # le VA lit son chiffre (« indiquée aux VA »)
+        k = [c[0] for c in cols].index("subs") + 1
+        cols = cols[:k] + (("subs_comptes", f"Subs comptés (−{int(PAIE_REDUITE['reduction_pct'])} %)", "n"),
+                           ) + cols[k:]
     if COLONNE_GAGNE:
         k = [c[0] for c in cols].index("par_sub") + 1
         cols = cols[:k] + (("gagne", "Gagné", "n"),) + cols[k:]
@@ -5181,7 +5389,8 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
                      + (f'<td class="n">{_nb(x.get("clics"))}{_part_us(x.get("clics"), x.get("us"))}{d_clics}</td>'
                         if CLICS_OF else "")
                      + f'<td class="n fort">{_nb(x.get("subs"))}{d_subs}</td>'
-                     f'<td class="n">{_pastille(_pct(x.get("cvr")), niveau(x.get("cvr"), SEUIL_CVR))}</td>'
+                     + (f'<td class="n">{_subs_c(x.get("subs_comptes"))}</td>' if PAIE_REDUITE else "")
+                     + f'<td class="n">{_pastille(_pct(x.get("cvr")), niveau(x.get("cvr"), SEUIL_CVR))}</td>'
                      f'<td class="n">{_pastille(_dollars(x.get("par_sub")), niveau(x.get("par_sub"), SEUIL_PAR_SUB))}'
                      f'{d_par_sub}</td>'
                      + (f'<td class="n fort">{_dollars(x.get("gagne"))}</td>' if COLONNE_GAGNE else "")
@@ -5198,7 +5407,8 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
             + (f'<td class="n">{_nb(T.get("clics"))}{_part_us(T.get("clics"), T.get("us"))}{t_clics}</td>'
                if CLICS_OF else "")
             + f'<td class="n">{_nb(T.get("subs"))}{t_subs}</td>'
-            f'<td class="n">{_pastille(_pct(T.get("cvr")), niveau(T.get("cvr"), SEUIL_CVR))}</td>'
+            + (f'<td class="n">{_subs_c(T.get("subs_comptes"))}</td>' if PAIE_REDUITE else "")
+            + f'<td class="n">{_pastille(_pct(T.get("cvr")), niveau(T.get("cvr"), SEUIL_CVR))}</td>'
             f'<td class="n">{_pastille(_dollars(T.get("par_sub")), niveau(T.get("par_sub"), SEUIL_PAR_SUB))}'
             f'{t_par_sub}</td>'
             + (f'<td class="n">{_dollars(T.get("gagne"))}</td>' if COLONNE_GAGNE else "")
@@ -6104,7 +6314,7 @@ def _note_paie(t: Mapping[str, Any], du: str) -> List[str]:
 
 
 def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: str = "",
-              lien_perso: str = "") -> str:
+              lien_perso: str = "", proprio: bool = False) -> str:
     """La page entière. Aucun JavaScript : le tri et la période passent par
     l'adresse, et une apostrophe dans un nom de lien ne peut rien casser.
     Tout est échappé. Paiement et Gain / perte seulement si `t` les porte
@@ -6129,11 +6339,28 @@ def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: st
         titre = "Lecture en cours." if per.get("mypuls_en_cours") else "Lecture impossible."
         h.append(f'<div class="err"><b>{titre}</b><br>{_e(t["erreur"])}</div>')
     else:
-        h += _avertissements(t, lignes, cle, tri, sens)
+        av = _avertissements(t, lignes, cle, tri, sens)
+        if SOURCE_LIENS == "openscale":
+            # les liens de ce panneau sont des pages OpenScale : un « lien
+            # désactivé sur GetMySocial » enverrait le lecteur chercher au
+            # mauvais endroit (17/12/2026)
+            av = [x.replace("GetMySocial", "OpenScale") for x in av]
+        h += av
         if paie:
             h += _avert_paie(t, lignes)
+        if proprio and t.get("sans_page"):
+            # jamais une ligne inventée : la personne est nommée, pas affichée
+            h.append('<div class="avert"><b>Sans page dans le dossier « ' + _e(DOSSIER_OPENSCALE) + ' »</b> : '
+                     + _e(", ".join(t["sans_page"])) + " — pas de ligne tant qu'aucune page ne porte ce nom.</div>")
+        if proprio and PERSONNES_A_TROUVER:
+            h.append('<div class="avert"><b>De votre liste, pas encore reliés à une page</b> : '
+                     + _e(", ".join(PERSONNES_A_TROUVER)) + ".</div>")
+        if proprio and t.get("hors_liste"):
+            h.append('<div class="avert"><b>Dans le dossier « ' + _e(DOSSIER_OPENSCALE) + ' » mais hors de la '
+                     "liste de ce panneau</b>, non affichés : " + _e(", ".join(t["hors_liste"])) + ".</div>")
         h.append(_table_personnes(lignes, T, tri, sens, cle, du, au, source,
                                   (t.get("paie") or {}) if paie else None))
+        h.append(_regle_reduite(t))
         h.append('<p class="legende">Couleurs : <span class="nv v1">vert</span> dès '
                  f'{_dec(SEUIL_CVR, 0)}\u00a0% de CVR et dès {_dollars(SEUIL_PAR_SUB)}\u00a0par sub '
                  '(plus foncé = mieux), <span class="nv o1">orange</span> en dessous, '
@@ -6159,9 +6386,15 @@ def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: st
     pt = t.get("partenaire") or {}
     sous = (f"<b>{_e(_titre_periode(du, au, auj, str(t.get('source') or '')))}</b> · @{_e(t.get('creatrice') or CREATRICE)}"
             + (f" + @{_e(pt.get('creatrice'))}" if pt.get("creatrice") else "")
-            + f" · GetMySocial « {_e(NOM_EQUIPE)} »")
+            + (f" · OpenScale « {_e(NOM_EQUIPE)} »" if SOURCE_LIENS == "openscale"
+               else f" · GetMySocial « {_e(NOM_EQUIPE)} »"))
     if not t.get("erreur"):
         sous += f" · {_nb(len(lignes))} personnes"
+    if SOURCE_LIENS == "openscale" and t.get("openscale_a"):
+        # les clics datent du relevé du service, pas de l'ouverture de la page
+        sous += f" · clics relevés à {_e(_heure(t['openscale_a']))}"
+        if t.get("openscale_depuis"):
+            sous += f" (comptés depuis le {_e(_jour_court(t['openscale_depuis']))})"
     # Le lien « 🤝 Affiliations · Vue globale » est ajouté par un patch du VPS
     # (hors git, 99zzzzzz-affiliation-site-web) qui remplace la balise <body>
     # EXACTE de la vue du propriétaire : une autre balise le laisse dehors,
@@ -6170,7 +6403,10 @@ def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: st
     # « retire aussi le truc affiliation, rien à faire là ».
     corps = "<body>" if LIEN_AFFILIATIONS else '<body class="sans-affiliations">'
     perso = ""
-    if paie and lien_perso:
+    if proprio and lien_perso and SANS_VUE_PAIE:
+        perso = (f'<p class="perso">Lien privé de l\'équipe, à lui transmettre (il n\'ouvre que ce panneau) : '
+                 f'<a href="{_e(lien_perso)}">{_e(lien_perso)}</a></p>')
+    elif paie and lien_perso:
         # le propriétaire connecté : son lien avec le paiement, à garder pour
         # lui (celui du salon, lui, ne montre ni paiement ni gain)
         perso = (f'<p class="perso">Votre lien personnel, paiement et gain compris — ne le partagez pas '
@@ -6179,7 +6415,7 @@ def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: st
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
-<title>Liens de suivi · {_e(NOM_AFFICHE)}</title>
+<title>{_e(TITRE_PAGE or "Liens de suivi · " + NOM_AFFICHE)}</title>
 <style>
 :root{{--fond:#0e0e10;--carte:#18181b;--bord:#2a2a2f;--texte:#f4f4f5;--faible:#a1a1aa;--acc:#f97341;--rouge:#ef4444;--ambre:#f59e0b}}
 *{{box-sizing:border-box}}
@@ -6267,7 +6503,7 @@ details .boite{{margin-top:8px;opacity:.85}}
 @media (max-width:340px){{table{{font-size:11.5px}} th,td{{padding:7px 2px}} th:first-child,td:first-child{{padding-left:8px}} th:last-child,td:last-child{{padding-right:8px}} td.nom{{min-width:64px}}}}
 </style></head>{corps}
 <div class="marque">{_e(MARQUE)}</div>
-<h1>Liens de suivi · {_e(NOM_AFFICHE)}</h1>
+<h1>{_e(TITRE_PAGE or "Liens de suivi · " + NOM_AFFICHE)}</h1>
 <p class="sous">{sous}</p>
 {perso}{"".join(h)}
 {note_html}
@@ -6285,13 +6521,27 @@ def page(args: Mapping[str, Any], cle: str = "", paie: bool = False, lien_perso:
         per = periode_des_args(args)
     except Exception:            # par ceinture : une période illisible = depuis toujours
         per = None
+    if per is None and VUE_DEFAUT_QUINZAINE and str(args.get("v") or "") != "tout":
+        try:
+            auj_d = dt.date.fromisoformat(_aujourdhui())
+            per = (quinzaine_de(auj_d)[0].isoformat(), auj_d.isoformat())
+        except Exception:        # par ceinture : la vue « depuis toujours »
+            per = None
     try:
         # sans période : la vue Infloww d'avant, inchangée
         t = tableau_periode(*per) if per else tableau()
     except Exception as e:  # tableau() ne lève pas ; par ceinture
         t = _vide(f"{type(e).__name__} : {e}", per)
     perso = ""
-    if paie:
+    if paie and SANS_VUE_PAIE:
+        # page YouLab ELITE : pas de vue paiement ; l'admin connecté (sans
+        # clé) lit le lien privé de l'équipe, à lui transmettre
+        if lien_perso:
+            try:
+                perso = url_page()
+            except Exception as e:
+                print(f"[infloww-liens] clé de la page illisible : {e}", flush=True)
+    elif paie:
         try:
             # le paiement et le gain : la page du propriétaire seulement
             # (Discord passe par tableau(), les VA par la clé du salon)
@@ -6304,7 +6554,7 @@ def page(args: Mapping[str, Any], cle: str = "", paie: bool = False, lien_perso:
             except Exception as e:
                 print(f"[infloww-liens] clé de paiement illisible : {e}", flush=True)
     try:
-        return page_html(t, tri, sens, cle, lien_perso=perso)
+        return page_html(t, tri, sens, cle, lien_perso=perso, proprio=bool(paie))
     except Exception as e:
         # la clé suit jusque dans la page de panne : le formulaire la porte
         return page_html(_vide(f"la page n'a pas pu être construite : {type(e).__name__} : {e}", per),
@@ -6321,7 +6571,9 @@ def page(args: Mapping[str, Any], cle: str = "", paie: bool = False, lien_perso:
 # quinzaines, lignes figées : « c12 » n'est pas le même lien chez Jessye et
 # chez Emy) ; réglages de paie, clés, clics GetMySocial (par lien GMS, sans
 # créatrice) et taux de change restent communs.
-PROFILS: Dict[str, Tuple[str, str]] = {"emy": ("emy.brw", "Emy"), "lia": ("liasxcret", "Lia")}
+PROFILS: Dict[str, Tuple[str, str]] = {"emy": ("emy.brw", "Emy"), "lia": ("liasxcret", "Lia"),
+                                       # le panneau YouLab ELITE : mêmes liens de suivi qu'Emy
+                                       "elite": ("emy.brw", "Emy")}
 # Page Lia (propriétaire, 31/10/2026, pour YouCham : « comme lui mais pour
 # Lia, et pour les clics pas Infloww mais ceux de GMS, les US, après sub, CVR
 # et LTV », puis « même truc, la même exacte »). Ses personnes sont les liens
@@ -6421,6 +6673,46 @@ REGLAGES["emy"] = {
     "COLONNE_GAGNE": True,
     "PAIE_GRILLE": {"depuis": "2026-11-01", "seuil": 70, "fixe": 60.0, "sous_seuil": 0.40,
                     "paliers": ((500, 0.80), (200, 0.70), (100, 0.60), (0, 0.50))},
+}
+# Panneau « Tracking Sub – YouLab ELITE » (?c=elite). Propriétaire, 17/12/2026 :
+# « créer un deuxième panneau de tracking, indépendant de celui de YouLab
+# Instagram, réservé à l'équipe ELITE », « rémunération fixe de 1 $ par sub »,
+# « réduction de 35 % sur les subs comptabilisés pour la rémunération,
+# indiquée aux VA », « un lien de suivi privé que je pourrai transmettre
+# uniquement à cette équipe », et « tous les stats, il faut que ça vienne
+# [d'OpenScale] ». Une copie de la page JESSY LE RETOUR : mêmes liens de
+# suivi d'Emy lus chez Infloww (mêmes relevés du jour, RELEVES_PRINCIPALE_NOM),
+# mais personnes et clics pris dans le dossier « YouLab Elite » d'OpenScale,
+# une clé à elle (celle de JESSY LE RETOUR n'ouvre pas ce panneau, et la
+# sienne n'ouvre que lui) et aucune part Jessye.
+REGLAGES["elite"] = {
+    "SOURCE_LIENS": "openscale", "DOSSIER_OPENSCALE": "Emy LE RETOUR / YouLab Elite",
+    "EQUIPE_GMS": "", "GROUPE_GMS": "", "NOM_EQUIPE": "YouLab Elite",
+    "TITRE_PAGE": "Tracking Sub – YouLab ELITE", "MARQUE": "OpenScale · YouLab ELITE",
+    # sa liste, dans les mots du propriétaire ; la clé est le nom lu sur la
+    # page OpenScale (« VA 6 - ( Robot ) » → Robot)
+    "PERSONNES_SEULES": {"Tsiry": "Tsiry", "Mihkim": "Mihkim", "Robot": "Mr Robot", "Tiger": "Tiger",
+                         "Toxi": "Toxi", "Tithy": "Tithy", "Joker": "Joker", "Printsy": "Leo Printsyyy"},
+    # « Jyanih » est dans sa liste, mais aucune page du dossier ne porte ce
+    # nom (il y a Jerry et Rina, qu'il n'a pas cités) : dit sur sa vue, pas
+    # deviné
+    "PERSONNES_A_TROUVER": ("Jyanih",),
+    # rangés par numéro de VA, nom propre (« Tsiry ») : PAR_EQUIPE sans groupe
+    "PAR_EQUIPE": True, "TRI_DEFAUT": "equipe", "PAGE_EPUREE": True, "HORS_DETAIL": True,
+    "LIEN_AFFILIATIONS": False,
+    # la nouvelle Emy, chez Infloww seul, comme la page JESSY LE RETOUR
+    "PERIODE_INFLOWW_DEPUIS": "2026-11-01", "MYPULS_CREATOR_ID": 4126,
+    "RELEVES_PRINCIPALE_NOM": "infloww_liens_releves_principale_emy_2639487016566802.json",
+    "INFLOWW_CREATOR_ID": "2639487016566802",
+    "CLICS_GLOBAUX": True, "COLONNE_GAGNE": True,
+    # 1 $ par sub compté, 35 % des subs retirés ; à partir de la quinzaine du
+    # 16/12/2026, celle de la demande (une période d'avant n'a pas été payée
+    # ainsi : « — »)
+    "PAIE_REDUITE": {"prix": 1.0, "reduction_pct": 35, "depuis": "2026-12-16"},
+    "SANS_VUE_PAIE": True, "VUE_DEFAUT_QUINZAINE": True,
+    # sa clé à elle : le lien privé de l'équipe
+    "CLE_VA_OUVERTE": True, "CLE_FICHIER": DATA_DIR / "infloww_liens_cle_elite",
+    "PAIE_FICHIER": DATA_DIR / "infloww_liens_paie_elite.json",
 }
 # la créatrice dont la page additionne la part (voir PARTENAIRE) : le 27/10,
 # les liens de la page Emy sont passés sur Jessye

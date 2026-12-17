@@ -70,3 +70,42 @@ def clics(adresses: Iterable[Any], periodes: List[Tuple[dt.date, dt.date]],
                 n_pays += sum(int(n or 0) for p, n in (v[1] or {}).items() if p in pays_q)
         out.append((n_pays, n_tout))
     return out
+
+
+# ─── les pages d'un dossier OpenScale (17/12/2026) ───────────────────────
+# Propriétaire, 17/12/2026 : un panneau « Tracking Sub – YouLab ELITE » dont
+# les personnes sont les pages du dossier « YouLab Elite » d'OpenScale (« tous
+# les stats, il faut que ça vienne sur ce truc-là »). Le même service root
+# publie, à côté des clics, la liste des pages : le bot ne lit toujours pas la
+# base lui-même.
+#   data/pages_openscale.json :
+#   {"quand": epoch, "pages": {slug: {"titre", "dossier", "dest", "statut", "cree"}}}
+# « dossier » est le chemin entier (« Emy LE RETOUR / YouLab Elite »). Les
+# liens directs touchh.me derrière les boutons n'y sont pas : ce ne sont pas
+# des pages, et leurs passages compteraient deux fois.
+FICHIER_PAGES = Path(__file__).resolve().parent / "data" / "pages_openscale.json"
+
+
+def pages(dossier: Any) -> Optional[Dict[str, Dict[str, Any]]]:
+    """{slug: {titre, dossier, dest, statut, cree}} des pages du `dossier`
+    (chemin entier, casse ignorée). None si le fichier manque ou est
+    illisible : jamais une équipe vide inventée."""
+    try:
+        d = safe_json.load_or_prev(FICHIER_PAGES) if FICHIER_PAGES.exists() else None
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[clics-openscale] pages illisibles : {type(e).__name__}: {e}", flush=True)
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("pages"), dict):
+        return None
+    voulu = str(dossier or "").strip().casefold()
+    return {str(s): dict(p) for s, p in d["pages"].items()
+            if isinstance(p, dict) and str(p.get("dossier") or "").strip().casefold() == voulu}
+
+
+def pages_relevees_a() -> Optional[int]:
+    """L'heure (epoch) de la dernière liste de pages publiée, None sans elle."""
+    try:
+        d = safe_json.load_or_prev(FICHIER_PAGES) if FICHIER_PAGES.exists() else None
+        return int(d["quand"]) if isinstance(d, dict) and d.get("quand") else None
+    except Exception:                                        # noqa: BLE001
+        return None
