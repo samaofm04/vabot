@@ -23,19 +23,31 @@ demander un nouveau code.
 
 - **Chatteur** : « Commencer mon shift » en arrivant, « Terminer mon shift » en partant.
   La bulle sur le bord droit de MyPuls montre le chrono de la plus ancienne attente ; elle
-  se déplace en la faisant glisser, et s'ouvre d'un clic.
-- **Manager** : icône de l'assistant → « Ouvrir le tableau ». « Inviter un chatteur » crée
-  le code d'un chatteur de sa section ; « Effacer les données » remet les compteurs à zéro
-  une fois le rapport relevé.
+  se déplace en la faisant glisser, et s'ouvre d'un clic. Le panneau sépare **Tes
+  conversations** (celles où tu es le dernier chatteur à avoir écrit) et **Subs non pris**
+  (des fans que personne ne tient). Le « × » d'une ligne la retire de ta liste : elle revient
+  si le fan récrit, et « Remettre » les ramène toutes. La pastille en haut à droite déplie
+  **ton rapport** (30 dernières minutes, puis depuis le début du shift).
+- **Manager** : icône de l'assistant → « Ouvrir le tableau ». Trois vues dans le rail :
+  **En direct** (chiffres, chatteurs, alertes des chatteurs, subs non pris, et le **rapport**
+  dépliable en haut à droite : une ligne par chatteur, un clic ouvre à qui il n'a pas répondu
+  à temps), **Accès** (créer le code d'un chatteur, voir qui est connecté, retirer un accès)
+  et **Planning** (jours de repos). « Alertes sur mon écran » envoie une notification à chaque
+  nouvelle alerte d'un chatteur et à chaque sub non pris passé hors limite.
+
+**Les couleurs disent le temps d'attente, pas si le fan est connecté** : vert = dans les
+temps, orange = la limite approche, rouge = limite dépassée. L'assistant ne sait pas si un
+fan est en ligne.
 
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
 
-## Les trois alertes
+## Les quatre alertes
 
 | Alerte | Quand |
 |---|---|
-| Attente | une conversation a dépassé la limite (7 minutes) |
+| Ta conversation attend | une conversation que tu tiens a dépassé la limite (7 minutes) |
+| Sub non pris | un fan que personne ne tient a dépassé la limite ; montrée à tous ceux qui travaillent sur le modèle |
 | Tendance | trois dépassements sur les trente dernières minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
 

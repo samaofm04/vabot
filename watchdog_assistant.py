@@ -401,6 +401,77 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
             _CACHE.clear()
         return reponse({"ok": True, "discussions": compte["episodes"]})
 
+    @app.route("/watchdog/assistant/ecarter", methods=["POST"])
+    def assistant_ecarter():
+        """Le chatteur retire une conversation de SA liste (elle revient si le fan recrit), ou remet tout."""
+        ligne, refuse = acces("chatter")
+        if refuse:
+            return refuse
+        demande = corps_json()
+        attente, remettre = demande.get("attente"), demande.get("remettre")
+        if remettre is not True and (not isinstance(attente, str) or not attente or len(attente) > 80):
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+
+        def agir(moteur):
+            maintenant = time.time()
+            if remettre is True:
+                assistant.restore(moteur, ligne["user_id"])
+                fait = True
+            else:
+                fait = assistant.dismiss(moteur, ligne["user_id"], maintenant, attente)
+            return fait, assistant.chatter_view(moteur, ligne["user_id"], maintenant)
+        fait, vue = avec_moteur(agir)
+        with _VERROU:
+            _CACHE.clear()               # la vue du chatteur ET le tableau de son manager changent
+        return reponse({"ok": True, "fait": fait, "role": "chatter", "nom": ligne["label"], "vue": vue})
+
+    @app.route("/watchdog/assistant/rapport")
+    def assistant_rapport():
+        """Le detail d'une ligne du rapport : a qui ce chatteur n'a pas repondu a temps. Section du manager seulement."""
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        try:
+            membre = int(request.args.get("membre") or "")
+            heures = max(1, min(24, int(request.args.get("heures") or 8)))
+        except ValueError:
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+        section = assistant.scope(ligne)
+        cle = ("rapport", ",".join(sorted(section)) if section else "*", membre, heures)
+        detail = _en_cache(cle, lambda: avec_moteur(
+            lambda moteur: assistant.member_report(moteur, time.time(), membre, section, heures)))
+        if detail is None:
+            return reponse({"ok": False, "erreur": "hors_section"}, 403)
+        return reponse({"ok": True, "detail": detail})
+
+    @app.route("/watchdog/assistant/acces")
+    def assistant_acces():
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        return reponse({"ok": True, "acces": avec_moteur(
+            lambda moteur: assistant.section_accesses(moteur, time.time(), assistant.scope(ligne)))})
+
+    @app.route("/watchdog/assistant/retirer", methods=["POST"])
+    def assistant_retirer():
+        """Un manager retire l'acces d'un chatteur DE SA SECTION : jamais celui d'un manager ni d'une autre section."""
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        identifiant = corps_json().get("acces")
+        if type(identifiant) is not int:
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+        section = assistant.scope(ligne)
+        try:
+            fait = avec_moteur(lambda moteur: assistant.revoke_in_section(
+                moteur, time.time(), "manager:%d" % ligne["id"], identifiant, section))
+        except PermissionError:
+            return reponse({"ok": False, "erreur": "hors_section"}, 403)
+        with _VERROU:
+            _CACHE.clear()               # le jeton retire doit cesser de repondre tout de suite
+        return reponse({"ok": True, "fait": fait, "acces": avec_moteur(
+            lambda moteur: assistant.section_accesses(moteur, time.time(), section))})
+
     @app.route("/watchdog/extension.zip")
     def assistant_extension():
         try:

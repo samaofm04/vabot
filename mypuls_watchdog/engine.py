@@ -20,6 +20,7 @@ RULE = 'reminder-v1'
 MANAGER_RULE = 'manager-v1'      # la notification du manager, a la meme echeance
 TOLERANCE = 2.0          # ecart d'horodatage tolere entre deux routes de l'API
 LIST_LAG = 45.0          # MyPuls recalcule la liste toutes les 45 s au plus
+HOLDER_DAYS = 30         # au-dela, on ne sait plus qui tenait une conversation
 CLOSE_REASONS = {'no_reply_required', 'resolved_elsewhere', 'test_complete'}
 
 SCHEMA = '''
@@ -51,6 +52,9 @@ CREATE TABLE IF NOT EXISTS occurrences(id INTEGER PRIMARY KEY, episode_id TEXT N
     UNIQUE(episode_id, rule, threshold));
 CREATE TABLE IF NOT EXISTS activity(creator_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
     last_sent_at REAL NOT NULL, PRIMARY KEY(creator_id, user_id));
+-- Qui a ecrit en dernier a quel fan. MyPuls ne donne pas l'assignation : c'est ce qui en tient lieu.
+CREATE TABLE IF NOT EXISTS holders(creator_id INTEGER NOT NULL, fan_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+    last_sent_at REAL NOT NULL, PRIMARY KEY(creator_id, fan_id));
 CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, occurrence_id INTEGER NOT NULL UNIQUE,
     idempotency_key TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, updated_at REAL NOT NULL,
@@ -77,6 +81,10 @@ CREATE TABLE IF NOT EXISTS assistant_alerts(id INTEGER PRIMARY KEY, user_id INTE
     ref TEXT NOT NULL, creator_id INTEGER, at REAL NOT NULL, cleared_at REAL, facts TEXT NOT NULL,
     UNIQUE(user_id, kind, ref));
 CREATE INDEX IF NOT EXISTS assistant_alerts_by_time ON assistant_alerts(at);
+-- Conversations qu'un chatteur a ecartees de sa liste (« pas de reponse a donner »). mark = dernier message du fan
+-- a ce moment-la : si le fan recrit, la conversation revient.
+CREATE TABLE IF NOT EXISTS assistant_dismissed(user_id INTEGER NOT NULL, episode_id TEXT NOT NULL, at REAL NOT NULL,
+    mark REAL NOT NULL, PRIMARY KEY(user_id, episode_id));
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,
@@ -446,6 +454,10 @@ class Engine:
                             else 'automatic_or_external')
                 return None
             waiting = [m for m in dated if m['from'] == 'fan' and (last_creator is None or m['at'] > last_creator['at'])]
+            if not waiting:
+                # Message du fan et reponse dates de la meme seconde : l'ordre n'est pas etabli, on ne conclut rien.
+                self._flag(episode, 'detail_inconclusive')
+                return episode_id
             true_anchor = waiting[0]['at']
             basis = 'verified' if last_creator is not None else 'verified_window_limited'
             if replies:
@@ -483,18 +495,42 @@ class Engine:
 
         On ne garde que la date du dernier envoi par membre, jamais les messages.
         """
-        latest = {}
+        latest, holders = {}, {}
         for message in messages:
             sender, sent = message.get('sender_user_id'), message.get('sent_at')
             if sender is not None and sent is not None:
                 latest[sender] = max(sent, latest.get(sender, sent))
+                fan = message.get('fan_id')
+                if fan is not None and sent >= holders.get(fan, (sent, None))[0]:
+                    holders[fan] = (sent, sender)
         with self.tx():
             for sender, sent in latest.items():
                 self.db.execute('''INSERT INTO activity VALUES (?,?,?) ON CONFLICT(creator_id, user_id) DO UPDATE SET
                     last_sent_at=MAX(last_sent_at, excluded.last_sent_at)''', (creator_id, sender, sent))
+            # Le dernier membre a avoir ecrit a un fan « tient » sa conversation (un envoi automatique n'y change rien).
+            for fan, (sent, sender) in holders.items():
+                self.db.execute('''INSERT INTO holders VALUES (?,?,?,?) ON CONFLICT(creator_id, fan_id) DO UPDATE SET
+                    user_id=excluded.user_id, last_sent_at=excluded.last_sent_at
+                    WHERE excluded.last_sent_at>=holders.last_sent_at''', (creator_id, fan, sender, sent))
             if complete:
                 # Une lecture partielle ne dit pas qui travaille : on ne la date pas.
                 self._set_meta('activity_at:%d' % creator_id, repr(now))
+                if now - float(self.meta('holders_purged_at', '0')) >= 6 * 3600:
+                    self.db.execute('DELETE FROM holders WHERE last_sent_at<?', (now - HOLDER_DAYS * 86400,))
+                    self._set_meta('holders_purged_at', repr(now))
+
+    def holder(self, episode):
+        """Le membre qui tient cette conversation : le dernier de l'equipe a avoir ecrit a ce fan. None si personne.
+
+        La lecture de la conversation (faite a l'approche du seuil) prime ; avant elle, les envois deja lus.
+        """
+        if episode['last_responder'] is not None:
+            return episode['last_responder']
+        if episode['fan_id'] is None:
+            return None
+        row = self.db.execute('SELECT user_id FROM holders WHERE creator_id=? AND fan_id=?',
+                              (episode['creator_id'], episode['fan_id'])).fetchone()
+        return row['user_id'] if row is not None else None
 
     def activity_since(self, creator_id):
         """Quand la lecture des envois de ce createur a abouti pour la derniere fois (ou None)."""

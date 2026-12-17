@@ -13,6 +13,8 @@
   const actions = {
     appairer: async (code) => poser(await demander({ t: 'appairer', code })),
     shift: async (action) => poser(await demander({ t: 'shift', action })),
+    ecarter: async (attente) => poser(await demander({ t: 'ecarter', attente })),
+    remettre: async () => poser(await demander({ t: 'ecarter', remettre: true })),
     deconnecter: async () => poser(await demander({ t: 'deconnecter' })),
     tableau: () => { chrome.tabs.create({ url: chrome.runtime.getURL('tableau.html') }); window.close(); },
   };

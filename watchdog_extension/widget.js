@@ -12,21 +12,22 @@
   const style = document.createElement('style');
   style.textContent = A.STYLE + `
 .bulle { all:unset; box-sizing:border-box; cursor:grab; display:flex; align-items:center; gap:8px; padding:8px 12px 8px 10px;
-  border-radius:12px 0 0 12px; background:#12151c; border:1px solid #2b3345; border-right:0; color:#e9ecf2;
-  font:650 13px/1 system-ui,sans-serif; font-variant-numeric:tabular-nums; box-shadow:0 6px 22px rgba(0,0,0,.35);
+  border-radius:12px 0 0 12px; background:#0f0f0f; border:1px solid #2a2a2a; border-right:0; color:#eee;
+  font:650 13px/1 Inter,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; box-shadow:0 6px 22px rgba(0,0,0,.45);
   user-select:none; touch-action:none; }
-.bulle:focus-visible { outline:2px solid #6b95ff; outline-offset:2px; }
-.bulle .point { width:9px; height:9px; border-radius:50%; background:#8f99ab; flex:none; }
-.bulle.vert .point { background:#35c27a; } .bulle.orange .point { background:#f0a23b; }
-.bulle.rouge { border-color:rgba(240,85,90,.7); } .bulle.rouge .point { background:#f0555a; animation:ya-pouls 1.4s ease-in-out infinite; }
-.bulle .nb { background:#f0555a; color:#fff; border-radius:999px; padding:2px 6px; font-size:11px; }
-.cadre { position:absolute; right:10px; top:0; border-radius:14px; overflow:hidden; border:1px solid #2b3345;
-  box-shadow:0 18px 50px rgba(0,0,0,.5); }
+.bulle:focus-visible { outline:2px solid #3b82f6; outline-offset:2px; }
+.bulle .point { width:9px; height:9px; border-radius:50%; background:#888; flex:none; }
+.bulle.vert .point { background:#4ade80; } .bulle.orange .point { background:#fbbf24; }
+.bulle.rouge { border-color:rgba(248,113,113,.7); } .bulle.rouge .point { background:#f87171; animation:ya-pouls 1.4s ease-in-out infinite; }
+.bulle .nb { background:#ef4444; color:#fff; border-radius:999px; padding:2px 6px; font-size:11px; }
+.cadre { position:absolute; right:10px; top:0; border-radius:14px; overflow:hidden; border:1px solid #2a2a2a;
+  box-shadow:0 18px 50px rgba(0,0,0,.6); }
 .cadre[hidden] { display:none; }
-.cadre .ya-tete { padding-right:42px; }
-.fermer { all:unset; position:absolute; top:10px; right:10px; z-index:2; cursor:pointer; color:#8f99ab; width:22px; height:22px;
-  display:grid; place-items:center; border-radius:6px; font:16px/1 system-ui,sans-serif; background:#12151c; }
-.fermer:hover { color:#e9ecf2; background:#1f2532; }
+.cadre .ya-tete { padding-right:40px; }
+.fermer { all:unset; position:absolute; top:13px; right:10px; z-index:2; cursor:pointer; color:#888; width:22px; height:22px;
+  display:grid; place-items:center; border-radius:6px; font:16px/1 system-ui,sans-serif; }
+.fermer:hover { color:#eee; background:#1f1f1f; }
+.fermer:focus-visible { outline:2px solid #3b82f6; outline-offset:2px; }
 `;
   const bulle = document.createElement('button');
   bulle.className = 'bulle';
@@ -60,6 +61,8 @@
   const actions = {
     appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); } return r; },
     shift: async (action) => { const r = await demander({ t: 'shift', action }); if (r) { etat = r; dessiner(); } },
+    ecarter: async (attente) => { const r = await demander({ t: 'ecarter', attente }); if (r) { etat = r; dessiner(); } },
+    remettre: async () => { const r = await demander({ t: 'ecarter', remettre: true }); if (r) { etat = r; dessiner(); } },
     deconnecter: async () => { const r = await demander({ t: 'deconnecter' }); if (r) { etat = r; dessiner(); } },
     tableau: () => {},
   };

@@ -7,53 +7,100 @@
 <link rel="stylesheet" href="tableau.css">
 </head>
 <body>
-<header class="haut">
-  <div class="marque"><span class="logo"><i></i></span>
-    <div><h1>Tableau des managers</h1><p id="qui">Chargement…</p></div></div>
-  <div class="outils">
-    <span id="maj" class="doux"></span>
-    <label class="doux">Période
-      <select id="periode"><option value="1">1 h</option><option value="8" selected>8 h</option><option value="24">24 h</option></select></label>
-    <button id="planning" class="bouton">Planning</button>
-    <button id="inviter" class="bouton">Inviter un chatteur</button>
-    <button id="effacer" class="bouton rouge">Effacer les données</button>
-  </div>
-</header>
-<p id="avis" class="avis" hidden></p>
-<main id="contenu" hidden>
-  <section class="tuiles" id="tuiles"></section>
-  <div class="colonnes">
-    <div class="large">
-      <section class="carte"><h2>Chatteurs <span id="autres" class="doux"></span></h2><div class="defile"><table id="chatteurs"></table></div></section>
-      <section class="carte"><h2>Shifts terminés <span class="doux">24 dernières heures</span></h2><div class="defile"><table id="shifts"></table></div></section>
+<div class="app">
+  <aside class="rail" aria-label="Navigation">
+    <div class="marque"><span class="logo"><i></i></span><div><b>YouL4b</b><span>Assistant</span></div></div>
+    <p class="rail-titre">Suivi</p>
+    <button class="entree" type="button" data-vue="direct">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>En direct</span><em id="nb-direct" hidden></em></button>
+    <p class="rail-titre">Équipe</p>
+    <button class="entree" type="button" data-vue="acces">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3"/></svg><span>Accès</span><em id="nb-acces" hidden></em></button>
+    <button class="entree" type="button" data-vue="planning">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/></svg><span>Planning</span></button>
+    <div class="rail-bas">
+      <label class="interrupteur"><input type="checkbox" id="notifs" checked><i></i><span>Alertes sur mon écran</span></label>
+      <button class="entree discret" type="button" id="effacer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg><span>Effacer les données</span></button>
+      <div class="profil"><b id="moi">Chargement…</b><span id="section"></span></div>
     </div>
-    <div class="etroit">
-      <section class="carte"><h2>Fil des alertes</h2><div id="fil" class="fil"></div></section>
-      <section class="carte"><h2>Modèles</h2><div id="modeles" class="modeles"></div></section>
-    </div>
+  </aside>
+  <div class="page">
+    <header class="barre">
+      <div><h1 id="titre">En direct</h1><p id="sous-titre" class="doux"></p></div>
+      <div class="outils">
+        <span id="maj" class="doux"></span>
+        <label class="doux periode">Période
+          <select id="periode"><option value="1">1 h</option><option value="8" selected>8 h</option><option value="24">24 h</option></select></label>
+        <button id="ajouter" class="bouton fort" type="button">Ajouter un chatteur</button>
+      </div>
+    </header>
+    <p id="avis" class="avis" hidden></p>
+
+    <main id="vue-direct" class="vue" hidden>
+      <section class="tuiles" id="tuiles" aria-label="Chiffres du moment"></section>
+      <div class="colonnes">
+        <div class="large">
+          <section class="carte"><h2>Chatteurs <span id="autres" class="doux"></span></h2><div class="defile"><table id="chatteurs"></table></div></section>
+          <section class="carte"><h2>Modèles</h2><div id="modeles" class="modeles"></div></section>
+        </div>
+        <div class="etroit">
+          <details class="carte rapport" id="rapport">
+            <summary>
+              <span class="rapport-titre"><b>Rapport</b><span id="rapport-periode" class="doux"></span></span>
+              <span id="rapport-resume" class="rapport-resume"></span>
+              <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+            </summary>
+            <p class="doux note">Une ligne par chatteur. Clique sur un nom pour voir à qui il n’a pas répondu à temps.</p>
+            <div id="lignes-rapport" class="lignes-rapport"></div>
+            <h3>Shifts terminés <span class="doux">24 dernières heures</span></h3>
+            <div id="shifts" class="lignes-rapport"></div>
+          </details>
+          <section class="carte"><h2>Alertes des chatteurs <em id="nb-alertes" class="compteur" hidden></em></h2>
+            <p class="doux note">Leurs propres conversations et leur rythme.</p><div id="fil" class="fil"></div></section>
+          <section class="carte"><h2>Subs non pris <em id="nb-libres" class="compteur" hidden></em></h2>
+            <p class="doux note">Des fans qui attendent et que personne ne tient.</p><div id="libres" class="fil"></div></section>
+        </div>
+      </div>
+    </main>
+
+    <main id="vue-acces" class="vue" hidden>
+      <div class="colonnes egales">
+        <section class="carte">
+          <h2>Ajouter un chatteur</h2>
+          <p class="doux note">Choisis le chatteur : tu obtiens un code à lui remettre. Il le saisit dans son extension. Le code sert une
+          seule fois, pendant 48 heures.</p>
+          <div id="code-cadre" class="code-cadre" hidden>
+            <span class="doux" id="code-pour"></span><p id="code" class="code"></p>
+            <button id="copier" class="bouton" type="button">Copier le code</button>
+          </div>
+          <input id="filtre" placeholder="Chercher un nom…" autocomplete="off" aria-label="Chercher un chatteur">
+          <div id="membres" class="liste"></div>
+        </section>
+        <section class="carte">
+          <h2>Accès en service <em id="nb-acces2" class="compteur" hidden></em></h2>
+          <p class="doux note">Les extensions connectées et les codes pas encore utilisés. Retirer un accès coupe l’extension tout de suite.</p>
+          <div id="acces" class="liste"></div>
+        </section>
+      </div>
+    </main>
+
+    <main id="vue-planning" class="vue" hidden>
+      <section class="carte">
+        <h2>Planning et jours de repos</h2>
+        <p class="doux note">Clique sur un jour pour le marquer comme jour de repos chaque semaine, ou sur « Repos ce … » pour une
+        absence prévue ce jour-là seulement. Un chatteur en repos n’est pas compté absent et ne reçoit pas de rappel.</p>
+        <p id="avis-planning" class="avis" hidden></p>
+        <div id="lignes-planning" class="planning"></div>
+      </section>
+    </main>
   </div>
-</main>
-<dialog id="boite-inviter">
-  <h2>Inviter un chatteur</h2>
-  <p class="doux">Le code sert une seule fois, pendant 48 heures. Le chatteur le saisit dans son extension.</p>
-  <input id="filtre" placeholder="Chercher un nom…" autocomplete="off">
-  <select id="membres" size="9"></select>
-  <p id="code" class="code" hidden></p>
-  <div class="actions"><button class="bouton" data-fermer>Fermer</button><button id="creer" class="bouton fort">Créer le code</button></div>
-</dialog>
-<dialog id="boite-planning" class="large">
-  <h2>Planning et jours de repos</h2>
-  <p class="doux">Clique sur un jour pour le marquer comme jour de repos chaque semaine, ou sur « Repos ce … » pour une
-  absence prévue ce jour-là seulement. Un chatteur en repos n’est pas compté absent et ne reçoit pas de rappel.</p>
-  <p id="avis-planning" class="avis" hidden></p>
-  <div id="lignes-planning" class="planning"></div>
-  <div class="actions"><button class="bouton" data-fermer>Fermer</button></div>
-</dialog>
+</div>
 <dialog id="boite-effacer">
   <h2>Effacer les données du rapport ?</h2>
   <p>Les discussions closes, leurs dépassements, les alertes réglées et les bilans de shift de ta section seront supprimés
   <strong>définitivement</strong>. Les attentes en cours restent suivies.</p>
-  <div class="actions"><button class="bouton" data-fermer>Annuler</button><button id="confirmer" class="bouton rouge plein">Oui, effacer</button></div>
+  <div class="actions"><button class="bouton" data-fermer type="button">Annuler</button><button id="confirmer" class="bouton rouge plein" type="button">Oui, effacer</button></div>
 </dialog>
 <script src="tableau.js"></script>
 </body>
