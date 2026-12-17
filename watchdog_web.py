@@ -39,9 +39,18 @@ DRAPEAU_ARRET = DOSSIER / "arret"
 #: Laisser le bot et le site finir de demarrer avant le premier appel.
 DELAI_DEMARRAGE_S = 90
 
-#: Plafond d'appels par minute, toutes cles confondues. Volontairement bas :
-#: le trousseau sert d'abord au tableau de bord. Se regle dans config.json.
-APPELS_PAR_MINUTE = 30
+#: Plafond d'appels par minute, toutes cles confondues. Se regle dans config.json.
+#:
+#: MESURE DU 17/12/2026, premiere mise en service : 13 modeles suivis, 11 cles
+#: qui sont 11 comptes. Il faut par minute 13 releves, 5 a 6 lectures de
+#: membres (une par compte toutes les deux minutes), les preuves de reponse et
+#: les relectures avant rappel : 35 a 45 appels. A 30, vingt releves sur
+#: soixante-cinq tombaient en « budget » et la sonde des formes n'aboutissait
+#: pas. 60 reste moins d'un dixieme de ce que le trousseau autorise (11 x 60),
+#: et le plafond PAR CLE ci-dessous ne change pas : c'est lui qui protege le
+#: tableau de bord.
+APPELS_PAR_MINUTE = 60
+ANCIEN_PLAFOND = 30
 
 #: Et par cle : 12 des 60 appels par minute que MyPuls accorde a chacune. Le
 #: plafond global ne protege pas un trousseau d'une seule cle.
@@ -108,7 +117,13 @@ def _configuration():
     from mypuls_watchdog import config as reglages
     DOSSIER.mkdir(parents=True, exist_ok=True)
     if REGLAGES.exists():
-        return reglages.load(REGLAGES)
+        configuration = reglages.load(REGLAGES)
+        if configuration.max_requests_per_minute == ANCIEN_PLAFOND:
+            # La valeur d'usine de la premiere version, ecrite au premier demarrage :
+            # personne ne l'a choisie. On la remplace une fois.
+            configuration.max_requests_per_minute = APPELS_PAR_MINUTE
+            reglages.save(REGLAGES, configuration)
+        return configuration
     configuration = reglages.Config(agency="youl4b", max_requests_per_minute=APPELS_PAR_MINUTE)
     reglages.save(REGLAGES, configuration)
     return configuration
@@ -251,6 +266,17 @@ def _sonder(client, moteur, configuration):
     return formes
 
 
+def _sonde_a_refaire(formes):
+    """Vrai tant que la sonde n'a pas tout lu : jamais faite, ou une partie en erreur, ou sans echantillon."""
+    if not isinstance(formes, dict):
+        return True
+    for nom in ("session", "createurs", "membres", "sans_reponse", "conversation", "messages_equipe"):
+        partie = formes.get(nom)
+        if partie is None or (isinstance(partie, dict) and partie.get("erreur")):
+            return True
+    return False
+
+
 def _retard(date_texte, maintenant):
     from mypuls_watchdog.api import parse_time
     moment = parse_time(date_texte)
@@ -290,18 +316,25 @@ def _boucle():
         # que le proprietaire n'a pas valide un destinataire de test.
         collecteur = Collector(moteur, client, SimulationChannel(moteur))
         _ETAT.update(client=client, collecteur=collecteur, raison="en marche", demarre=time.time())
-        derniere_purge = 0.0
+        derniere_purge = derniere_sonde = 0.0
+        sondes = 0
         while not _STOP.is_set():
             debut = time.time()
             if DRAPEAU_ARRET.exists():
                 _ETAT["raison"] = "arrêté (fichier data/watchdog/arret)"
                 break
             try:
+                # LA SONDE PASSE AVANT LE RELEVE, et seulement s'il reste de la
+                # marge. Lancee apres, elle trouvait le budget de la minute deja
+                # depense et rendait « budget » partout — sans jamais reessayer,
+                # puisqu'un resultat, meme vide, etait tenu pour acquis.
+                if (_sonde_a_refaire(_ETAT["formes"]) and sondes < 6 and debut - derniere_sonde >= 120
+                        and client.budget_left() >= 15 and moteur.watched_creators()):
+                    sondes, derniere_sonde = sondes + 1, debut
+                    _ETAT["formes"] = _sonder(client, moteur, configuration)
                 collecteur.cycle(poll=debut - collecteur._polled_at >= configuration.poll_interval_seconds)
                 _ETAT["cycles"] += 1
                 _ETAT["dernier_cycle"] = time.time()
-                if _ETAT["formes"] is None and moteur.watched_creators():
-                    _ETAT["formes"] = _sonder(client, moteur, configuration)
                 if debut - derniere_purge > 6 * 3600:
                     moteur.prune(debut)
                     derniere_purge = debut
