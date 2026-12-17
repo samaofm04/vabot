@@ -165,7 +165,7 @@ tr.lien:hover td{background:rgba(255,255,255,.025)}
 td.nom a{color:var(--texte);font-weight:600}
 tr.lien:hover td.nom a{color:var(--bleu-clair);text-decoration:none}
 td.nom b,td.nom a{white-space:nowrap}
-td.nom small{display:block;color:var(--doux);font-size:12px;font-weight:400}
+td.nom small{display:block;white-space:nowrap;color:var(--doux);font-size:12px;font-weight:400}
 th.num,td.num{text-align:right}
 td.fin{width:1%;white-space:nowrap}
 table.serre td{white-space:nowrap}

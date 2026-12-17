@@ -406,7 +406,7 @@ def page_chatteur(moteur_de_page, base, membre, heures):
 
     if detail["models"]:
         modeles = ('<div class="defile"><table><tr><th>Modèle</th><th class="num">Rép.</th><th class="num">Moyen</th>'
-                   '<th class="num">Hors limite</th></tr>%s</table></div>' % "".join(
+                   '<th class="num" title="Ses réponses arrivées après la limite">Tardives</th></tr>%s</table></div>' % "".join(
                        '<tr><td class="nom"><b>%s</b><small>plus longue : %s</small></td><td class="num">%d</td>'
                        '<td class="num">%s</td><td class="num">%s</td></tr>' % (
                            e(m["model"]), e(duree(m["longest"])), m["answers"], e(duree(m["average"])),
