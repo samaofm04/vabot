@@ -8,13 +8,18 @@
   const hote = document.createElement('div');
   hote.setAttribute('aria-label', 'YouL4b Assistant');
   hote.style.cssText = 'all:initial;position:fixed;z-index:2147483600;right:0;top:38vh;';
+  // Ou le chatteur a pose son assistant : distance au bord droit et au haut de la fenetre, en pixels.
+  const place = { droite: 0, haut: Math.round(window.innerHeight * 0.38) };
   const ombre = hote.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   style.textContent = A.STYLE + `
 .bulle { all:unset; box-sizing:border-box; cursor:grab; display:flex; align-items:center; gap:8px; padding:8px 12px 8px 10px;
-  border-radius:12px 0 0 12px; background:#0f0f0f; border:1px solid #2a2a2a; border-right:0; color:#eee;
+  border-radius:12px; background:#0f0f0f; border:1px solid #2a2a2a; color:#eee;
   font:650 13px/1 Inter,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; box-shadow:0 6px 22px rgba(0,0,0,.45);
   user-select:none; touch-action:none; }
+/* Collee au bord droit, elle en epouse l'arete ; ailleurs, c'est une pastille libre. */
+.bulle.collee { border-radius:12px 0 0 12px; border-right:0; }
+.bulle.prise, .cadre.prise .ya-tete { cursor:grabbing; }
 .bulle:focus-visible { outline:2px solid #3b82f6; outline-offset:2px; }
 .bulle .point { width:9px; height:9px; border-radius:50%; background:#888; flex:none; }
 .bulle.vert .point { background:#4ade80; } .bulle.orange .point { background:#fbbf24; }
@@ -23,7 +28,10 @@
 .cadre { position:absolute; right:10px; top:0; border-radius:14px; overflow:hidden; border:1px solid #2a2a2a;
   box-shadow:0 18px 50px rgba(0,0,0,.6); }
 .cadre[hidden] { display:none; }
-.cadre .ya-tete { padding-right:40px; }
+.cadre .ya-tete { padding-right:40px; cursor:grab; user-select:none; touch-action:none; }
+/* Le panneau ne depasse jamais la fenetre : c'est son contenu qui defile. */
+.cadre .ya-corps { max-height:calc(100vh - 92px); overflow-y:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; scrollbar-color:#333 transparent; }
 .fermer { all:unset; position:absolute; top:13px; right:10px; z-index:2; cursor:pointer; color:#888; width:22px; height:22px;
   display:grid; place-items:center; border-radius:6px; font:16px/1 system-ui,sans-serif; }
 .fermer:hover { color:#eee; background:#1f1f1f; }
@@ -72,7 +80,7 @@
     hote.style.display = etat.role === 'manager' ? 'none' : '';
     const vue = etat.vue;
     const couleur = A.niveau(etat);
-    bulle.className = 'bulle ' + couleur;
+    bulle.className = 'bulle ' + couleur + (place.droite <= 0 ? ' collee' : '');
     bulle.replaceChildren();
     const point = document.createElement('span'); point.className = 'point';
     const texte = document.createElement('span');
@@ -80,9 +88,10 @@
     if (!etat.appaire) texte.textContent = 'Assistant';
     else if (!vue || !vue.known) texte.textContent = '…';
     else if (!vue.shift) texte.textContent = vue.working_without_shift || vue.expected_now ? 'Activer' : 'Pause';
-    else if (!vue.waits.length) texte.textContent = '✓';
+    else if (!vue.waits.some((w) => A.famille(w) !== 'old')) texte.textContent = '✓';
     else {
-      texte.textContent = A.chrono(Math.max.apply(null, vue.waits.map((w) => A.attendu(w, etat))));
+      // Les attentes de plus de 24 heures sont rangees a part : elles ne font pas le chrono de la bulle.
+      texte.textContent = A.chrono(Math.max.apply(null, vue.waits.filter((w) => A.famille(w) !== 'old').map((w) => A.attendu(w, etat))));
       const alertes = vue.alerts.filter((a) => a.active).length;
       if (alertes) { const nb = document.createElement('span'); nb.className = 'nb'; nb.textContent = String(alertes); bulle.append(nb); }
     }
@@ -96,29 +105,60 @@
     if (oui) {
       delete panneau.dataset.marque;
       A.rendre(panneau, etat, actions, memoire);
-      // Le panneau ne doit pas sortir de l'ecran, ou que soit la bulle.
-      const depasse = hote.getBoundingClientRect().top + cadre.offsetHeight - window.innerHeight + 12;
-      cadre.style.top = depasse > 0 ? -depasse + 'px' : '0';
+      cadrer();
     }
     dessiner();
   }
   fermer.addEventListener('click', () => ouvrir(false));
 
-  // La bulle se deplace le long du bord droit ; un simple clic ouvre le panneau.
-  let depart = null;
-  bulle.addEventListener('pointerdown', (e) => { depart = { y: e.clientY, haut: hote.getBoundingClientRect().top, bouge: false }; bulle.setPointerCapture(e.pointerId); });
-  bulle.addEventListener('pointermove', (e) => {
-    if (!depart) return;
-    if (Math.abs(e.clientY - depart.y) > 4) depart.bouge = true;
-    if (depart.bouge) hote.style.top = Math.max(8, Math.min(window.innerHeight - 48, depart.haut + e.clientY - depart.y)) + 'px';
-  });
-  bulle.addEventListener('pointerup', () => {
-    if (!depart) return;
-    const bouge = depart.bouge; depart = null;
-    if (bouge) { try { chrome.storage.local.set({ bulle_haut: hote.getBoundingClientRect().top }); } catch (e) { /* orpheline */ } }
-    else ouvrir(true);
-  });
+  // L'assistant se pose ou le chatteur le veut : on le tire par la bulle, ou par l'en-tete du panneau ouvert.
+  function poser() {
+    place.droite = Math.max(0, Math.min(window.innerWidth - 60, place.droite));
+    place.haut = Math.max(8, Math.min(window.innerHeight - 48, place.haut));
+    hote.style.right = place.droite + 'px';
+    hote.style.top = place.haut + 'px';
+    bulle.classList.toggle('collee', place.droite <= 0);
+    if (!cadre.hidden) cadrer();
+  }
+  // Le panneau ouvert ne sort jamais de la fenetre, ou que soit pose l'assistant.
+  function cadrer() {
+    const bas = place.haut + cadre.offsetHeight - window.innerHeight + 12;
+    cadre.style.top = bas > 0 ? -Math.min(bas, place.haut - 8) + 'px' : '0';
+    const gauche = window.innerWidth - place.droite - 10 - cadre.offsetWidth;
+    cadre.style.right = (gauche < 8 ? 10 + gauche - 8 : 10) + 'px';
+  }
+  function garder() {
+    try { chrome.storage.local.set({ bulle_place: { droite: place.droite, haut: place.haut } }); } catch (e) { /* orpheline */ }
+  }
+  function tirable(poignee, accepte, clic) {
+    let depart = null;
+    poignee.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !accepte(e)) return;
+      depart = { x: e.clientX, y: e.clientY, droite: place.droite, haut: place.haut, bouge: false };
+      poignee.setPointerCapture(e.pointerId);
+    });
+    poignee.addEventListener('pointermove', (e) => {
+      if (!depart) return;
+      if (Math.abs(e.clientX - depart.x) + Math.abs(e.clientY - depart.y) > 5) { depart.bouge = true; poignee.classList.add('prise'); }
+      if (!depart.bouge) return;
+      place.droite = depart.droite - (e.clientX - depart.x);
+      place.haut = depart.haut + (e.clientY - depart.y);
+      poser();
+    });
+    const lacher = () => {
+      if (!depart) return;
+      const bouge = depart.bouge; depart = null;
+      poignee.classList.remove('prise');
+      if (bouge) garder(); else if (clic) clic();
+    };
+    poignee.addEventListener('pointerup', lacher);
+    poignee.addEventListener('pointercancel', lacher);
+  }
+  tirable(bulle, () => true, () => ouvrir(true));
+  // Par l'en-tete seulement, et jamais depuis un de ses boutons : le reste du panneau se clique et se fait defiler.
+  tirable(cadre, (e) => { const cible = e.target; return Boolean(cible.closest && cible.closest('.ya-tete') && !cible.closest('button')); }, null);
   bulle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(true); } });
+  window.addEventListener('resize', poser);
 
   async function actualiser() {
     if (mort || document.hidden) return;
@@ -127,8 +167,12 @@
   }
 
   try {
-    chrome.storage.local.get('bulle_haut', (garde) => {
-      if (garde && typeof garde.bulle_haut === 'number') hote.style.top = Math.max(8, Math.min(window.innerHeight - 48, garde.bulle_haut)) + 'px';
+    // « bulle_haut » : la position d'avant la 1.4.0, quand la bulle ne quittait pas le bord droit.
+    chrome.storage.local.get(['bulle_place', 'bulle_haut'], (garde) => {
+      if (garde && garde.bulle_place && typeof garde.bulle_place.haut === 'number') {
+        place.droite = Number(garde.bulle_place.droite) || 0; place.haut = garde.bulle_place.haut;
+      } else if (garde && typeof garde.bulle_haut === 'number') place.haut = garde.bulle_haut;
+      poser();
     });
   } catch (e) { /* stockage indisponible : position par defaut */ }
   (document.body || document.documentElement).append(hote);

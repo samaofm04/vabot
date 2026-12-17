@@ -22,11 +22,14 @@ demander un nouveau code.
 ## Utiliser
 
 - **Chatteur** : « Commencer mon shift » en arrivant, « Terminer mon shift » en partant.
-  La bulle sur le bord droit de MyPuls montre le chrono de la plus ancienne attente ; elle
-  se déplace en la faisant glisser, et s'ouvre d'un clic. Le panneau sépare **Tes
+  La bulle montre le chrono de la plus ancienne attente ; elle se pose où tu veux en la
+  faisant glisser (panneau ouvert : le tirer par son en-tête), s'ouvre d'un clic, et le
+  panneau défile quand il dépasse l'écran. Sa place est gardée. Le panneau sépare **Tes
   conversations** (celles où tu es le dernier chatteur à avoir écrit) et **Subs non pris**
   (des fans que personne ne tient). Le « × » d'une ligne la retire de ta liste : elle revient
-  si le fan récrit, et « Remettre » les ramène toutes. La pastille en haut à droite déplie
+  si le fan récrit, et « Remettre » les ramène toutes. Une conversation sans réponse depuis
+  plus de 24 heures passe dans **Anciennes** (repliée, en bas) : elle ne sonne plus et ne
+  colore plus la bulle, mais reste consultable. La pastille en haut à droite déplie
   **ton rapport** (30 dernières minutes, puis depuis le début du shift).
 - **Manager** : icône de l'assistant → « Ouvrir le tableau ». Trois vues dans le rail :
   **En direct** (chiffres, chatteurs, alertes des chatteurs, subs non pris, et le **rapport**

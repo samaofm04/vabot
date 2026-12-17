@@ -153,7 +153,7 @@
       [t.absent || 0, 'absents', t.absent ? 'rouge' : 'vide', 'attendus sur leur créneau'],
       [t.active_alerts, 'alertes', t.active_alerts ? 'rouge' : 'vide', 'en cours chez les chatteurs'],
       [t.free || 0, 'subs non pris', t.free_over ? 'rouge' : t.free ? '' : 'vide', (t.free_over || 0) + ' hors limite'],
-      [t.open, 'en attente', t.open ? '' : 'vide', 'conversations, tous modèles'],
+      [t.open, 'en attente', t.open ? '' : 'vide', t.old ? '+ ' + t.old + ' de plus de 24 h, à part' : 'conversations, tous modèles'],
       [t.over, 'hors limite', t.over ? 'rouge' : 'vide', 'au-delà de ' + minutes(vue.threshold)],
     ].map((x) => h('div', { classe: 'tuile c-2 m-4 s-6 ' + x[2] }, h('b', { texte: String(x[0]) }), h('span', { texte: x[1] }), h('small', { texte: x[3] }))));
 
@@ -190,6 +190,16 @@
         h('span', { texte: (f.left_by ? 'tenu par ' + f.left_by + ', qui n’y travaille plus · ' : 'jamais pris · ')
           + (f.at_work.length ? 'au travail : ' + f.at_work.join(', ') : 'personne au travail sur ce modèle') })),
       h('div', { classe: 'quand' }, h('b', { texte: minutes(f.waited) }), h('span', { texte: f.over ? 'hors limite' : 'en attente' })))) : [h('p', { classe: 'vide', texte: 'Aucun sub sans chatteur en ce moment.' })]));
+
+    // Plus de 24 heures : rangees a part, sous les subs non pris. Elles restent consultables.
+    const anciennes = vue.old || [];
+    $('anciennes').hidden = !anciennes.length;
+    $('nb-anciennes').textContent = String(t.old || anciennes.length);
+    $('liste-anciennes').replaceChildren(...anciennes.map((f) => h('div', { classe: 'rangee ancienne' },
+      h('i', { classe: 'point' }),
+      h('div', { classe: 'qui' }, h('b', { texte: f.fan + ' · ' + f.model }),
+        h('span', { texte: f.left_by ? 'dernier à lui avoir écrit : ' + f.left_by : 'jamais pris' })),
+      h('div', { classe: 'quand' }, h('b', { texte: minutes(f.waited) }), h('span', { texte: 'sans réponse' })))));
 
     $('modeles').replaceChildren(...(vue.models.length ? vue.models.map((m) => h('div', { classe: 'modele' },
       h('header', null, h('b', { texte: m.model }), h('small', { texte: SECTIONS[m.platform] || '' })),

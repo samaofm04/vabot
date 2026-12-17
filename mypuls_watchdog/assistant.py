@@ -481,6 +481,10 @@ def _waits(engine, user_id, creators, now):
     « free »  sub non pris : personne ne tient ce fan, ou celui qui le tenait ne travaille plus sur le modele.
               Montre a tous ceux qui travaillent sur le modele.
     Une conversation tenue par un AUTRE chatteur au travail n'est pas montree : elle est a lui.
+
+    « old »   l'attente a plus de 24 heures (assistant_old_wait_seconds) : elle est rangee a part et ne
+              declenche plus d'alerte. Un chatteur qui prend son shift n'herite pas des restes de la veille
+              en rouge ; elle reste consultable dans sa propre section.
     """
     config, names = engine.config, {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
     set_aside = {row['episode_id']: row['mark'] for row in engine.db.execute(
@@ -500,8 +504,10 @@ def _waits(engine, user_id, creators, now):
                 continue
             occurrence = engine.db.execute('SELECT * FROM occurrences WHERE episode_id=? AND rule=?',
                                            (episode['id'], RULE)).fetchone()
+            waited = now - episode['anchor_at']
+            old = waited >= config.assistant_old_wait_seconds
             alert = None
-            if occurrence is not None and report.exceeded(occurrence):
+            if not old and occurrence is not None and report.exceeded(occurrence):
                 if mine and occurrence['target_user'] in (user_id, None):
                     alert = 'wait'
                 elif not mine and (occurrence['target_user'] == user_id or (
@@ -511,9 +517,9 @@ def _waits(engine, user_id, creators, now):
             waits.append(dict(
                 id=episode['id'], creator_id=creator_id, model=names[creator_id],
                 fan=(episode['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
-                anchor_at=episode['anchor_at'], waited=now - episode['anchor_at'],
-                group='mine' if mine else 'free', mine=mine, alone=at_work <= {user_id},
-                over=now - episode['anchor_at'] >= config.threshold_seconds, alert=alert))
+                anchor_at=episode['anchor_at'], waited=waited,
+                group='old' if old else 'mine' if mine else 'free', mine=mine, old=old, alone=at_work <= {user_id},
+                over=waited >= config.threshold_seconds, alert=alert))
     return waits
 
 
@@ -538,6 +544,7 @@ def chatter_view(engine, user_id, now):
     shift = _open_shift(engine, user_id)
     planned = _roster_row(engine, user_id)
     view = dict(known=True, now=now, label=report.member_label(engine, user_id), threshold=config.threshold_seconds,
+                old_after=config.assistant_old_wait_seconds,
                 shift=None, working_without_shift=bool(working) and shift is None,
                 planned=slot_text(planned) if planned is not None else '',
                 expected_now=shift is None and _expected(engine, planned, now),
@@ -576,7 +583,7 @@ def chatter_view(engine, user_id, now):
         # 3. L'inactivite : seulement si l'on SAIT qui envoie quoi (lecture des envois recente).
         since = max(last_sent or 0, shift['started_at'])
         # Ses conversations, et les subs non pris qu'il est seul a pouvoir prendre.
-        pending = [w for w in waits if w['mine'] or w['alone'] or len(working) <= 1]
+        pending = [w for w in waits if not w['old'] and (w['mine'] or w['alone'] or len(working) <= 1)]
         fresh = all((engine.activity_since(c['creator_id']) or 0) >= now - 2 * config.activity_refresh_seconds
                     - config.poll_interval_seconds for c in (recent or creators))
         idle_ref = 'I%d' % int(since)
@@ -750,12 +757,21 @@ def team_view(engine, now, platforms=None, hours=8):
     people.sort(key=lambda p: (order[p['verdict']], p['state'] != 'absent', -p['active_alerts'],
                                -sum(p['alerts'].values()), p['label'].lower()))
     # Les subs non pris, en direct : lus dans les attentes elles-memes, qu'un chatteur ait l'extension ou non.
-    models, free = [], []
+    models, free, old = [], [], []
     for creator in creators:
         creator_id = creator['creator_id']
         at_work = _at_work(engine, creator_id, now)
-        open_rows = engine.db.execute("SELECT * FROM episodes WHERE state='open' AND creator_id=? "
-                                      "AND absent_polls=0", (creator_id,)).fetchall()
+        every = engine.db.execute("SELECT * FROM episodes WHERE state='open' AND creator_id=? "
+                                  "AND absent_polls=0", (creator_id,)).fetchall()
+        # Plus de 24 heures : rangees a part. Elles ne gonflent ni les compteurs ni les subs non pris.
+        open_rows = [row for row in every if now - row['anchor_at'] < config.assistant_old_wait_seconds]
+        for row in every:
+            if now - row['anchor_at'] >= config.assistant_old_wait_seconds:
+                holder = engine.holder(row)
+                old.append(dict(id=row['id'], model=names[creator_id], platform=creator['platform'],
+                                fan=(row['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
+                                waited=now - row['anchor_at'],
+                                left_by=report.member_label(engine, holder) if holder is not None else None))
         waits, unheld = [now - row['anchor_at'] for row in open_rows], 0
         for row in open_rows:
             holder = engine.holder(row)
@@ -774,6 +790,7 @@ def team_view(engine, now, platforms=None, hours=8):
                            oldest=max(waits) if waits else None))
     models.sort(key=lambda m: (-m['over'], -m['open'], m['model'].lower()))
     free.sort(key=lambda f: -f['waited'])
+    old.sort(key=lambda f: f['waited'])
     # Le fil : les alertes qui portent sur le chatteur lui-meme. Les subs non pris ont leur propre liste.
     feed = []
     for row in engine.db.execute('SELECT * FROM assistant_alerts WHERE at>=? ORDER BY at DESC LIMIT 400', (since,)):
@@ -798,15 +815,15 @@ def team_view(engine, now, platforms=None, hours=8):
                    exceeded=sum(p['period']['exceeded'] for p in people),
                    exceeded_free=sum(p['period']['exceeded_free'] for p in people),
                    alerts={kind: sum(p['alerts'][kind] for p in people) for kind in KINDS}, shifts=len(shifts))
-    return dict(now=now, threshold=config.threshold_seconds, hours=hours,
+    return dict(now=now, threshold=config.threshold_seconds, hours=hours, old_after=config.assistant_old_wait_seconds,
                 platforms=sorted(platforms) if platforms is not None else None, people=people, others=idle,
-                models=models, feed=feed, free=free[:40], shifts=shifts, report=summary,
+                models=models, feed=feed, free=free[:40], old=old[:40], shifts=shifts, report=summary,
                 totals=dict(on_shift=sum(1 for p in people if p['state'] == 'shift'),
                             without_assistant=sum(1 for p in people if p['state'] == 'sans_assistant'),
                             absent=sum(1 for p in people if p['state'] == 'absent'),
                             active_alerts=sum(p['active_alerts'] for p in people),
                             open=sum(m['open'] for m in models), over=sum(m['over'] for m in models),
-                            free=len(free), free_over=sum(1 for f in free if f['over'])))
+                            free=len(free), free_over=sum(1 for f in free if f['over']), old=len(old)))
 
 
 def member_report(engine, now, user_id, platforms=None, hours=8):
@@ -844,11 +861,48 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
         if row['creator_id'] in names:
             set_aside.append(dict(fan=fan(row), model=names[row['creator_id']], at=row['at'],
                                   waited=row['at'] - row['anchor_at']))
+    # Conversation par conversation : en combien de temps il a repondu. Des faits, pas un jugement.
+    answered, by_model = [], {}
+    for row in engine.db.execute(
+            '''SELECT creator_id, fan_name, anchor_at, response_at FROM episodes WHERE state='answered'
+               AND response_author=? AND response_at>=? AND response_at<=? ORDER BY response_at DESC''',
+            (user_id, since, now)):
+        if row['creator_id'] not in names:
+            continue
+        waited = row['response_at'] - row['anchor_at']
+        over = waited >= config.threshold_seconds
+        answered.append(dict(fan=fan(row), model=names[row['creator_id']], since=row['anchor_at'],
+                             at=row['response_at'], waited=waited, over=over))
+        line = by_model.setdefault(row['creator_id'], dict(model=names[row['creator_id']], answers=0, total=0.0,
+                                                           over=0, longest=0.0))
+        line['answers'] += 1
+        line['total'] += waited
+        line['over'] += over
+        line['longest'] = max(line['longest'], waited)
+    models = sorted((dict(model=l['model'], answers=l['answers'], average=l['total'] / l['answers'], over=l['over'],
+                          longest=l['longest']) for l in by_model.values()), key=lambda l: (-l['answers'], l['model'].lower()))
+    # Tous ses avertissements de la periode, des quatre familles, du plus recent au plus ancien.
+    warnings = []
+    for row in engine.db.execute('SELECT * FROM assistant_alerts WHERE user_id=? AND at>=? ORDER BY at DESC LIMIT 120',
+                                 (user_id, since)):
+        if row['creator_id'] is not None and row['creator_id'] not in names:
+            continue
+        facts = json.loads(row['facts'])
+        kind = _kind(row['kind'], facts)
+        warnings.append(dict(kind=kind, level=KINDS[kind], at=row['at'], active=row['cleared_at'] is None,
+                             cleared_at=row['cleared_at'], text=text(engine, kind, facts, now)))
+    shifts = [dict(started_at=row['started_at'], ended_at=row['ended_at'], basis=row['end_basis'],
+                   summary=json.loads(row['summary']))
+              for row in engine.db.execute('SELECT * FROM assistant_shifts WHERE user_id=? AND ended_at IS NOT NULL '
+                                           'AND ended_at>=? ORDER BY ended_at DESC LIMIT 14', (user_id, now - 7 * 86400))]
     stats = _stats(engine, user_id, since, now, set(names))
     stats['verdict'] = _verdict(engine, stats)
     shift = _open_shift(engine, user_id)
     return dict(user_id=user_id, label=report.member_label(engine, user_id), hours=hours, now=now,
-                threshold=config.threshold_seconds, stats=stats, late=late[:60], alerts=alerts, dismissed=set_aside,
+                threshold=config.threshold_seconds, old_after=config.assistant_old_wait_seconds, stats=stats,
+                late=late[:60], alerts=alerts, dismissed=set_aside,
+                answered=answered[:120], models=models, warnings=warnings[:80], shifts=shifts,
+                alert_counts=_alert_counts(engine, user_id, since, now),
                 shift_started_at=shift['started_at'] if shift else None)
 
 

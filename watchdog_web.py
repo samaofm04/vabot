@@ -39,6 +39,8 @@ import os
 import re
 import sqlite3
 import threading
+
+import watchdog_da
 import time
 from pathlib import Path
 
@@ -744,32 +746,46 @@ def _tableau_alertes():
         connexion.close()
 
 
-_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Watchdog</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;background:#0f1115;color:#e8e8ea;max-width:1000px}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 6px}p{margin:6px 0;color:#a9adb8}a{color:#8ab4ff}
-pre{background:#171a21;border:1px solid #262a35;border-radius:10px;padding:16px;white-space:pre-wrap;
-font:13px/1.55 ui-monospace,Consolas,monospace;color:#e8e8ea}
-.etat{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:700;font-size:13px}
-.oui{background:#12351f;color:#7be29a}.non{background:#3a1717;color:#ff9a9a}.mi{background:#3a3117;color:#ffd27a}
-button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #333a4a;background:#1c2030;color:#e8e8ea;cursor:pointer}
-button.fort{background:#22408a;border-color:#3557b5}button.rouge{background:#4a1c1c;border-color:#7a2c2c}
-input,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid #333a4a;background:#12141b;color:#e8e8ea}
-form{display:inline}.bloc{background:#141720;border:1px solid #232735;border-radius:12px;padding:14px 16px;margin:10px 0}
-.ligne{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}label{color:#a9adb8;font-size:13px}
-table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #232735;font-size:14px}
-th{color:#a9adb8;font-weight:600}.msg{background:#16263f;border:1px solid #2b4a7c;border-radius:10px;padding:10px 14px;color:#cfe0ff}
-ol{margin:6px 0 6px 20px;padding:0;color:#a9adb8}.petit{font-size:13px;color:#8b90a0}</style></head><body>
-<h1>Watchdog · conversations sans réponse</h1>
-<p><span class="etat __CLASSE__">__ETAT__</span> __DETAIL__
-<form method="post" action="/watchdog/collecte"><input type="hidden" name="etat" value="__ACTION__">
-<button type="submit">__BOUTON__</button></form></p>
-__MESSAGE__
-__ASSISTANT__
-<h2>Alertes Discord <span class="etat __MODE_CLASSE__">__MODE__</span></h2>
-<p>__MODE_PHRASE__</p>
-<div class="bloc">
-<p><b>1. Le bot dédié</b> — __BOT__</p>
+def _collecte():
+    """L'etat du collecteur et son bouton, dans l'en-tete de la page : le seul reglage qui reste sous la main."""
+    etat = chiffres()
+    marche = etat["en_marche"]
+    detail = _ETAT["raison"]
+    if marche and etat.get("dernier_cycle_il_y_a_s") is not None:
+        detail = "dernier tour il y a %d s · %d panne(s)" % (etat["dernier_cycle_il_y_a_s"], etat["pannes"])
+    return ('<span class="etat %s">%s</span><span class="doux">%s</span><form method="post" action="/watchdog/collecte">'
+            '<input type="hidden" name="etat" value="%s"><button type="submit" class="petit">%s</button></form>' % (
+                "oui" if marche else "non", "Collecte en marche" if marche else "Collecte à l'arrêt", _html.escape(detail),
+                "off" if marche else "on", "Arrêter" if marche else "Relancer"))
+
+
+def _page(heures, message=""):
+    """La page du proprietaire : les resultats de l'equipe, les acces, de quoi en donner. Le reste est a part.
+
+    Une panne de l'assistant ne doit pas emporter la page : on la dit a la place des resultats.
+    """
+    try:
+        import watchdog_assistant
+        import watchdog_resultats
+        corps = watchdog_resultats.corps(_moteur_de_page, BASE, heures, watchdog_assistant.version())
+        rail = watchdog_da.rail(watchdog_resultats.RAIL, watchdog_resultats.RAIL_BAS)
+        periode = watchdog_resultats.segment(heures, "/watchdog/")
+    except Exception as probleme:
+        corps = '<p class="avis c-12">Résultats indisponibles (%s).</p>' % type(probleme).__name__
+        rail = watchdog_da.rail((), (("/watchdog/reglages", "Réglages Discord"), ("/", "← Tableau de bord")))
+        periode = ""
+    tete = ('<div><h1>Watchdog</h1><p class="page-sous">Temps de réponse des chatteurs · lecture seule chez MyPuls</p></div>'
+            '<div class="outils">%s%s</div>' % (periode, _collecte()))
+    return watchdog_da.page("Watchdog", rail, tete, corps, message)
+
+
+# Les reglages du bot Discord : sortis de la page principale, ou ils noyaient les resultats. Rien n'y est
+# perdu, coupe-circuit compris ; le circuit Discord reste en simulation tant que le proprietaire ne le change pas.
+_REGLAGES = """<header class="groupe" id="alertes"><h2>Alertes Discord <span class="etat __MODE_CLASSE__">__MODE__</span></h2>
+<p>__MODE_PHRASE__</p></header>
+<section class="carte c-7 m-12" id="bot">
+<header class="carte-tete"><h3>Le bot dédié</h3><span class="doux">__BOT__</span></header>
+<div class="carte-corps">
 <ol><li>Sur <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> :
 « New Application », puis l'onglet « Bot » → « Reset Token » et copier le jeton.</li>
 <li>Coller le jeton ci-dessous (il reste sur le serveur, la page ne le réaffiche jamais).</li>
@@ -777,70 +793,85 @@ __ASSISTANT__
 puis lui donner accès aux deux salons (voir et écrire).</li>
 <li>Pour le rapport à la demande : dans le portail, onglet « General Information », coller dans
 « Interactions Endpoint URL » l'adresse <b>__ADRESSE__</b> puis enregistrer. __CLE__</li></ol>
-<form method="post" action="/watchdog/discord" autocomplete="off"><div class="ligne">
-<label>Jeton du bot <input type="password" name="jeton" size="34" autocomplete="new-password" placeholder="__JETON_AIDE__"></label>
-<label>Salon commun des managers (identifiant) <input name="salon" size="22" inputmode="numeric" value="__SALON__"></label>
-<label>Salon des managers MYM <input name="salon_mym" size="22" inputmode="numeric" value="__SALON_MYM__"></label>
-<label>Salon des managers OnlyFans <input name="salon_of" size="22" inputmode="numeric" value="__SALON_OF__"></label>
-<label>Salon des chatteurs (identifiant) <input name="chatteurs" size="22" inputmode="numeric" value="__CHATTEURS__"></label>
-<label>Compte de test (identifiant) <input name="test" size="22" inputmode="numeric" value="__TEST__"></label>
-<button type="submit" class="fort">Enregistrer</button></div></form>
+</div>
+<div class="carte-corps">
+<form method="post" action="/watchdog/discord" autocomplete="off" class="champs">
+<label>Jeton du bot <input type="password" name="jeton" autocomplete="new-password" placeholder="__JETON_AIDE__"></label>
+<label>Compte de test <input name="test" inputmode="numeric" placeholder="identifiant" value="__TEST__"></label>
+<label>Salon commun des managers <input name="salon" inputmode="numeric" placeholder="identifiant" value="__SALON__"></label>
+<label>Salon des chatteurs <input name="chatteurs" inputmode="numeric" placeholder="identifiant" value="__CHATTEURS__"></label>
+<label>Salon des managers MYM <input name="salon_mym" inputmode="numeric" placeholder="identifiant" value="__SALON_MYM__"></label>
+<label>Salon des managers OnlyFans <input name="salon_of" inputmode="numeric" placeholder="identifiant" value="__SALON_OF__"></label>
+<div class="actions large"><button type="submit" class="fort">Enregistrer</button></div></form>
 <p class="petit">Managers : soit un salon commun, soit une section par plateforme (MYM, OnlyFans) — une notification part
 dans la section de la plateforme du modèle, à défaut dans le salon commun. Le rapport et l'effacement demandés dans une
 section ne portent que sur ses modèles.</p>
 <p class="petit">Identifiant : dans Discord, Paramètres → Avancés → « Mode développeur », puis clic droit sur le salon
 ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__</p>
 </div>
-<div class="bloc">
-<p><b>2. Le mode</b></p>
-<div class="ligne">
+</section>
+<section class="carte c-5 m-12" id="mode">
+<header class="carte-tete"><h3>Le mode</h3></header>
+<div class="carte-corps">
+<div class="actions">
+<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="simulation"><button type="submit" class="__CHOIX_SIMULATION__">Simulation</button></form>
+<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="test"><button type="submit" class="__CHOIX_TEST__">Test</button></form>
+</div>
+<form method="post" action="/watchdog/mode" class="actions"><input type="hidden" name="mode" value="reel">
+<label class="coche"><input type="checkbox" name="confirme" value="oui" required> Je confirme l'envoi réel à toute l'équipe liée</label>
+<button type="submit" class="__CHOIX_REEL__">Réel</button></form>
+<p><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas.</p>
+<p><b>Test</b> : rien ne part ailleurs que dans les deux salons et vers le compte de test.</p>
+<p><b>Réel</b> : les alertes des chatteurs partent dans leur salon (avec une mention du chatteur s'il est lié), les
+notifications du manager dans le sien.</p>
+</div>
+<div class="carte-corps">
+<div class="actions">
 <form method="post" action="/watchdog/essai"><button type="submit">Envoyer un message d'essai</button></form>
-<form method="post" action="/watchdog/panneau"><button type="submit">Poster les boutons de rapport chez le manager</button></form>
-<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="simulation"><button type="submit">Simulation</button></form>
-<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="test"><button type="submit" class="fort">Test</button></form>
-<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="reel">
-<label><input type="checkbox" name="confirme" value="oui" required> je confirme l'envoi réel à toute l'équipe liée</label>
-<button type="submit" class="rouge">Réel</button></form>
-<form method="post" action="/watchdog/envois"><input type="hidden" name="etat" value="__COUPE_ACTION__">
-<button type="submit" class="__COUPE_CLASSE__">__COUPE_BOUTON__</button></form></div>
-<p class="petit"><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas. <b>Test</b> : rien ne part ailleurs que
-dans les deux salons et vers le compte de test. <b>Réel</b> : les alertes des chatteurs partent dans leur salon (avec une
-mention du chatteur s'il est lié), les notifications du manager dans le sien. Le rapport se demande dans le salon du
-manager : commande <b>/rapport</b> ou boutons ; il n'est visible que de la personne qui le demande. Une fois le rapport
-relevé, le manager efface lui-même les données : bouton « Effacer les données » ou commande <b>/effacer</b>, avec une
-confirmation.</p>
+<form method="post" action="/watchdog/panneau"><button type="submit">Poster les boutons de rapport</button></form>
 </div>
-<h2>Chatteurs ↔ comptes Discord</h2>
+<p>Le rapport se demande dans le salon du manager : commande <b>/rapport</b> ou boutons ; il n'est visible que de la
+personne qui le demande. Une fois le rapport relevé, le manager efface lui-même les données : bouton « Effacer les
+données » ou commande <b>/effacer</b>, avec une confirmation.</p>
+</div>
+<div class="carte-corps">
+<form method="post" action="/watchdog/envois" class="actions"><input type="hidden" name="etat" value="__COUPE_ACTION__">
+<button type="submit" class="__COUPE_CLASSE__">__COUPE_BOUTON__</button>
+<span class="doux">Le coupe-circuit : plus aucune alerte ne part, les attentes restent suivies.</span></form>
+</div>
+</section>
+<section class="carte c-12" id="liaisons">
+<header class="carte-tete"><h3>Chatteurs ↔ comptes Discord</h3><span class="doux">__NB_MEMBRES__</span></header>
+<div class="carte-corps">
 <p>La liaison sert à <b>mentionner</b> le chatteur dans le salon (il reçoit la notification Discord). Sans liaison,
-l'alerte part quand même, avec son pseudo MyPuls. __NB_MEMBRES__</p>
-<div class="bloc">
-<form method="post" action="/watchdog/liaison"><input type="hidden" name="action" value="lier"><div class="ligne">
+l'alerte part quand même, avec son pseudo MyPuls.</p>
+<form method="post" action="/watchdog/liaison" class="champs"><input type="hidden" name="action" value="lier">
 <label>Chatteur <select name="membre">__OPTIONS__</select></label>
-<label>Compte Discord (identifiant) <input name="discord" size="22" inputmode="numeric"></label>
-<button type="submit" class="fort">Lier</button></div></form>
-__LIAISONS__
+<label>Compte Discord <input name="discord" inputmode="numeric" placeholder="identifiant"></label>
+<div class="actions large"><button type="submit" class="fort">Lier</button></div></form>
 </div>
-<h2>Dernières alertes simulées</h2>
-__SIMULES__
-<h2>Bilan</h2>
-<p>Période : <a href="?heures=1">1 h</a> · <a href="?heures=8">8 h</a> · <a href="?heures=24">24 h</a>
-· Lecture seule chez MyPuls.</p>
+__LIAISONS__
+</section>
+<header class="groupe"><h2>Relevé</h2>
+<p>Le bilan en texte, tel que le bot Discord le remet, et les dernières alertes qu'il aurait envoyées en simulation.</p></header>
+<section class="carte c-7 m-12" id="releve">
+<header class="carte-tete"><h3>Relevé brut</h3><span class="segment doux">
+<a class="bouton petit __P1__" href="?heures=1#releve">1 h</a><a class="bouton petit __P8__" href="?heures=8#releve">8 h</a><a class="bouton petit __P24__" href="?heures=24#releve">24 h</a></span></header>
 <pre>__BILAN__</pre>
-</body></html>"""
+</section>
+<section class="carte c-5 m-12">
+<header class="carte-tete"><h3>Dernières alertes simulées</h3></header>
+__SIMULES__
+</section>"""
 
 
-def _page(heures, message="", adresse="/watchdog/interactions"):
-    """La page du proprietaire. Tout ce qui vient des donnees est echappe ; le bilan passe en dernier."""
+def _page_reglages(heures, message="", adresse="/watchdog/interactions"):
+    """Les reglages du bot Discord. Tout ce qui vient des donnees est echappe ; le bilan passe en dernier."""
     e = _html.escape
     try:
         texte = bilan(heures)
     except Exception as probleme:
         texte = "Bilan indisponible : %s" % type(probleme).__name__
-    etat = chiffres()
-    marche = etat["en_marche"]
-    detail = _ETAT["raison"]
-    if marche and etat.get("dernier_cycle_il_y_a_s") is not None:
-        detail = "dernier tour il y a %d s · %d panne(s)" % (etat["dernier_cycle_il_y_a_s"], etat["pannes"])
     envoi, bot = _envoi(), _bot()
     mode = _mode_applique(envoi, bot)
     tableau = _tableau_alertes()
@@ -867,31 +898,33 @@ def _page(heures, message="", adresse="/watchdog/interactions"):
         m["id"], e(m["nom"]), " · au travail" if m["travaille"] else " · connecté" if m["actif"] else "",
         " · déjà lié" if m["discord"] else "") for m in tableau["membres"]) or '<option value="">aucun membre relevé</option>'
     if tableau["liaisons"]:
-        liaisons = "<table><tr><th>Chatteur</th><th>Compte Discord</th><th></th></tr>" + "".join(
+        liaisons = '<div class="defile"><table><tr><th>Chatteur</th><th>Compte Discord</th><th></th></tr>' + "".join(
             '<tr><td>%s</td><td>%s</td><td><form method="post" action="/watchdog/liaison">'
             '<input type="hidden" name="action" value="delier"><input type="hidden" name="membre" value="%d">'
-            '<button type="submit">Délier</button></form></td></tr>'
-            % (e(m["nom"]), e(m["discord"].partition(":")[2]), m["id"]) for m in tableau["liaisons"]) + "</table>"
+            '<button type="submit" class="petit">Délier</button></form></td></tr>'
+            % (e(m["nom"]), e(m["discord"].partition(":")[2]), m["id"]) for m in tableau["liaisons"]) + "</table></div>"
     else:
-        liaisons = '<p class="petit">Aucune liaison pour le moment.</p>'
+        liaisons = '<p class="vide">Aucune liaison pour le moment.</p>'
     if tableau["simules"]:
         # A l'heure de l'agence, comme le bilan : le serveur, lui, est en temps universel.
         from datetime import datetime
         from zoneinfo import ZoneInfo
         from mypuls_watchdog import config as reglages
         fuseau = ZoneInfo((reglages.load(REGLAGES) if REGLAGES.exists() else reglages.Config()).timezone)
-        simules = "<pre>" + "\n".join("%s → %s\n   %s" % (
+        simules = '<pre class="borne">' + "\n".join("%s → %s\n   %s" % (
             datetime.fromtimestamp(l["at"], fuseau).strftime("%d/%m %H:%M"),
             "salon du manager" if str(l["body"]).startswith("⏱") else "salon des chatteurs"
             if str(l["recipient"]).startswith("channel:") else "chatteur, en privé", e(str(l["body"])))
             for l in tableau["simules"]) + "</pre>"
     else:
-        simules = '<p class="petit">Aucune pour le moment (elles apparaissent en mode simulation, à chaque dépassement).</p>'
-    return (_PAGE.replace("__CLASSE__", "oui" if marche else "non")
-            .replace("__ETAT__", "En marche" if marche else "À l'arrêt")
-            .replace("__ACTION__", "off" if marche else "on")
-            .replace("__BOUTON__", "Arrêter la collecte" if marche else "Relancer la collecte")
-            .replace("__DETAIL__", e(detail))
+        simules = '<p class="vide">Aucune pour le moment (elles apparaissent en mode simulation, à chaque dépassement).</p>'
+    choix = lambda nom: "fort" if envoi["mode"] == nom else ""
+    periode = lambda nombre: "choisi" if heures == nombre else ""
+    corps = (_REGLAGES
+            .replace("__CHOIX_SIMULATION__", choix("simulation"))
+            .replace("__CHOIX_TEST__", choix("test"))
+            .replace("__CHOIX_REEL__", "rouge")
+            .replace("__P1__", periode(1)).replace("__P8__", periode(8)).replace("__P24__", periode(24))
             .replace("__MODE_CLASSE__", {"simulation": "mi", "test": "mi", "reel": "oui"}[mode] if envoi["envois"] else "non")
             .replace("__MODE_PHRASE__", e(phrase))
             .replace("__MODE__", MODES[mode] if envoi["envois"] else "Coupé")
@@ -913,24 +946,18 @@ def _page(heures, message="", adresse="/watchdog/interactions"):
             .replace("__COUPE_ACTION__", "off" if envoi["envois"] else "on")
             .replace("__COUPE_CLASSE__", "rouge" if envoi["envois"] else "fort")
             .replace("__COUPE_BOUTON__", "Couper toutes les alertes" if envoi["envois"] else "Rétablir les alertes")
-            .replace("__NB_MEMBRES__", "%d membre(s) relevé(s), dont %d au travail sur le dernier quart d'heure." % (
+            .replace("__NB_MEMBRES__", "%d membre(s) relevé(s), dont %d au travail" % (
                 len(tableau["membres"]), sum(1 for m in tableau["membres"] if m["travaille"])))
             .replace("__OPTIONS__", options)
             .replace("__LIAISONS__", liaisons)
-            .replace("__MESSAGE__", '<p class="msg">%s</p>' % e(message) if message else "")
             # Les textes venus des donnees en DERNIER : ils ne doivent pas etre relus comme un gabarit.
-            .replace("__ASSISTANT__", _bloc_assistant(options))
             .replace("__SIMULES__", simules)
             .replace("__BILAN__", e(texte)))
-
-
-def _bloc_assistant(options):
-    """La section « Assistant » de la page. Une panne ici ne doit pas emporter le reste de la page."""
-    try:
-        import watchdog_assistant
-        return watchdog_assistant.bloc(_moteur_de_page, BASE, options)
-    except Exception as probleme:
-        return '<p class="msg">Assistant indisponible (%s).</p>' % type(probleme).__name__
+    tete = ('<div><a class="fil" href="/watchdog/">← Watchdog</a><h1>Réglages Discord</h1><p class="page-sous">Le bot dédié, '
+            'ses salons et son mode d\'envoi · indépendant de l\'extension</p></div><div class="outils">%s</div>' % _collecte())
+    rail = watchdog_da.rail((("Discord", (("#alertes", "Mode"), ("#bot", "Bot et salons"), ("#liaisons", "Liaisons"),
+                                          ("#releve", "Relevé"))),), (("/watchdog/", "← Watchdog"),))
+    return watchdog_da.page("Réglages Discord · Watchdog", rail, tete, corps, message)
 
 
 def _chiffres_assistant():
@@ -968,6 +995,10 @@ def register(app, is_auth, is_admin, rig_ok):
     def retour(message):
         return redirect("/watchdog/?msg=" + quote(message[:300]))
 
+    def retour_reglages(message):
+        """Les gestes du bot Discord reviennent sur LEUR page, pas sur les resultats."""
+        return redirect("/watchdog/reglages?msg=" + quote(message[:300]))
+
     @app.route("/watchdog/")
     def watchdog_page():
         """Le bilan et les reglages d'alerte, pour le proprietaire. Porte des noms : acces complet
@@ -978,7 +1009,19 @@ def register(app, is_auth, is_admin, rig_ok):
             heures = max(1, min(72, int(request.args.get("heures") or 8)))
         except ValueError:
             heures = 8
-        return _page(heures, (request.args.get("msg") or "")[:300], "https://%s/watchdog/interactions" % request.host)
+        return _page(heures, (request.args.get("msg") or "")[:300])
+
+    @app.route("/watchdog/reglages")
+    def watchdog_reglages():
+        """Le bot Discord : jeton, salons, mode, liaisons, coupe-circuit. Acces complet seulement."""
+        if refus():
+            return refus()
+        try:
+            heures = max(1, min(72, int(request.args.get("heures") or 8)))
+        except ValueError:
+            heures = 8
+        return _page_reglages(heures, (request.args.get("msg") or "")[:300],
+                              "https://%s/watchdog/interactions" % request.host)
 
     @app.route("/watchdog/etat")
     def watchdog_etat():
@@ -1019,7 +1062,7 @@ def register(app, is_auth, is_admin, rig_ok):
         if jeton:
             code, donnees = _discord({"token": jeton}, "GET", "/users/@me")
             if code != 200 or not donnees.get("id"):
-                return retour("Jeton refusé par Discord (%s) : rien n'a été enregistré." % (code or "pas de réponse"))
+                return retour_reglages("Jeton refusé par Discord (%s) : rien n'a été enregistré." % (code or "pas de réponse"))
             DOSSIER.mkdir(parents=True, exist_ok=True)
             # Sans copie .prev : un ancien jeton ne doit pas trainer a cote du nouveau.
             # La cle publique de l'application : sans elle, /watchdog/interactions refuse tout.
@@ -1062,7 +1105,7 @@ def register(app, is_auth, is_admin, rig_ok):
             notes.append("Commandes /rapport et /effacer installées." if code == 200 else
                          "Commandes non installées (%s) : réinviter le bot avec le lien de la page."
                          % (code or "pas de réponse"))
-        return retour(" ".join(notes))
+        return retour_reglages(" ".join(notes))
 
     @app.route("/watchdog/mode", methods=["POST"])
     def watchdog_mode():
@@ -1071,17 +1114,17 @@ def register(app, is_auth, is_admin, rig_ok):
             return refus()
         mode = (request.form.get("mode") or "").strip()
         if mode not in MODES:
-            return retour("Mode inconnu.")
+            return retour_reglages("Mode inconnu.")
         envoi, bot = _envoi(), _bot()
         if mode != "simulation":
             if not bot["token"]:
-                return retour("Enregistrer d'abord le jeton du bot.")
+                return retour_reglages("Enregistrer d'abord le jeton du bot.")
             if not _managers_couverts(envoi):
-                return retour("Enregistrer d'abord un salon de managers : le commun, ou les deux sections.")
+                return retour_reglages("Enregistrer d'abord un salon de managers : le commun, ou les deux sections.")
         if mode == "reel" and request.form.get("confirme") != "oui":
-            return retour("Cocher la confirmation pour passer en réel.")
+            return retour_reglages("Cocher la confirmation pour passer en réel.")
         _ecrire_envoi(mode=mode)
-        return retour("Mode « %s » enregistré : appliqué au prochain tour (15 secondes)." % MODES[mode])
+        return retour_reglages("Mode « %s » enregistré : appliqué au prochain tour (15 secondes)." % MODES[mode])
 
     @app.route("/watchdog/envois", methods=["POST"])
     def watchdog_envois():
@@ -1090,7 +1133,7 @@ def register(app, is_auth, is_admin, rig_ok):
             return refus()
         actif = (request.form.get("etat") or "").strip() != "off"
         _ecrire_envoi(envois=actif)
-        return retour("Alertes rétablies." if actif else "Alertes coupées : plus rien ne part.")
+        return retour_reglages("Alertes rétablies." if actif else "Alertes coupées : plus rien ne part.")
 
     @app.route("/watchdog/essai", methods=["POST"])
     def watchdog_essai():
@@ -1100,7 +1143,7 @@ def register(app, is_auth, is_admin, rig_ok):
         from mypuls_watchdog.delivery import DeliveryFailed, DeliveryUncertain, DiscordChannel
         envoi, bot = _envoi(), _bot()
         if not bot["token"] or not _salons_manager(envoi):
-            return retour("Il faut d'abord le jeton du bot et un salon de managers.")
+            return retour_reglages("Il faut d'abord le jeton du bot et un salon de managers.")
         canal, notes = DiscordChannel(bot["token"]), []
         reference = "T-%d" % int(time.time())
         cibles = [(SECTIONS[champ][0], "channel:" + envoi[champ]) for champ in SECTIONS if envoi[champ]]
@@ -1121,7 +1164,7 @@ def register(app, is_auth, is_admin, rig_ok):
                 if probleme.code.startswith("dm_channel_refused") or probleme.code == "discord_403" and cible[0] == "u":
                     aide = "le bot ne peut pas écrire en privé à ce compte (pas de serveur commun, ou messages privés fermés)"
                 notes.append("%s : échec (%s%s)." % (nom[:1].upper() + nom[1:], probleme.code, " — " + aide if aide else ""))
-        return retour(" ".join(notes))
+        return retour_reglages(" ".join(notes))
 
     @app.route("/watchdog/panneau", methods=["POST"])
     def watchdog_panneau():
@@ -1131,7 +1174,7 @@ def register(app, is_auth, is_admin, rig_ok):
         import watchdog_discord
         envoi, bot = _envoi(), _bot()
         if not bot["token"] or not _salons_manager(envoi):
-            return retour("Il faut d'abord le jeton du bot et un salon de managers.")
+            return retour_reglages("Il faut d'abord le jeton du bot et un salon de managers.")
         notes = []
         for champ in SECTIONS:
             if not envoi[champ]:
@@ -1140,7 +1183,7 @@ def register(app, is_auth, is_admin, rig_ok):
             notes.append("%s : %s." % (SECTIONS[champ][0][:1].upper() + SECTIONS[champ][0][1:], "boutons postés" if code in (200, 201) else
                                       "échec (%s), le bot doit voir le salon et pouvoir y écrire"
                                       % (code or "pas de réponse")))
-        return retour(" ".join(notes) + " Ils ne répondent qu'une fois l'adresse des interactions enregistrée "
+        return retour_reglages(" ".join(notes) + " Ils ne répondent qu'une fois l'adresse des interactions enregistrée "
                       "dans le portail Discord.")
 
     @app.route("/watchdog/interactions", methods=["POST"])
@@ -1219,25 +1262,25 @@ def register(app, is_auth, is_admin, rig_ok):
         try:
             membre = int(request.form.get("membre") or "")
         except ValueError:
-            return retour("Choisir un chatteur.")
+            return retour_reglages("Choisir un chatteur.")
         if not BASE.exists():
-            return retour("Watchdog n'a encore rien relevé.")
+            return retour_reglages("Watchdog n'a encore rien relevé.")
         moteur = _moteur_de_page()
         try:
             if not moteur.is_manager(ACTEUR):
                 moteur.grant_manager(ACTEUR, by="site-admin")
             if (request.form.get("action") or "") == "delier":
                 moteur.unlink(ACTEUR, membre)
-                return retour("Liaison retirée.")
+                return retour_reglages("Liaison retirée.")
             compte = _chiffres_seuls(request.form.get("discord"))
             if not compte:
-                return retour("Identifiant Discord invalide : des chiffres seulement (clic droit → Copier l'identifiant).")
+                return retour_reglages("Identifiant Discord invalide : des chiffres seulement (clic droit → Copier l'identifiant).")
             moteur.link(ACTEUR, membre, "user:" + compte, method="site")
-            return retour("Chatteur lié.")
+            return retour_reglages("Chatteur lié.")
         except LookupError:
-            return retour("Ce membre n'a pas été relevé dans l'équipe MyPuls.")
+            return retour_reglages("Ce membre n'a pas été relevé dans l'équipe MyPuls.")
         except sqlite3.Error as probleme:
-            return retour("Base occupée, réessayer (%s)." % type(probleme).__name__)
+            return retour_reglages("Base occupée, réessayer (%s)." % type(probleme).__name__)
         finally:
             moteur.close()
 

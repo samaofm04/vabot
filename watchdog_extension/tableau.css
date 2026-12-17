@@ -137,6 +137,16 @@ input:focus, select:focus { outline:none; border-color:var(--bleu); box-shadow:0
 .rangee.libre.n1 .point { background:var(--rouge); box-shadow:0 0 0 3px rgba(248,113,113,.15); }
 .rangee.libre.n1 .quand b { color:var(--rouge); }
 
+/* Les attentes de plus de 24 heures : rangees a part, repliees. Elles ne comptent plus dans les tuiles. */
+.pli > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:var(--e2); padding:var(--e3) var(--e5);
+  color:var(--doux); font-size:12.5px; }
+.pli > summary::-webkit-details-marker { display:none; }
+.pli > summary:hover { color:var(--texte2); }
+.pli > summary span { flex:1; }
+.pli[open] > summary .chevron { transform:rotate(180deg); }
+.pli .rangees { border-top:1px solid var(--filet); }
+.rangee.ancienne .quand b { color:var(--doux); }
+
 /* --- le tableau des chatteurs ------------------------------------------------------------------- */
 .defile { overflow-x:auto; }
 table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }

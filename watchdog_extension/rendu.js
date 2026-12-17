@@ -93,6 +93,22 @@
 .ya-ecarter:hover { color:var(--texte); background:var(--carte2); }
 .ya-calme { color:var(--doux); padding:10px 12px; border:1px solid var(--trait); border-radius:10px; font-size:12.5px; }
 .ya-calme b { color:var(--vert); font-weight:600; margin-right:8px; }
+/* Les attentes de plus de 24 heures : rangees a part, repliees, sans couleur d'alerte. */
+.ya-pli { all:unset; box-sizing:border-box; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px;
+  width:100%; color:var(--doux); font-size:10px; text-transform:uppercase; letter-spacing:1.5px; font-weight:700; }
+.ya-pli:hover { color:var(--texte2); }
+.ya-pli:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
+.ya-pli em { font-style:normal; display:inline-block; min-width:20px; text-align:center; margin-left:8px; padding:1px 6px;
+  border-radius:999px; background:var(--carte2); color:var(--texte2); letter-spacing:0; }
+.ya-pli svg { width:12px; height:12px; transition:transform .18s ease; }
+.ya-pli[aria-expanded="true"] svg { transform:rotate(180deg); }
+.ya-liste[hidden] { display:none; }
+.ya-ancienne { display:grid; grid-template-columns:minmax(0,1fr) auto 24px; align-items:center; column-gap:8px; padding:10px 8px 10px 12px; }
+.ya-ancienne + .ya-ancienne { border-top:1px solid var(--filet); }
+.ya-ancienne .qui { min-width:0; }
+.ya-ancienne .qui b { display:block; font-weight:600; color:var(--texte2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ya-ancienne .qui span { display:block; color:var(--doux); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ya-ancienne .depuis { color:var(--doux); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ya-legende { display:flex; gap:12px; color:var(--doux); font-size:11px; }
 .ya-legende span { display:flex; align-items:center; gap:6px; }
 .ya-legende span::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--vert); }
@@ -102,7 +118,7 @@
 .ya-lien:hover { text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris { color:var(--doux); text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris:hover { color:var(--texte); }
-@media (prefers-reduced-motion:reduce) { .ya-logo.rouge i { animation:none; } .ya-attente i, .ya-rapport-bouton svg { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .ya-logo.rouge i { animation:none; } .ya-attente i, .ya-rapport-bouton svg, .ya-pli svg { transition:none; } }
 `;
 
   function h(balise, attributs) {
@@ -161,6 +177,7 @@
   };
 
   // Les deux familles ne se melangent jamais : ce qu'il tient, et ce que personne n'a pris.
+  // Une troisieme, « old », range a part ce qui attend depuis plus de 24 heures : visible, mais sans alerte.
   const famille = (attente) => attente.group || (attente.mine ? 'mine' : 'free');
 
   // Couleur d'ensemble : ce que la bulle et l'icone du panneau montrent d'un coup d'oeil.
@@ -170,7 +187,7 @@
     if (!vue.shift) return vue.working_without_shift || vue.expected_now ? 'orange' : 'gris';
     if (vue.alerts.some((a) => a.active)) return 'rouge';
     const seuil = vue.threshold;
-    if (vue.waits.some((w) => attendu(w, etat) >= seuil * 0.7)) return 'orange';
+    if (vue.waits.some((w) => famille(w) !== 'old' && attendu(w, etat) >= seuil * 0.7)) return 'orange';
     return 'vert';
   }
 
@@ -182,7 +199,8 @@
   function signature(etat, memoire) {
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts];
-    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, Boolean(memoire.rapport), vue && [
+    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, Boolean(memoire.rapport),
+      Boolean(memoire.anciennes), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
       vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone]), vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
@@ -198,6 +216,20 @@
         'aria-label': 'Retirer ' + attente.fan + ' de ma liste', texte: '×',
         surclick: (e) => { e.currentTarget.disabled = true; actions.ecarter(attente.id); } }),
       h('i'));
+  }
+
+  function duree(secondes) {
+    const heures = Math.floor(Math.max(0, secondes) / 3600);
+    return heures < 48 ? heures + ' h' : Math.floor(heures / 24) + ' j ' + (heures % 24) + ' h';
+  }
+
+  function ligneAncienne(attente, actions) {
+    return h('div', { classe: 'ya-ancienne' },
+      h('div', { classe: 'qui' }, h('b', { texte: attente.fan }), h('span', { texte: attente.model })),
+      h('span', { classe: 'depuis', texte: 'depuis ' + duree(attente.waited) }),
+      h('button', { classe: 'ya-ecarter', type: 'button', title: 'Retirer de ma liste',
+        'aria-label': 'Retirer ' + attente.fan + ' de ma liste', texte: '×',
+        surclick: (e) => { e.currentTarget.disabled = true; actions.ecarter(attente.id); } }));
   }
 
   function rubrique(corps, titre, attentes, vide, etat, actions, droite) {
@@ -329,6 +361,22 @@
     const libres = vue.waits.filter((w) => famille(w) === 'free');
     rubrique(corps, 'Tes conversations', miennes, 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
     rubrique(corps, 'Subs non pris', libres, 'Aucun sub sans chatteur sur tes modèles.', etat, actions);
+
+    // Plus de 24 heures sans reponse : rangees ici, repliees. Elles ne sonnent plus et ne colorent plus la bulle.
+    const anciennes = vue.waits.filter((w) => famille(w) === 'old');
+    if (anciennes.length) {
+      const liste = h('div', { classe: 'ya-liste' });
+      for (const attente of anciennes) liste.append(ligneAncienne(attente, actions));
+      liste.hidden = !memoire.anciennes;
+      const pli = h('button', { classe: 'ya-pli', type: 'button', 'aria-expanded': String(Boolean(memoire.anciennes)),
+        surclick: () => {
+          memoire.anciennes = !memoire.anciennes;
+          liste.hidden = !memoire.anciennes;
+          pli.setAttribute('aria-expanded', String(memoire.anciennes));
+          racine.dataset.marque = signature(etat, memoire);
+        } }, h('span', null, 'Anciennes · plus de ' + duree(vue.old_after || 86400), h('em', { texte: String(anciennes.length) })), chevron());
+      corps.append(h('div', { classe: 'ya-bloc' }, pli, liste));
+    }
 
     const sous = h('div', { classe: 'ya-bloc' }, h('div', { classe: 'ya-legende' }, h('span', { texte: 'à temps' }),
       h('span', { classe: 'o', texte: 'bientôt la limite' }), h('span', { classe: 'r', texte: 'hors limite' })));
