@@ -15,10 +15,18 @@ et tout ce fichier en decoule :
   cle que le site a mise au repos ou qu'il sait fautive, et se limite a
   `max_requests_per_minute` appels par minute toutes cles confondues. Quand le
   quota manque, il declare un trou de couverture au lieu d'insister ;
-- uniquement des lectures (GET) chez MyPuls, et aucun message envoye a qui que
-  ce soit : le canal est une simulation, les envois sont coupes ;
+- uniquement des lectures (GET) chez MyPuls ;
 - ses donnees vivent dans `data/watchdog/`, a part ;
 - un fichier `data/watchdog/arret` (ou le bouton de la page) l'arrete net.
+
+LES ALERTES. A sept minutes, le chatteur est alerte et le manager est notifie.
+Par defaut c'est une SIMULATION : les textes sont ranges dans la base et
+montres sur la page, rien ne sort du serveur. Un envoi reel passe par un bot
+Discord DEDIE (pas celui de l'agence) dont le proprietaire colle lui-meme le
+jeton sur la page ; il choisit ensuite le mode « test » (seuls le salon du
+manager et un compte de test recoivent quelque chose) puis « reel ». Le jeton
+vit dans `data/watchdog/discord.json`, n'est jamais rendu par une page ni
+ecrit dans un journal.
 
 LE CONTENU DES MESSAGES N'EST JAMAIS GARDE : le client l'ecarte a la reception.
 """
@@ -35,6 +43,13 @@ DOSSIER = Path("data") / "watchdog"
 BASE = DOSSIER / "agence.sqlite"
 REGLAGES = DOSSIER / "config.json"
 DRAPEAU_ARRET = DOSSIER / "arret"
+#: Le jeton du bot Discord dedie. Hors git (data/), jamais rendu, jamais journalise.
+DISCORD = DOSSIER / "discord.json"
+#: Ce que le proprietaire a choisi sur la page : mode, salon du manager, compte de test, coupe-circuit.
+ENVOI = DOSSIER / "envoi.json"
+#: Nom sous lequel les actions faites depuis la page sont inscrites au journal de Watchdog.
+ACTEUR = "site"
+MODES = {"simulation": "Simulation", "test": "Test", "reel": "Réel"}
 
 #: Laisser le bot et le site finir de demarrer avant le premier appel.
 DELAI_DEMARRAGE_S = 90
@@ -46,11 +61,16 @@ DELAI_DEMARRAGE_S = 90
 #: membres (une par compte toutes les deux minutes), les preuves de reponse et
 #: les relectures avant rappel : 35 a 45 appels. A 30, vingt releves sur
 #: soixante-cinq tombaient en « budget » et la sonde des formes n'aboutissait
-#: pas. 60 reste moins d'un dixieme de ce que le trousseau autorise (11 x 60),
-#: et le plafond PAR CLE ci-dessous ne change pas : c'est lui qui protege le
-#: tableau de bord.
-APPELS_PAR_MINUTE = 60
-ANCIEN_PLAFOND = 30
+#: pas. A 60, tout passait (budget restant mesure : 33).
+#:
+#: DEPUIS LE SUIVI DE « QUI TRAVAILLE » : une lecture des messages envoyes par
+#: modele et par minute, soit 13 appels de plus. 90 garde la meme marge, et
+#: reste un septieme de ce que le trousseau autorise (11 x 60). Le plafond PAR
+#: CLE ci-dessous ne change pas : c'est lui qui protege le tableau de bord.
+APPELS_PAR_MINUTE = 90
+#: Valeurs d'usine des versions precedentes, ecrites au premier demarrage :
+#: personne ne les a choisies, on les remplace une fois.
+ANCIENS_PLAFONDS = (30, 60)
 
 #: Et par cle : 12 des 60 appels par minute que MyPuls accorde a chacune. Le
 #: plafond global ne protege pas un trousseau d'une seule cle.
@@ -60,7 +80,7 @@ _VERROU = threading.Lock()
 _STOP = threading.Event()
 _ETAT = {"fil": None, "raison": "pas encore démarré", "demarre": 0.0, "cycles": 0,
          "dernier_cycle": 0.0, "pannes": 0, "derniere_panne": "", "formes": None,
-         "client": None, "collecteur": None}
+         "client": None, "collecteur": None, "mode": "simulation"}
 
 
 # ---------------------------------------------------------------------------
@@ -118,15 +138,89 @@ def _configuration():
     DOSSIER.mkdir(parents=True, exist_ok=True)
     if REGLAGES.exists():
         configuration = reglages.load(REGLAGES)
-        if configuration.max_requests_per_minute == ANCIEN_PLAFOND:
-            # La valeur d'usine de la premiere version, ecrite au premier demarrage :
-            # personne ne l'a choisie. On la remplace une fois.
+        if configuration.max_requests_per_minute in ANCIENS_PLAFONDS:
             configuration.max_requests_per_minute = APPELS_PAR_MINUTE
             reglages.save(REGLAGES, configuration)
         return configuration
     configuration = reglages.Config(agency="youl4b", max_requests_per_minute=APPELS_PAR_MINUTE)
     reglages.save(REGLAGES, configuration)
     return configuration
+
+
+# ---------------------------------------------------------------------------
+# Les alertes : simulation, test, reel
+# ---------------------------------------------------------------------------
+
+def _chiffres_seuls(valeur):
+    """Un identifiant Discord est un nombre de 15 a 22 chiffres. Tout le reste est refuse."""
+    valeur = str(valeur or "").strip()
+    return valeur if valeur.isdigit() and 15 <= len(valeur) <= 22 else ""
+
+
+def _envoi():
+    """Les choix du proprietaire. Sans fichier : simulation, rien ne sort."""
+    import safe_json
+    brut = safe_json.load(ENVOI, default={})
+    brut = brut if isinstance(brut, dict) else {}
+    return {"mode": brut.get("mode") if brut.get("mode") in MODES else "simulation",
+            "salon": _chiffres_seuls(brut.get("salon")), "salon_nom": str(brut.get("salon_nom") or "")[:80],
+            "test": _chiffres_seuls(brut.get("test")),
+            # Le coupe-circuit : faux = plus rien ne part ni ne se simule, les episodes continuent.
+            "envois": brut.get("envois") is not False}
+
+
+def _ecrire_envoi(**changements):
+    import safe_json
+    envoi = _envoi()
+    envoi.update(changements)
+    DOSSIER.mkdir(parents=True, exist_ok=True)
+    safe_json.write(ENVOI, envoi)
+    return envoi
+
+
+def _bot():
+    """Le bot dedie : {token, nom, id}. Vide tant que le proprietaire n'a rien colle."""
+    import safe_json
+    brut = safe_json.load(DISCORD, default={})
+    brut = brut if isinstance(brut, dict) else {}
+    return {"token": str(brut.get("token") or ""), "nom": str(brut.get("nom") or "")[:80],
+            "id": _chiffres_seuls(brut.get("id"))}
+
+
+def _mode_applique(envoi, bot):
+    """Le mode reellement en vigueur : sans jeton ou sans salon, on reste en simulation."""
+    if envoi["mode"] != "simulation" and bot["token"] and envoi["salon"]:
+        return envoi["mode"]
+    return "simulation"
+
+
+def _appliquer(configuration, envoi, mode):
+    """Traduit le mode en reglages de Watchdog. UNE seule table : le collecteur et le bilan lisent la meme."""
+    salon = "channel:" + (envoi["salon"] or "0")       # « 0 » : salon pas encore choisi, simulation seulement
+    configuration.channel = "simulation" if mode == "simulation" else "discord"
+    configuration.manager_channel = salon
+    if mode == "test":
+        # Tant que cette liste n'est pas vide, RIEN ne part vers un autre destinataire.
+        configuration.allowed_recipients = [salon] + (["user:" + envoi["test"]] if envoi["test"] else [])
+    else:
+        configuration.allowed_recipients = []
+    return configuration
+
+
+def _date_fichier(chemin):
+    try:
+        return chemin.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _discord(bot, methode, chemin, corps=None):
+    """Un appel a Discord avec le bot dedie. Rend (code, donnees) ; (0, {}) si le reseau ne repond pas."""
+    from mypuls_watchdog.delivery import DeliveryFailed, DeliveryUncertain, DiscordChannel
+    try:
+        return DiscordChannel(bot["token"])._call(methode, chemin, corps)
+    except (DeliveryFailed, DeliveryUncertain):
+        return 0, {}
 
 
 def _prendre_verrou():
@@ -304,7 +398,7 @@ def _boucle():
             _ETAT["raison"] = "un autre processus collecte déjà"
             return
         from mypuls_watchdog.collector import Collector
-        from mypuls_watchdog.delivery import SimulationChannel
+        from mypuls_watchdog.delivery import DiscordChannel, SimulationChannel
         from mypuls_watchdog.engine import Engine
         from mypuls_watchdog.keyring import KeyringClient
 
@@ -312,18 +406,33 @@ def _boucle():
         moteur = Engine(str(BASE), configuration)
         client = KeyringClient(_cles, note=_noter, timeout=15, per_key_per_minute=APPELS_PAR_CLE,
                                max_per_minute=configuration.max_requests_per_minute)
-        # Simulation, quel que soit le reglage : rien ne sort du serveur tant
-        # que le proprietaire n'a pas valide un destinataire de test.
+        # Simulation au depart : rien ne sort du serveur tant que le proprietaire
+        # n'a pas choisi autre chose sur la page (relu a chaque tour, ci-dessous).
         collecteur = Collector(moteur, client, SimulationChannel(moteur))
         _ETAT.update(client=client, collecteur=collecteur, raison="en marche", demarre=time.time())
         derniere_purge = derniere_sonde = 0.0
         sondes = 0
+        reglages_lus = None
         while not _STOP.is_set():
             debut = time.time()
             if DRAPEAU_ARRET.exists():
                 _ETAT["raison"] = "arrêté (fichier data/watchdog/arret)"
                 break
             try:
+                # LES CHOIX DE LA PAGE s'appliquent ici, au tour suivant, sans
+                # redemarrer : la page ecrit deux fichiers, ce fil les relit quand
+                # ils changent. La page ne touche donc jamais au collecteur.
+                signature = (_date_fichier(ENVOI), _date_fichier(DISCORD))
+                if signature != reglages_lus:
+                    envoi, bot = _envoi(), _bot()
+                    mode = _mode_applique(envoi, bot)
+                    _appliquer(configuration, envoi, mode)
+                    collecteur.channel = (SimulationChannel(moteur) if mode == "simulation"
+                                          else DiscordChannel(bot["token"]))
+                    if moteur.sends_enabled() != envoi["envois"]:
+                        moteur.set_sends(envoi["envois"], ACTEUR)
+                    _ETAT["mode"] = mode
+                    reglages_lus = signature
                 # LA SONDE PASSE AVANT LE RELEVE, et seulement s'il reste de la
                 # marge. Lancee apres, elle trouvait le budget de la minute deja
                 # depense et rendait « budget » partout — sans jamais reessayer,
@@ -415,6 +524,14 @@ def chiffres():
             "depuis_s": round(maintenant - _ETAT["demarre"]) if _ETAT["demarre"] else None,
             "dernier_cycle_il_y_a_s": round(maintenant - _ETAT["dernier_cycle"]) if _ETAT["dernier_cycle"] else None,
             "arret_demande": DRAPEAU_ARRET.exists(), "formes": _ETAT["formes"]}
+    try:
+        envoi, bot = _envoi(), _bot()
+        # Des oui/non seulement : ni jeton, ni identifiant de salon, ni nom de bot.
+        etat["alertes"] = {"mode_demande": envoi["mode"], "mode_applique": _ETAT["mode"],
+                           "bot_enregistre": bool(bot["token"]), "salon_manager_choisi": bool(envoi["salon"]),
+                           "compte_de_test_choisi": bool(envoi["test"]), "coupe_circuit": not envoi["envois"]}
+    except Exception as probleme:
+        etat["alertes"] = {"erreur": type(probleme).__name__}
     client, collecteur = _ETAT["client"], _ETAT["collecteur"]
     if client is not None:
         etat["appels"] = dict(client.counters, budget_restant=client.budget_left(),
@@ -467,6 +584,12 @@ def chiffres():
                 "ouverts": connexion.execute("SELECT COUNT(*) FROM episodes WHERE creator_id=? AND state='open'",
                                              (c["creator_id"],)).fetchone()[0]})
         etat["createurs"] = createurs
+        # En dernier : ces deux lectures touchent ce que la version precedente
+        # de la base n'avait pas. Si elles echouent, tout ce qui precede est deja rendu.
+        etat["decisions_par_regle"] = groupes("SELECT rule || ':' || decision || COALESCE(':' || reason, ''), "
+                                              "COUNT(*) FROM occurrences GROUP BY 1")
+        etat["au_travail_15_min"] = connexion.execute(
+            "SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_sent_at>=?", (maintenant - 900,)).fetchone()[0]
     except sqlite3.Error as probleme:
         etat["base"] = "illisible : %s" % str(probleme)[:120]
     finally:
@@ -480,80 +603,256 @@ def bilan(heures=8):
     from mypuls_watchdog.engine import Engine
     if not BASE.exists():
         return "Watchdog n'a encore rien relevé."
-    configuration = reglages.load(REGLAGES) if REGLAGES.exists() else reglages.Config(agency="youl4b")
-    moteur = Engine(str(BASE), configuration)
+    moteur = _moteur_de_page()
     try:
         maintenant = time.time()
+        configuration = moteur.config
         return report.render(report.build(moteur, maintenant - heures * 3600, maintenant, maintenant),
                              configuration.timezone, configuration.reminder_shows_fan_name)
     finally:
         moteur.close()
 
 
+def _moteur_de_page():
+    """Un moteur le temps d'une page, avec les MEMES reglages que le collecteur. A fermer par l'appelant."""
+    from mypuls_watchdog import config as reglages
+    from mypuls_watchdog.engine import Engine
+    configuration = reglages.load(REGLAGES) if REGLAGES.exists() else reglages.Config(agency="youl4b")
+    envoi = _envoi()
+    _appliquer(configuration, envoi, _mode_applique(envoi, _bot()))
+    return Engine(str(BASE), configuration)
+
+
+def _nom_membre(rattachements, identifiant):
+    return next((str(r.get("pseudo")) for r in rattachements if r.get("pseudo")), "membre n° %d" % identifiant)
+
+
+def _tableau_alertes():
+    """Ce que la page montre des alertes : liaisons, membres, derniers textes simules. AVEC les noms."""
+    vide = {"liaisons": [], "membres": [], "simules": [], "au_travail": set()}
+    connexion = _lecture()
+    if connexion is None:
+        return vide
+    try:
+        maintenant = time.time()
+        try:
+            au_travail = {l[0] for l in connexion.execute(
+                "SELECT DISTINCT user_id FROM activity WHERE last_sent_at>=?", (maintenant - 900,))}
+        except sqlite3.Error:
+            au_travail = set()          # base d'avant le suivi de l'activite
+        lies = {l["mypuls_user"]: l["recipient"] for l in connexion.execute(
+            "SELECT mypuls_user, recipient FROM links WHERE revoked_at IS NULL")}
+        membres = []
+        for m in connexion.execute("SELECT user_id, creators, active_now FROM members "
+                                   "WHERE present=1 AND is_owner=0"):
+            try:
+                rattachements = json.loads(m["creators"])
+            except ValueError:
+                rattachements = []
+            membres.append({"id": m["user_id"], "nom": _nom_membre(rattachements, m["user_id"]),
+                            "actif": bool(m["active_now"]), "travaille": m["user_id"] in au_travail,
+                            "modeles": len(rattachements), "discord": lies.get(m["user_id"], "")})
+        # Ceux qui travaillent d'abord, puis ceux qui sont connectes : ce sont eux qu'on lie en premier.
+        membres.sort(key=lambda m: (not m["travaille"], not m["actif"], m["nom"].lower()))
+        simules = [dict(l) for l in connexion.execute(
+            "SELECT recipient, body, at FROM simulated_messages ORDER BY at DESC LIMIT 12")]
+        return {"liaisons": [m for m in membres if m["discord"]], "membres": membres, "simules": simules,
+                "au_travail": au_travail}
+    except sqlite3.Error:
+        return vide
+    finally:
+        connexion.close()
+
+
 _PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Watchdog</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;background:#0f1115;color:#e8e8ea}
-h1{font-size:20px;margin:0 0 4px}p{margin:6px 0;color:#a9adb8}a{color:#8ab4ff}
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;background:#0f1115;color:#e8e8ea;max-width:1000px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 6px}p{margin:6px 0;color:#a9adb8}a{color:#8ab4ff}
 pre{background:#171a21;border:1px solid #262a35;border-radius:10px;padding:16px;white-space:pre-wrap;
 font:13px/1.55 ui-monospace,Consolas,monospace;color:#e8e8ea}
 .etat{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:700;font-size:13px}
-.oui{background:#12351f;color:#7be29a}.non{background:#3a1717;color:#ff9a9a}
+.oui{background:#12351f;color:#7be29a}.non{background:#3a1717;color:#ff9a9a}.mi{background:#3a3117;color:#ffd27a}
 button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #333a4a;background:#1c2030;color:#e8e8ea;cursor:pointer}
-form{display:inline}</style></head><body>
+button.fort{background:#22408a;border-color:#3557b5}button.rouge{background:#4a1c1c;border-color:#7a2c2c}
+input,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid #333a4a;background:#12141b;color:#e8e8ea}
+form{display:inline}.bloc{background:#141720;border:1px solid #232735;border-radius:12px;padding:14px 16px;margin:10px 0}
+.ligne{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}label{color:#a9adb8;font-size:13px}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #232735;font-size:14px}
+th{color:#a9adb8;font-weight:600}.msg{background:#16263f;border:1px solid #2b4a7c;border-radius:10px;padding:10px 14px;color:#cfe0ff}
+ol{margin:6px 0 6px 20px;padding:0;color:#a9adb8}.petit{font-size:13px;color:#8b90a0}</style></head><body>
 <h1>Watchdog · conversations sans réponse</h1>
-<p><span class="etat __CLASSE__">__ETAT__</span> __DETAIL__</p>
-<p>Lecture seule chez MyPuls. Aucun message n'est envoyé : les rappels sont simulés.
-Période : <a href="?heures=1">1 h</a> · <a href="?heures=8">8 h</a> · <a href="?heures=24">24 h</a></p>
-<pre>__BILAN__</pre>
+<p><span class="etat __CLASSE__">__ETAT__</span> __DETAIL__
 <form method="post" action="/watchdog/collecte"><input type="hidden" name="etat" value="__ACTION__">
-<button type="submit">__BOUTON__</button></form>
+<button type="submit">__BOUTON__</button></form></p>
+__MESSAGE__
+<h2>Alertes Discord <span class="etat __MODE_CLASSE__">__MODE__</span></h2>
+<p>__MODE_PHRASE__</p>
+<div class="bloc">
+<p><b>1. Le bot dédié</b> — __BOT__</p>
+<ol><li>Sur <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> :
+« New Application », puis l'onglet « Bot » → « Reset Token » et copier le jeton.</li>
+<li>Coller le jeton ci-dessous (il reste sur le serveur, la page ne le réaffiche jamais).</li>
+<li>Inviter le bot sur le serveur avec le lien qui apparaît ici une fois le jeton enregistré.
+Pour écrire en privé à un chatteur, le bot doit être sur un serveur où ce chatteur se trouve.</li></ol>
+<form method="post" action="/watchdog/discord" autocomplete="off"><div class="ligne">
+<label>Jeton du bot <input type="password" name="jeton" size="34" autocomplete="new-password" placeholder="__JETON_AIDE__"></label>
+<label>Salon du manager (identifiant) <input name="salon" size="22" inputmode="numeric" value="__SALON__"></label>
+<label>Compte de test (identifiant) <input name="test" size="22" inputmode="numeric" value="__TEST__"></label>
+<button type="submit" class="fort">Enregistrer</button></div></form>
+<p class="petit">Identifiant : dans Discord, Paramètres → Avancés → « Mode développeur », puis clic droit sur le salon
+ou sur la personne → « Copier l'identifiant ». __SALON_NOM__ __INVITATION__</p>
+</div>
+<div class="bloc">
+<p><b>2. Le mode</b></p>
+<div class="ligne">
+<form method="post" action="/watchdog/essai"><button type="submit">Envoyer un message d'essai</button></form>
+<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="simulation"><button type="submit">Simulation</button></form>
+<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="test"><button type="submit" class="fort">Test</button></form>
+<form method="post" action="/watchdog/mode"><input type="hidden" name="mode" value="reel">
+<label><input type="checkbox" name="confirme" value="oui" required> je confirme l'envoi réel à toute l'équipe liée</label>
+<button type="submit" class="rouge">Réel</button></form>
+<form method="post" action="/watchdog/envois"><input type="hidden" name="etat" value="__COUPE_ACTION__">
+<button type="submit" class="__COUPE_CLASSE__">__COUPE_BOUTON__</button></form></div>
+<p class="petit"><b>Simulation</b> : rien ne sort, les textes s'affichent plus bas. <b>Test</b> : seuls le salon du manager
+et le compte de test reçoivent quelque chose ; liez un chatteur au compte de test pour voir son alerte.
+<b>Réel</b> : chaque chatteur lié reçoit ses alertes en privé, le manager reçoit tout dans son salon.</p>
+</div>
+<h2>Chatteurs ↔ comptes Discord</h2>
+<p>Un chatteur n'est alerté que s'il est lié à un compte Discord. Sans liaison, le manager est quand même prévenu.
+__NB_MEMBRES__</p>
+<div class="bloc">
+<form method="post" action="/watchdog/liaison"><input type="hidden" name="action" value="lier"><div class="ligne">
+<label>Chatteur <select name="membre">__OPTIONS__</select></label>
+<label>Compte Discord (identifiant) <input name="discord" size="22" inputmode="numeric"></label>
+<button type="submit" class="fort">Lier</button></div></form>
+__LIAISONS__
+</div>
+<h2>Dernières alertes simulées</h2>
+__SIMULES__
+<h2>Bilan</h2>
+<p>Période : <a href="?heures=1">1 h</a> · <a href="?heures=8">8 h</a> · <a href="?heures=24">24 h</a>
+· Lecture seule chez MyPuls.</p>
+<pre>__BILAN__</pre>
 </body></html>"""
+
+
+def _page(heures, message=""):
+    """La page du proprietaire. Tout ce qui vient des donnees est echappe ; le bilan passe en dernier."""
+    e = _html.escape
+    try:
+        texte = bilan(heures)
+    except Exception as probleme:
+        texte = "Bilan indisponible : %s" % type(probleme).__name__
+    etat = chiffres()
+    marche = etat["en_marche"]
+    detail = _ETAT["raison"]
+    if marche and etat.get("dernier_cycle_il_y_a_s") is not None:
+        detail = "dernier tour il y a %d s · %d panne(s)" % (etat["dernier_cycle_il_y_a_s"], etat["pannes"])
+    envoi, bot = _envoi(), _bot()
+    mode = _mode_applique(envoi, bot)
+    tableau = _tableau_alertes()
+    if not envoi["envois"]:
+        phrase = "Coupe-circuit enclenché : aucune alerte ne part ni ne se simule. Les attentes restent suivies."
+    elif mode == "simulation" and envoi["mode"] != "simulation":
+        phrase = ("Mode « %s » demandé, mais il manque %s : Watchdog reste en simulation." % (
+            MODES[envoi["mode"]], "le jeton du bot" if not bot["token"] else "le salon du manager"))
+    else:
+        phrase = {"simulation": "Aucun message n'est envoyé : les alertes sont simulées et s'affichent plus bas.",
+                  "test": "Seuls le salon du manager et le compte de test reçoivent des messages.",
+                  "reel": "Les alertes partent pour de bon : chatteurs liés en privé, manager dans son salon."}[mode]
+    if bot["token"]:
+        bot_texte = "enregistré : <b>%s</b>" % e(bot["nom"] or "bot sans nom")
+        invitation = ("" if not bot["id"] else
+                      '<br>Lien d\'invitation du bot : <a target="_blank" rel="noopener" href="https://discord.com/oauth2/'
+                      'authorize?client_id=%s&amp;scope=bot&amp;permissions=3072">inviter le bot sur le serveur</a>.'
+                      % e(bot["id"]))
+    else:
+        bot_texte, invitation = "aucun jeton enregistré pour l'instant.", ""
+    options = "".join('<option value="%d">%s%s%s</option>' % (
+        m["id"], e(m["nom"]), " · au travail" if m["travaille"] else " · connecté" if m["actif"] else "",
+        " · déjà lié" if m["discord"] else "") for m in tableau["membres"]) or '<option value="">aucun membre relevé</option>'
+    if tableau["liaisons"]:
+        liaisons = "<table><tr><th>Chatteur</th><th>Compte Discord</th><th></th></tr>" + "".join(
+            '<tr><td>%s</td><td>%s</td><td><form method="post" action="/watchdog/liaison">'
+            '<input type="hidden" name="action" value="delier"><input type="hidden" name="membre" value="%d">'
+            '<button type="submit">Délier</button></form></td></tr>'
+            % (e(m["nom"]), e(m["discord"].partition(":")[2]), m["id"]) for m in tableau["liaisons"]) + "</table>"
+    else:
+        liaisons = '<p class="petit">Aucune liaison pour le moment.</p>'
+    if tableau["simules"]:
+        # A l'heure de l'agence, comme le bilan : le serveur, lui, est en temps universel.
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from mypuls_watchdog import config as reglages
+        fuseau = ZoneInfo((reglages.load(REGLAGES) if REGLAGES.exists() else reglages.Config()).timezone)
+        simules = "<pre>" + "\n".join("%s → %s\n   %s" % (
+            datetime.fromtimestamp(l["at"], fuseau).strftime("%d/%m %H:%M"),
+            "manager" if str(l["recipient"]).startswith("channel:") else "chatteur", e(str(l["body"])))
+            for l in tableau["simules"]) + "</pre>"
+    else:
+        simules = '<p class="petit">Aucune pour le moment (elles apparaissent en mode simulation, à chaque dépassement).</p>'
+    return (_PAGE.replace("__CLASSE__", "oui" if marche else "non")
+            .replace("__ETAT__", "En marche" if marche else "À l'arrêt")
+            .replace("__ACTION__", "off" if marche else "on")
+            .replace("__BOUTON__", "Arrêter la collecte" if marche else "Relancer la collecte")
+            .replace("__DETAIL__", e(detail))
+            .replace("__MODE_CLASSE__", {"simulation": "mi", "test": "mi", "reel": "oui"}[mode] if envoi["envois"] else "non")
+            .replace("__MODE_PHRASE__", e(phrase))
+            .replace("__MODE__", MODES[mode] if envoi["envois"] else "Coupé")
+            .replace("__BOT__", bot_texte)
+            .replace("__JETON_AIDE__", "laisser vide pour garder le jeton actuel" if bot["token"] else "coller le jeton ici")
+            .replace("__SALON_NOM__", ("Salon enregistré : <b>#%s</b>." % e(envoi["salon_nom"])) if envoi["salon_nom"] else "")
+            .replace("__SALON__", e(envoi["salon"]))
+            .replace("__TEST__", e(envoi["test"]))
+            .replace("__INVITATION__", invitation)
+            .replace("__COUPE_ACTION__", "off" if envoi["envois"] else "on")
+            .replace("__COUPE_CLASSE__", "rouge" if envoi["envois"] else "fort")
+            .replace("__COUPE_BOUTON__", "Couper toutes les alertes" if envoi["envois"] else "Rétablir les alertes")
+            .replace("__NB_MEMBRES__", "%d membre(s) relevé(s), dont %d au travail sur le dernier quart d'heure." % (
+                len(tableau["membres"]), sum(1 for m in tableau["membres"] if m["travaille"])))
+            .replace("__OPTIONS__", options)
+            .replace("__LIAISONS__", liaisons)
+            .replace("__MESSAGE__", '<p class="msg">%s</p>' % e(message) if message else "")
+            # Les textes venus des donnees en DERNIER : ils ne doivent pas etre relus comme un gabarit.
+            .replace("__SIMULES__", simules)
+            .replace("__BILAN__", e(texte)))
 
 
 def register(app, is_auth, is_admin, rig_ok):
     """Branche les routes et lance le fil. Rien ici ne doit pouvoir faire echouer le demarrage du site."""
+    from urllib.parse import quote
     from flask import jsonify, redirect, request
+
+    def refus():
+        return None if is_auth() and is_admin() else (jsonify({"ok": False}), 401)
+
+    def retour(message):
+        return redirect("/watchdog/?msg=" + quote(message[:300]))
 
     @app.route("/watchdog/")
     def watchdog_page():
-        """Le bilan, pour le proprietaire. Porte des noms : acces complet seulement
-        (la lecture de /watchdog/ est aussi refusee aux roles restreints par le garde)."""
-        if not is_auth() or not is_admin():
-            return jsonify({"ok": False}), 401
+        """Le bilan et les reglages d'alerte, pour le proprietaire. Porte des noms : acces complet
+        seulement (la lecture de /watchdog/ est aussi refusee aux roles restreints par le garde)."""
+        if refus():
+            return refus()
         try:
             heures = max(1, min(72, int(request.args.get("heures") or 8)))
         except ValueError:
             heures = 8
-        try:
-            texte = bilan(heures)
-        except Exception as probleme:
-            texte = "Bilan indisponible : %s" % type(probleme).__name__
-        etat = chiffres()
-        marche = etat["en_marche"]
-        detail = _ETAT["raison"]
-        if marche and etat.get("dernier_cycle_il_y_a_s") is not None:
-            detail = "dernier tour il y a %d s · %d panne(s)" % (etat["dernier_cycle_il_y_a_s"], etat["pannes"])
-        # Le bilan en DERNIER : son texte ne doit pas etre relu comme un gabarit.
-        page = (_PAGE.replace("__CLASSE__", "oui" if marche else "non")
-                .replace("__ETAT__", "En marche" if marche else "À l'arrêt")
-                .replace("__ACTION__", "off" if marche else "on")
-                .replace("__BOUTON__", "Arrêter la collecte" if marche else "Relancer la collecte")
-                .replace("__DETAIL__", _html.escape(detail))
-                .replace("__BILAN__", _html.escape(texte)))
-        return page
+        return _page(heures, (request.args.get("msg") or "")[:300])
 
     @app.route("/watchdog/etat")
     def watchdog_etat():
-        if not is_auth() or not is_admin():
-            return jsonify({"ok": False}), 401
+        if refus():
+            return refus()
         return jsonify(chiffres())
 
     @app.route("/watchdog/collecte", methods=["POST"])
     def watchdog_collecte():
         """Arreter ou relancer. Une ecriture : refusee par defaut aux roles
         restreints par le garde du site, et reverifiee ici."""
-        if not is_auth() or not is_admin():
-            return jsonify({"ok": False}), 401
+        if refus():
+            return refus()
         DOSSIER.mkdir(parents=True, exist_ok=True)
         if (request.form.get("etat") or "").strip() == "off":
             DRAPEAU_ARRET.touch()
@@ -565,6 +864,131 @@ def register(app, is_auth, is_admin, rig_ok):
                 pass
             demarrer()
         return redirect("/watchdog/")
+
+    @app.route("/watchdog/discord", methods=["POST"])
+    def watchdog_discord():
+        """Le jeton du bot dedie, le salon du manager, le compte de test.
+
+        LE JETON EST VERIFIE AUPRES DE DISCORD AVANT D'ETRE GARDE (une lecture de
+        l'identite du bot, rien d'autre) et n'est jamais rendu ni journalise.
+        """
+        if refus():
+            return refus()
+        import safe_json
+        notes = []
+        jeton = (request.form.get("jeton") or "").strip()
+        if jeton:
+            code, donnees = _discord({"token": jeton}, "GET", "/users/@me")
+            if code != 200 or not donnees.get("id"):
+                return retour("Jeton refusé par Discord (%s) : rien n'a été enregistré." % (code or "pas de réponse"))
+            DOSSIER.mkdir(parents=True, exist_ok=True)
+            # Sans copie .prev : un ancien jeton ne doit pas trainer a cote du nouveau.
+            safe_json.write(DISCORD, {"token": jeton, "nom": str(donnees.get("username") or "")[:80],
+                                      "id": str(donnees.get("id")), "enregistre": time.time()}, backup=False)
+            notes.append("Bot « %s » enregistré." % str(donnees.get("username") or "")[:80])
+        bot = _bot()
+        salon, test = _chiffres_seuls(request.form.get("salon")), _chiffres_seuls(request.form.get("test"))
+        for champ, valeur in (("salon", salon), ("compte de test", test)):
+            if (request.form.get("salon" if champ == "salon" else "test") or "").strip() and not valeur:
+                notes.append("Identifiant du %s invalide (des chiffres seulement) : ignoré." % champ)
+        nom = ""
+        if salon and bot["token"]:
+            code, donnees = _discord(bot, "GET", "/channels/" + salon)
+            if code == 200:
+                nom = str(donnees.get("name") or "")[:80]
+            else:
+                notes.append("Le bot ne voit pas encore ce salon (%s) : l'inviter sur le serveur et lui donner "
+                             "accès au salon." % (code or "pas de réponse"))
+        _ecrire_envoi(salon=salon, salon_nom=nom, test=test)
+        notes.append("Salon du manager %s, compte de test %s." % ("enregistré" if salon else "vide",
+                                                                 "enregistré" if test else "vide"))
+        return retour(" ".join(notes))
+
+    @app.route("/watchdog/mode", methods=["POST"])
+    def watchdog_mode():
+        """Simulation, test ou reel. C'est le proprietaire qui bascule, jamais le programme."""
+        if refus():
+            return refus()
+        mode = (request.form.get("mode") or "").strip()
+        if mode not in MODES:
+            return retour("Mode inconnu.")
+        envoi, bot = _envoi(), _bot()
+        if mode != "simulation":
+            if not bot["token"]:
+                return retour("Enregistrer d'abord le jeton du bot.")
+            if not envoi["salon"]:
+                return retour("Enregistrer d'abord le salon du manager.")
+        if mode == "reel" and request.form.get("confirme") != "oui":
+            return retour("Cocher la confirmation pour passer en réel.")
+        _ecrire_envoi(mode=mode)
+        return retour("Mode « %s » enregistré : appliqué au prochain tour (15 secondes)." % MODES[mode])
+
+    @app.route("/watchdog/envois", methods=["POST"])
+    def watchdog_envois():
+        """Le coupe-circuit : plus aucune alerte ne part, les attentes restent suivies."""
+        if refus():
+            return refus()
+        actif = (request.form.get("etat") or "").strip() != "off"
+        _ecrire_envoi(envois=actif)
+        return retour("Alertes rétablies." if actif else "Alertes coupées : plus rien ne part.")
+
+    @app.route("/watchdog/essai", methods=["POST"])
+    def watchdog_essai():
+        """Un message d'essai au salon du manager et au compte de test, sur demande du proprietaire."""
+        if refus():
+            return refus()
+        from mypuls_watchdog.delivery import DeliveryFailed, DeliveryUncertain, DiscordChannel
+        envoi, bot = _envoi(), _bot()
+        if not bot["token"] or not envoi["salon"]:
+            return retour("Il faut d'abord le jeton du bot et le salon du manager.")
+        canal, notes = DiscordChannel(bot["token"]), []
+        reference = "T-%d" % int(time.time())
+        cibles = [("salon du manager", "channel:" + envoi["salon"])]
+        if envoi["test"]:
+            cibles.append(("compte de test", "user:" + envoi["test"]))
+        for nom, cible in cibles:
+            try:
+                canal.send(cible, "Watchdog · message d'essai envoyé depuis la page du site. S'il arrive ici, "
+                                  "le bot est bien branché. (réf. %s)" % reference, reference + cible[:1].upper())
+                notes.append("%s : reçu." % nom.capitalize())
+            except (DeliveryFailed, DeliveryUncertain) as probleme:
+                aide = {"discord_403": "le bot n'a pas le droit d'écrire là",
+                        "discord_404": "salon introuvable pour le bot",
+                        "discord_401": "jeton refusé"}.get(probleme.code, "")
+                if probleme.code.startswith("dm_channel_refused") or probleme.code == "discord_403" and cible[0] == "u":
+                    aide = "le bot ne peut pas écrire en privé à ce compte (pas de serveur commun, ou messages privés fermés)"
+                notes.append("%s : échec (%s%s)." % (nom.capitalize(), probleme.code, " — " + aide if aide else ""))
+        return retour(" ".join(notes))
+
+    @app.route("/watchdog/liaison", methods=["POST"])
+    def watchdog_liaison():
+        """Lier un chatteur MyPuls a un compte Discord, ou le delier. Ne donne aucun droit d'acces."""
+        if refus():
+            return refus()
+        try:
+            membre = int(request.form.get("membre") or "")
+        except ValueError:
+            return retour("Choisir un chatteur.")
+        if not BASE.exists():
+            return retour("Watchdog n'a encore rien relevé.")
+        moteur = _moteur_de_page()
+        try:
+            if not moteur.is_manager(ACTEUR):
+                moteur.grant_manager(ACTEUR, by="site-admin")
+            if (request.form.get("action") or "") == "delier":
+                moteur.unlink(ACTEUR, membre)
+                return retour("Liaison retirée.")
+            compte = _chiffres_seuls(request.form.get("discord"))
+            if not compte:
+                return retour("Identifiant Discord invalide : des chiffres seulement (clic droit → Copier l'identifiant).")
+            moteur.link(ACTEUR, membre, "user:" + compte, method="site")
+            return retour("Chatteur lié.")
+        except LookupError:
+            return retour("Ce membre n'a pas été relevé dans l'équipe MyPuls.")
+        except sqlite3.Error as probleme:
+            return retour("Base occupée, réessayer (%s)." % type(probleme).__name__)
+        finally:
+            moteur.close()
 
     @app.route("/api/rig/watchdog")
     def rig_watchdog():

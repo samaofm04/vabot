@@ -31,6 +31,18 @@ class Config:
     creators: list | None = None                   # None = tous les createurs actifs du perimetre
     excluded_creators: list = field(default_factory=list)
     team_channels: dict = field(default_factory=dict)          # {"<creator_id>": "channel:<id>"}
+    # Ou le manager recoit chaque depassement : un salon pour tous, ou un par createur.
+    manager_channel: str | None = None
+    manager_channels: dict = field(default_factory=dict)       # {"<creator_id>": "channel:<id>"}
+    # Le proprietaire veut suivre les chatteurs « pendant qu'ils travaillent » : un modele sans personne
+    # dessus (la nuit, par exemple) compte au rapport mais ne sonne pas chez le manager.
+    manager_alert_unstaffed: bool = False
+    # « Au travail » = a envoye un message sur ce createur dans cette fenetre (definition du proprietaire).
+    activity_tracking: bool = True
+    working_window_seconds: int = 900
+    # Une lecture des envois par createur toutes les deux minutes suffit pour une fenetre d'un quart d'heure,
+    # et coute moitie moins d'appels qu'une lecture a chaque releve.
+    activity_refresh_seconds: int = 120
     reminder_shows_fan_name: bool = True
     channel: str = 'simulation'                    # 'simulation' ou 'discord'
     # Tant que cette liste n'est pas vide, aucun envoi ne part vers un autre destinataire.
@@ -51,7 +63,7 @@ class Config:
             raise ValueError('routing_policy')
         for name in ('threshold_seconds', 'poll_interval_seconds', 'tick_seconds', 'freshness_seconds',
                      'coverage_gap_seconds', 'late_limit_seconds', 'window_hours', 'absence_confirmations',
-                     'max_requests_per_minute'):
+                     'max_requests_per_minute', 'working_window_seconds', 'activity_refresh_seconds'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)

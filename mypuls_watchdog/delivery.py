@@ -4,11 +4,13 @@ L'occurrence (le fait metier) et son envoi (la tentative) sont deux lignes
 distinctes de la meme SQLite. Un envoi peut-etre parti est marque incertain et
 verifie avant toute nouvelle tentative.
 """
+from datetime import datetime
 import json
 import urllib.error
 import urllib.request
+from zoneinfo import ZoneInfo
 
-from .engine import RULE
+from .engine import MANAGER_RULE, RULE
 
 
 class DeliveryFailed(Exception):
@@ -124,7 +126,11 @@ class DiscordChannel:
 
 
 def compose(engine, row, now):
-    """Texte du rappel. Aucun contenu du fan ; le pseudo du fan seulement si l'agence l'a choisi."""
+    """Texte d'une alerte. Aucun contenu du fan ; le pseudo du fan seulement si l'agence l'a choisi.
+
+    Deux destinataires, deux textes : le chatteur (« reponds »), le manager (« voici qui, ou, depuis quand »).
+    """
+    from .report import member_label
     episode, creator = row['episode'], row['creator']
     model = (creator['pseudo'] if creator and creator['pseudo'] else 'Modèle %d' % episode['creator_id'])
     if engine.config.reminder_shows_fan_name and episode['fan_name']:
@@ -132,11 +138,31 @@ def compose(engine, row, now):
     else:
         fan = 'Conversation E-' + episode['id'][:6].upper()
     minutes = max(1, int((now - episode['anchor_at']) // 60))
+    moment = datetime.fromtimestamp(episode['anchor_at'], ZoneInfo(engine.config.timezone))
+    received = '%d h %02d' % (moment.hour, moment.minute)
+    head = '%s · %s · message reçu à %s, sans réponse depuis %d min' % (model, fan, received, minutes)
+    if row.get('rule') == MANAGER_RULE:
+        reminder = row.get('reminder')
+        if row['target_user'] is not None:
+            outcome = {'send': 'alerte envoyée', 'held': 'alerte retenue (envois coupés ou destinataire hors test)'}.get(
+                reminder['decision'] if reminder else None, 'pas de compte Discord lié, non prévenu')
+            who = 'Chatteur : %s · %s.' % (member_label(engine, row['target_user'], episode['creator_id']), outcome)
+        else:
+            names = [member_label(engine, user, episode['creator_id']) for user in row.get('candidates') or []]
+            if len(names) > 1:
+                who = 'Plusieurs chatteurs sur ce modèle : %s. Personne n\'a été désigné.' % ', '.join(names)
+            elif names:
+                who = 'Sur ce modèle : %s (non désigné).' % names[0]
+            else:
+                who = 'Aucun chatteur au travail ni présent sur ce modèle.'
+        return '⏱ %s. %s (réf. %s)' % (head, who, row['idempotency_key'])
     if row['target_user'] is None:
-        ask = "Personne n'est identifié sur cette conversation. Quelqu'un peut-il vérifier si une réponse est nécessaire ?"
+        ask = "Personne n'est identifié sur cette conversation : qui peut y répondre ?"
     else:
-        ask = 'Peux-tu vérifier si une réponse est nécessaire ?'
-    return '%s · %s · Un fan attend depuis %d min. %s (réf. %s)' % (model, fan, minutes, ask, row['idempotency_key'])
+        ask = ("Merci d'y répondre au plus vite, ou de signaler au manager qu'aucune réponse n'est nécessaire. "
+               'Les dépassements figurent au rapport.')
+    return '%s. La limite de %d min est dépassée. %s (réf. %s)' % (
+        head, engine.config.threshold_seconds // 60, ask, row['idempotency_key'])
 
 
 def deliver(engine, channel, now=None):
@@ -150,9 +176,9 @@ def deliver(engine, channel, now=None):
                               % ''.join(', %s=?' % k for k in changes), (state, now, *changes.values(), outbox_id))
         counts[state] = counts.get(state, 0) + 1
 
-    rows = engine.db.execute('''SELECT x.*, o.episode_id, o.due_at, o.target_user FROM outbox x
-        JOIN occurrences o ON o.id=x.occurrence_id WHERE o.rule=? AND x.state IN ('pending','retry','uncertain')
-        ORDER BY x.id''', (RULE,)).fetchall()
+    rows = engine.db.execute('''SELECT x.*, o.episode_id, o.due_at, o.target_user, o.rule, o.candidates FROM outbox x
+        JOIN occurrences o ON o.id=x.occurrence_id WHERE o.rule IN (?,?) AND x.state IN ('pending','retry','uncertain')
+        ORDER BY x.id''', (RULE, MANAGER_RULE)).fetchall()
     for row in rows:
         episode = engine.episode(row['episode_id'])
         if row['channel'] != channel.name:
@@ -184,8 +210,11 @@ def deliver(engine, channel, now=None):
         if row['state'] == 'retry' and now < row['next_attempt_at']:
             continue
         creator = engine.db.execute('SELECT * FROM creators WHERE creator_id=?', (episode['creator_id'],)).fetchone()
+        reminder = engine.db.execute('SELECT decision, reason FROM occurrences WHERE episode_id=? AND rule=?',
+                                     (row['episode_id'], RULE)).fetchone()
         text = compose(engine, dict(episode=episode, creator=creator, target_user=row['target_user'],
-                                    idempotency_key=row['idempotency_key']), now)
+                                    idempotency_key=row['idempotency_key'], rule=row['rule'], reminder=reminder,
+                                    candidates=json.loads(row['candidates'] or '[]')), now)
         # « sending » est ecrit AVANT l'appel : une coupure ici laisse une trace incertaine, pas un doublon.
         with engine.tx():
             engine.db.execute("UPDATE outbox SET state='sending', attempts=attempts+1, updated_at=? WHERE id=?",

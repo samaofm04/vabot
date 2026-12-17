@@ -18,11 +18,26 @@ REASONS = {
     'late': 'seuil dépassé depuis trop longtemps',
     'no_active_chatter': 'aucun chatteur actif sur ce modèle',
     'several_active_chatters': 'plusieurs chatteurs actifs, responsable non identifiable',
+    'several_working_chatters': 'plusieurs chatteurs au travail sur ce modèle, responsable non identifiable',
+    'working_chatter_not_routable': 'chatteur au travail non désignable (règle de routage)',
     'members_stale': "liste des membres de l'équipe trop ancienne",
     'recipient_not_linked': 'chatteur identifié mais compte de messagerie non lié',
     'sends_disabled': 'envois coupés',
     'recipient_not_allowed': 'destinataire hors de la liste de test',
 }
+# Depassement ETABLI : l'attente a bien atteint le seuil sous observation continue. Les autres motifs
+# (decouvert apres le seuil, couverture interrompue...) laissent un doute et ne sont pas comptes.
+ESTABLISHED = {'recipient_not_linked', 'no_active_chatter', 'several_active_chatters', 'several_working_chatters',
+               'working_chatter_not_routable', 'sends_disabled', 'recipient_not_allowed', 'members_stale'}
+
+
+def exceeded(occurrence):
+    """Vrai si cette decision constate un depassement du seuil, non contredit par une reponse datee avant."""
+    if occurrence['correction'] == 'response_before_due':
+        return False
+    return occurrence['decision'] in ('send', 'held') or occurrence['reason'] in ESTABLISHED
+
+
 CLOSE_LABELS = {'no_reply_required': 'aucune réponse nécessaire', 'resolved_elsewhere': 'résolu ailleurs',
                 'test_complete': 'fin de test'}
 
@@ -57,7 +72,7 @@ def build(engine, start, end, now):
         episodes = db.execute('''SELECT * FROM episodes WHERE creator_id=? AND anchor_at<?
             AND (state='open' OR closed_at>=?) ORDER BY anchor_at''', (creator_id, end, start)).fetchall()
         counts = dict(open=0, answered=0, gone_unverified=0, closed_manual=0, expired=0)
-        delays, opened, manual, uncertain = [], [], [], 0
+        delays, opened, manual, uncertain, over = [], [], [], 0, []
         reminders = dict(delivered=0, pending=0, failed=0, uncertain=0, cancelled=0, held=0, corrected=0)
         not_sent = {}
         for episode in episodes:
@@ -70,13 +85,28 @@ def build(engine, start, end, now):
                 delays.append(wait)
                 author = episode['response_author']
                 if author is not None:
-                    entry = chatters.setdefault(author, dict(answered=[], reminders=0, creators=set()))
+                    entry = chatters.setdefault(author, dict(answered=[], reminders=0, exceeded=0, creators=set()))
                     entry['answered'].append(wait)
                     entry['creators'].add(creator_id)
             occurrence = db.execute('''SELECT o.*, x.state AS delivery, x.error AS delivery_error FROM occurrences o
                 LEFT JOIN outbox x ON x.occurrence_id=o.id WHERE o.episode_id=? AND o.rule=?''',
                 (episode['id'], RULE)).fetchone()
             label = None
+            if occurrence and exceeded(occurrence):
+                target = occurrence['target_user']
+                if target is not None:
+                    entry = chatters.setdefault(target, dict(answered=[], reminders=0, exceeded=0, creators=set()))
+                    entry['exceeded'] += 1
+                    entry['creators'].add(creator_id)
+                ended = episode['response_at'] if episode['state'] == 'answered' else episode['closed_at']
+                over.append(dict(
+                    id=episode['id'], fan=episode['fan_name'], due_at=occurrence['due_at'], target=target,
+                    target_label=member_label(engine, target, creator_id) if target is not None else None,
+                    candidates=[member_label(engine, user, creator_id)
+                                for user in json.loads(occurrence['candidates'] or '[]')],
+                    state=episode['state'], waited=(ended if ended is not None else now) - episode['anchor_at'],
+                    author=(member_label(engine, episode['response_author'], creator_id)
+                            if episode['response_author'] is not None else None)))
             if occurrence:
                 if occurrence['decision'] == 'send':
                     state = {'retry': 'pending', 'sending': 'uncertain'}.get(occurrence['delivery'], occurrence['delivery'])
@@ -86,7 +116,8 @@ def build(engine, start, end, now):
                     if occurrence['correction']:
                         reminders['corrected'] += 1
                     if state == 'delivered' and occurrence['target_user'] is not None:
-                        chatters.setdefault(occurrence['target_user'], dict(answered=[], reminders=0, creators=set()))
+                        chatters.setdefault(occurrence['target_user'],
+                                            dict(answered=[], reminders=0, exceeded=0, creators=set()))
                         chatters[occurrence['target_user']]['reminders'] += 1
                         chatters[occurrence['target_user']]['creators'].add(creator_id)
                 elif occurrence['decision'] == 'held':
@@ -122,6 +153,7 @@ def build(engine, start, end, now):
                         longest=max(delays) if delays else None,
                         over_threshold=sum(1 for d in delays if d > threshold)),
             open=sorted(opened, key=lambda e: e['anchor_at']), manual=manual, reminders=reminders, not_sent=not_sent,
+            exceeded=sorted(over, key=lambda e: e['due_at']),
             uncertain=uncertain, last_ok=last_ok['finished_at'] if last_ok else None,
             last_error=last_any['error'] if last_any and last_any['status'] == 'error' else None,
             observed_since=first_ok, gaps=gaps))
@@ -131,8 +163,8 @@ def build(engine, start, end, now):
         people.append(dict(user_id=user_id, label=member_label(engine, user_id, creator_id),
                            linked=engine.active_link(user_id) is not None, answered=len(entry['answered']),
                            median=median(entry['answered']) if entry['answered'] else None,
-                           reminders=entry['reminders']))
-    people.sort(key=lambda p: (-p['answered'], p['label']))
+                           reminders=entry['reminders'], exceeded=entry['exceeded']))
+    people.sort(key=lambda p: (-p['exceeded'], -p['answered'], p['label']))
     return dict(start=start, end=end, now=now, threshold=threshold, sends_enabled=engine.sends_enabled(),
                 channel=engine.config.channel, creators=creators, chatters=people)
 
@@ -171,6 +203,27 @@ def render(report, timezone_name='Europe/Paris', show_fan_names=True, open_limit
         if delays['count']:
             lines.append('  Délais de réponse vérifiés : médiane %s, plus long %s, %d au-delà du seuil.' % (
                 duration(delays['median']), duration(delays['longest']), delays['over_threshold']))
+        over = creator['exceeded']
+        if over:
+            lines.append('  Dépassements du seuil : %d, dont %d sans chatteur désigné.' % (
+                len(over), sum(1 for item in over if item['target'] is None)))
+            for item in over[-open_limit:]:
+                name = item['fan'] if show_fan_names and item['fan'] else 'E-' + item['id'][:6].upper()
+                if item['target_label']:
+                    who = item['target_label']
+                elif item['candidates']:
+                    who = 'non désigné (sur le modèle : %s)' % ', '.join(item['candidates'])
+                else:
+                    who = 'personne sur le modèle'
+                if item['state'] == 'answered':
+                    end = 'répondu après %s%s' % (duration(item['waited']),
+                                                   ' par %s' % item['author'] if item['author'] else '')
+                elif item['state'] == 'open':
+                    end = 'toujours en attente (%s)' % duration(item['waited'])
+                else:
+                    end = {'closed_manual': 'clos par le manager', 'expired': 'hors fenêtre',
+                           'gone_unverified': 'sorti de la liste sans preuve de réponse'}[item['state']]
+                lines.append('  ⚠ %s · %s · %s · %s' % (clock(item['due_at']), name, who, end))
         lines.append('  Rappels : %d livré(s), %d en file, %d en échec, %d incertain(s), %d annulé(s), %d retenu(s).' % (
             reminders['delivered'], reminders['pending'], reminders['failed'], reminders['uncertain'],
             reminders['cancelled'], reminders['held']))
@@ -197,10 +250,11 @@ def render(report, timezone_name='Europe/Paris', show_fan_names=True, open_limit
                 CLOSE_LABELS.get(action['reason'], action['reason']), duration(action['waited'])))
     if report['chatters']:
         lines.append('')
-        lines.append('Par chatteur (auteur donné par MyPuls ; ce n\'est pas une évaluation individuelle)')
+        lines.append('Par chatteur (réponses : auteur donné par MyPuls ; dépassements : chatteur désigné au moment '
+                     'de l\'alerte ; la suite relève du manager)')
         for person in report['chatters']:
-            lines.append('  %s%s : %d réponse(s)%s, %d rappel(s) reçu(s).' % (
-                person['label'], '' if person['linked'] else ' (non lié)', person['answered'],
+            lines.append('  %s%s : %d dépassement(s), %d réponse(s)%s, %d alerte(s) reçue(s).' % (
+                person['label'], '' if person['linked'] else ' (non lié)', person['exceeded'], person['answered'],
                 ' · médiane %s' % duration(person['median']) if person['median'] is not None else '',
                 person['reminders']))
     if not report['creators']:

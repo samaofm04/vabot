@@ -14,6 +14,7 @@ class Collector:
     def __init__(self, engine, client, channel, clock=time.time):
         self.engine, self.client, self.channel, self.clock = engine, client, channel, clock
         self._creators_at = self._members_at = self._polled_at = float('-inf')
+        self._sent_read = {}          # creator_id -> fin de la derniere lecture complete des envois
         self.errors = {}
         engine.recover_interrupted_sends()
 
@@ -47,12 +48,31 @@ class Collector:
         return self.engine.ingest(Snapshot(creator_id, started, self.clock(), rows, complete, since))
 
     def evidence(self, now):
-        for creator_id, start in self.engine.evidence_requests(now).items():
+        """Messages envoyes par l'equipe : preuve des reponses, et qui travaille sur quel createur."""
+        config = self.engine.config
+        wanted = self.engine.evidence_requests(now)
+        if config.activity_tracking:
+            for creator in self.engine.watched_creators():
+                creator_id = creator['creator_id']
+                last = self._sent_read.get(creator_id)
+                if last is not None and now - last < config.activity_refresh_seconds and creator_id not in wanted:
+                    continue
+                # Reprise large au premier passage, puis seulement ce qui a pu arriver depuis.
+                start = (last if last is not None else now - config.working_window_seconds) - 120
+                wanted[creator_id] = min(start, wanted.get(creator_id, start))
+        for creator_id, start in wanted.items():
+            if self.client.budget_left() < 3:
+                self._error('team_messages', ApiError('budget'))
+                continue
             try:
                 messages, complete = self.client.team_messages(creator_id, start, now + 60)
             except ApiError as problem:
                 self._error('team_messages', problem)
                 continue
+            if config.activity_tracking:
+                self.engine.record_activity(creator_id, messages, now, complete)
+                if complete:
+                    self._sent_read[creator_id] = now
             self.engine.apply_sent_messages(creator_id, messages, now, complete)
 
     def decisions(self, now):

@@ -17,6 +17,7 @@ import time
 
 
 RULE = 'reminder-v1'
+MANAGER_RULE = 'manager-v1'      # la notification du manager, a la meme echeance
 TOLERANCE = 2.0          # ecart d'horodatage tolere entre deux routes de l'API
 LIST_LAG = 45.0          # MyPuls recalcule la liste toutes les 45 s au plus
 CLOSE_REASONS = {'no_reply_required', 'resolved_elsewhere', 'test_complete'}
@@ -46,8 +47,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_open_episode ON episodes(creator_id, chat_
 CREATE INDEX IF NOT EXISTS episodes_by_anchor ON episodes(anchor_at);
 CREATE TABLE IF NOT EXISTS occurrences(id INTEGER PRIMARY KEY, episode_id TEXT NOT NULL, rule TEXT NOT NULL,
     threshold INTEGER NOT NULL, due_at REAL NOT NULL, decided_at REAL NOT NULL, decision TEXT NOT NULL,
-    reason TEXT, target_user INTEGER, target_basis TEXT, correction TEXT,
+    reason TEXT, target_user INTEGER, target_basis TEXT, correction TEXT, candidates TEXT,
     UNIQUE(episode_id, rule, threshold));
+CREATE TABLE IF NOT EXISTS activity(creator_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+    last_sent_at REAL NOT NULL, PRIMARY KEY(creator_id, user_id));
 CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, occurrence_id INTEGER NOT NULL UNIQUE,
     idempotency_key TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, updated_at REAL NOT NULL,
@@ -87,6 +90,17 @@ class Engine:
             self.db.execute('PRAGMA journal_mode=WAL')
         try:
             self.db.executescript(SCHEMA)
+            # Bases creees avant l'ajout d'une colonne : on la pose, sans rien reecrire d'autre.
+            def has_candidates():
+                return 'candidates' in {row['name'] for row in self.db.execute('PRAGMA table_info(occurrences)')}
+            if not has_candidates():
+                try:
+                    self.db.execute('ALTER TABLE occurrences ADD COLUMN candidates TEXT')
+                except sqlite3.OperationalError:
+                    # Une page ouverte au meme instant a pu la poser avant nous : ce n'est une panne
+                    # que si la colonne manque toujours.
+                    if not has_candidates():
+                        raise
             with self.tx():
                 sealed = self.meta('agency')
                 if sealed is None:
@@ -309,7 +323,11 @@ class Engine:
 
     def _correct(self, episode_id, response_at, low, high):
         """Reponse datee au plus tard a l'echeance : le bilan le dit, meme si le rappel est parti."""
-        for occurrence in self.db.execute("SELECT * FROM occurrences WHERE episode_id=? AND decision='send'",
+        # Toutes les decisions prises a l'echeance, envoyees ou non : un depassement compte au rapport
+        # meme sans rappel, il doit donc pouvoir etre corrige de la meme facon.
+        for occurrence in self.db.execute('''SELECT * FROM occurrences WHERE episode_id=?
+                AND (decision IN ('send','held') OR reason IN ('recipient_not_linked','no_active_chatter',
+                    'several_active_chatters','several_working_chatters','working_chatter_not_routable'))''',
                                           (episode_id,)).fetchall():
             due, correction = occurrence['due_at'], None
             if response_at is not None and response_at <= due:
@@ -379,6 +397,29 @@ class Engine:
             FROM episodes WHERE fan_id IS NOT NULL AND ((state='open' AND absent_polls>0) OR evidence_wanted=1)
             GROUP BY creator_id''').fetchall()
         return {row['creator_id']: row['start'] for row in rows}
+
+    def record_activity(self, creator_id, messages, now, complete=True):
+        """Qui envoie des messages sur ce createur : c'est ce que le proprietaire appelle « travailler ».
+
+        On ne garde que la date du dernier envoi par membre, jamais les messages.
+        """
+        latest = {}
+        for message in messages:
+            sender, sent = message.get('sender_user_id'), message.get('sent_at')
+            if sender is not None and sent is not None:
+                latest[sender] = max(sent, latest.get(sender, sent))
+        with self.tx():
+            for sender, sent in latest.items():
+                self.db.execute('''INSERT INTO activity VALUES (?,?,?) ON CONFLICT(creator_id, user_id) DO UPDATE SET
+                    last_sent_at=MAX(last_sent_at, excluded.last_sent_at)''', (creator_id, sender, sent))
+            if complete:
+                # Une lecture partielle ne dit pas qui travaille : on ne la date pas.
+                self._set_meta('activity_at:%d' % creator_id, repr(now))
+
+    def activity_since(self, creator_id):
+        """Quand la lecture des envois de ce createur a abouti pour la derniere fois (ou None)."""
+        value = self.meta('activity_at:%d' % creator_id)
+        return float(value) if value is not None else None
 
     def apply_sent_messages(self, creator_id, messages, now, complete=True):
         """Messages envoyes par l'equipe : date exacte et auteur des reponses attendues."""
@@ -460,12 +501,48 @@ class Engine:
                     break
         return result
 
+    def _working(self, creator_id, candidates, now):
+        """Membres qui ont envoye un message sur ce createur recemment. None si on ne le sait pas."""
+        if not self.config.activity_tracking:
+            return None
+        read_at = self.activity_since(creator_id)
+        # Deux lectures manquees d'affilee : on ne sait plus qui travaille, on retombe sur la presence.
+        if read_at is None or now - read_at > (2 * self.config.activity_refresh_seconds
+                                               + self.config.poll_interval_seconds):
+            return None
+        recent = {row['user_id'] for row in self.db.execute(
+            'SELECT user_id FROM activity WHERE creator_id=? AND last_sent_at>=?',
+            (creator_id, now - self.config.working_window_seconds))}
+        return [m for m in candidates if m['user_id'] in recent]
+
+    def suspects(self, episode, now):
+        """Pour le manager : les membres au travail sur ce createur, a defaut ceux qui y sont presents."""
+        candidates = self._candidates(episode['creator_id'])
+        working = self._working(episode['creator_id'], candidates, now)
+        people = working if working else [m for m in candidates if m['active_now']]
+        return sorted(m['user_id'] for m in people)
+
     def route(self, episode, now):
-        """Qui prevenir. Un routage, pas une imputation : (user_id, preuve) ou (None, raison)."""
+        """Qui prevenir. Un routage, pas une imputation : (user_id, preuve) ou (None, raison).
+
+        MyPuls ne dit pas a qui une conversation est assignee. On regarde d'abord qui
+        TRAVAILLE sur le createur (a envoye un message recemment) ; si personne n'y
+        envoie rien, qui y est present.
+        """
         updated = float(self.meta('members_updated_at', '0'))
         if now - updated > 3 * self.config.members_refresh_seconds:
             return None, 'members_stale'
-        active = [m for m in self._candidates(episode['creator_id']) if m['active_now']]
+        candidates = self._candidates(episode['creator_id'])
+        working = self._working(episode['creator_id'], candidates, now)
+        if working:
+            if ('last_responder_active' in self.config.routing_policy and episode['last_responder'] is not None
+                    and any(m['user_id'] == episode['last_responder'] for m in working)):
+                return episode['last_responder'], 'last_responder_working'
+            if 'single_active' in self.config.routing_policy and len(working) == 1:
+                return working[0]['user_id'], 'single_working'
+            # Plusieurs au travail, et rien ne dit lequel tient cette conversation : on ne designe personne.
+            return None, 'several_working_chatters' if len(working) > 1 else 'working_chatter_not_routable'
+        active = [m for m in candidates if m['active_now']]
         for policy in self.config.routing_policy:
             if (policy == 'last_responder_active' and episode['last_responder'] is not None
                     and any(m['user_id'] == episode['last_responder'] for m in active)):
@@ -492,17 +569,36 @@ class Engine:
                                (episode_id, RULE, config.threshold_seconds)).fetchone():
                 return 'already_decided'
 
-            def record(decision, reason, target=None, basis=None, recipient=None):
+            def record(decision, reason, target=None, basis=None, recipient=None, rule=RULE, candidates=None):
                 cursor = self.db.execute('''INSERT INTO occurrences(episode_id,rule,threshold,due_at,decided_at,
-                    decision,reason,target_user,target_basis) VALUES (?,?,?,?,?,?,?,?,?)''',
-                    (episode_id, RULE, config.threshold_seconds, due, now, decision, reason, target, basis))
+                    decision,reason,target_user,target_basis,candidates) VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                    (episode_id, rule, config.threshold_seconds, due, now, decision, reason, target, basis,
+                     json.dumps(candidates) if candidates is not None else None))
                 if decision == 'send':
-                    key = 'R-' + hashlib.sha256(json.dumps([config.agency, episode_id, RULE, config.threshold_seconds]
-                                                           ).encode()).hexdigest()[:8].upper()
+                    key = ('R-' if rule == RULE else 'M-') + hashlib.sha256(json.dumps(
+                        [config.agency, episode_id, rule, config.threshold_seconds]).encode()).hexdigest()[:8].upper()
                     self.db.execute('''INSERT INTO outbox(occurrence_id,idempotency_key,channel,recipient,state,
                         created_at,updated_at) VALUES (?,?,?,?,'pending',?,?)''',
                         (cursor.lastrowid, key, config.channel, recipient, now, now))
                 return decision if decision != 'not_sent' else 'not_sent:' + reason
+
+            def finish(decision, reason, target=None, basis=None, recipient=None):
+                """Le depassement est etabli : la decision du rappel, PUIS la notification du manager.
+
+                Le manager est prevenu que le chatteur le soit ou non — c'est justement quand
+                personne n'est designe qu'il doit le savoir.
+                """
+                people = self.suspects(episode, now)
+                verdict = record(decision, reason, target, basis, recipient, candidates=people)
+                where = config.manager_channels.get(str(episode['creator_id'])) or config.manager_channel
+                if where and (people or config.manager_alert_unstaffed):
+                    if config.allowed_recipients and where not in config.allowed_recipients:
+                        record('held', 'recipient_not_allowed', target, basis, rule=MANAGER_RULE, candidates=people)
+                    elif not self.sends_enabled():
+                        record('held', 'sends_disabled', target, basis, rule=MANAGER_RULE, candidates=people)
+                    else:
+                        record('send', None, target, basis, where, rule=MANAGER_RULE, candidates=people)
+                return verdict
 
             late = now > due + config.late_limit_seconds
             if episode['first_seen_at'] > due:
@@ -525,19 +621,19 @@ class Engine:
             if target is not None:
                 link = self.active_link(target)
                 if link is None:
-                    return record('not_sent', 'recipient_not_linked', target, basis)
+                    return finish('not_sent', 'recipient_not_linked', target, basis)
                 recipient = link['recipient']
             else:
                 recipient = config.team_channels.get(str(episode['creator_id']))
                 if recipient is None:
                     # Personne d'identifiable : « a verifier » dans le bilan, sans rappel nominatif.
-                    return record('not_sent', basis)
+                    return finish('not_sent', basis)
                 basis = 'team_channel:' + basis
             if config.allowed_recipients and recipient not in config.allowed_recipients:
-                return record('held', 'recipient_not_allowed', target, basis)
+                return finish('held', 'recipient_not_allowed', target, basis)
             if not self.sends_enabled():
-                return record('held', 'sends_disabled', target, basis)
-            return record('send', None, target, basis, recipient)
+                return finish('held', 'sends_disabled', target, basis)
+            return finish('send', None, target, basis, recipient)
 
     # --- manager -----------------------------------------------------------
     def grant_manager(self, actor, creators='*', by='local-admin'):
