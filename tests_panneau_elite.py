@@ -97,7 +97,7 @@ PAGES = {
     "emylovy": page_os("VA 5 - ( Jerry )", 9),                    # hors liste
     "emyloe": page_os("VA 6 - ( Robot )", 10),
     "emylovee": page_os("VA 7 - ( Toxi )", 12),
-    "emysdi": page_os("VA 8 - ( Rina )", 13),                     # hors liste
+    "emysdi": page_os("VA 8 - ( Rina )", 13),                     # = Jyanih (propriétaire, 17/12)
     "emylouc": page_os("VA 9 - ( Tithy )", 14),
     "emymiumiu": page_os("VA 10 - ( Joker )", 31),
     "emybrw": page_os("Lien Laboule", 29),                        # hors liste
@@ -174,23 +174,24 @@ def lignes_de(t):
 # ─── 1. les personnes : le dossier OpenScale, la liste du propriétaire ────
 g = el.liens_gms()
 ids = sorted(l["id"] for l in g["liens"])
-check("1a. seules les pages des personnes de la liste (9 pages, 8 personnes)",
+check("1a. seules les pages des personnes de la liste (10 pages, 9 personnes)",
       ids == sorted("os:" + s for s in ("lovejessye", "bambiemy", "loveejessye", "prstjessye", "emyaadd",
-                                        "emyloe", "emylovee", "emylouc", "emymiumiu")), ids)
-check("1b. les pages hors liste sont comptées et nommées (Jerry, Rina, Laboule), pas avalées",
-      any("Jerry" in x for x in g["hors_liste"]) and any("Rina" in x for x in g["hors_liste"])
-      and any("Laboule" in x for x in g["hors_liste"]) and len(g["hors_liste"]) == 4, g["hors_liste"])
+                                        "emyloe", "emylovee", "emysdi", "emylouc", "emymiumiu")), ids)
+check("1b. les pages hors liste sont comptées et nommées (Jerry, Laboule), pas avalées ; Rina n'en est plus",
+      any("Jerry" in x for x in g["hors_liste"]) and not any("Rina" in x for x in g["hors_liste"])
+      and any("Laboule" in x for x in g["hors_liste"]) and len(g["hors_liste"]) == 3, g["hors_liste"])
 check("1c. personne de la liste sans page : aucune ici", g["sans_page"] == [], g["sans_page"])
 check("1d. une page d'un autre dossier n'entre pas", "os:crtejessye" not in ids)
 
 t = el.tableau_periode("2026-12-16", "2026-12-17")
 L = lignes_de(t)
-check("1e. huit lignes, une par personne", sorted(L) == ["Joker", "Mihkim", "Printsy", "Robot", "Tiger", "Tithy",
-                                                        "Toxi", "Tsiry"], sorted(L))
+check("1e. neuf lignes, une par personne", sorted(L) == ["Joker", "Mihkim", "Printsy", "Rina", "Robot", "Tiger",
+                                                        "Tithy", "Toxi", "Tsiry"], sorted(L))
 check("1f. les deux pages de Tsiry font UNE ligne, son lien de suivi compté une fois",
       L["Tsiry"]["nb_gms"] == 2 and L["Tsiry"]["subs"] == 100, (L["Tsiry"]["nb_gms"], L["Tsiry"]["subs"]))
 check("1g. noms du propriétaire : Mr Robot, Leo Printsyyy",
-      L["Robot"]["nom"] == "Mr Robot" and L["Printsy"]["nom"] == "Leo Printsyyy" and L["Tsiry"]["nom"] == "Tsiry",
+      L["Robot"]["nom"] == "Mr Robot" and L["Printsy"]["nom"] == "Leo Printsyyy" and L["Tsiry"]["nom"] == "Tsiry"
+      and L["Rina"]["nom"] == "Jyanih" and [r["code"] for r in L["Rina"]["infloww"]] == ["13"],
       (L["Robot"]["nom"], L["Printsy"]["nom"]))
 check("1h. chacun a SON lien de suivi (c3 Tsiry, c31 Joker), aucun introuvable",
       [r["code"] for r in L["Tsiry"]["infloww"]] == ["3"] and [r["code"] for r in L["Joker"]["infloww"]] == ["31"]
@@ -216,9 +217,9 @@ check("3b. 7 subs → 4,55 comptés → 4,55 $ (exact, pas arrondi à l'entier)"
       (L["Mihkim"]["subs_comptes"], L["Mihkim"]["gagne"]) == (4.55, 4.55),
       (L["Mihkim"]["subs_comptes"], L["Mihkim"]["gagne"]))
 check("3c. 0 sub → 0 compté → 0 $", (L["Printsy"]["subs_comptes"], L["Printsy"]["gagne"]) == (0.0, 0.0))
-tot_subs = 100 + 7 + 0 + 40 + 3 + 1 + 20 + 61
-check("3d. total : 232 subs → 150,8 comptés → 150,80 $",
-      t["totaux"]["subs"] == tot_subs and t["totaux"]["subs_comptes"] == 150.8 and t["totaux"]["gagne"] == 150.8,
+tot_subs = 100 + 7 + 0 + 40 + 3 + 1 + 20 + 61 + 500
+check("3d. total : 732 subs → 475,8 comptés → 475,80 $",
+      t["totaux"]["subs"] == tot_subs and t["totaux"]["subs_comptes"] == 475.8 and t["totaux"]["gagne"] == 475.8,
       (t["totaux"].get("subs"), t["totaux"].get("subs_comptes"), t["totaux"].get("gagne")))
 check("3e. subs_comptes : fraction exacte", il.subs_comptes(7, {"reduction_pct": 35}) * 100 == 455
       and il.subs_comptes(None, {"reduction_pct": 35}) is None)
@@ -251,14 +252,15 @@ check("4d. ligne de Tsiry : 39 | 57 | … | 100 | 65 | … | 65,00 $",
 ligne_m = rangee(h_va, "Mihkim")
 check("4e. ligne de Mihkim : 7 subs, 4,55 comptés, 4,55 $", re.search(r"\|\s*7\s*\|\s*4,55\s*\|", ligne_m)
       and "4,55 $" in ligne_m, ligne_m)
-check("4f. vue des VA : ni Jerry, ni Rina, ni Laboule, ni Jyanih, ni « hors de la liste »",
-      not re.search(r"Jerry|Rina|Laboule|Jyanih|hors de la liste", tx), re.findall(r"Jerry|Rina|Laboule|Jyanih", tx))
-check("4g. sous-titre : OpenScale « YouLab Elite », 8 personnes, heure du relevé des clics",
-      "OpenScale « YouLab Elite »" in tx and "8 personnes" in tx and "clics relevés à" in tx
+check("4f. vue des VA : ni Jerry, ni Laboule, ni « hors de la liste » ; Jyanih y est, sous ce nom (pas « Rina »)",
+      not re.search(r"Jerry|Laboule|hors de la liste", tx) and "<b>Jyanih</b>" in h_va and "<b>Rina</b>" not in h_va,
+      re.findall(r"Jerry|Rina|Laboule|Jyanih", tx))
+check("4g. sous-titre : OpenScale « YouLab Elite », 9 personnes, heure du relevé des clics",
+      "OpenScale « YouLab Elite »" in tx and "9 personnes" in tx and "clics relevés à" in tx
       and "GetMySocial" not in tx, tx[:500])
-check("4h. rangés par numéro de VA : Tsiry, Mihkim, Leo Printsyyy, Tiger, Mr Robot, Toxi, Tithy, Joker",
+check("4h. rangés par numéro de VA : Tsiry, Mihkim, Leo Printsyyy, Tiger, Mr Robot, Toxi, Jyanih, Tithy, Joker",
       [m_ for m_ in re.findall(r"<td class=\"nom\"><b>([^<]+)</b>", h_va)]
-      == ["Tsiry", "Mihkim", "Leo Printsyyy", "Tiger", "Mr Robot", "Toxi", "Tithy", "Joker"],
+      == ["Tsiry", "Mihkim", "Leo Printsyyy", "Tiger", "Mr Robot", "Toxi", "Jyanih", "Tithy", "Joker"],
       re.findall(r"<td class=\"nom\"><b>([^<]+)</b>", h_va))
 check("4i. la clé et le profil suivent dans chaque lien de la page",
       all(("k=" + cle_elite in a and "c=elite" in a) for a in re.findall(r'href="(\?[^"]*)"', h_va)),
@@ -269,9 +271,9 @@ check("4i bis. pas de « % des US » sur ce panneau (clics OpenScale partiels), 
       em._part_us(100, 4))
 h_pr = el.page({"du": "2026-12-16", "au": "2026-12-17"}, cle="", paie=True, lien_perso=True)
 tp = texte(h_pr)
-check("4j. vue du propriétaire : Jerry, Rina, Laboule dits « hors de la liste », Jyanih « pas encore relié »",
-      "hors de la liste" in tp and "Jerry" in tp and "Rina" in tp and "Laboule" in tp
-      and "pas encore reliés à une page" in tp and "Jyanih" in tp)
+check("4j. vue du propriétaire : Jerry, Laboule dits « hors de la liste » ; plus personne « pas encore relié »",
+      "hors de la liste" in tp and "Jerry" in tp and "Laboule" in tp
+      and "pas encore reliés à une page" not in tp and "Jyanih" in tp)
 check("4k. vue du propriétaire : le lien privé de l'équipe, avec SA clé, sans date",
       f"/infloww/liens?k={cle_elite}&amp;c=elite" in h_pr and "Lien privé de l'équipe" in tp
       and "Paiement" not in tp and "Gain" not in tp)

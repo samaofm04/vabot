@@ -6698,11 +6698,11 @@ REGLAGES["elite"] = {
     # sa liste, dans les mots du propriétaire ; la clé est le nom lu sur la
     # page OpenScale (« VA 6 - ( Robot ) » → Robot)
     "PERSONNES_SEULES": {"Tsiry": "Tsiry", "Mihkim": "Mihkim", "Robot": "Mr Robot", "Tiger": "Tiger",
-                         "Toxi": "Toxi", "Tithy": "Tithy", "Joker": "Joker", "Printsy": "Leo Printsyyy"},
-    # « Jyanih » est dans sa liste, mais aucune page du dossier ne porte ce
-    # nom (il y a Jerry et Rina, qu'il n'a pas cités) : dit sur sa vue, pas
-    # deviné
-    "PERSONNES_A_TROUVER": ("Jyanih",),
+                         "Toxi": "Toxi", "Tithy": "Tithy", "Joker": "Joker", "Printsy": "Leo Printsyyy",
+                         # « Jyanih » de sa liste n'a aucune page à ce nom : c'est la page
+                         # « VA 8 - ( Rina ) » (propriétaire, 17/12/2026 : « rina »)
+                         "Rina": "Jyanih"},
+    "PERSONNES_A_TROUVER": (),
     # rangés par numéro de VA, nom propre (« Tsiry ») : PAR_EQUIPE sans groupe
     "PAR_EQUIPE": True, "TRI_DEFAUT": "equipe", "PAGE_EPUREE": True, "HORS_DETAIL": True,
     "LIEN_AFFILIATIONS": False,
