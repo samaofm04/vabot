@@ -152,6 +152,20 @@ class Snapshot:
     error: str | None = None
 
 
+#: Le verrou d'ecriture de la base, vu par ce processus : combien de transactions, le temps passe a ATTENDRE le
+#: verrou (un autre ecrivait) et le plus long temps a le TENIR. Des nombres, pour juger une lenteur de loin.
+LOCKS = {'transactions': 0, 'wait_ms': 0, 'wait_max_ms': 0, 'long_waits': 0, 'held_max_ms': 0}
+
+
+def _count_lock(asked, got):
+    waited, held = int((got - asked) * 1000), int((time.perf_counter() - got) * 1000)
+    LOCKS['transactions'] += 1
+    LOCKS['wait_ms'] += waited
+    LOCKS['wait_max_ms'] = max(LOCKS['wait_max_ms'], waited)
+    LOCKS['long_waits'] += waited >= 500
+    LOCKS['held_max_ms'] = max(LOCKS['held_max_ms'], held)
+
+
 class Engine:
     def __init__(self, path, config, clock=time.time):
         self.config, self.clock = config, clock
@@ -201,14 +215,18 @@ class Engine:
 
     @contextmanager
     def tx(self):
+        asked = time.perf_counter()
         self.db.execute('BEGIN IMMEDIATE')
+        got = time.perf_counter()
         try:
             yield
         except BaseException:
             self.db.execute('ROLLBACK')
+            _count_lock(asked, got)
             raise
         else:
             self.db.execute('COMMIT')
+            _count_lock(asked, got)
 
     # --- petits outils ---------------------------------------------------
     def meta(self, key, default=None):

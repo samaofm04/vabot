@@ -185,6 +185,28 @@ une demande restée trente secondes sans réponse. Son battement (un relevé tou
 sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis son chargement), un avis
 « Son en attente » le dit sous l'interrupteur ; un clic n'importe où l'active.
 
+## Les sons du chatteur : un par famille d'alerte (1.15.0)
+
+Le chatteur reconnaît l'alerte à l'oreille. Trois familles, trois sons :
+
+| Famille | Quand | Son provisoire |
+|---|---|---|
+| `limite` | une de ses conversations a passé la limite, il ne répond plus, ou il n'écrit plus | `sons/alarmed.ogg` |
+| `rythme` | son temps de réponse se dégrade (tendance) | `sons/notification-alert-clear.wav`, deux fois |
+| `relais` | un collègue a répondu à sa place, ou a repris son assignation (nouvelle notification) | `sons/tone-ding-mid.wav` |
+
+**Les trois sons définitifs sont attendus du propriétaire** : ceux du tableau tiennent la place
+jusque-là. Pour les changer : déposer le fichier (`.wav`, `.ogg` ou `.mp3`) dans `sons/`, changer
+`fichier` dans `sons_chatteur.js` (volume et nombre de répétitions au même endroit), relever la
+version, recopier, pousser. **Rien ne se règle dans l'extension** : le chatteur n'a aucun écran de son.
+
+Comment ça marche : le service d'arrière-plan ne peut pas faire de bruit, il ouvre une page cachée
+de l'extension (`son.html`, permission `offscreen`) qui joue le fichier. Ces notifications sont alors
+muettes côté ordinateur (pas de double sonnerie) ; les autres (nouveau fan à prendre, subs non pris,
+rappel de shift) gardent le son de l'ordinateur. Un seul son par relevé : le plus grave. Si le son
+n'a pas pu partir, l'alerte suivante reprend le son de l'ordinateur : jamais d'alerte muette deux
+fois. « Envoyer une notification de test » fait entendre le son `limite`.
+
 ## Les alertes
 
 | Alerte | Quand |
@@ -194,6 +216,7 @@ sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis 
 | Subs non pris | des fans que personne ne tient ont dépassé la limite : une seule alerte, qui dit combien |
 | Tendance | trois dépassements sur les trente dernières minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
+| Un collègue a répondu à ta place / Assignation reprise | un collègue a répondu à un fan qui t'est assigné, ou a repris ton assignation (depuis la 1.15.0) |
 
 ## Fichiers
 
@@ -204,6 +227,8 @@ sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis 
 | `rendu.js` | le panneau du chatteur, partagé par la bulle et la fenêtre de l'icône |
 | `widget.js` | la bulle posée sur MyPuls ; ouvre une conversation dans la liste de MyPuls sur un clic du chatteur |
 | `popup.html`, `popup.js` | la fenêtre de l'icône |
+| `sons_chatteur.js` | le son de chaque famille d'alerte du chatteur — réglé par le propriétaire |
+| `son.html`, `son.js` | la page cachée qui joue ces sons |
 | `tableau.*` | le tableau du manager — servi aussi par le site, tel quel, à `/watchdog-manager/` |
 
 La source vit dans le projet Watchdog (`extension/`) ; `bot/watchdog_extension/` en est la

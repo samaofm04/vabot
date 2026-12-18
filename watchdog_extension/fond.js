@@ -83,6 +83,39 @@ function phraseArret(collecte) {
 const TITRES = { wait: 'Ta conversation attend', free: 'Fans sans réponse', trend: 'Temps de réponse', quiet: 'Tu n’écris plus', idle: 'Tu ne réponds plus' };
 const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', quiet: 'N’écrit plus', idle: 'Chatteur inactif' };
 
+// --- les sons du chatteur : un par famille d'alerte --------------------------------------------
+// Limite depassee ou « tu ne reponds plus », rythme qui baisse, relais d'un collegue : trois sons distincts, pour
+// reconnaitre l'alerte a l'oreille (les fichiers se choisissent dans sons_chatteur.js). Un service d'arriere-plan
+// ne peut pas faire de bruit : il ouvre une page cachee de l'extension (son.html) qui joue le fichier. Ces
+// notifications-la sont alors muettes cote ordinateur, pour ne pas sonner deux fois. Si le son n'a pas pu partir
+// (vieux navigateur, fichier illisible), les suivantes reprennent le son de l'ordinateur : jamais d'alerte muette.
+const FAMILLE_SON = { wait: 'limite', idle: 'limite', quiet: 'limite', trend: 'rythme' };
+const ORDRE_SON = ['limite', 'rythme', 'relais'];
+const sonPossible = () => Boolean(chrome.offscreen && chrome.offscreen.createDocument);
+let fileDeSons = Promise.resolve();
+function sonner(famille) {
+  if (!famille || !sonPossible()) return Promise.resolve(false);
+  fileDeSons = fileDeSons.then(async () => {
+    let joue = false;
+    for (let essai = 0; essai < 2 && !joue; essai++) {
+      try {
+        const ouverte = chrome.offscreen.hasDocument ? await chrome.offscreen.hasDocument() : false;
+        if (!ouverte) {
+          await chrome.offscreen.createDocument({ url: 'son.html', reasons: ['AUDIO_PLAYBACK'],
+            justification: 'Jouer le son d’une alerte de l’assistant.' });
+        }
+      } catch (e) { /* deja ouverte */ }
+      try {
+        const rendu = await chrome.runtime.sendMessage({ t: 'jouer_son', famille });
+        joue = Boolean(rendu && rendu.ok);
+      } catch (e) { /* la page s'est refermee entre-temps : on la rouvre */ }
+    }
+    await local.set({ son_en_panne: !joue });
+    return joue;
+  }).catch(() => false);
+  return fileDeSons;
+}
+
 // Le manager : une notification par NOUVELLE alerte d'un chatteur et par nouveau sub non pris passe hors limite.
 // Au premier releve, ce qui est deja la est note sans bruit : pas de rafale a l'ouverture du navigateur.
 async function surveiller(jeton) {
@@ -125,7 +158,11 @@ async function surveiller(jeton) {
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance', 'pause_dite']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance', 'pause_dite',
+    'relais_dits', 'son_en_panne']);
+  // Nos sons remplacent celui de l'ordinateur, sauf si le dernier n'a pas pu partir.
+  const nosSons = sonPossible() && !garde.son_en_panne;
+  const aSonner = new Set();
   const vues = new Set(garde.notifiees || []);
   const rappels = garde.rappels || {};          // alerte de conversation -> quand elle a sonne pour la derniere fois
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
@@ -148,10 +185,12 @@ async function notifier(vue) {
     // « Tu n'ecris plus » : une seule notification, qui se remplace et se retire quand il reprend.
     const nom = libre ? 'subs' : alerte.kind === 'quiet' ? 'pause' : 'alerte-' + alerte.id;
     if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
-    chrome.notifications.create(nom, {
+    const famille = FAMILLE_SON[alerte.kind] || null;
+    chrome.notifications.create(nom, Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
       message: alerte.text, priority: 2, requireInteraction: sienne,
-    });
+    }, famille && nosSons ? { silent: true } : {}));
+    if (famille) aSonner.add(famille);
     if (sienne) rappels[alerte.id] = Date.now();
   }
   // Il a repondu (ou la conversation n'est plus a lui) : la notification restee a l'ecran s'en va.
@@ -161,6 +200,23 @@ async function notifier(vue) {
     chrome.notifications.clear('alerte-' + id, () => {});
   }
   const changements = { notifiees: Array.from(vues).slice(-300), rappels };
+  // Un collegue a repondu a sa place, ou a repris son assignation : dit une fois par relais, avec son propre son.
+  // Un relais vieux de plus de dix minutes (navigateur rouvert) est note sans bruit.
+  {
+    const dits = new Set(garde.relais_dits || []);
+    for (const relais of vue.relays || []) {
+      if (dits.has(relais.id)) continue;
+      dits.add(relais.id);
+      if (arrete || vue.now - relais.at > 600) continue;
+      chrome.notifications.create('relais-' + relais.id, Object.assign({
+        type: 'basic', iconUrl: 'icones/128.png',
+        title: relais.kind === 'handoff' ? 'Assignation reprise' : 'Un collègue a répondu à ta place',
+        message: relais.text, priority: 1,
+      }, nosSons ? { silent: true } : {}));
+      aSonner.add('relais');
+    }
+    changements.relais_dits = Array.from(dits).slice(-200);
+  }
   if (annonceHorsLimite) changements.annonce = true;
   // Il a repris : la notification « Tu n'ecris plus » s'en va.
   const enPause = vue.alerts.some((a) => a.active && a.kind === 'quiet');
@@ -232,6 +288,8 @@ async function notifier(vue) {
     });
   }
   await local.set(changements);
+  // Un seul son par releve : celui de l'alerte la plus grave.
+  if (aSonner.size) await sonner(ORDRE_SON.find((famille) => aSonner.has(famille)));
 }
 
 async function recevoir(reponse) {
@@ -291,7 +349,7 @@ async function traiter(message) {
   if (message.t === 'appairer') {
     const reponse = await appel('/watchdog/assistant/appairer', { corps: { code: String(message.code || '') } });
     if (reponse.code === 200 && reponse.donnees && reponse.donnees.ok) {
-      await local.set({ jeton: reponse.donnees.jeton, role: reponse.donnees.role, nom: reponse.donnees.nom, notifiees: [], subs_dits: [] });
+      await local.set({ jeton: reponse.donnees.jeton, role: reponse.donnees.role, nom: reponse.donnees.nom, notifiees: [], subs_dits: [], relais_dits: [] });
       await local.remove('equipe_vues');
       await rafraichir();
       return Object.assign(await etat(), { ok: true });
@@ -322,9 +380,14 @@ async function traiter(message) {
   }
   if (message.t === 'essai_notif') {
     // Le chatteur verifie que son ordinateur laisse passer les alertes (Windows peut les couper sans le dire).
-    chrome.notifications.clear('essai', () => chrome.notifications.create('essai', {
+    // Elle sonne comme une vraie alerte « limite depassee » : il verifie aussi qu'il l'entend.
+    const { son_en_panne: panne } = await local.get('son_en_panne');
+    const avecSon = sonPossible() && !panne;
+    chrome.notifications.clear('essai', () => chrome.notifications.create('essai', Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: 'Notification de test',
-      message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 }));
+      message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 },
+      avecSon ? { silent: true } : {})));
+    await sonner('limite');
     return etat();
   }
   if (message.t === 'prendre') {
@@ -340,7 +403,7 @@ async function traiter(message) {
     return etat();
   }
   if (message.t === 'deconnecter') {
-    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels']);
+    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels', 'relais_dits']);
     await session.set({ vue: null, recu: 0, erreur: null });
     pastille(null, null);
     return etat();
@@ -378,7 +441,7 @@ async function montrer(identifiant) {
   } else if (identifiant.indexOf('alerte-') === 0) {
     const alerte = vue.alerts.find((a) => String(a.id) === identifiant.slice(7));
     if (alerte && alerte.ref) demande.attente = alerte.ref;
-  } else if (identifiant !== 'pause') return;
+  } else if (identifiant !== 'pause' && identifiant.indexOf('relais-') !== 0) return;
   const { onglets } = await session.get('onglets');
   const recents = Object.keys(onglets || {}).sort((a, b) => onglets[b].vu - onglets[a].vu);
   for (const cle of recents) {

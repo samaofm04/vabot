@@ -504,48 +504,72 @@ def _late(engine, user_id, start, end, creator_ids=None):
     L'assignation qui compte est celle de L'ECHEANCE : un collegue qui reprend la conversation apres coup
     n'herite pas du retard, il reste a celui qui la tenait (les changements de main sont dans assistant_relays).
     """
+    shifts = None
+    floors = _floors(engine, user_id)[0]
+    dismissed = None
+    rows = []
+    for row, owner in _due_rows(engine, start, end).get(user_id, ()):
+        if owner is not None and row['target_user'] != user_id:
+            if shifts is None:
+                shifts = engine.db.execute('SELECT started_at, ended_at FROM assistant_shifts WHERE user_id=?', (user_id,)).fetchall()
+            if not any(shift['started_at'] <= row['due_at'] and (shift['ended_at'] is None or shift['ended_at'] >= row['due_at'])
+                       for shift in shifts):
+                continue                  # assignee a lui, mais il n'etait pas en shift a l'echeance
+        if row['due_at'] < floors.get(row['creator_id'], 0):
+            continue                      # son manager a deja lu et efface ce rapport
+        if creator_ids is not None and row['creator_id'] not in creator_ids:
+            continue
+        if dismissed is None:
+            dismissed = {d['episode_id']: (d['at'], d['mark']) for d in engine.db.execute(
+                'SELECT episode_id, at, mark FROM assistant_dismissed WHERE user_id=?', (user_id,))}
+        dismissed_at, dismissed_mark = dismissed.get(row['episode_id'], (None, None))
+        # Ecartee avant l'echeance, et le fan n'a pas recrit depuis : ce n'est pas un retard.
+        if dismissed_at is not None and dismissed_at <= row['due_at'] and row['last_fan_message_at'] <= dismissed_mark:
+            continue
+        rows.append(dict(row, dismissed_at=dismissed_at, dismissed_mark=dismissed_mark,
+                         own=owner == user_id or row['last_responder'] == user_id))
+    return rows
+
+
+def _due_rows(engine, start, end):
+    """Les depassements d'une periode, ranges par celui a qui ils reviennent : {membre: [(echeance, assigne)]}.
+
+    Rien ici ne depend du chatteur qui regarde : la vue d'equipe le lit donc UNE fois pour tous ses membres (elle
+    le relisait pour chacun, deux fois : sur un serveur charge, c'etait l'essentiel de son temps). « assigne » est
+    le membre a qui MyPuls assignait la conversation a l'echeance, None si aucune assignation n'est connue ; la
+    ligne revient alors a celui que le moteur avait designe.
+    """
+    memo = getattr(engine, '_memo', None)
+    if memo is not None and ('due', start, end) in memo:
+        return memo[('due', start, end)]
     assigned = _assigned(engine, end)
     moves = {}
     for row in engine.db.execute("SELECT creator_id, fan_id, owner, at FROM assistant_relays WHERE kind IN ('handoff','release') "
                                  'AND at>=? ORDER BY at', (start,)):
         moves.setdefault((row['creator_id'], row['fan_id']), []).append((row['at'], row['owner']))
-    shifts = engine.db.execute('SELECT started_at, ended_at FROM assistant_shifts WHERE user_id=?', (user_id,)).fetchall()
-    floors = _floors(engine, user_id)[0]
-    rows = []
+    floors, by_member = {}, {}
     for row in engine.db.execute(
             '''SELECT o.*, e.creator_id, e.fan_id, e.last_responder, e.fan_name, e.anchor_at, e.state, e.response_at,
-                      e.response_author, e.last_fan_message_at, e.unread, d.at AS dismissed_at,
-                      d.mark AS dismissed_mark
+                      e.response_author, e.last_fan_message_at, e.unread
                FROM occurrences o JOIN episodes e ON e.id=o.episode_id
-               LEFT JOIN assistant_dismissed d ON d.episode_id=e.id AND d.user_id=?
-               WHERE o.rule=? AND o.due_at>=? AND o.due_at<=? ORDER BY o.due_at DESC''',
-            (user_id, RULE, start, end)):
-        owner = assigned.get((row['creator_id'], row['fan_id'])) if row['fan_id'] is not None else None
-        for moved_at, before in moves.get((row['creator_id'], row['fan_id']), ()):
+               WHERE o.rule=? AND o.due_at>=? AND o.due_at<=? ORDER BY o.due_at DESC''', (RULE, start, end)):
+        if not report.exceeded(row):
+            continue
+        creator_id = row['creator_id']
+        if creator_id not in floors:
+            floors[creator_id] = engine.report_floor(creator_id)
+        if row['due_at'] < floors[creator_id]:
+            continue
+        owner = assigned.get((creator_id, row['fan_id'])) if row['fan_id'] is not None else None
+        for moved_at, before in moves.get((creator_id, row['fan_id']), ()):
             if moved_at > row['due_at']:
                 owner = before            # elle a change de main apres l'echeance : a celui qui la tenait alors
                 break
-        if owner is None:
-            if row['target_user'] != user_id:
-                continue
-        elif owner != user_id:
-            continue                      # assignee a un autre : ce n'est pas son retard, meme s'il a aide
-        elif row['target_user'] != user_id and not any(
-                shift['started_at'] <= row['due_at'] and (shift['ended_at'] is None or shift['ended_at'] >= row['due_at'])
-                for shift in shifts):
-            continue                      # assignee a lui, mais il n'etait pas en shift a l'echeance
-        if not report.exceeded(row) or row['due_at'] < engine.report_floor(row['creator_id']):
-            continue
-        if row['due_at'] < floors.get(row['creator_id'], 0):
-            continue                      # son manager a deja lu et efface ce rapport
-        if creator_ids is not None and row['creator_id'] not in creator_ids:
-            continue
-        # Ecartee avant l'echeance, et le fan n'a pas recrit depuis : ce n'est pas un retard.
-        if row['dismissed_at'] is not None and row['dismissed_at'] <= row['due_at'] \
-                and row['last_fan_message_at'] <= row['dismissed_mark']:
-            continue
-        rows.append(dict(row, own=owner == user_id or row['last_responder'] == user_id))
-    return rows
+        # Assignee a un autre : ce n'est pas le retard de celui qui a aide, meme s'il est le dernier a avoir ecrit.
+        by_member.setdefault(owner if owner is not None else row['target_user'], []).append((dict(row), owner))
+    if memo is not None:
+        memo[('due', start, end)] = by_member
+    return by_member
 
 
 def _stats(engine, user_id, start, end, creator_ids=None):
@@ -819,9 +843,15 @@ def _hear(engine, user_id, now, allowed, messages):
 
 def _assigned(engine, now):
     """(modele, fan) -> le membre a qui MyPuls assigne la conversation ; 0 si ce n'est pas un membre reconnu."""
+    memo = getattr(engine, '_memo', None)
+    if memo is not None and ('assigned', now) in memo:
+        return memo[('assigned', now)]
     limit = now - engine.config.assistant_assignment_ttl_seconds
-    return {(row['creator_id'], row['fan_id']): row['user_id'] or 0 for row in engine.db.execute(
+    found = {(row['creator_id'], row['fan_id']): row['user_id'] or 0 for row in engine.db.execute(
         'SELECT creator_id, fan_id, user_id FROM assistant_assignments WHERE seen_at>=?', (limit,))}
+    if memo is not None:
+        memo[('assigned', now)] = found
+    return found
 
 
 def _holder(engine, episode, assigned):
@@ -1168,7 +1198,7 @@ def chatter_view(engine, user_id, now):
                 expected_now=shift is None and _expected(engine, planned, now),
                 rest_today=planned is not None and rest_of(engine, user_id, planned, now)['resting'],
                 models=[c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators], waits=[], alerts=[],
-                last_sent_at=last_sent, stats=None, shift_stats=None)
+                last_sent_at=last_sent, stats=None, shift_stats=None, relays=[])
     if shift is None:
         return view
     # Une seule liste pour TOUS les modeles auxquels il est rattache, qu'il en affiche un ou non dans MyPuls :
@@ -1267,8 +1297,29 @@ def chatter_view(engine, user_id, now):
     shift_stats['verdict'] = _verdict(engine, shift_stats)
     shift_stats['alerts'] = _alert_counts(engine, user_id, shift['started_at'], now)
     view.update(shift=dict(started_at=shift['started_at']), waits=waits, stats=stats, shift_stats=shift_stats,
-                dismissed=_set_aside(engine, user_id, shift['started_at']))
+                dismissed=_set_aside(engine, user_id, shift['started_at']), relays=_relays_for(engine, user_id, creators, shift, now))
     return view
+
+
+def _relays_for(engine, user_id, creators, shift, now):
+    """Ce qu'un collegue a fait sur LES conversations de ce chatteur depuis le debut de son shift (deux heures au plus).
+
+    Demande du proprietaire (18/12) : le chatteur doit l'apprendre lui aussi, avec un son a part. Un collegue a
+    repondu a un fan qui lui est assigne, ou a repris son assignation. Dit a la deuxieme personne. Une assignation
+    simplement retiree n'est pas annoncee : c'est le plus souvent son propre geste.
+    """
+    names = {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
+    found = []
+    for relay in relays(engine, now, max(shift['started_at'], now - 7200), names, user_id):
+        if relay['owner_id'] != user_id or relay['kind'] == 'release' or relay['helper_id'] in (None, 0, user_id):
+            continue
+        if relay['kind'] == 'reply':
+            said = '%s a répondu à %s (%s) à ta place, après %s d\'attente.' % (
+                relay['helper'], relay['fan'], relay['model'], _span(relay['waited'] or 0))
+        else:
+            said = '%s a repris %s (%s), qui t\'était assigné.' % (relay['helper'], relay['fan'], relay['model'])
+        found.append(dict(id=relay['id'], at=relay['at'], kind=relay['kind'], case=relay['case'], text=said))
+    return found[:10]
 
 
 # --- ecarter : « je n'ai pas a repondre a celle-ci » -------------------------------------------
@@ -1485,6 +1536,16 @@ def set_team_member(engine, now, actor, team_id, user_id, present, platforms=Non
 
 def team_view(engine, now, platforms=None, hours=8):
     """Le tableau du manager : qui chatte, les alertes des chatteurs, les subs non pris, le rapport de la periode."""
+    # Le temps de cette vue, ce qui ne depend pas du chatteur (assignations, echeances de la periode) n'est lu
+    # qu'une fois : rien de cela n'est ecrit pendant la vue.
+    engine._memo = {}
+    try:
+        return _team_view(engine, now, platforms, hours)
+    finally:
+        engine._memo = None
+
+
+def _team_view(engine, now, platforms, hours):
     config = engine.config
     expire_shifts(engine, now)
     _note_relays(engine, now)

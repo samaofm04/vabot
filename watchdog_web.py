@@ -1049,6 +1049,11 @@ def _chiffres_assistant():
         import watchdog_assistant
         compte = dict(watchdog_assistant.COMPTEURS)
         compte["version_extension"] = watchdog_assistant.version()
+        try:
+            from mypuls_watchdog import engine as _moteur
+            compte["verrou_base"] = dict(_moteur.LOCKS)
+        except Exception:
+            pass
         connexion = _lecture()
         if connexion is not None:
             try:
