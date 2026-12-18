@@ -159,17 +159,25 @@ limites : une assignation n'est connue que si une extension l'a lue dans MyPuls,
 n'est relevée qu'au relevé suivant, une à deux minutes après.
 
 **Les sons, pour le manager seulement** (tableau de l'extension et du site ; rien ne change
-pour le chatteur, qui garde les notifications de son système) :
+pour le chatteur, qui garde les notifications de son système). Depuis la 1.14.0, l'entrée
+« Sons » du tableau permet de tout régler :
 
-| Son | Quand |
-|---|---|
-| Sirène | une conversation tenue a dépassé la limite, ou un chatteur est inactif alors que des conversations attendent |
-| Bips qui s'accélèrent | alerte de rythme, subs non pris hors limite |
-| Deux notes douces | un nouveau relais entre chatteurs |
+- **Trois niveaux** — grosse alerte, petite alerte, message mineur. Pour chacun : un son ou une
+  **suite** de sons (quatre au plus, joués l'un après l'autre), le volume, le tempo, le nombre
+  de répétitions, et « Écouter ». D'origine : une sirène, des bips qui s'accélèrent, deux notes
+  douces.
+- **Une banque de 31 sons** — 25 enregistrés, libres de droits (alarmes, sonneries, sonar,
+  dings, clochette…) et 6 de synthèse. Leurs licences sont dans `sons/LICENCES.md`.
+- **Quelle alerte fait quel son** — conversation hors limite, chatteur inactif, rythme, subs non
+  pris, relais : chacune joue le niveau choisi, ou « Aucun son ».
+- **Mes sons** — le manager ajoute ses propres sons depuis son ordinateur (MP3, WAV, OGG ; 2 Mo
+  et 20 secondes au plus ; douze sons). Ils restent dans son navigateur : rien n'est envoyé au
+  serveur, et un autre poste ne les a pas.
+- **Volume général** et interrupteur « Son des alertes ».
 
-Un seul son par relevé, celui de la nouveauté la plus grave. L'interrupteur « Son des alertes »
-les coupe ; « Écouter les trois sons » les fait entendre. Un navigateur ne laisse une page faire
-du bruit qu'après un premier clic dans cette page.
+Un seul son par relevé, celui de la nouveauté la plus grave. Les réglages sont gardés par
+navigateur. Un navigateur ne laisse une page faire du bruit qu'après un premier clic dans cette
+page.
 
 ## Les alertes
 

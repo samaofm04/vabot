@@ -329,3 +329,27 @@ dialog p { margin-bottom:var(--e5); color:var(--texte2); }
 .rangee.relais.late .point { background:var(--orange); box-shadow:0 0 0 3px rgba(251,191,36,.14); }
 .rangee.relais .qui span { color:var(--texte2); }
 #relais { max-height:420px; overflow:auto; scrollbar-width:thin; scrollbar-color:#333 transparent; }
+
+/* --- 1.14.0 : la page « Sons ». Une carte par niveau : la suite de sons, puis volume, tempo, répétitions. --- */
+input[type="range"] { height:auto; padding:0; border:0; background:transparent; box-shadow:none; accent-color:var(--bleu); cursor:pointer; }
+input[type="range"]:focus { box-shadow:none; }
+input[type="range"]:focus-visible { outline:2px solid var(--bleu); outline-offset:4px; }
+.reglage { display:grid; grid-template-columns:96px minmax(0,1fr) 52px; align-items:center; column-gap:var(--e3); font-size:13px; color:var(--texte2); }
+.reglage b { text-align:right; font-weight:600; color:var(--texte); font-variant-numeric:tabular-nums; }
+.etapes { display:flex; flex-direction:column; gap:var(--e2); }
+.etape { display:flex; align-items:center; gap:var(--e2); }
+.etape em { flex:none; width:20px; height:20px; border-radius:50%; background:var(--carte2); color:var(--texte2); font-style:normal; font-size:11px;
+  font-weight:700; display:flex; align-items:center; justify-content:center; }
+.etape select { flex:1; min-width:0; }
+.etape .bouton { flex:none; width:32px; padding:0; }
+.carte-son .carte-tete .bouton { margin-left:auto; }
+.carte-son .carte-corps > .bouton { align-self:flex-start; }
+.bouton.discret { border-color:transparent; background:transparent; color:var(--doux); padding:0; }
+.bouton.discret:hover { color:var(--texte); border-color:transparent; }
+.general-sons { flex-direction:row; align-items:center; flex-wrap:wrap; gap:var(--e4) var(--e6, 32px); }
+.general-sons .interrupteur { padding:0; }
+.general-sons .reglage { flex:1; min-width:260px; grid-template-columns:auto minmax(0,1fr) 52px; }
+.fichier-cache { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+label.bouton { cursor:pointer; align-self:flex-start; position:relative; }
+label.bouton:focus-within { outline:2px solid var(--bleu); outline-offset:2px; }
+#vue-sons .rang select { flex:none; max-width:52%; }

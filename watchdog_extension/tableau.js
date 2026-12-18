@@ -30,7 +30,7 @@
   const COURTS = { wait: 'Conv.', free: 'Non pris', trend: 'Tendance', quiet: 'Pause', idle: 'Inactivité' };
   const CLASSES = { wait: 'vif', free: 'bleu', trend: 'n2', quiet: 'n2', idle: 'n2' };
   const FINS = { chatter: '', lost: ' · extension fermée', revoked: ' · accès retiré' };
-  const TITRES = { direct: 'En direct', equipes: 'Équipes', acces: 'Accès', planning: 'Planning' };
+  const TITRES = { direct: 'En direct', equipes: 'Équipes', acces: 'Accès', planning: 'Planning', sons: 'Sons' };
   let jeton = null, membres = [], vueCourante = 'direct', derniere = null, aSupprimer = null;
   // La note : la part des réponses arrivées à temps, sur la période.
   const note = (s) => (s && typeof s.score === 'number' ? s.score + ' %' : '—');
@@ -334,60 +334,13 @@
     annoncer(vue);
   }
 
-  // --- les sons du manager : trois gravités, fabriqués par le navigateur (aucun fichier à charger) ----
-  // Demande du propriétaire (18/12) : une sirène pour une grosse alerte, un son dont le tempo monte pour une
-  // petite, deux notes lentes pour un message mineur. Pour le manager seulement : le chatteur garde les
-  // notifications de son système, avec leur son.
-  let audio = null, dernierSon = 0;
+  // --- les sons du manager : le moteur, la banque et la page de réglage vivent dans sons.js ---------
+  // Sirène, bips, notes douces ou les sons qu'il a choisis : pour le manager seulement, le chatteur garde les
+  // notifications de son système.
+  const Sons = globalThis.SonsAlertes;
   const relaisVus = new Set();
-  function contexteSon() {
-    try { audio = audio || new (globalThis.AudioContext || globalThis.webkitAudioContext)(); } catch (e) { audio = null; }
-    return audio;
-  }
-  // Une voix : une forme d'onde qui suit des points [instant, fréquence] ; elle s'éteint au dernier point.
-  function voix(ctx, forme, volume, debut, points) {
-    const oscillateur = ctx.createOscillator(), gain = ctx.createGain(), fin = debut + points[points.length - 1][0];
-    oscillateur.type = forme;
-    oscillateur.frequency.setValueAtTime(points[0][1], debut);
-    for (const [quand, frequence] of points.slice(1)) oscillateur.frequency.linearRampToValueAtTime(frequence, debut + quand);
-    gain.gain.setValueAtTime(0.0001, debut);
-    gain.gain.exponentialRampToValueAtTime(volume, debut + 0.03);
-    gain.gain.setValueAtTime(volume, Math.max(debut + 0.03, fin - 0.05));
-    gain.gain.exponentialRampToValueAtTime(0.0001, fin);
-    oscillateur.connect(gain); gain.connect(ctx.destination);
-    oscillateur.start(debut); oscillateur.stop(fin + 0.02);
-  }
-  const SONS = {
-    // Grosse alerte : une sirène, trois montées.
-    fort(ctx, t) { voix(ctx, 'sawtooth', 0.16, t, [[0, 600], [0.35, 1150], [0.7, 600], [1.05, 1150], [1.4, 600], [1.75, 1150], [2.1, 600]]); },
-    // Petite alerte : des bips de plus en plus rapprochés, puis une note plus haute.
-    moyen(ctx, t) {
-      let quand = t;
-      for (const ecart of [0.36, 0.27, 0.2, 0.14, 0.1]) { voix(ctx, 'square', 0.1, quand, [[0, 880], [0.07, 880]]); quand += ecart; }
-      voix(ctx, 'square', 0.1, quand, [[0, 1175], [0.18, 1175]]);
-    },
-    // Message mineur : deux notes douces, lentes.
-    doux(ctx, t) { voix(ctx, 'sine', 0.14, t, [[0, 523], [0.32, 523]]); voix(ctx, 'sine', 0.14, t + 0.6, [[0, 659], [0.42, 659]]); },
-  };
-  const DUREES = { fort: 2.3, moyen: 1.4, doux: 1.1 }, FORCE = { fort: 3, moyen: 2, doux: 1 };
-  // Quel son pour quelle alerte : sa conversation hors limite ou son inactivité = grosse ; rythme, subs non pris = petite.
-  const SON_ALERTE = { wait: 'fort', idle: 'fort', trend: 'moyen', free: 'moyen' };
-  function sonner(noms, voulu) {
-    if (!noms.length || (!voulu && (!$('sons').checked || Date.now() - dernierSon < 3000))) return;
-    const ctx = contexteSon(), demande = Date.now();
-    if (!ctx) return;
-    const jouer = () => {
-      if (Date.now() - demande > 2500) return;           // le navigateur a attendu un clic : ce son n'est plus d'actualité
-      dernierSon = Date.now();
-      let quand = ctx.currentTime + 0.05;
-      for (const nom of noms) { SONS[nom](ctx, quand); quand += DUREES[nom] + 0.35; }
-    };
-    if (ctx.state === 'running') jouer(); else ctx.resume().then(jouer, () => {});
-  }
-  // Un navigateur ne laisse une page faire du bruit qu'après un premier geste : on prépare le son au premier clic.
-  document.addEventListener('pointerdown', () => { const ctx = contexteSon(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); }, { once: true });
-  $('sons').addEventListener('change', () => { depot.ecrire({ sons: $('sons').checked }); if ($('sons').checked) sonner(['doux'], true); });
-  $('essai-sons').addEventListener('click', () => sonner(['fort', 'moyen', 'doux'], true));
+  $('sons').addEventListener('change', () => { Sons.activer($('sons').checked); if ($('sons').checked) Sons.jouer('doux'); });
+  Sons.surChangement((reglages) => { $('sons').checked = reglages.actif; });
 
   // --- les annonces : une pile sur le cote, que le manager ferme lui-meme ---------------------------
   // Une alerte en cours fait une carte. Elle reste, meme reglee, jusqu'a ce qu'il la ferme ; fermee, elle ne revient pas.
@@ -426,8 +379,7 @@
     const venus = (vue.relays || []).filter((r) => !relaisVus.has(r.id));
     for (const r of venus) relaisVus.add(r.id);
     if (!premierDessin) {
-      const noms = nouvelles.map((f) => SON_ALERTE[f.kind] || 'doux').concat(venus.length ? ['doux'] : []);
-      sonner(noms.sort((a, b) => FORCE[b] - FORCE[a]).slice(0, 1));
+      Sons.alerte(nouvelles.map((f) => f.kind).concat(venus.length ? ['relay'] : []));
     }
     premierDessin = false;
   }
@@ -670,12 +622,15 @@
     $('titre').textContent = TITRES[vue];
     $('sous-titre').textContent = vue === 'direct' ? sousTitreDirect()
       : vue === 'equipes' ? 'Range tes chatteurs par équipe, puis suis ton équipe dans « En direct »'
-      : vue === 'acces' ? 'Qui a l’assistant, et qui peut l’avoir' : 'Créneaux et jours de repos de ta section';
+      : vue === 'acces' ? 'Qui a l’assistant, et qui peut l’avoir'
+      : vue === 'sons' ? 'Choisis le son de chaque alerte, compose une suite, règle le volume'
+      : 'Créneaux et jours de repos de ta section';
     document.querySelector('.periode').hidden = vue !== 'direct';
     document.querySelector('.choix-equipe').hidden = vue !== 'direct' || !equipes.length;
     if (vue === 'equipes') { dessinerEquipes(); chargerMembres().then(dessinerEquipes); }
     if (vue === 'acces') { chargerMembres(); chargerAcces(); }
     if (vue === 'planning') appel('/watchdog/assistant/creneaux').then(planifier);
+    if (vue === 'sons') Sons.pret.then(() => Sons.dessiner($('vue-sons')));
     try { history.replaceState(null, '', '#' + vue); } catch (e) { /* page sans historique */ }
   }
   document.querySelectorAll('.entree[data-vue]').forEach((entree) => entree.addEventListener('click', () => { if (jeton) montrer(entree.dataset.vue); }));
@@ -761,9 +716,8 @@
     demanderCode('Tu es déconnecté. Pour revenir, il te faudra un nouveau code manager.');
   });
 
-  depot.lire(['jeton', 'role', 'rapport_ouvert', 'alertes_manager', 'equipe_choisie', 'annonces_fermees', 'sons'], (garde) => {
+  depot.lire(['jeton', 'role', 'rapport_ouvert', 'alertes_manager', 'equipe_choisie', 'annonces_fermees'], (garde) => {
     $('rapport').open = Boolean(garde.rapport_ouvert);
-    $('sons').checked = garde.sons !== false;
     $('notifs').checked = WEB ? garde.alertes_manager === true && Boolean(globalThis.Notification) && Notification.permission === 'granted'
       : garde.alertes_manager !== false;
     equipeChoisie = typeof garde.equipe_choisie === 'number' ? garde.equipe_choisie : null;

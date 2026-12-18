@@ -59,8 +59,11 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
 _CSP_PAGE = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _FICHIERS_PAGE = {"tableau.css": "text/css; charset=utf-8", "tableau.js": "application/javascript; charset=utf-8",
+                  "sons.js": "application/javascript; charset=utf-8",
                   "icones/16.png": "image/png", "icones/32.png": "image/png", "icones/48.png": "image/png",
                   "icones/128.png": "image/png"}
+#: Les sons du tableau : seulement des fichiers audio du dossier sons/, au nom simple (ni sous-dossier, ni « .. »).
+_SON_PAGE = re.compile(r"^sons/[a-z0-9-]{1,48}\.(wav|ogg)$")
 _CLE_FLUX = re.compile(r"^[A-Za-z0-9_-]{1,90}$")
 
 
@@ -324,13 +327,17 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
 
     @app.route("/watchdog-manager/<path:nom>")
     def manager_fichier(nom):
-        if nom not in _FICHIERS_PAGE:
+        son = _SON_PAGE.match(nom)
+        if nom not in _FICHIERS_PAGE and not son:
             return reponse({"ok": False}, 404)
         try:
             octets = (EXTENSION / nom).read_bytes()
         except OSError:
             return reponse({"ok": False}, 404)
-        return Response(octets, headers=_entetes_page(_FICHIERS_PAGE[nom]))
+        entetes = _entetes_page("audio/" + son.group(1) if son else _FICHIERS_PAGE[nom])
+        if son:
+            entetes["Cache-Control"] = "public, max-age=86400"      # un son ne change pas sous le meme nom
+        return Response(octets, headers=entetes)
 
     @app.route("/watchdog/assistant/membres")
     def assistant_membres():
