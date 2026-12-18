@@ -674,6 +674,18 @@ def chiffres():
                     (maintenant - 3600, maintenant - 3600)).fetchone()[0]
             except sqlite3.Error:
                 etat["capteur"]["fans_suivis_en_direct_1h"] = None      # base d'avant la lecture des messages
+            try:
+                # Les relais releves sur 24 h, par nature (reponse a la place d'un collegue, assignation reprise ou
+                # retiree) et, pour les reponses, selon que l'assigne etait en shift. Des nombres, aucun nom.
+                etat["capteur"]["relais_24h"] = {
+                    "%s%s" % (ligne[0], "" if ligne[0] != "reply" else "_assigne_en_shift" if ligne[1] else "_assigne_absent"): ligne[2]
+                    for ligne in connexion.execute(
+                        "SELECT kind, owner_on_shift, COUNT(*) FROM assistant_relays WHERE at>=? GROUP BY kind, "
+                        "CASE WHEN kind='reply' THEN owner_on_shift ELSE 0 END", (maintenant - 86400,))}
+                etat["capteur"]["reponses_regardees_pour_relais_3h"] = connexion.execute(
+                    "SELECT COUNT(*) FROM assistant_relays_checked").fetchone()[0]
+            except sqlite3.Error:
+                etat["capteur"]["relais_24h"] = None                    # base d'avant le suivi des relais
         except sqlite3.Error:
             etat["capteur"] = "pas encore de lecture"
     except sqlite3.Error as probleme:

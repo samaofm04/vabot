@@ -51,6 +51,8 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
              "flux": {},
              # « Il ecrit » : observations qui portaient une heure de frappe, et reprises apres une pause.
              "frappes_recues": 0, "reprises_apres_pause": 0, "rapports_de_chatteur_effaces": 0,
+             # Une assignation vue passer d'un membre a un autre, ou retiree, dans la page MyPuls.
+             "changements_de_main_vus": 0,
              # La page des managers sur le site : connexions par code, ouvertures de la page, equipes modifiees.
              "connexions_site": 0, "page_manager_ouverte": 0, "equipes_modifiees": 0}
 #: Ce que la page des managers a le droit de charger : elle-meme. Aucun script ni style en ligne, aucun autre site.
@@ -459,6 +461,7 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
             moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements, messages, frappe))
         COMPTEURS["frappes_recues"] += bool(frappe is not None and time.time() - 86400 <= frappe <= time.time() + 120)
         COMPTEURS["reprises_apres_pause"] += bool(resultat.get("resumed"))
+        COMPTEURS["changements_de_main_vus"] += resultat.get("handoffs") or 0
         COMPTEURS["observations"] += 1
         # De quoi verifier de loin que la lecture de la page marche (des nombres, rien d'autre) : une liste
         # lue sans aucune ligne assignee n'a pas le meme sens qu'aucune liste lue.

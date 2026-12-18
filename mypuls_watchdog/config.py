@@ -63,7 +63,10 @@ class Config:
     assistant_live_wait_seconds: int = 240         # un fan vu ecrire en direct : montre en attendant que l'API le confirme
     assistant_live_reply_seconds: int = 300        # une reponse vue en direct : l'attente est cachee en attendant l'API
     assistant_list_fresh_seconds: int = 600        # liste d'un modele lue depuis moins longtemps : ses assignations sont sues
-    assistant_quiet_seconds: int = 120             # en shift, sans rien ecrire ni envoyer : alerte « tu n'ecris plus »
+    # 0 : les pauses d'ecriture ne sont pas suivies (decision du proprietaire, 18/12 : « il n'y a pas vraiment de
+    # pauses », un chatteur qui s'eloigne previent son manager et des collegues prennent le relais). Une duree
+    # en secondes (120) remet l'alerte « tu n'ecris plus » et le decompte des pauses.
+    assistant_quiet_seconds: int = 0
     assistant_long_pause_seconds: int = 300        # une pause d'ecriture de cette duree est signalee au manager
     assistant_score_bad_percent: int = 80          # note (reponses a temps, en %) sous laquelle le rythme est « trop lent »...
     assistant_score_bad_slow: int = 2              # ... a partir de ce nombre de reponses lentes
@@ -92,11 +95,13 @@ class Config:
                      'assistant_old_wait_seconds', 'assistant_free_alert_gap_seconds',
                      'assistant_assignment_ttl_seconds', 'assistant_watching_seconds',
                      'assistant_live_wait_seconds', 'assistant_live_reply_seconds',
-                     'assistant_list_fresh_seconds', 'assistant_quiet_seconds', 'assistant_long_pause_seconds',
+                     'assistant_list_fresh_seconds', 'assistant_long_pause_seconds',
                      'assistant_score_bad_percent', 'assistant_score_bad_slow'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)
+        if type(self.assistant_quiet_seconds) is not int or self.assistant_quiet_seconds < 0:
+            raise ValueError('assistant_quiet_seconds')       # 0 : les pauses d'ecriture ne sont pas suivies
         if self.escalation_seconds is not None and self.escalation_seconds <= self.threshold_seconds:
             raise ValueError('escalation_seconds')
         return self

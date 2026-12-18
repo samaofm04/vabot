@@ -339,7 +339,7 @@
       h('div', { classe: 'ya-titre' }, h('b', { texte: etat.nom || 'YouL4b Assistant' }),
         h('span', { texte: !etat.appaire ? 'Non connecté' : etat.role === 'manager' ? 'Manager'
           : vue && vue.shift ? 'En shift depuis ' + heure(vue.shift.started_at)
-            : vue && vue.rest_today ? 'Jour de repos' : vue && vue.planned ? 'En pause · créneau ' + vue.planned : 'En pause' })));
+            : vue && vue.rest_today ? 'Jour de repos' : vue && vue.planned ? 'Hors shift · créneau ' + vue.planned : 'Hors shift' })));
     const corps = h('div', { classe: 'ya-corps' });
     racine.append(h('div', { classe: 'ya' }, tete, corps));
 

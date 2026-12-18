@@ -410,9 +410,22 @@ def _floors(engine, user_id):
         return {}, 0.0
 
 
+def _tracks_pauses(engine):
+    """Les pauses d'ecriture sont-elles suivies ? Non par defaut (assistant_quiet_seconds = 0)."""
+    return engine.config.assistant_quiet_seconds > 0
+
+
+def _hidden(engine, kind):
+    """Une famille d'alertes qui ne se montre plus : « tu n'ecris plus », quand les pauses ne sont pas suivies.
+    Les lignes deja en base restent ; elles ne sont plus lues."""
+    return kind == 'quiet' and not _tracks_pauses(engine)
+
+
 def _pauses(engine, user_id, start, end):
     """Ses pauses d'ecriture sur une periode : debut, fin (None si elle dure), duree comptee dans la periode."""
     config = engine.config
+    if not _tracks_pauses(engine):
+        return []
     start = max(start, _floors(engine, user_id)[1])
     rows = []
     for row in engine.db.execute(
@@ -451,6 +464,12 @@ def _quiet(engine, user_id, shift, last_sent, now):
     pause, ferme la pause a la reprise. Rend depuis quand il n'ecrit plus, None s'il ecrit.
     A appeler dans une transaction.
     """
+    if not _tracks_pauses(engine):
+        # Plus suivi : rien ne s'ouvre, et ce qui courait encore s'arrete la.
+        engine.db.execute('DELETE FROM assistant_pauses WHERE user_id=? AND ended_at IS NULL', (user_id,))
+        engine.db.execute("UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND kind='quiet' AND cleared_at IS NULL",
+                          (now, user_id))
+        return None
     typing = engine.db.execute('SELECT * FROM assistant_typing WHERE user_id=?', (user_id,)).fetchone()
     ref = since = None
     if typing is not None and typing['seen_at'] >= shift['started_at']:
@@ -482,8 +501,14 @@ def _late(engine, user_id, start, end, creator_ids=None):
         le manager qui voit la conversation laissee) ;
       - aucune assignation connue : a celui que le moteur avait designe (le dernier a avoir ecrit au fan).
     Chaque ligne porte « own » : c'etait SA conversation (assignee a lui, ou il etait le dernier a ecrire).
+    L'assignation qui compte est celle de L'ECHEANCE : un collegue qui reprend la conversation apres coup
+    n'herite pas du retard, il reste a celui qui la tenait (les changements de main sont dans assistant_relays).
     """
     assigned = _assigned(engine, end)
+    moves = {}
+    for row in engine.db.execute("SELECT creator_id, fan_id, owner, at FROM assistant_relays WHERE kind IN ('handoff','release') "
+                                 'AND at>=? ORDER BY at', (start,)):
+        moves.setdefault((row['creator_id'], row['fan_id']), []).append((row['at'], row['owner']))
     shifts = engine.db.execute('SELECT started_at, ended_at FROM assistant_shifts WHERE user_id=?', (user_id,)).fetchall()
     floors = _floors(engine, user_id)[0]
     rows = []
@@ -496,6 +521,10 @@ def _late(engine, user_id, start, end, creator_ids=None):
                WHERE o.rule=? AND o.due_at>=? AND o.due_at<=? ORDER BY o.due_at DESC''',
             (user_id, RULE, start, end)):
         owner = assigned.get((row['creator_id'], row['fan_id'])) if row['fan_id'] is not None else None
+        for moved_at, before in moves.get((row['creator_id'], row['fan_id']), ()):
+            if moved_at > row['due_at']:
+                owner = before            # elle a change de main apres l'echeance : a celui qui la tenait alors
+                break
         if owner is None:
             if row['target_user'] != user_id:
                 continue
@@ -697,13 +726,17 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
             for row in engine.db.execute('SELECT fan_id, assignee, user_id FROM assistant_assignments WHERE creator_id=?',
                                          (creator,)):
                 known[(creator, row['fan_id'])] = (row['assignee'], row['user_id'])
+        moves = []
         for creator, fan, assignee, mine in rows:
             if _whole(fan) is None or (assignee != 0 and _whole(assignee) is None):
                 continue
+            before = known.get((creator, fan))                 # (numero assigne, membre) avant cette lecture
             if assignee == 0:
                 if known.pop((creator, fan), None) is not None:
                     engine.db.execute('DELETE FROM assistant_assignments WHERE creator_id=? AND fan_id=?', (creator, fan))
                     changed += 1
+                    if before[1]:
+                        moves.append(('release', creator, fan, before[1], None))
                 continue
             if mine:
                 # Le numero MyPuls de ce navigateur : appris s'il n'est pas celui du membre, oublie s'il l'est.
@@ -716,18 +749,25 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
             owner = user_id if mine else learned.get(assignee, assignee if assignee in members else None)
             if known.get((creator, fan)) != (assignee, owner):
                 changed += 1
+                # Le NUMERO assigne a change, et ce n'est plus le meme membre : la conversation a change de main.
+                # (Un numero qui se revele etre un autre membre n'est pas un changement de main.)
+                if before is not None and before[1] and before[0] != assignee and owner != before[1]:
+                    moves.append(('handoff', creator, fan, before[1], owner))
             known[(creator, fan)] = (assignee, owner)
             engine.db.execute('INSERT INTO assistant_assignments VALUES (?,?,?,?,?,?) ON CONFLICT(creator_id, fan_id) '
                               'DO UPDATE SET assignee=excluded.assignee, user_id=excluded.user_id, '
                               'seen_at=excluded.seen_at, seen_by=excluded.seen_by',
                               (creator, fan, assignee, owner, now, user_id))
+        for kind, creator, fan, owner, helper in moves[:200]:
+            engine.db.execute('INSERT INTO assistant_relays(kind, creator_id, fan_id, owner, helper, at, owner_on_shift) '
+                              'VALUES (?,?,?,?,?,?,?)', (kind, creator, fan, owner, helper, now, int(_shift_at(engine, owner, now))))
         engine.db.execute('DELETE FROM assistant_assignments WHERE seen_at<?', (now - 7 * 86400,))
         engine.db.execute('DELETE FROM assistant_watching WHERE seen_at<?', (now - 86400,))
         for creator in read:
             engine.db.execute('INSERT INTO assistant_lists VALUES (?,?) ON CONFLICT(creator_id) DO UPDATE SET '
                               'read_at=excluded.read_at', (creator, now))
         live = _hear(engine, user_id, now, allowed, messages)
-    result = dict(changed=changed, moved=moved, live=live)
+    result = dict(changed=changed, moved=moved, live=live, handoffs=len(moves))
     if typed is not None:
         result['resumed'] = bool(resumed)
     return result
@@ -795,6 +835,139 @@ def _holder(engine, episode, assigned):
     if episode['fan_id'] is not None and key in assigned:
         return assigned[key], True
     return engine.holder(episode), False
+
+
+# --- les relais entre chatteurs ----------------------------------------------------------------
+# Demande du proprietaire (18/12) : il n'y a pas de pauses ; un chatteur qui s'eloigne previent son manager et
+# des collegues prennent le relais. Ce qu'il faut suivre et savoir lire : qui repond a un fan assigne a un
+# autre, et quelle assignation change de main.
+RELAY_KEPT = 7 * 86400
+RELAY_WORDS = {'absent': 'relais d\'un absent', 'late': 'rattrapage hors limite', 'help': 'coup de main',
+               'handoff': 'assignation reprise', 'release': 'assignation retirée'}
+
+
+def _shift_at(engine, user_id, at):
+    """Ce membre etait-il en shift a cet instant ?"""
+    return engine.db.execute('SELECT 1 FROM assistant_shifts WHERE user_id=? AND started_at<=? AND '
+                             '(ended_at IS NULL OR ended_at>=?) LIMIT 1', (user_id, at, at)).fetchone() is not None
+
+
+def _note_relays(engine, now):
+    """Releve les reponses donnees par un collegue a un fan assigne a un autre. Rend combien il en a trouve.
+
+    Chaque reponse n'est regardee qu'une fois, des que son auteur est connu, avec l'assignation lue A CE MOMENT-LA
+    dans MyPuls : une assignation posee apres coup ne fait pas un relais. Au plus une passe toutes les quinze
+    secondes, quel que soit le nombre de pages ouvertes.
+    """
+    try:
+        last = float(engine.meta('relays_checked_at', 0) or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    if now - last < 15:
+        return 0
+    # Toute premiere passe, a l'installation : les reponses deja closes sont marquees vues sans rien en deduire,
+    # leur assignation d'alors n'est plus connue.
+    first = not last
+    assigned = _assigned(engine, now)
+    found = 0
+    with engine.tx():
+        engine._set_meta('relays_checked_at', repr(float(now)))
+        for row in engine.db.execute(
+                """SELECT e.id, e.creator_id, e.fan_id, e.anchor_at, e.response_at, e.response_author FROM episodes e
+                   LEFT JOIN assistant_relays_checked c ON c.episode_id=e.id
+                   WHERE e.state='answered' AND e.closed_at>=? AND e.response_author IS NOT NULL
+                     AND e.fan_id IS NOT NULL AND c.episode_id IS NULL""", (now - 7200,)).fetchall():
+            engine.db.execute('INSERT OR IGNORE INTO assistant_relays_checked VALUES (?,?)', (row['id'], now))
+            owner = assigned.get((row['creator_id'], row['fan_id']))
+            if first or not owner or owner == row['response_author']:
+                continue                  # pas assignee a un membre reconnu, ou c'est l'assigne qui a repondu
+            at = row['response_at'] if row['response_at'] is not None else now
+            found += engine.db.execute(
+                'INSERT OR IGNORE INTO assistant_relays(kind, creator_id, fan_id, owner, helper, at, owner_on_shift, '
+                "waited, episode_id) VALUES ('reply',?,?,?,?,?,?,?,?)",
+                (row['creator_id'], row['fan_id'], owner, row['response_author'], at,
+                 int(_shift_at(engine, owner, at)), max(0.0, at - row['anchor_at']), row['id'])).rowcount
+        engine.db.execute('DELETE FROM assistant_relays WHERE at<?', (now - RELAY_KEPT,))
+        engine.db.execute('DELETE FROM assistant_relays_checked WHERE at<?', (now - 3 * 3600,))
+    return found
+
+
+def relays(engine, now, since, names, user_id=None):
+    """Les relais d'une periode, du plus recent au plus ancien, chacun avec son interpretation et sa phrase.
+
+    names : {modele: nom} des modeles de la section. user_id : seulement ceux qui concernent ce chatteur.
+    « case » dit comment le lire :
+      absent   un collegue a repondu, l'assigne n'etait pas en shift : un relais normal, l'assignation est restee
+               au nom de quelqu'un qui n'est pas la ;
+      late     un collegue a repondu apres la limite alors que l'assigne etait en shift : il a rattrape un retard ;
+      help     un collegue a repondu avant la limite alors que l'assigne etait en shift : un coup de main ;
+      handoff  l'assignation est passee d'un membre a un autre ;
+      release  l'assignation a ete retiree.
+    """
+    config = engine.config
+    labels, fans = {}, {}
+
+    def label(member):
+        if not member:
+            return 'un compte non reconnu'
+        if member not in labels:
+            labels[member] = report.member_label(engine, member)
+        return labels[member]
+
+    def fan(row):
+        if not config.reminder_shows_fan_name:
+            return 'un fan'
+        if row['named']:
+            return row['named']
+        key = (row['creator_id'], row['fan_id'])
+        if key not in fans:
+            found = engine.db.execute('SELECT fan_name FROM episodes WHERE creator_id=? AND fan_id=? AND fan_name IS NOT NULL '
+                                      'ORDER BY anchor_at DESC LIMIT 1', key).fetchone()
+            fans[key] = found['fan_name'] if found else 'un fan'
+        return fans[key]
+
+    rows = []
+    for row in engine.db.execute(
+            """SELECT r.*, e.fan_name AS named FROM assistant_relays r LEFT JOIN episodes e ON e.id=r.episode_id
+               WHERE r.at>=? AND r.at<=? ORDER BY r.at DESC, r.id DESC LIMIT 400""", (since, now)):
+        if row['creator_id'] not in names or (user_id is not None and user_id not in (row['owner'], row['helper'])):
+            continue
+        on_shift, waited = bool(row['owner_on_shift']), row['waited']
+        who, model, owner, helper = fan(row), names[row['creator_id']], label(row['owner']), label(row['helper'])
+        if row['kind'] == 'reply':
+            case = 'absent' if not on_shift else 'late' if (waited or 0) >= config.threshold_seconds else 'help'
+            said = {'absent': '%s a répondu à %s (%s), assigné à %s qui n\'était pas en shift — après %s d\'attente.',
+                    'late': '%s a répondu à %s (%s) à la place de %s, pourtant en shift — après %s d\'attente, hors limite.',
+                    'help': '%s a répondu à %s (%s) à la place de %s, en shift — après %s d\'attente.'}[case] % (
+                        helper, who, model, owner, _span(waited or 0))
+        elif row['kind'] == 'handoff':
+            case = 'handoff'
+            said = '%s (%s) est passé de %s à %s.%s' % (who, model, owner, helper,
+                                                        '' if on_shift else ' %s n\'était pas en shift.' % owner)
+        else:
+            case = 'release'
+            said = 'L\'assignation de %s (%s) à %s a été retirée.' % (who, model, owner)
+        rows.append(dict(id=row['id'], at=row['at'], kind=row['kind'], case=case, word=RELAY_WORDS[case],
+                         owner_id=row['owner'], owner=owner, helper_id=row['helper'], helper=helper if row['helper'] else None,
+                         model=model, fan=who, waited=waited, on_shift=on_shift, text=said))
+    return rows
+
+
+def _relay_counts(rows, user_id, floor=0):
+    """Ce que les relais disent d'un chatteur : ce qu'il a donne, ce qu'il a recu, ce qui a change de main.
+
+    floor : rien d'avant l'effacement de son rapport par le manager.
+    """
+    rows = [r for r in rows if r['at'] >= floor]
+    given = [r for r in rows if r['kind'] == 'reply' and r['helper_id'] == user_id]
+    received = [r for r in rows if r['kind'] == 'reply' and r['owner_id'] == user_id]
+    return dict(given=len(given), received=len(received),
+                received_on_shift=sum(1 for r in received if r['on_shift']),
+                received_late=sum(1 for r in received if r['case'] == 'late'),
+                received_absent=sum(1 for r in received if r['case'] == 'absent'),
+                taken=sum(1 for r in rows if r['kind'] == 'handoff' and r['helper_id'] == user_id),
+                lost=sum(1 for r in rows if r['kind'] == 'handoff' and r['owner_id'] == user_id),
+                released=sum(1 for r in rows if r['kind'] == 'release' and r['owner_id'] == user_id))
 
 
 def _on_shift(engine):
@@ -981,6 +1154,7 @@ def chatter_view(engine, user_id, now):
     if member is None or not member['present']:
         return dict(known=False, now=now)
     expire_shifts(engine, now)
+    _note_relays(engine, now)
     creators = _attached(engine, member)
     sent = _sent(engine, user_id)
     last_sent = max(sent.values()) if sent else None
@@ -1075,6 +1249,8 @@ def chatter_view(engine, user_id, now):
     for row in engine.db.execute('''SELECT * FROM assistant_alerts WHERE user_id=? AND at>=?
             AND (cleared_at IS NULL OR cleared_at>=?) ORDER BY cleared_at IS NOT NULL, at DESC LIMIT 30''',
             (user_id, shift['started_at'], now - 900)):
+        if _hidden(engine, row['kind']):
+            continue
         facts = json.loads(row['facts'])
         if row['kind'] == 'wait' and row['cleared_at'] is None and row['ref'] in by_wait:
             facts['waited'] = by_wait[row['ref']]['waited']
@@ -1180,7 +1356,8 @@ def _alert_counts(engine, user_id, start, end):
     counts = {kind: 0 for kind in KINDS}
     for row in engine.db.execute('SELECT kind, facts FROM assistant_alerts WHERE user_id=? AND at>=? AND at<=?',
                                  (user_id, start, end)):
-        counts[_kind(row['kind'], json.loads(row['facts']))] += 1
+        if not _hidden(engine, row['kind']):
+            counts[_kind(row['kind'], json.loads(row['facts']))] += 1
     return counts
 
 
@@ -1310,10 +1487,12 @@ def team_view(engine, now, platforms=None, hours=8):
     """Le tableau du manager : qui chatte, les alertes des chatteurs, les subs non pris, le rapport de la periode."""
     config = engine.config
     expire_shifts(engine, now)
+    _note_relays(engine, now)
     creators = [c for c in engine.watched_creators() if platforms is None or c['platform'] in platforms]
     ids = {c['creator_id'] for c in creators}
     names = {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
     since, window = now - hours * 3600, config.assistant_trend_window_seconds
+    handed = relays(engine, now, since, names)
     seen = {row['user_id']: row['seen'] for row in engine.db.execute(
         "SELECT user_id, MAX(last_seen_at) AS seen FROM assistant_access WHERE kind='token' AND role='chatter' "
         "AND revoked_at IS NULL GROUP BY user_id")}
@@ -1332,6 +1511,8 @@ def team_view(engine, now, platforms=None, hours=8):
         active = 0
         for row in engine.db.execute('SELECT kind, facts, cleared_at FROM assistant_alerts WHERE user_id=? AND at>=?',
                                      (user_id, since)):
+            if _hidden(engine, row['kind']):
+                continue
             alerts[_kind(row['kind'], json.loads(row['facts']))] += 1
             active += row['cleared_at'] is None
         stats = _stats(engine, user_id, now - window, now, ids)
@@ -1341,7 +1522,9 @@ def team_view(engine, now, platforms=None, hours=8):
         in_slot = _in_slot(engine, planned, now)
         resting = planned is not None and rest_of(engine, user_id, planned, now)['resting']
         expected = in_slot and not resting
-        if not (working or shift or in_slot or sum(alerts.values()) or period['exceeded'] or period['answers']):
+        passed = _relay_counts(handed, user_id, _floors(engine, user_id)[1])
+        if not (working or shift or in_slot or sum(alerts.values()) or period['exceeded'] or period['answers']
+                or any(passed.values())):
             idle += 1
             continue
         people.append(dict(
@@ -1353,7 +1536,7 @@ def team_view(engine, now, platforms=None, hours=8):
             else 'repos' if in_slot and resting else 'pause',
             shift_started_at=shift['started_at'] if shift else None, paired=user_id in seen,
             extension_seen_at=seen.get(user_id), alerts=alerts, active_alerts=active, stats=stats,
-            period=period, verdict=_verdict(engine, stats)))
+            period=period, verdict=_verdict(engine, stats), relays=passed))
     order = {'mauvais': 0, 'moyen': 1, 'bon': 2, 'neutre': 3}
     people.sort(key=lambda p: (order[p['verdict']], p['state'] != 'absent', -p['active_alerts'],
                                -sum(p['alerts'].values()), p['label'].lower()))
@@ -1403,7 +1586,7 @@ def team_view(engine, now, platforms=None, hours=8):
             continue
         facts = json.loads(row['facts'])
         kind = _kind(row['kind'], facts)
-        if kind == 'free':
+        if kind == 'free' or _hidden(engine, kind):
             continue
         feed.append(dict(id=row['id'], at=row['at'], user_id=row['user_id'], label=labels[row['user_id']],
                          kind=kind, level=KINDS[kind], active=row['cleared_at'] is None,
@@ -1421,9 +1604,11 @@ def team_view(engine, now, platforms=None, hours=8):
                    exceeded_free=sum(p['period']['exceeded_free'] for p in people),
                    alerts={kind: sum(p['alerts'][kind] for p in people) for kind in KINDS}, shifts=len(shifts))
     return dict(now=now, threshold=config.threshold_seconds, hours=hours, old_after=config.assistant_old_wait_seconds,
-                collect=collection(engine, now),
+                quiet_after=config.assistant_quiet_seconds, collect=collection(engine, now),
                 platforms=sorted(platforms) if platforms is not None else None, people=people, others=idle,
                 models=models, feed=feed, free=free[:40], old=old[:40], shifts=shifts, report=summary,
+                # Les relais entre chatteurs : qui a repondu a la place de qui, quelle assignation a change de main.
+                relays=handed[:60], relay_count=len(handed),
                 totals=dict(on_shift=sum(1 for p in people if p['state'] == 'shift'),
                             without_assistant=sum(1 for p in people if p['state'] == 'sans_assistant'),
                             absent=sum(1 for p in people if p['state'] == 'absent'),
@@ -1440,11 +1625,13 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
     if user_id not in {person['user_id'] for person in roster(engine, platforms)}:
         return None
     config = engine.config
+    _note_relays(engine, now)
     creators = [c for c in engine.watched_creators() if platforms is None or c['platform'] in platforms]
     names = {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
     since = now - hours * 3600
     floors, floor = _floors(engine, user_id)
     after = max(since, floor)             # rien d'avant l'effacement de son rapport par le manager
+    handed = relays(engine, now, after, names, user_id)
     fan = lambda row: (row['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan'
     late = []
     for row in _late(engine, user_id, since, now, set(names)):
@@ -1497,6 +1684,8 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
             continue
         facts = json.loads(row['facts'])
         kind = _kind(row['kind'], facts)
+        if _hidden(engine, kind):
+            continue
         warnings.append(dict(kind=kind, level=KINDS[kind], at=row['at'], active=row['cleared_at'] is None,
                              cleared_at=row['cleared_at'], text=text(engine, kind, facts, now)))
     shifts = [dict(started_at=row['started_at'], ended_at=row['ended_at'], basis=row['end_basis'],
@@ -1514,6 +1703,9 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
                 long_pause=config.assistant_long_pause_seconds, erased_at=floor or None,
                 answered=answered[:120], models=models, warnings=warnings[:80], shifts=shifts,
                 alert_counts=_alert_counts(engine, user_id, since, now),
+                # Ses relais : ce qu'il a repondu a la place d'un collegue, ce qu'un collegue a repondu a sa place,
+                # les assignations passees de l'un a l'autre.
+                relays=handed[:80], relay_counts=_relay_counts(handed, user_id),
                 shift_started_at=shift['started_at'] if shift else None)
     # Les memes faits, en phrases : ce que le manager relit pour ecrire son rapport de fin de shift.
     detail['summary'] = member_summary(engine, detail)
@@ -1608,6 +1800,41 @@ def member_summary(engine, detail):
         if len(detail['late']) > 5:
             late.append('… et %d autre%s, dans le détail.' % (len(detail['late']) - 5, plural(len(detail['late']) - 5)))
 
+    # --- relais : qui a repondu a la place de qui, quelle assignation a change de main ------------
+    moved, passed, me = detail.get('relays') or [], detail.get('relay_counts') or {}, detail['user_id']
+
+    def by_colleague(rows, key):
+        tally = {}
+        for row in rows:
+            tally[row[key] or 'un compte non reconnu'] = tally.get(row[key] or 'un compte non reconnu', 0) + 1
+        return ', '.join('%s × %d' % (name, count) for name, count in sorted(tally.items(), key=lambda item: (-item[1], item[0])))
+
+    handover = []
+    given = [r for r in moved if r['kind'] == 'reply' and r['helper_id'] == me]
+    received = [r for r in moved if r['kind'] == 'reply' and r['owner_id'] == me]
+    taken = [r for r in moved if r['kind'] == 'handoff' and r['helper_id'] == me]
+    lost = [r for r in moved if r['kind'] == 'handoff' and r['owner_id'] == me]
+    released = [r for r in moved if r['kind'] == 'release' and r['owner_id'] == me]
+    if given:
+        handover.append('A répondu %d fois à un fan assigné à un collègue : %s.' % (len(given), by_colleague(given, 'owner')))
+        away, slow = sum(1 for r in given if r['case'] == 'absent'), sum(1 for r in given if r['case'] == 'late')
+        handover.append('— %d alors que le collègue n\'était pas en shift, %d pour rattraper un retard, %d en coup de main.' % (
+            away, slow, len(given) - away - slow))
+    if received:
+        handover.append('%d de ses fans assignés %s reçu la réponse d\'un collègue : %s.' % (
+            len(received), 'ont' if len(received) > 1 else 'a', by_colleague(received, 'helper')))
+        handover.append('— %d pendant son shift (dont %d après la limite), %d alors qu\'il n\'était pas en shift.' % (
+            passed.get('received_on_shift', 0), passed.get('received_late', 0), passed.get('received_absent', 0)))
+    if taken:
+        handover.append('A repris l\'assignation de %d fan%s : %s.' % (len(taken), plural(len(taken)), by_colleague(taken, 'owner')))
+    if lost:
+        handover.append('%d de ses fans %s à un collègue : %s.' % (
+            len(lost), 'sont passés' if len(lost) > 1 else 'est passé', by_colleague(lost, 'helper')))
+    if released:
+        handover.append('%d de ses assignations %s.' % (len(released), 'ont été retirées' if len(released) > 1 else 'a été retirée'))
+    if not handover:
+        handover.append('Aucun relais relevé sur la période.')
+
     # --- pauses d'ecriture ------------------------------------------------------------------------
     pauses = []
     if not stats.get('pauses'):
@@ -1626,6 +1853,7 @@ def member_summary(engine, detail):
             pauses.append('… et %d autre%s pause%s longue%s.' % ((len(longs) - 5,) + (plural(len(longs) - 5),) * 3))
 
     # --- alertes ----------------------------------------------------------------------------------
+    tracked = bool(detail.get('quiet_after'))          # les pauses d'ecriture sont-elles suivies ?
     words = (('wait', 'conversation en attente'), ('free', 'subs non pris'), ('trend', 'rythme'),
              ('quiet', 'pause d\'écriture'), ('idle', 'inactivité'))
     total = sum(counts.get(kind, 0) for kind, _word in words)
@@ -1649,6 +1877,16 @@ def member_summary(engine, detail):
     if stats.get('pauses_long'):
         keep.append('%d longue%s pause%s d\'écriture, la plus longue de %s.' % (
             (stats['pauses_long'],) + (plural(stats['pauses_long']),) * 2 + (_span(stats['pause_longest']),)))
+    # Les relais, dits comme des faits : au manager de savoir si l'absence etait annoncee.
+    if passed.get('received_on_shift'):
+        keep.append('Des collègues ont répondu %d fois à ses fans pendant son shift%s.' % (
+            passed['received_on_shift'], ' (dont %d après la limite)' % passed['received_late'] if passed.get('received_late') else ''))
+    if passed.get('received_absent'):
+        keep.append('%d de ses fans %s par des collègues alors qu\'il n\'était pas en shift : %s à son nom.' % (
+            passed['received_absent'], 'ont été repris' if passed['received_absent'] > 1 else 'a été repris',
+            'ces assignations sont restées' if passed['received_absent'] > 1 else 'cette assignation est restée'))
+    if passed.get('given'):
+        keep.append('A pris le relais %d fois sur des fans de collègues.' % passed['given'])
     if counts.get('trend'):
         keep.append('Alerte de rythme reçue %d fois.' % counts['trend'])
     if counts.get('idle'):
@@ -1658,13 +1896,18 @@ def member_summary(engine, detail):
     if running:
         keep.append('%d alerte%s en cours en ce moment.' % (running, plural(running)))
     if not keep:
-        keep.append('Pas de réponse lente ni de longue pause ; %d alerte%s reçue%s, voir plus bas.' % ((total,) + (plural(total),) * 2)
-                    if total else 'Rien à signaler : aucune réponse ni pause relevée sur la période.' if not stats['counted']
+        keep.append(('Pas de réponse lente ni de longue pause' if tracked else 'Pas de réponse lente')
+                    + ' ; %d alerte%s reçue%s, voir plus bas.' % ((total,) + (plural(total),) * 2)
+                    if total else ('Rien à signaler : aucune réponse ni pause relevée sur la période.' if tracked
+                                   else 'Rien à signaler : aucune réponse relevée sur la période.') if not stats['counted']
                     else 'Rien à signaler.')
 
     sections = [dict(title='À retenir', lines=keep), dict(title='Présence', lines=presence),
                 dict(title='Temps de réponse', lines=answers), dict(title='Hors limite', lines=late),
-                dict(title='Pauses d\'écriture', lines=pauses), dict(title='Alertes', lines=alerts)]
+                dict(title='Relais', lines=handover)]
+    if tracked:
+        sections.append(dict(title='Pauses d\'écriture', lines=pauses))
+    sections.append(dict(title='Alertes', lines=alerts))
     text = title + '\n' + ''.join('\n%s\n%s\n' % (section['title'].upper(), '\n'.join(
         line if line.startswith(('—', '…')) else '• ' + line for line in section['lines'])) for section in sections)
     return dict(title=title, sections=sections, text=text.rstrip('\n') + '\n')

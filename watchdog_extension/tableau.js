@@ -24,7 +24,7 @@
   const $ = (id) => document.getElementById(id);
   const SECTIONS = { mym: 'MYM', onlyfans: 'OnlyFans' };
   const VERDICTS = { bon: 'Bon rythme', moyen: 'À surveiller', mauvais: 'Trop lent', neutre: '—' };
-  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', absent: 'Absent', repos: 'En repos', pause: 'En pause' };
+  const ETATS = { shift: 'En shift', sans_assistant: 'Sans assistant', absent: 'Absent', repos: 'En repos', pause: 'Hors shift' };
   const INITIALES = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
   const GENRES = { wait: 'Conversation', free: 'Sub non pris', trend: 'Tendance', quiet: 'N’écrit plus', idle: 'Inactivité' };
   const COURTS = { wait: 'Conv.', free: 'Non pris', trend: 'Tendance', quiet: 'Pause', idle: 'Inactivité' };
@@ -105,7 +105,8 @@
       h('p', { classe: 'resume' }, h('span', { classe: 'puce ' + (VERDICTS[s.verdict] && s.verdict !== 'neutre' ? s.verdict : 'bleu'),
         texte: (s.verdict === 'neutre' ? 'Pas de réponse comptée' : VERDICTS[s.verdict]) + ' · note ' + note(s) }),
         ' ' + (s.counted || 0) + ' réponse(s) comptée(s), ' + s.exceeded + ' lente(s)'
-        + (s.pauses ? ' · ' + s.pauses + ' pause(s) d’écriture, ' + minutes(s.pause_total) + ' au total' : ' · aucune pause d’écriture')));
+        // Les pauses d'écriture ne se disent que si l'agence les fait suivre (réglage du serveur, éteint par défaut).
+        + (!d.quiet_after ? '' : s.pauses ? ' · ' + s.pauses + ' pause(s) d’écriture, ' + minutes(s.pause_total) + ' au total' : ' · aucune pause d’écriture')));
     boite.append(h('h4', { texte: 'N’a pas répondu à temps (' + d.late.length + ')' }));
     if (!d.late.length) boite.append(h('p', { classe: 'vide', texte: 'Aucune réponse hors limite sur la période.' }));
     for (const l of d.late) {
@@ -122,13 +123,20 @@
         h('div', { classe: 'qui' }, h('span', { texte: a.text })), h('div', { classe: 'combien' }, h('span', { texte: heure(a.at) + (a.active ? ' · en cours' : '') }))));
     }
     // Les moments où il a arrêté d'écrire (ni frappe dans MyPuls, ni message envoyé).
-    const pauses = d.pauses || [];
-    boite.append(h('h4', { texte: 'A arrêté d’écrire (' + pauses.length + ')' }));
-    if (!pauses.length) boite.append(h('p', { classe: 'vide', texte: 'Aucune pause de plus de ' + minutes(d.quiet_after || 120) + ' sur la période.' }));
+    const pauses = d.quiet_after ? d.pauses || [] : [];
+    if (d.quiet_after) boite.append(h('h4', { texte: 'A arrêté d’écrire (' + pauses.length + ')' }));
+    if (d.quiet_after && !pauses.length) boite.append(h('p', { classe: 'vide', texte: 'Aucune pause de plus de ' + minutes(d.quiet_after || 120) + ' sur la période.' }));
     for (const p of pauses) boite.append(h('div', { classe: 'retard' + (p.long ? ' ouvert' : '') },
       h('div', { classe: 'qui' }, h('b', { texte: 'de ' + heure(p.started_at) + (p.open ? ' · toujours en cours' : ' à ' + heure(p.ended_at)) }),
         h('span', { texte: p.long ? 'longue pause : plus de ' + minutes(d.long_pause || 300) : 'courte pause' })),
       h('div', { classe: 'combien' }, h('b', { texte: minutes(p.duration) }), h('span', { texte: 'sans écrire' }))));
+    // Ses relais : ce qu'il a répondu à la place d'un collègue, ce qu'un collègue a répondu à sa place.
+    if ((d.relays || []).length) {
+      boite.append(h('h4', { texte: 'Relais (' + d.relays.length + ')' }));
+      for (const r of d.relays) boite.append(h('div', { classe: 'retard' + (r.case === 'late' ? ' ouvert' : '') },
+        h('div', { classe: 'qui' }, h('b', { texte: r.text }), h('span', { texte: r.word })),
+        h('div', { classe: 'combien' }, h('b', { texte: heure(r.at) }))));
+    }
     if (d.dismissed.length) {
       boite.append(h('h4', { texte: 'Conversations écartées de sa liste' }));
       for (const e of d.dismissed) boite.append(h('div', { classe: 'retard' },
@@ -166,6 +174,11 @@
     catch (e) { $('copier-rapport').textContent = 'Sélectionne le texte pour le copier'; }
   });
 
+  const ligneRelais = (r) => h('div', { classe: 'rangee relais ' + r.case },
+    h('i', { classe: 'point' }),
+    h('div', { classe: 'qui' }, h('b', { texte: r.word.charAt(0).toUpperCase() + r.word.slice(1) }), h('span', { texte: r.text })),
+    h('div', { classe: 'quand' }, h('b', { texte: heure(r.at) })));
+
   async function chargerDetail(identifiant) {
     const reponse = await appel('/watchdog/assistant/rapport?membre=' + identifiant + '&heures=' + periode());
     if (bon(reponse)) details.set(identifiant, reponse.donnees.detail); else details.set(identifiant, null);
@@ -179,7 +192,7 @@
     $('rapport-resume').replaceChildren(...[
       h('span', { classe: 'compte' + (r.exceeded ? ' vif' : ''), texte: r.exceeded + ' hors limite' }),
       (r.alerts.free || 0) ? h('span', { classe: 'compte bleu', texte: r.alerts.free + ' non pris' }) : null].filter(Boolean));
-    const lignes = vue.people.filter((p) => p.period.answers || p.period.exceeded || p.period.dismissed || p.period.pauses || Object.values(p.alerts).some(Boolean))
+    const lignes = vue.people.filter((p) => p.period.answers || p.period.exceeded || p.period.dismissed || p.period.pauses || Object.values(p.alerts).some(Boolean) || Object.values(p.relays || {}).some(Boolean))
       .sort((a, b) => b.period.exceeded - a.period.exceeded || (b.period.average || 0) - (a.period.average || 0));
     const corps = [];
     for (const p of lignes) {
@@ -194,6 +207,9 @@
         h('span', { texte: p.period.answers + ' réponse(s)' + (p.period.dismissed ? ' · ' + p.period.dismissed + ' écartée(s)' : '') })),
       p.period.pauses ? h('span', { classe: 'compte' + (p.period.pauses_long ? ' n2' : ''), title: 'Pauses d’écriture : ' + minutes(p.period.pause_total) + ' au total',
         texte: p.period.pauses + ' pause(s)' }) : null,
+      p.relays && (p.relays.given || p.relays.received) ? h('span', { classe: 'compte bleu',
+        title: 'Relais : ' + p.relays.given + ' donné(s) à des collègues, ' + p.relays.received + ' reçu(s) sur ses fans',
+        texte: (p.relays.given + p.relays.received) + ' relais' }) : null,
       p.period.exceeded ? h('span', { classe: 'compte vif', texte: p.period.exceeded + ' hors limite' }) : null,
       p.period.verdict && p.period.verdict !== 'neutre' ? h('span', { classe: 'puce ' + p.period.verdict, title: 'Part des réponses arrivées à temps',
         texte: note(p.period) }) : null,
@@ -227,6 +243,7 @@
     return Object.assign({}, vue, {
       people, others: 0, equipe: equipe.name, sans_activite: equipe.members.filter((m) => !vus.has(m.user_id)),
       feed: vue.feed.filter((f) => dedans.has(f.user_id)), shifts: vue.shifts.filter((s) => dedans.has(s.user_id)),
+      relays: (vue.relays || []).filter((r) => dedans.has(r.owner_id) || dedans.has(r.helper_id)),
       report: Object.assign({}, vue.report, { answers: somme((p) => p.period.answers), exceeded: somme((p) => p.period.exceeded),
         alerts: Object.assign({}, vue.report && vue.report.alerts, { free: somme((p) => p.alerts.free) }) }),
       totals: Object.assign({}, vue.totals, { on_shift: people.filter((p) => p.state === 'shift').length,
@@ -281,6 +298,13 @@
       h('div', { classe: 'qui' }, h('b', { texte: f.label }), h('span', { texte: f.text })),
       h('div', { classe: 'quand' }, h('b', { texte: heure(f.at) }), h('span', { texte: GENRES[f.kind] + (f.active ? ' · en cours' : ' · réglée') })))) : [h('p', { classe: 'vide', texte: 'Aucune alerte sur la période.' })]));
 
+    // Les relais : un collègue a répondu à un fan assigné à un autre, ou une assignation a changé de main.
+    // La phrase vient du serveur ; le mot de droite dit comment la lire.
+    const relais = vue.relays || [];
+    compteur($('nb-relais'), relais.length, true);
+    $('relais').replaceChildren(...(relais.length ? relais.map(ligneRelais)
+      : [h('p', { classe: 'vide', texte: 'Aucun relais relevé sur la période : chacun a répondu à ses propres fans.' })]));
+
     const libres = vue.free || [];
     compteur($('nb-libres'), t.free || 0, !t.free_over);
     $('libres').replaceChildren(...(libres.length ? libres.map((f) => h('div', { classe: 'rangee libre actif' + (f.over ? ' n1' : '') },
@@ -309,6 +333,61 @@
       h('small', { texte: m.oldest !== null ? 'plus ancienne : ' + minutes(m.oldest) : 'tout est répondu' }))) : [h('p', { classe: 'vide', texte: 'Aucun modèle suivi.' })]));
     annoncer(vue);
   }
+
+  // --- les sons du manager : trois gravités, fabriqués par le navigateur (aucun fichier à charger) ----
+  // Demande du propriétaire (18/12) : une sirène pour une grosse alerte, un son dont le tempo monte pour une
+  // petite, deux notes lentes pour un message mineur. Pour le manager seulement : le chatteur garde les
+  // notifications de son système, avec leur son.
+  let audio = null, dernierSon = 0;
+  const relaisVus = new Set();
+  function contexteSon() {
+    try { audio = audio || new (globalThis.AudioContext || globalThis.webkitAudioContext)(); } catch (e) { audio = null; }
+    return audio;
+  }
+  // Une voix : une forme d'onde qui suit des points [instant, fréquence] ; elle s'éteint au dernier point.
+  function voix(ctx, forme, volume, debut, points) {
+    const oscillateur = ctx.createOscillator(), gain = ctx.createGain(), fin = debut + points[points.length - 1][0];
+    oscillateur.type = forme;
+    oscillateur.frequency.setValueAtTime(points[0][1], debut);
+    for (const [quand, frequence] of points.slice(1)) oscillateur.frequency.linearRampToValueAtTime(frequence, debut + quand);
+    gain.gain.setValueAtTime(0.0001, debut);
+    gain.gain.exponentialRampToValueAtTime(volume, debut + 0.03);
+    gain.gain.setValueAtTime(volume, Math.max(debut + 0.03, fin - 0.05));
+    gain.gain.exponentialRampToValueAtTime(0.0001, fin);
+    oscillateur.connect(gain); gain.connect(ctx.destination);
+    oscillateur.start(debut); oscillateur.stop(fin + 0.02);
+  }
+  const SONS = {
+    // Grosse alerte : une sirène, trois montées.
+    fort(ctx, t) { voix(ctx, 'sawtooth', 0.16, t, [[0, 600], [0.35, 1150], [0.7, 600], [1.05, 1150], [1.4, 600], [1.75, 1150], [2.1, 600]]); },
+    // Petite alerte : des bips de plus en plus rapprochés, puis une note plus haute.
+    moyen(ctx, t) {
+      let quand = t;
+      for (const ecart of [0.36, 0.27, 0.2, 0.14, 0.1]) { voix(ctx, 'square', 0.1, quand, [[0, 880], [0.07, 880]]); quand += ecart; }
+      voix(ctx, 'square', 0.1, quand, [[0, 1175], [0.18, 1175]]);
+    },
+    // Message mineur : deux notes douces, lentes.
+    doux(ctx, t) { voix(ctx, 'sine', 0.14, t, [[0, 523], [0.32, 523]]); voix(ctx, 'sine', 0.14, t + 0.6, [[0, 659], [0.42, 659]]); },
+  };
+  const DUREES = { fort: 2.3, moyen: 1.4, doux: 1.1 }, FORCE = { fort: 3, moyen: 2, doux: 1 };
+  // Quel son pour quelle alerte : sa conversation hors limite ou son inactivité = grosse ; rythme, subs non pris = petite.
+  const SON_ALERTE = { wait: 'fort', idle: 'fort', trend: 'moyen', free: 'moyen' };
+  function sonner(noms, voulu) {
+    if (!noms.length || (!voulu && (!$('sons').checked || Date.now() - dernierSon < 3000))) return;
+    const ctx = contexteSon(), demande = Date.now();
+    if (!ctx) return;
+    const jouer = () => {
+      if (Date.now() - demande > 2500) return;           // le navigateur a attendu un clic : ce son n'est plus d'actualité
+      dernierSon = Date.now();
+      let quand = ctx.currentTime + 0.05;
+      for (const nom of noms) { SONS[nom](ctx, quand); quand += DUREES[nom] + 0.35; }
+    };
+    if (ctx.state === 'running') jouer(); else ctx.resume().then(jouer, () => {});
+  }
+  // Un navigateur ne laisse une page faire du bruit qu'après un premier geste : on prépare le son au premier clic.
+  document.addEventListener('pointerdown', () => { const ctx = contexteSon(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); }, { once: true });
+  $('sons').addEventListener('change', () => { depot.ecrire({ sons: $('sons').checked }); if ($('sons').checked) sonner(['doux'], true); });
+  $('essai-sons').addEventListener('click', () => sonner(['fort', 'moyen', 'doux'], true));
 
   // --- les annonces : une pile sur le cote, que le manager ferme lui-meme ---------------------------
   // Une alerte en cours fait une carte. Elle reste, meme reglee, jusqu'a ce qu'il la ferme ; fermee, elle ne revient pas.
@@ -341,6 +420,14 @@
           notification.onclick = () => { window.focus(); notification.close(); };
         } catch (e) { /* notifications refusees par le navigateur */ }
       }
+    }
+    // Le son : un seul par relevé, celui de la plus grave des nouveautés. Un nouveau relais entre chatteurs
+    // fait le son doux. Rien au premier affichage ni au changement d'équipe : ce n'est pas nouveau.
+    const venus = (vue.relays || []).filter((r) => !relaisVus.has(r.id));
+    for (const r of venus) relaisVus.add(r.id);
+    if (!premierDessin) {
+      const noms = nouvelles.map((f) => SON_ALERTE[f.kind] || 'doux').concat(venus.length ? ['doux'] : []);
+      sonner(noms.sort((a, b) => FORCE[b] - FORCE[a]).slice(0, 1));
     }
     premierDessin = false;
   }
@@ -465,7 +552,7 @@
   $('equipe').addEventListener('change', () => {
     equipeChoisie = Number($('equipe').value) || null;
     depot.ecrire({ equipe_choisie: equipeChoisie });
-    cartes.clear(); signatureAnnonces = '';
+    cartes.clear(); signatureAnnonces = ''; premierDessin = true;     // une autre équipe : ses alertes ne sont pas « nouvelles »
     if (brute) dessiner(moi, brute);
   });
 
@@ -610,8 +697,8 @@
     const membre = aSupprimer;
     const reponse = await appel('/watchdog/assistant/effacer', { confirmer: true, membre });
     $('confirmer-membre').disabled = false; $('boite-effacer-membre').close(); aSupprimer = null;
-    avis(bon(reponse) ? 'Rapport supprimé : ' + reponse.donnees.discussions + ' discussion(s) close(s), ' + reponse.donnees.shifts + ' bilan(s) de shift et '
-      + reponse.donnees.pauses + ' pause(s) effacés. Son compteur repart de maintenant.' : 'Suppression impossible pour le moment : rien n’a été effacé.');
+    avis(bon(reponse) ? 'Rapport supprimé : ' + reponse.donnees.discussions + ' discussion(s) close(s), ' + reponse.donnees.shifts + ' bilan(s) de shift'
+      + (reponse.donnees.pauses ? ' et ' + reponse.donnees.pauses + ' pause(s)' : '') + ' effacés. Son compteur repart de maintenant.' : 'Suppression impossible pour le moment : rien n’a été effacé.');
     details.delete(membre); ouverts.delete(membre);
     actualiser();
   });
@@ -674,8 +761,9 @@
     demanderCode('Tu es déconnecté. Pour revenir, il te faudra un nouveau code manager.');
   });
 
-  depot.lire(['jeton', 'role', 'rapport_ouvert', 'alertes_manager', 'equipe_choisie', 'annonces_fermees'], (garde) => {
+  depot.lire(['jeton', 'role', 'rapport_ouvert', 'alertes_manager', 'equipe_choisie', 'annonces_fermees', 'sons'], (garde) => {
     $('rapport').open = Boolean(garde.rapport_ouvert);
+    $('sons').checked = garde.sons !== false;
     $('notifs').checked = WEB ? garde.alertes_manager === true && Boolean(globalThis.Notification) && Notification.permission === 'granted'
       : garde.alertes_manager !== false;
     equipeChoisie = typeof garde.equipe_choisie === 'number' ? garde.equipe_choisie : null;

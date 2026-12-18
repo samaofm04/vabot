@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS episodes(
     response_author INTEGER, response_author_basis TEXT, flags TEXT NOT NULL DEFAULT '[]');
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_episode ON episodes(creator_id, chat_ref) WHERE state='open';
 CREATE INDEX IF NOT EXISTS episodes_by_anchor ON episodes(anchor_at);
+CREATE INDEX IF NOT EXISTS episodes_by_closed ON episodes(closed_at);
 CREATE TABLE IF NOT EXISTS occurrences(id INTEGER PRIMARY KEY, episode_id TEXT NOT NULL, rule TEXT NOT NULL,
     threshold INTEGER NOT NULL, due_at REAL NOT NULL, decided_at REAL NOT NULL, decision TEXT NOT NULL,
     reason TEXT, target_user INTEGER, target_basis TEXT, correction TEXT, candidates TEXT,
@@ -116,6 +117,15 @@ CREATE TABLE IF NOT EXISTS assistant_typing(user_id INTEGER PRIMARY KEY, typed_a
 -- Ses pauses d'ecriture pendant un shift : du dernier signe d'activite a la reprise.
 CREATE TABLE IF NOT EXISTS assistant_pauses(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
     started_at REAL NOT NULL, ended_at REAL, UNIQUE(user_id, started_at));
+-- Les relais entre chatteurs. kind : 'reply' = un collegue (helper) a repondu a un fan assigne a un autre (owner) ;
+-- 'handoff' = l'assignation est passee d'owner a helper ; 'release' = l'assignation d'owner a ete retiree.
+-- owner_on_shift : l'assigne etait-il en shift a ce moment-la. waited : l'attente du fan avant la reponse.
+CREATE TABLE IF NOT EXISTS assistant_relays(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, creator_id INTEGER NOT NULL,
+    fan_id INTEGER NOT NULL, owner INTEGER NOT NULL, helper INTEGER, at REAL NOT NULL,
+    owner_on_shift INTEGER NOT NULL, waited REAL, episode_id TEXT, UNIQUE(kind, episode_id));
+CREATE INDEX IF NOT EXISTS assistant_relays_by_time ON assistant_relays(at);
+-- Les reponses deja regardees pour y chercher un relais : chacune ne l'est qu'une fois, a l'assignation du moment.
+CREATE TABLE IF NOT EXISTS assistant_relays_checked(episode_id TEXT PRIMARY KEY, at REAL NOT NULL);
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,

@@ -70,11 +70,8 @@ et ton manager voit que tu es attendu.
 
 **Écriture, note et fans non pris** (1.11.0) :
 
-- **« Tu n'écris plus »** : en shift, si tu ne tapes rien dans MyPuls et n'envoies aucun message
-  pendant deux minutes, une notification te le dit. Elle se retire dès que tu reprends. Chaque
-  pause est comptée dans ton récapitulatif et dans le rapport de ton manager (une pause de cinq
-  minutes ou plus y est marquée « longue »). L'assistant ne lit que **l'heure** de ta dernière
-  frappe : jamais une touche, jamais ton texte.
+- **« Tu n'écris plus »** : retirée en 1.13.0. L'agence ne suit pas de pauses : un chatteur qui
+  s'éloigne prévient son manager, et un collègue prend le relais (voir « Les relais »).
 - **Ta note** : la part de tes réponses arrivées à temps. Aucune réponse lente : « Bon rythme ».
   Dès une réponse lente : « À surveiller ». Moins de 80 % à temps avec au moins deux réponses
   lentes : « Trop lent ».
@@ -83,7 +80,7 @@ et ton manager voit que tu es attendu.
   dire que personne n'a lu récemment les assignations de ce modèle : regarde dans MyPuls avant
   de le prendre, il est peut-être déjà à un collègue.
 - **Manager** : dans le rapport d'un chatteur, le bouton « Supprimer ce rapport » efface ses
-  données une fois lues (bilans de shift, pauses, alertes réglées, discussions closes). Son shift
+  données une fois lues (bilans de shift, alertes réglées, discussions closes). Son shift
   en cours et ses attentes ouvertes restent suivis.
 
 **Relance et entraide** (1.10.0) :
@@ -129,8 +126,8 @@ reste ensuite connecté, jusqu'à « Se déconnecter » ou jusqu'à ce que l'age
 Un code de chatteur y est refusé sans être consommé.
 
 - **Rapport** — dans la section Rapport, un bouton « Rapport » à côté de chaque chatteur ouvre
-  le résumé de toutes ses observations (présence, temps de réponse, hors limite, pauses
-  d'écriture, alertes), écrit en phrases. « Copier le rapport » le met dans le presse-papiers,
+  le résumé de toutes ses observations (présence, temps de réponse, hors limite, relais,
+  alertes), écrit en phrases. « Copier le rapport » le met dans le presse-papiers,
   pour le rapport de fin de shift.
 - **Équipes** — l'entrée « Équipes » : créer une équipe, y ajouter ou en retirer des chatteurs,
   la supprimer (deux clics). Dans « En direct », le choix « Équipe » ne montre plus que cette
@@ -143,6 +140,37 @@ Un code de chatteur y est refusé sans être consommé.
 - **Notifications du navigateur** (site) — l'interrupteur « Alertes sur mon écran » demande la
   permission du navigateur ; l'onglet peut alors rester derrière.
 
+## Les relais entre chatteurs et les sons (1.13.0)
+
+Il n'y a plus de pauses : ni alerte « Tu n'écris plus », ni pauses comptées, et le panneau du
+chatteur dit « Hors shift » au lieu de « Pause ». À la place, le tableau du manager suit les
+**relais** :
+
+- **Un collègue répond à un fan assigné à un autre.** Le tableau dit qui, pour qui, après
+  combien d'attente, et comment le lire : *relais d'un absent* (l'assigné n'était pas en shift),
+  *rattrapage hors limite* (l'assigné était en shift et la limite était passée : le retard reste
+  le sien), *coup de main* (l'assigné était en shift, la réponse est arrivée à temps).
+- **Une assignation change de main** (*assignation reprise*) ou est retirée (*assignation
+  retirée*).
+
+On les trouve dans « En direct » (carte « Relais entre chatteurs », filtrée par équipe), dans
+le détail et dans le « Rapport » de chaque chatteur (partie « Relais »), et sur le site. Deux
+limites : une assignation n'est connue que si une extension l'a lue dans MyPuls, et une réponse
+n'est relevée qu'au relevé suivant, une à deux minutes après.
+
+**Les sons, pour le manager seulement** (tableau de l'extension et du site ; rien ne change
+pour le chatteur, qui garde les notifications de son système) :
+
+| Son | Quand |
+|---|---|
+| Sirène | une conversation tenue a dépassé la limite, ou un chatteur est inactif alors que des conversations attendent |
+| Bips qui s'accélèrent | alerte de rythme, subs non pris hors limite |
+| Deux notes douces | un nouveau relais entre chatteurs |
+
+Un seul son par relevé, celui de la nouveauté la plus grave. L'interrupteur « Son des alertes »
+les coupe ; « Écouter les trois sons » les fait entendre. Un navigateur ne laisse une page faire
+du bruit qu'après un premier clic dans cette page.
+
 ## Les alertes
 
 | Alerte | Quand |
@@ -151,7 +179,6 @@ Un code de chatteur y est refusé sans être consommé.
 | Nouveau fan à prendre | dès qu'un fan que personne ne tient écrit (au relevé suivant, une à deux minutes) : une notification, cliquable, qui ouvre sa conversation |
 | Subs non pris | des fans que personne ne tient ont dépassé la limite : une seule alerte, qui dit combien |
 | Tendance | trois dépassements sur les trente dernières minutes |
-| Tu n'écris plus | en shift, ni frappe dans MyPuls ni message envoyé depuis deux minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
 
 ## Fichiers

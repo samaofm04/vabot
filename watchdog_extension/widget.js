@@ -219,7 +219,7 @@
     bulle.append(point, texte);
     if (!etat.appaire) texte.textContent = 'Assistant';
     else if (!vue || !vue.known) texte.textContent = '…';
-    else if (!vue.shift) texte.textContent = vue.working_without_shift || vue.expected_now ? 'Activer' : 'Pause';
+    else if (!vue.shift) texte.textContent = vue.working_without_shift || vue.expected_now ? 'Activer' : 'Hors shift';
     else if (A.arrete(vue)) texte.textContent = 'Relevé arrêté';
     else {
       // Le chrono de la bulle est celui de SES conversations. Les subs non pris s'y lisent en petit (« +3 »),

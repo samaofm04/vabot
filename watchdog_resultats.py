@@ -202,7 +202,7 @@ def _tableau_acces(donnees, heures):
         elif a["last_seen_at"] and maintenant - a["last_seen_at"] < 180:
             etat = _puce("extension ouverte")
         else:
-            etat = _puce("en pause")
+            etat = _puce("hors shift")
         # Deux acces pour la meme personne (son extension et un nouveau code) : ses chiffres une seule fois.
         chiffres = _chiffres_ligne(personne if a["user_id"] not in deja else None)
         deja.add(a["user_id"])
@@ -252,7 +252,11 @@ def _en_ce_moment(donnees):
                           GENRES.get(f["kind"], "") + (" · en cours" if f["active"] else " · réglée"))
                   for f in vue["feed"][:8]) or '<p class="vide">Aucun avertissement sur la période.</p>'
     total = vue["totals"]
-    return (_carte("c-6 m-12", "Par modèle", "%d en attente · %d sub(s) non pris" % (total["open"], total["free"]), modeles)
+    relais = "".join(_rangee("n2" if r["case"] == "late" else "calme", r["word"].capitalize(), r["text"], _heure(r["at"], fuseau), "")
+                     for r in (vue.get("relays") or [])[:8]) or '<p class="vide">Aucun relais relevé sur la période.</p>'
+    return (_carte("c-12", "Relais entre chatteurs", "%d sur la période" % vue.get("relay_count", 0),
+                   '<div class="rangees">%s</div>' % relais)
+            + _carte("c-6 m-12", "Par modèle", "%d en attente · %d sub(s) non pris" % (total["open"], total["free"]), modeles)
             + _carte("c-6 m-12", "Derniers avertissements", "%d en cours" % total["active_alerts"],
                      '<div class="rangees">%s</div>' % fil))
 
@@ -382,6 +386,7 @@ def page_chatteur(moteur_de_page, base, membre, heures):
     finally:
         moteur.close()
     stats, seuil, alertes = detail["stats"], detail["threshold"], detail["alert_counts"]
+    suivies = bool(detail.get("quiet_after"))       # les pauses d'ecriture : eteintes par defaut (decision du 18/12)
     nombre_alertes = sum(alertes.values())
 
     tuiles = "".join((
@@ -396,17 +401,18 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                if stats.get("exceeded_seen") or stats.get("exceeded_unseen")
                else "dont %d sub(s) non pris" % stats["exceeded_free"]),
         _tuile(nombre_alertes, "avertissements", "orange" if nombre_alertes else "vide",
-               "%d conv. · %d non pris · %d rythme · %d pause" % (
-                   alertes["wait"], alertes["free"], alertes["trend"] + alertes["idle"], alertes.get("quiet", 0))),
+               "%d conv. · %d non pris · %d rythme" % (alertes["wait"], alertes["free"], alertes["trend"] + alertes["idle"])
+               + (" · %d pause" % alertes.get("quiet", 0) if suivies else "")),
         _tuile(stats["dismissed"], "écartées", "" if stats["dismissed"] else "vide", "retirées de sa liste"),
         # La note : la part de ses reponses arrivees a temps. C'est d'elle que vient le badge.
         _tuile("%d %%" % stats["score"] if stats.get("score") is not None else "—", "note · à temps",
                {"bon": "vert", "moyen": "orange", "mauvais": "rouge"}.get(stats.get("verdict"), "vide"),
-               "%d comptée(s) · %d lente(s)" % (stats.get("counted") or 0, stats["exceeded"])),
-        _tuile(stats.get("pauses") or 0, "pauses d'écriture",
-               "orange" if stats.get("pauses_long") else "" if stats.get("pauses") else "vide",
-               "%s au total · %d longue(s)" % (duree(stats.get("pause_total") or 0), stats.get("pauses_long") or 0)
-               if stats.get("pauses") else "aucune de plus de %s" % duree(detail.get("quiet_after", 120)))))
+               "%d comptée(s) · %d lente(s)" % (stats.get("counted") or 0, stats["exceeded"]))))
+    if suivies:
+        tuiles += _tuile(stats.get("pauses") or 0, "pauses d'écriture",
+                         "orange" if stats.get("pauses_long") else "" if stats.get("pauses") else "vide",
+                         "%s au total · %d longue(s)" % (duree(stats.get("pause_total") or 0), stats.get("pauses_long") or 0)
+                         if stats.get("pauses") else "aucune de plus de %s" % duree(detail.get("quiet_after", 120)))
 
     if detail["answered"]:
         conversations = ('<div class="defile haut"><table><tr><th>Fan</th><th>Modèle</th><th class="num">A écrit</th>'
@@ -477,9 +483,13 @@ def page_chatteur(moteur_de_page, base, membre, heures):
         "longue pause : plus de %s" % duree(longue) if p["long"] else "courte pause", duree(p["duration"]), "sans écrire")
         for p in detail.get("pauses") or []) or (
             '<p class="vide">Aucune pause de plus de %s sur la période.</p>' % e(duree(detail.get("quiet_after", 120))))
+    # Ses relais : ce qu'il a repondu a la place d'un collegue, ce qu'un collegue a repondu a sa place.
+    relais = "".join(_rangee("n2" if r["case"] == "late" else "calme", r["word"].capitalize(), r["text"],
+                             _heure(r["at"], fuseau, heures > 24), "")
+                     for r in detail.get("relays") or []) or '<p class="vide">Aucun relais relevé sur la période.</p>'
     # Le rapport lu, on le supprime : deux gestes (deplier, puis confirmer), sans script.
     supprimer = ('<details class="supprimer"><summary class="petit">Supprimer ce rapport</summary>'
-                 '<p class="doux">Ses bilans de shift, ses pauses, ses alertes réglées et les discussions closes auxquelles il a '
+                 '<p class="doux">Ses bilans de shift, ses alertes réglées et les discussions closes auxquelles il a '
                  'répondu seront supprimés définitivement. Son shift en cours et ses attentes ouvertes restent suivis.%s</p>'
                  '<form method="post" action="/watchdog/assistant/effacer_chatteur"><input type="hidden" name="membre" value="%d">'
                  '<input type="hidden" name="confirmer" value="oui"><button type="submit" class="petit">Oui, supprimer définitivement'
@@ -490,7 +500,7 @@ def page_chatteur(moteur_de_page, base, membre, heures):
     if detail["shift_started_at"]:
         etat = _puce("en shift depuis %s" % _heure(detail["shift_started_at"], fuseau), "oui")
     elif any(a["kind"] == "token" for a in acces):
-        etat = _puce("en pause")
+        etat = _puce("hors shift")
     elif acces:
         etat = _puce("code remis, pas encore utilisé", "mi")
     else:
@@ -519,14 +529,17 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                         '<div class="rangees haut">%s</div>' % retards, "retards")
                + _carte("c-6 m-12", "Avertissements reçus", "%d sur %s" % (len(detail["warnings"]), _periode(heures)),
                         '<div class="rangees haut">%s</div>' % avertissements, "avertissements")
-               + _carte("c-6 m-12", "A arrêté d'écrire", "%d sur %s" % (len(detail.get("pauses") or []), _periode(heures)),
-                        '<div class="rangees haut">%s</div>' % pauses, "pauses")
+               + _carte("c-6 m-12", "Relais entre chatteurs", "%d sur %s" % (len(detail.get("relays") or []), _periode(heures)),
+                        '<div class="rangees haut">%s</div>' % relais, "relais")
+               + (_carte("c-6 m-12", "A arrêté d'écrire", "%d sur %s" % (len(detail.get("pauses") or []), _periode(heures)),
+                         '<div class="rangees haut">%s</div>' % pauses, "pauses") if suivies else "")
                + _carte("c-6 m-12", "Rapport lu ?", "", supprimer, "supprimer")
                + _carte("c-8 m-12", "Shifts terminés", "7 derniers jours", shifts, "shifts")
                + _carte("c-4 m-12", "Conversations écartées", "%d" % len(detail["dismissed"]),
                         '<div class="rangees">%s</div>' % ecartees))
     rail = watchdog_da.rail(
         (("Chatteur", (("#resume", "Résumé"), ("#rapport", "Rapport"), ("#conversations", "Conversations"), ("#retards", "Hors limite"),
-                       ("#avertissements", "Avertissements"), ("#pauses", "Pauses"), ("#shifts", "Shifts"))),),
+                       ("#avertissements", "Avertissements"), ("#relais", "Relais")) + ((("#pauses", "Pauses"),) if suivies else ())
+          + (("#shifts", "Shifts"),)),),
         (("/watchdog/?heures=%d" % heures, "← Watchdog"),))
     return watchdog_da.page("%s · Watchdog" % detail["label"], rail, tete, contenu)

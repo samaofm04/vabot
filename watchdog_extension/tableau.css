@@ -323,3 +323,9 @@ dialog p { margin-bottom:var(--e5); color:var(--texte2); }
 .annonces.pliee .pile-annonces, .annonces.pliee #reste-annonces { display:none; }
 .avec-annonces .page { padding-bottom:96px; }
 @media (max-width:860px) { .annonces { right:var(--e3); bottom:var(--e3); } .rangee-rapport > .bouton { margin-right:var(--e3); } }
+
+/* --- 1.13.0 : les relais entre chatteurs. Bleu : un absent relaye ; orange : un retard rattrape ; neutre : le reste. --- */
+.rangee.relais.absent .point { background:var(--bleu); box-shadow:0 0 0 3px rgba(59,130,246,.16); }
+.rangee.relais.late .point { background:var(--orange); box-shadow:0 0 0 3px rgba(251,191,36,.14); }
+.rangee.relais .qui span { color:var(--texte2); }
+#relais { max-height:420px; overflow:auto; scrollbar-width:thin; scrollbar-color:#333 transparent; }

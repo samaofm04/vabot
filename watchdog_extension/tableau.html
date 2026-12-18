@@ -24,6 +24,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/></svg><span>Planning</span></button>
     <div class="rail-bas">
       <label class="interrupteur"><input type="checkbox" id="notifs" checked><i></i><span>Alertes sur mon écran</span></label>
+      <label class="interrupteur" title="Sirène : une conversation hors limite ou un chatteur inactif. Bips qui s’accélèrent : rythme, subs non pris. Deux notes douces : un relais entre chatteurs."><input type="checkbox" id="sons" checked><i></i><span>Son des alertes</span></label>
+      <button class="entree discret" type="button" id="essai-sons">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 8.500a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12"/></svg><span>Écouter les trois sons</span></button>
       <button class="entree discret" type="button" id="effacer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg><span>Effacer les données</span></button>
       <button class="entree discret" type="button" id="sortir" hidden>
@@ -92,6 +95,11 @@
         <section class="carte c-8 m-12">
           <header class="carte-tete"><h2>Chatteurs</h2><span id="autres" class="doux"></span></header>
           <div class="defile"><table id="chatteurs"></table></div>
+        </section>
+        <section class="carte c-8 m-12">
+          <header class="carte-tete"><h2>Relais entre chatteurs</h2><em id="nb-relais" class="compteur neutre" hidden></em>
+            <span class="doux">qui répond pour qui, quelle assignation change de main</span></header>
+          <div id="relais" class="rangees"></div>
         </section>
       </div>
     </main>
@@ -186,7 +194,7 @@
 </dialog>
 <dialog id="boite-effacer-membre">
   <h2>Supprimer le rapport de <span id="nom-efface"></span> ?</h2>
-  <p>Ses bilans de shift, ses pauses d’écriture, ses alertes réglées et les discussions closes auxquelles il a répondu seront supprimés
+  <p>Ses bilans de shift, ses alertes réglées et les discussions closes auxquelles il a répondu seront supprimés
   <strong>définitivement</strong>. Son shift en cours et ses attentes ouvertes restent suivis ; les autres chatteurs ne sont pas touchés.</p>
   <div class="actions"><button class="bouton" data-fermer type="button">Annuler</button><button id="confirmer-membre" class="bouton danger" type="button">Oui, supprimer</button></div>
 </dialog>
