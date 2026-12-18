@@ -57,8 +57,9 @@ function pastille(vue, role) {
   chrome.action.setBadgeBackgroundColor({ color: couleur });
 }
 
-// Deux notifications distinctes : la conversation qu'il tient (une par conversation), et les subs que personne
-// n'a pris (UNE seule, qui dit combien il y en a ; le serveur n'en leve pas plus d'une par demi-heure).
+// Trois notifications distinctes : la conversation qu'il tient (une par conversation) ; le sub que personne
+// n'a pris, signale DES que le fan ecrit (« nouveau », une seule, qui se remplace elle-meme) ; et les subs
+// passes hors limite (UNE seule, qui dit combien ; le serveur n'en leve pas plus d'une par demi-heure).
 const DEMI_HEURE = 1800000;
 function heureDe(epoque) { return new Date(epoque * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
 function phraseArret(collecte) {
@@ -109,21 +110,46 @@ async function surveiller(jeton) {
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits']);
   const vues = new Set(garde.notifiees || []);
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
+  let horsLimiteDit = false;
   for (const alerte of vue.alerts) {
     if (!alerte.active || vues.has(alerte.id)) continue;
     vues.add(alerte.id);
     if (arrete) continue;                 // releve arrete : ces alertes datent, on ne les sonne pas
     // Les subs non pris : une seule notification, qui se remplace elle-meme et ne presse pas.
     const libre = alerte.kind === 'free';
+    if (libre) horsLimiteDit = true;
     chrome.notifications.create(libre ? 'subs' : 'alerte-' + alerte.id, {
       type: 'basic', iconUrl: 'icones/128.png', title: TITRES[alerte.kind] || 'Assistant',
       message: alerte.text, priority: libre ? 0 : 2,
     });
   }
   const changements = { notifiees: Array.from(vues).slice(-300) };
+  // Un sub que personne n'a pris : dit des qu'il apparait, une fois par conversation. Plusieurs d'un coup (debut
+  // de shift, retour de pause) : une seule notification qui dit combien. Hors shift, on oublie tout.
+  if (!vue.shift) changements.subs_dits = [];
+  else if (!arrete) {
+    const dits = new Set(garde.subs_dits || []);
+    const nouveaux = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free' && !dits.has(w.id));
+    for (const w of nouveaux) dits.add(w.id);
+    changements.subs_dits = Array.from(dits).slice(-300);
+    // La notification « hors limite » de ce meme releve les annonce deja : pas deux sonneries pour la meme chose.
+    if (nouveaux.length && !horsLimiteDit) {
+      const seul = nouveaux.length === 1 ? nouveaux[0] : null;
+      const modeles = Array.from(new Set(nouveaux.map((w) => w.model))).slice(0, 4).join(', ');
+      await session.set({ nouveau: seul ? seul.id : null });
+      chrome.notifications.create('nouveau', {
+        type: 'basic', iconUrl: 'icones/128.png',
+        title: seul ? 'Nouveau fan à prendre' : nouveaux.length + ' fans à prendre',
+        message: seul
+          ? seul.fan + ' écrit sur ' + seul.model + ' : personne ne l’a pris. Clique pour ouvrir la conversation.'
+          : 'Sur ' + modeles + ' : personne ne les a pris. Clique pour voir la liste.',
+        priority: 1,
+      });
+    }
+  }
   if (arrete && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
     changements.arret_dit = Date.now();
     chrome.notifications.create('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
@@ -201,7 +227,7 @@ async function traiter(message) {
   if (message.t === 'appairer') {
     const reponse = await appel('/watchdog/assistant/appairer', { corps: { code: String(message.code || '') } });
     if (reponse.code === 200 && reponse.donnees && reponse.donnees.ok) {
-      await local.set({ jeton: reponse.donnees.jeton, role: reponse.donnees.role, nom: reponse.donnees.nom, notifiees: [] });
+      await local.set({ jeton: reponse.donnees.jeton, role: reponse.donnees.role, nom: reponse.donnees.nom, notifiees: [], subs_dits: [] });
       await local.remove('equipe_vues');
       await rafraichir();
       return Object.assign(await etat(), { ok: true });
@@ -238,7 +264,7 @@ async function traiter(message) {
     return etat();
   }
   if (message.t === 'deconnecter') {
-    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues']);
+    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits']);
     await session.set({ vue: null, recu: 0, erreur: null });
     pastille(null, null);
     return etat();
@@ -263,10 +289,15 @@ async function montrer(identifiant) {
   const { vue } = await session.get('vue');
   if (!vue || !vue.shift) return;
   const demande = { t: 'montrer', attente: null, libres: false };
-  if (identifiant === 'subs') {
+  if (identifiant === 'subs' || identifiant === 'nouveau') {
     const libres = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free');
     demande.libres = true;
     if (libres.length === 1) demande.attente = libres[0].id;
+    if (identifiant === 'nouveau') {
+      // Le fan annonce, s'il est encore a prendre ; sinon la liste, sans rien imposer.
+      const { nouveau } = await session.get('nouveau');
+      if (nouveau && libres.some((w) => w.id === nouveau)) demande.attente = nouveau;
+    }
   } else if (identifiant.indexOf('alerte-') === 0) {
     const alerte = vue.alerts.find((a) => String(a.id) === identifiant.slice(7));
     if (alerte && alerte.ref) demande.attente = alerte.ref;

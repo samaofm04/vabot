@@ -64,11 +64,12 @@ fan est en ligne.
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
 
-## Les quatre alertes
+## Les alertes
 
 | Alerte | Quand |
 |---|---|
 | Ta conversation attend | une conversation que tu tiens a dépassé la limite (7 minutes) |
+| Nouveau fan à prendre | dès qu'un fan que personne ne tient écrit (au relevé suivant, une à deux minutes) : une notification, cliquable, qui ouvre sa conversation |
 | Subs non pris | des fans que personne ne tient ont dépassé la limite : une seule alerte, qui dit combien |
 | Tendance | trois dépassements sur les trente dernières minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
