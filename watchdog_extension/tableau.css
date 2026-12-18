@@ -275,3 +275,51 @@ dialog p { margin-bottom:var(--e5); color:var(--texte2); }
   .bouton.fort:hover { transform:none; }
 }
 .fin-rapport { display:flex; align-items:center; justify-content:space-between; gap:var(--e3); margin-top:var(--e3); padding-top:var(--e3); border-top:1px solid var(--filet); }
+
+/* --- 1.12.0 : le rapport d'un chatteur, les equipes, les annonces a fermer, la connexion sur le site --- */
+.rangee-rapport { display:flex; align-items:center; border-top:1px solid var(--filet); transition:background .4s; }
+.rangee-rapport .ligne-rapport { border-top:0; flex:1; min-width:0; flex-wrap:wrap; row-gap:4px; padding-right:var(--e2); }
+/* Colonne etroite : le nom garde sa place, les chiffres passent dessous plutot que de l'ecraser. */
+.rangee-rapport .ligne-rapport .qui { min-width:104px; }
+.rangee-rapport .ligne-rapport .temps { width:auto; min-width:58px; }
+.rangee-rapport > .bouton { flex:none; margin-right:var(--e5); }
+.rangee-rapport.vise { background:var(--bleu-doux); }
+.rang.choisi { background:var(--carte2); }
+.ligne-champ { display:flex; gap:var(--e3); } .ligne-champ input { flex:1; min-width:0; }
+#boite-rapport { width:min(620px,94vw); }
+.resume-rapport { max-height:58vh; overflow:auto; margin-bottom:var(--e5); padding-right:var(--e2); scrollbar-width:thin; scrollbar-color:#333 transparent; }
+.resume-rapport h4 { margin:var(--e4) 0 var(--e2); font-size:10px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--doux); }
+.resume-rapport h4:first-child { margin-top:0; }
+.resume-rapport p { margin:0 0 6px; color:var(--texte); font-size:13.5px; line-height:1.45; }
+.resume-rapport p.sous { color:var(--texte2); padding-left:var(--e3); font-size:13px; }
+.resume-rapport p.vide { padding:0; }
+.connexion { max-width:440px; margin:8vh auto 0; }
+.connexion input { font:650 18px/1 ui-monospace,Consolas,monospace; letter-spacing:2px; text-align:center; height:46px; text-transform:uppercase; }
+.connexion .avis { margin:0; }
+/* Les annonces : une pile sur le cote, qui reste tant que le manager ne l'a pas fermee. */
+.annonces { position:fixed; right:var(--e5); bottom:var(--e5); z-index:20; width:340px; max-width:calc(100vw - 32px); display:flex; flex-direction:column; gap:var(--e2); }
+.annonces-tete { display:flex; align-items:center; justify-content:space-between; gap:var(--e2); padding:var(--e2) var(--e3); border-radius:10px;
+  background:var(--entete); border:1px solid var(--trait2); font-size:12.5px; font-weight:650; color:var(--texte2); box-shadow:var(--ombre); }
+.annonces-tete button { all:unset; cursor:pointer; color:var(--bleu-clair); font-weight:600; padding:2px 4px; border-radius:4px; }
+.annonces-tete button:hover { color:#fff; } .annonces-tete button:focus-visible, .annonce .fermer:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
+.pile-annonces { display:flex; flex-direction:column; gap:var(--e2); max-height:66vh; overflow:auto; scrollbar-width:thin; scrollbar-color:#333 transparent; }
+.annonce { background:var(--carte); border:1px solid var(--trait2); border-left:3px solid var(--orange); border-radius:10px; padding:var(--e3);
+  box-shadow:var(--ombre); display:flex; flex-direction:column; gap:var(--e2); }
+.annonce.n1, .annonce.n3 { border-left-color:var(--rouge); }
+.annonce.reglee { border-left-color:var(--trait2); opacity:.72; }
+.annonce header { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--e2); align-items:start; }
+.annonce header b { font-weight:650; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.annonce header span { grid-column:1; color:var(--doux); font-size:11.5px; }
+.annonce .fermer { all:unset; grid-column:2; grid-row:1 / span 2; cursor:pointer; width:24px; height:24px; border-radius:6px; text-align:center;
+  line-height:22px; font-size:17px; color:var(--doux); }
+.annonce .fermer:hover { background:var(--carte2); color:#fff; }
+.annonce p { margin:0; font-size:13px; color:var(--texte2); line-height:1.4; }
+.annonce .actions { justify-content:flex-start; gap:var(--e2); }
+#reste-annonces { margin:0; text-align:right; font-size:12px; }
+/* La pile se replie sur son compteur, pour lire ce qu'elle couvre ; une nouvelle alerte la rouvre. */
+#plier-annonces { color:var(--texte2); display:inline-flex; align-items:center; gap:6px; }
+#plier-annonces i { font-style:normal; color:var(--doux); transition:transform .15s; }
+.annonces.pliee #plier-annonces i { transform:rotate(180deg); }
+.annonces.pliee .pile-annonces, .annonces.pliee #reste-annonces { display:none; }
+.avec-annonces .page { padding-bottom:96px; }
+@media (max-width:860px) { .annonces { right:var(--e3); bottom:var(--e3); } .rangee-rapport > .bouton { margin-right:var(--e3); } }

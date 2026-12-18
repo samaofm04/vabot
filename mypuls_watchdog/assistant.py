@@ -69,8 +69,12 @@ def issue_code(engine, now, actor, role, user_id=None, label=None, platforms=Non
     return code[:4] + '-' + code[4:]
 
 
-def pair(engine, now, code):
-    """Echange un code valide contre un jeton. None si le code est faux, deja utilise ou perime."""
+def pair(engine, now, code, role=None):
+    """Echange un code valide contre un jeton. None si le code est faux, deja utilise ou perime.
+
+    « role » : le role attendu par celui qui echange (la page des managers n'accepte qu'un code manager).
+    Un code de l'autre role est refuse SANS etre consomme : il reste valable la ou il devait servir.
+    """
     code = ''.join(c for c in str(code or '').upper() if c in ALPHABET)
     if len(code) != 8:
         return None
@@ -79,6 +83,8 @@ def pair(engine, now, code):
         row = engine.db.execute("SELECT * FROM assistant_access WHERE kind='code' AND digest=?",
                                 (_digest(code),)).fetchone()
         if row is None or row['used_at'] is not None or row['revoked_at'] is not None or row['expires_at'] < now:
+            return None
+        if role is not None and row['role'] != role:
             return None
         engine.db.execute('UPDATE assistant_access SET used_at=? WHERE id=?', (now, row['id']))
         engine.db.execute('''INSERT INTO assistant_access(kind, digest, role, user_id, label, platforms, created_at,
@@ -1226,6 +1232,80 @@ def roster(engine, platforms=None):
     return sorted(people, key=lambda p: p['label'].lower())
 
 
+# --- les equipes : le manager range les chatteurs qui travaillent avec lui ---------------------------
+TEAM_NAME_MAX, TEAMS_MAX = 40, 30
+
+
+def _team_scope(platforms):
+    """La section d'un manager, telle qu'elle est ecrite sur ses equipes (None : toute l'agence)."""
+    return json.dumps(sorted(platforms)) if platforms is not None else None
+
+
+def _team(engine, team_id, platforms):
+    """La ligne d'une equipe que ce manager peut voir, ou None. Toute l'agence voit tout ; une section voit les siennes."""
+    row = engine.db.execute('SELECT * FROM assistant_teams WHERE id=?', (team_id,)).fetchone() if type(team_id) is int else None
+    if row is None or (platforms is not None and row['platforms'] != _team_scope(platforms)):
+        return None
+    return row
+
+
+def teams(engine, platforms=None):
+    """Les equipes visibles par ce manager, avec leurs membres (ceux qui sont encore dans sa section)."""
+    people = {person['user_id']: person['label'] for person in roster(engine, platforms)}
+    scope = _team_scope(platforms)
+    result = []
+    for row in engine.db.execute('SELECT * FROM assistant_teams ORDER BY LOWER(name), id'):
+        if platforms is not None and row['platforms'] != scope:
+            continue
+        members = [dict(user_id=m['user_id'], label=people[m['user_id']]) for m in engine.db.execute(
+            'SELECT user_id FROM assistant_team_members WHERE team_id=?', (row['id'],)) if m['user_id'] in people]
+        result.append(dict(id=row['id'], name=row['name'], by=row['owner'], created_at=row['created_at'],
+                           members=sorted(members, key=lambda m: m['label'].lower())))
+    return result
+
+
+def create_team(engine, now, actor, name, platforms=None, owner=''):
+    """Cree une equipe. Rend son numero, ou None (nom vide, trop long apres nettoyage, ou trop d'equipes)."""
+    name = ' '.join(str(name or '').split())[:TEAM_NAME_MAX]
+    if not name:
+        return None
+    with engine.tx():
+        if engine.db.execute('SELECT COUNT(*) FROM assistant_teams').fetchone()[0] >= TEAMS_MAX:
+            return None
+        team_id = engine.db.execute(
+            'INSERT INTO assistant_teams(name, platforms, created_at, created_by, owner) VALUES (?,?,?,?,?)',
+            (name, _team_scope(platforms), now, actor, str(owner or '')[:60])).lastrowid
+        engine._audit(actor, 'assistant_team_created', team_id=team_id)
+    return team_id
+
+
+def delete_team(engine, now, actor, team_id, platforms=None):
+    """Supprime une equipe et son rangement. Les chatteurs, leurs acces et leurs chiffres ne sont pas touches."""
+    with engine.tx():
+        if _team(engine, team_id, platforms) is None:
+            return False
+        engine.db.execute('DELETE FROM assistant_team_members WHERE team_id=?', (team_id,))
+        engine.db.execute('DELETE FROM assistant_teams WHERE id=?', (team_id,))
+        engine._audit(actor, 'assistant_team_deleted', team_id=team_id)
+    return True
+
+
+def set_team_member(engine, now, actor, team_id, user_id, present, platforms=None):
+    """Met un chatteur de sa section dans une equipe, ou l'en retire. False si l'equipe ou le chatteur n'est pas a lui."""
+    with engine.tx():
+        if _team(engine, team_id, platforms) is None:
+            return False
+        if present:
+            if user_id not in {person['user_id'] for person in roster(engine, platforms)}:
+                return False
+            engine.db.execute('INSERT OR IGNORE INTO assistant_team_members(team_id, user_id, added_at) VALUES (?,?,?)',
+                              (team_id, user_id, now))
+        else:
+            engine.db.execute('DELETE FROM assistant_team_members WHERE team_id=? AND user_id=?', (team_id, user_id))
+        engine._audit(actor, 'assistant_team_member', team_id=team_id, member=user_id, present=bool(present))
+    return True
+
+
 def team_view(engine, now, platforms=None, hours=8):
     """Le tableau du manager : qui chatte, les alertes des chatteurs, les subs non pris, le rapport de la periode."""
     config = engine.config
@@ -1426,7 +1506,7 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
     stats = _stats(engine, user_id, since, now, set(names))
     stats['verdict'] = _verdict(engine, stats)
     shift = _open_shift(engine, user_id)
-    return dict(user_id=user_id, label=report.member_label(engine, user_id), hours=hours, now=now,
+    detail = dict(user_id=user_id, label=report.member_label(engine, user_id), hours=hours, now=now,
                 threshold=config.threshold_seconds, old_after=config.assistant_old_wait_seconds, stats=stats,
                 late=late[:60], alerts=alerts, dismissed=set_aside,
                 # Les moments ou il a arrete d'ecrire : dates, duree, « long » au-dela de assistant_long_pause_seconds.
@@ -1435,6 +1515,159 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
                 answered=answered[:120], models=models, warnings=warnings[:80], shifts=shifts,
                 alert_counts=_alert_counts(engine, user_id, since, now),
                 shift_started_at=shift['started_at'] if shift else None)
+    # Les memes faits, en phrases : ce que le manager relit pour ecrire son rapport de fin de shift.
+    detail['summary'] = member_summary(engine, detail)
+    return detail
+
+
+def _span(seconds):
+    """Une duree lisible : « 45 s », « 12 min », « 1 h 05 »."""
+    seconds = max(0, int(seconds or 0))
+    if seconds < 60:
+        return '%d s' % seconds
+    minutes = seconds // 60
+    return '%d min' % minutes if minutes < 60 else '%d h %02d' % (minutes // 60, minutes % 60)
+
+
+VERDICT_WORDS = {'bon': 'bon rythme', 'moyen': 'à surveiller', 'mauvais': 'trop lent'}
+LATE_WORDS = {'open': 'attend encore', 'answered': 'répondu', 'closed': 'sortie de la liste sans réponse relevée'}
+
+
+def member_summary(engine, detail):
+    """Le resume des observations faites sur un chatteur, en phrases courtes.
+
+    Tire du detail de son rapport, sans rien relire en base : les memes faits, dates a l'heure de l'agence.
+    Rien n'y est juge au-dela de la note ; le manager l'interprete pour son rapport de fin de shift.
+    Rend dict(title, sections=[dict(title, lines)], text) ; « text » est la version a copier.
+    """
+    zone = ZoneInfo(engine.config.timezone)
+    local = lambda at: datetime.fromtimestamp(at, zone)
+    hour = lambda at: local(at).strftime('%H:%M')
+    stats, now = detail['stats'], detail['now']
+    start = max(now - detail['hours'] * 3600, detail['erased_at'] or 0)
+    same_day = local(start).date() == local(now).date()
+    title = 'Rapport de %s — %s' % (detail['label'], 'le %s, de %s à %s' % (local(now).strftime('%d/%m'), hour(start), hour(now))
+                                    if same_day else 'du %s au %s' % (local(start).strftime('%d/%m %H:%M'),
+                                                                     local(now).strftime('%d/%m %H:%M')))
+    plural = lambda count: 's' if count > 1 else ''
+    limit = _span(detail['threshold'])
+    counts = detail['alert_counts']
+    own_late = stats['exceeded'] - stats['exceeded_free']
+    still_open = sum(1 for item in detail['late'] if item['state'] == 'open' and item['group'] == 'mine')
+
+    # --- presence --------------------------------------------------------------------------------
+    presence = []
+    if detail['shift_started_at']:
+        presence.append('En shift depuis %s (%s).' % (hour(detail['shift_started_at']), _span(now - detail['shift_started_at'])))
+    else:
+        presence.append('Pas de shift en cours.')
+    for shift in detail['shifts']:
+        if shift['ended_at'] >= start:
+            presence.append('Shift terminé : de %s à %s (%s).' % (hour(shift['started_at']), hour(shift['ended_at']),
+                                                                 _span(shift['ended_at'] - shift['started_at'])))
+    if detail['models']:
+        presence.append('A répondu sur : %s.' % ', '.join('%s (%d)' % (m['model'], m['answers']) for m in detail['models']))
+    if detail['erased_at'] and detail['erased_at'] > now - detail['hours'] * 3600:
+        presence.append('Compteurs repartis de %s : le rapport précédent a été supprimé.' % hour(detail['erased_at']))
+
+    # --- temps de reponse ------------------------------------------------------------------------
+    answers = []
+    if not stats['counted']:
+        answers.append('Aucune réponse relevée sur la période.')
+    else:
+        if stats['answers']:
+            answers.append('%d réponse%s · temps moyen %s · médiane %s · la plus longue %s.' % (
+                stats['answers'], plural(stats['answers']), _span(stats['average']), _span(stats['median']), _span(stats['longest'])))
+        else:
+            answers.append('Aucune réponse envoyée sur la période.')
+        answers.append('Note : %d %% de réponses à temps (%s) — %d comptée%s, %d lente%s. Limite : %s.' % (
+            stats['score'], VERDICT_WORDS.get(stats.get('verdict'), 'pas de badge'), stats['counted'], plural(stats['counted']),
+            stats['exceeded'], plural(stats['exceeded']), limit))
+        for model in detail['models'] if len(detail['models']) > 1 else []:
+            answers.append('— %s : %d réponse%s, moyenne %s%s.' % (
+                model['model'], model['answers'], plural(model['answers']), _span(model['average']),
+                ', %d hors limite' % model['over'] if model['over'] else ''))
+
+    # --- hors limite ------------------------------------------------------------------------------
+    late = []
+    if not stats['exceeded']:
+        late.append('Aucune conversation hors limite.')
+    else:
+        if own_late:
+            late.append('%d conversation%s à lui hors limite%s.' % (
+                own_late, plural(own_late), ', dont %d qui attend%s encore' % (still_open, 'ent' if still_open > 1 else '')
+                if still_open else ''))
+        if stats['exceeded_free']:
+            late.append('%d sub%s non pris hors limite alors qu\'il pouvait %s prendre.' % (
+                stats['exceeded_free'], plural(stats['exceeded_free']), 'les' if stats['exceeded_free'] > 1 else 'le'))
+        for item in sorted(detail['late'], key=lambda item: -item['waited'])[:5]:
+            late.append('— %s (%s) : %s, depuis %s, %s%s.' % (
+                item['fan'], item['model'], _span(item['waited']), hour(item['since']),
+                'répondu par un collègue' if item['by_other'] else LATE_WORDS[item['state']],
+                '' if item['group'] == 'mine' else ' — sub non pris'))
+        if len(detail['late']) > 5:
+            late.append('… et %d autre%s, dans le détail.' % (len(detail['late']) - 5, plural(len(detail['late']) - 5)))
+
+    # --- pauses d'ecriture ------------------------------------------------------------------------
+    pauses = []
+    if not stats.get('pauses'):
+        pauses.append('Aucune pause de plus de %s.' % _span(detail['quiet_after']))
+    else:
+        pauses.append('%d pause%s d\'écriture · %s au total · la plus longue %s.' % (
+            stats['pauses'], plural(stats['pauses']), _span(stats['pause_total']), _span(stats['pause_longest'])))
+        longs = [p for p in detail['pauses'] if p['long']]
+        if not longs:
+            pauses.append('Aucune pause longue (plus de %s).' % _span(detail['long_pause']))
+        for pause in longs[:5]:
+            pauses.append('— depuis %s, toujours en cours (%s).' % (hour(pause['started_at']), _span(pause['duration']))
+                          if pause['open'] else
+                          '— de %s à %s : %s sans écrire.' % (hour(pause['started_at']), hour(pause['ended_at']), _span(pause['duration'])))
+        if len(longs) > 5:
+            pauses.append('… et %d autre%s pause%s longue%s.' % ((len(longs) - 5,) + (plural(len(longs) - 5),) * 3))
+
+    # --- alertes ----------------------------------------------------------------------------------
+    words = (('wait', 'conversation en attente'), ('free', 'subs non pris'), ('trend', 'rythme'),
+             ('quiet', 'pause d\'écriture'), ('idle', 'inactivité'))
+    total = sum(counts.get(kind, 0) for kind, _word in words)
+    alerts = ['Aucune alerte reçue.' if not total else '%d alerte%s reçue%s : %s.' % (
+        total, plural(total), plural(total), ', '.join('%s × %d' % (word, counts[kind]) for kind, word in words if counts.get(kind)))]
+    if stats['dismissed']:
+        alerts.append('%d conversation%s écartée%s de sa liste.' % ((stats['dismissed'],) + (plural(stats['dismissed']),) * 2))
+
+    # --- a retenir : ce qui merite d'etre dit, dans l'ordre ou le manager en parlera ------------------
+    keep = []
+    if still_open:
+        keep.append('%d conversation%s à lui attend%s encore hors limite.' % (
+            still_open, plural(still_open), 'ent' if still_open > 1 else ''))
+    if stats.get('verdict') == 'mauvais':
+        keep.append('Temps de réponse à reprendre avec lui : %d %% de réponses à temps, %d lentes.' % (stats['score'], stats['exceeded']))
+    elif stats.get('verdict') == 'moyen':
+        keep.append('%d réponse%s lente%s sur %d (%d %% à temps).' % (
+            stats['exceeded'], plural(stats['exceeded']), plural(stats['exceeded']), stats['counted'], stats['score']))
+    elif stats.get('verdict') == 'bon':
+        keep.append('Toutes ses réponses sont arrivées à temps (%d).' % stats['counted'])
+    if stats.get('pauses_long'):
+        keep.append('%d longue%s pause%s d\'écriture, la plus longue de %s.' % (
+            (stats['pauses_long'],) + (plural(stats['pauses_long']),) * 2 + (_span(stats['pause_longest']),)))
+    if counts.get('trend'):
+        keep.append('Alerte de rythme reçue %d fois.' % counts['trend'])
+    if counts.get('idle'):
+        keep.append('Inactivité signalée %d fois alors que des conversations attendaient.' % counts['idle'])
+    # Ce qui sonne chez lui en ce moment : le rapport ne doit pas dire « rien a signaler » pendant qu'une alerte court.
+    running = sum(1 for warning in detail['warnings'] if warning['active'])
+    if running:
+        keep.append('%d alerte%s en cours en ce moment.' % (running, plural(running)))
+    if not keep:
+        keep.append('Pas de réponse lente ni de longue pause ; %d alerte%s reçue%s, voir plus bas.' % ((total,) + (plural(total),) * 2)
+                    if total else 'Rien à signaler : aucune réponse ni pause relevée sur la période.' if not stats['counted']
+                    else 'Rien à signaler.')
+
+    sections = [dict(title='À retenir', lines=keep), dict(title='Présence', lines=presence),
+                dict(title='Temps de réponse', lines=answers), dict(title='Hors limite', lines=late),
+                dict(title='Pauses d\'écriture', lines=pauses), dict(title='Alertes', lines=alerts)]
+    text = title + '\n' + ''.join('\n%s\n%s\n' % (section['title'].upper(), '\n'.join(
+        line if line.startswith(('—', '…')) else '• ' + line for line in section['lines'])) for section in sections)
+    return dict(title=title, sections=sections, text=text.rstrip('\n') + '\n')
 
 
 def erase_member_report(engine, now, actor, user_id, platforms=None):

@@ -75,6 +75,11 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor
 CREATE TABLE IF NOT EXISTS assistant_access(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL, user_id INTEGER, label TEXT NOT NULL, platforms TEXT, created_at REAL NOT NULL,
     created_by TEXT NOT NULL, expires_at REAL, used_at REAL, revoked_at REAL, last_seen_at REAL);
+-- Les equipes d'un manager : un nom, et les chatteurs qu'il y range. « platforms » = sa section (NULL : toute l'agence).
+CREATE TABLE IF NOT EXISTS assistant_teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL, platforms TEXT, created_at REAL NOT NULL,
+    created_by TEXT NOT NULL, owner TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_team_members(team_id INTEGER NOT NULL, user_id INTEGER NOT NULL, added_at REAL NOT NULL,
+    PRIMARY KEY(team_id, user_id));
 CREATE TABLE IF NOT EXISTS assistant_shifts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, started_at REAL NOT NULL,
     last_seen_at REAL NOT NULL, ended_at REAL, end_basis TEXT, summary TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_shift ON assistant_shifts(user_id) WHERE ended_at IS NULL;

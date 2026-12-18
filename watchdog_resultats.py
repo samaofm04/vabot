@@ -499,12 +499,19 @@ def page_chatteur(moteur_de_page, base, membre, heures):
         "Modèles : " + ", ".join(fiche.get("models") or []) if fiche.get("models") else "",
         "créneau " + creneau["slot"] if creneau and creneau["slot"] else "",
         "repos " + creneau["rest"] if creneau and creneau["rest"] else "")))
+    # Le resume en phrases, le meme que le bouton « Rapport » du tableau des managers : a selectionner et a copier.
+    resume = detail.get("summary") or {}
+    texte = resume.get("text") or ""
+    en_phrases = ('<div class="carte-corps"><p>Toutes les observations de la période, en phrases : à relire, ou à copier dans le '
+                  'rapport de fin de shift.</p><textarea readonly rows="%d" aria-label="Résumé des observations">%s</textarea></div>' % (
+                      min(22, max(8, texte.count("\n") + 2)), e(texte))) if texte else '<p class="vide">Résumé indisponible.</p>'
     adresse = "/watchdog/chatteur/%d" % membre
     tete = ('<div><a class="fil" href="/watchdog/?heures=%d">← Watchdog</a><h1>%s</h1><p class="page-sous">%s</p></div>'
             '<div class="outils">%s%s%s</div>' % (
                 heures, e(detail["label"]), e(sous or "Chatteur"), etat,
                 _verdict(stats["verdict"]) if stats["verdict"] in VERDICTS else "", segment(heures, adresse)))
     contenu = ('<section class="tuiles" id="resume" aria-label="Résultats du chatteur">%s</section>' % tuiles
+               + _carte("c-12", "Résumé des observations", e(_periode(heures)), en_phrases, "rapport")
                + _carte("c-8 m-12", "Temps de réponse par conversation", "%d réponse(s) · limite %s" % (
                    len(detail["answered"]), duree(seuil)), conversations, "conversations")
                + _carte("c-4 m-12", "Par modèle", "", modeles)
@@ -519,7 +526,7 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                + _carte("c-4 m-12", "Conversations écartées", "%d" % len(detail["dismissed"]),
                         '<div class="rangees">%s</div>' % ecartees))
     rail = watchdog_da.rail(
-        (("Chatteur", (("#resume", "Résumé"), ("#conversations", "Conversations"), ("#retards", "Hors limite"),
+        (("Chatteur", (("#resume", "Résumé"), ("#rapport", "Rapport"), ("#conversations", "Conversations"), ("#retards", "Hors limite"),
                        ("#avertissements", "Avertissements"), ("#pauses", "Pauses"), ("#shifts", "Shifts"))),),
         (("/watchdog/?heures=%d" % heures, "← Watchdog"),))
     return watchdog_da.page("%s · Watchdog" % detail["label"], rail, tete, contenu)

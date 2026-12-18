@@ -50,7 +50,15 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
              # rejetes et pourquoi, forme des messages (des types de champs). Des nombres, depuis le demarrage.
              "flux": {},
              # « Il ecrit » : observations qui portaient une heure de frappe, et reprises apres une pause.
-             "frappes_recues": 0, "reprises_apres_pause": 0, "rapports_de_chatteur_effaces": 0}
+             "frappes_recues": 0, "reprises_apres_pause": 0, "rapports_de_chatteur_effaces": 0,
+             # La page des managers sur le site : connexions par code, ouvertures de la page, equipes modifiees.
+             "connexions_site": 0, "page_manager_ouverte": 0, "equipes_modifiees": 0}
+#: Ce que la page des managers a le droit de charger : elle-meme. Aucun script ni style en ligne, aucun autre site.
+_CSP_PAGE = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+_FICHIERS_PAGE = {"tableau.css": "text/css; charset=utf-8", "tableau.js": "application/javascript; charset=utf-8",
+                  "icones/16.png": "image/png", "icones/32.png": "image/png", "icones/48.png": "image/png",
+                  "icones/128.png": "image/png"}
 _CLE_FLUX = re.compile(r"^[A-Za-z0-9_-]{1,90}$")
 
 
@@ -116,7 +124,8 @@ _PAGE_CODE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><titl
 <style>__STYLE__</style></head><body class="seule"><main class="carte">
 <header class="carte-tete"><h1>Code d'accès</h1><span class="doux">__ROLE__</span></header>
 <div class="carte-corps"><p>Pour <strong>__NOM__</strong></p><div class="code">__CODE__</div>
-<p>À saisir dans l'extension. Il sert une seule fois et expire dans 48 heures.</p>
+<p>À saisir dans l'extension — ou, pour un manager, sur <a href="/watchdog-manager/">la page des managers</a>.
+Il sert une seule fois et expire dans 48 heures.</p>
 <p class="petit">Cette page ne le réaffichera pas : le noter ou le transmettre maintenant.</p></div>
 <div class="carte-corps"><a href="/watchdog/">← Retour à Watchdog</a></div></main></body></html>"""
 
@@ -138,7 +147,7 @@ def _page_liste(titre, corps):
 
 
 def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
-    from flask import Response, jsonify, request
+    from flask import Response, jsonify, redirect, request
     from mypuls_watchdog import assistant
 
     def reponse(corps, code=200):
@@ -186,12 +195,16 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
             return reponse({"ok": False, "erreur": "pas_pret"}, 503)
         if not _essai_permis(adresse):
             return reponse({"ok": False, "erreur": "trop_d_essais"}, 429)
-        code = str(corps_json().get("code") or "")[:40]
-        resultat = avec_moteur(lambda moteur: assistant.pair(moteur, time.time(), code))
+        demande = corps_json()
+        code = str(demande.get("code") or "")[:40]
+        # La page des managers dit quel role elle attend : un code de chatteur y est refuse SANS etre consomme.
+        role = demande.get("role") if demande.get("role") in ("manager", "chatter") else None
+        resultat = avec_moteur(lambda moteur: assistant.pair(moteur, time.time(), code, role))
         if resultat is None:
             COMPTEURS["codes_refuses"] += 1
             return reponse({"ok": False, "erreur": "code_refuse"}, 403)
         COMPTEURS["appairages"] += 1
+        COMPTEURS["connexions_site"] += role == "manager"
         return reponse({"ok": True, "jeton": resultat["token"], "role": resultat["role"], "nom": resultat["label"]})
 
     @app.route("/watchdog/assistant/moi")
@@ -239,7 +252,83 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         cle = ("equipe", ",".join(sorted(section)) if section else "*", heures)
         vue = _en_cache(cle, lambda: avec_moteur(
             lambda moteur: assistant.team_view(moteur, time.time(), section, heures)))
-        return reponse({"ok": True, "nom": ligne["label"], "vue": vue})
+        equipes = _en_cache(("equipes", cle[1]), lambda: avec_moteur(lambda moteur: assistant.teams(moteur, section)))
+        return reponse({"ok": True, "nom": ligne["label"], "vue": vue, "equipes": equipes})
+
+    @app.route("/watchdog/assistant/equipes", methods=["POST"])
+    def assistant_equipes():
+        """Les equipes du manager : en creer une, la supprimer, y mettre ou en retirer un chatteur DE SA SECTION.
+
+        Rend la liste a jour. Supprimer une equipe ne touche ni les chatteurs, ni leurs acces, ni leurs chiffres.
+        """
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        section = assistant.scope(ligne)
+        demande = corps_json()
+        action, acteur = demande.get("action"), "manager:%d" % ligne["id"]
+        if action not in ("creer", "supprimer", "membre"):
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+
+        def faire(moteur):
+            maintenant = time.time()
+            if action == "creer":
+                fait = assistant.create_team(moteur, maintenant, acteur, demande.get("nom"), section, ligne["label"]) is not None
+            elif action == "supprimer":
+                fait = assistant.delete_team(moteur, maintenant, acteur, demande.get("equipe"), section)
+            else:
+                membre = demande.get("membre")
+                fait = type(membre) is int and assistant.set_team_member(
+                    moteur, maintenant, acteur, demande.get("equipe"), membre, demande.get("present") is True, section)
+            return bool(fait), assistant.teams(moteur, section)
+        fait, equipes = avec_moteur(faire)
+        COMPTEURS["equipes_modifiees"] += fait
+        with _VERROU:
+            _CACHE.clear()
+        return reponse({"ok": True, "fait": fait, "equipes": equipes})
+
+    @app.route("/watchdog/assistant/sortir", methods=["POST"])
+    def assistant_sortir():
+        """Le manager se deconnecte de la page du site : son jeton est coupe, pas seulement oublie par le navigateur."""
+        ligne, refuse = acces("manager")
+        if refuse:
+            return refuse
+        avec_moteur(lambda moteur: assistant.revoke(moteur, time.time(), "manager:%d" % ligne["id"], ligne["id"]))
+        with _VERROU:
+            _CACHE.clear()
+        return reponse({"ok": True})
+
+    # --- la page des managers, sur le site ------------------------------------------------------------
+    # Le meme tableau que celui de l'extension, servi tel quel. La page ne porte AUCUNE donnee : tout passe par les
+    # routes a jeton ci-dessus, comme dans l'extension. Elle vit hors de /watchdog/ expres : ce prefixe est refuse
+    # aux roles restreints du site, et un manager connecte au site dans le meme navigateur n'aurait pas pu l'ouvrir.
+    def _entetes_page(type_mime):
+        return {"Content-Type": type_mime, "Cache-Control": "no-cache", "Content-Security-Policy": _CSP_PAGE,
+                "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                "X-Robots-Tag": "noindex, nofollow"}
+
+    @app.route("/watchdog-manager")
+    def manager_sans_barre():
+        return redirect("/watchdog-manager/")
+
+    @app.route("/watchdog-manager/")
+    def manager_page():
+        try:
+            octets = (EXTENSION / "tableau.html").read_bytes()
+        except OSError:
+            return reponse({"ok": False}, 404)
+        COMPTEURS["page_manager_ouverte"] += 1
+        return Response(octets, headers=_entetes_page("text/html; charset=utf-8"))
+
+    @app.route("/watchdog-manager/<path:nom>")
+    def manager_fichier(nom):
+        if nom not in _FICHIERS_PAGE:
+            return reponse({"ok": False}, 404)
+        try:
+            octets = (EXTENSION / nom).read_bytes()
+        except OSError:
+            return reponse({"ok": False}, 404)
+        return Response(octets, headers=_entetes_page(_FICHIERS_PAGE[nom]))
 
     @app.route("/watchdog/assistant/membres")
     def assistant_membres():

@@ -120,6 +120,29 @@ tard, c'est la conversation relevée par MyPuls qui la remplace.
 **Après une mise à jour de l'extension**, la bulle des onglets MyPuls déjà ouverts affiche
 « Recharger la page » : clique-la (ou F5). Tant que la page n'est pas rechargée, rien n'y est lu.
 
+## Le tableau du manager, aussi sur le site (1.12.0)
+
+Un manager n'a plus besoin de l'extension : le même tableau s'ouvre dans n'importe quel
+navigateur, à l'adresse `https://youl4b.com/watchdog-manager/`. Il y saisit son **code
+manager** une fois (le code que l'agence lui crée, comme pour l'extension) ; le navigateur
+reste ensuite connecté, jusqu'à « Se déconnecter » ou jusqu'à ce que l'agence retire l'accès.
+Un code de chatteur y est refusé sans être consommé.
+
+- **Rapport** — dans la section Rapport, un bouton « Rapport » à côté de chaque chatteur ouvre
+  le résumé de toutes ses observations (présence, temps de réponse, hors limite, pauses
+  d'écriture, alertes), écrit en phrases. « Copier le rapport » le met dans le presse-papiers,
+  pour le rapport de fin de shift.
+- **Équipes** — l'entrée « Équipes » : créer une équipe, y ajouter ou en retirer des chatteurs,
+  la supprimer (deux clics). Dans « En direct », le choix « Équipe » ne montre plus que cette
+  équipe : tuiles, chatteurs, rapport et alertes. Supprimer une équipe ne touche ni aux accès
+  ni aux chiffres.
+- **Alertes à fermer** — chaque alerte en cours pose une carte en bas à droite. Elle reste,
+  même réglée, tant que le manager ne l'a pas fermée (×) ; « Voir le chatteur » amène à sa
+  ligne, « Rapport » ouvre son résumé. Le nombre de cartes à lire s'affiche aussi dans le titre
+  de l'onglet. La pile se replie d'un clic sur son compteur ; une nouvelle alerte la rouvre.
+- **Notifications du navigateur** (site) — l'interrupteur « Alertes sur mon écran » demande la
+  permission du navigateur ; l'onglet peut alors rester derrière.
+
 ## Les alertes
 
 | Alerte | Quand |
@@ -140,7 +163,7 @@ tard, c'est la conversation relevée par MyPuls qui la remplace.
 | `rendu.js` | le panneau du chatteur, partagé par la bulle et la fenêtre de l'icône |
 | `widget.js` | la bulle posée sur MyPuls ; ouvre une conversation dans la liste de MyPuls sur un clic du chatteur |
 | `popup.html`, `popup.js` | la fenêtre de l'icône |
-| `tableau.*` | le tableau du manager |
+| `tableau.*` | le tableau du manager — servi aussi par le site, tel quel, à `/watchdog-manager/` |
 
 La source vit dans le projet Watchdog (`extension/`) ; `bot/watchdog_extension/` en est la
 copie servie par le site. Après une modification : relever le numéro de `version` dans

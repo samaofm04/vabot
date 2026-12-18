@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tableau des managers — YouL4b Assistant</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icones/32.png">
 <link rel="stylesheet" href="tableau.css">
 </head>
 <body>
@@ -14,6 +16,8 @@
     <button class="entree" type="button" data-vue="direct">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>En direct</span><em id="nb-direct" hidden></em></button>
     <p class="rail-titre">Équipe</p>
+    <button class="entree" type="button" data-vue="equipes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.900 1.900 6.500 5.500M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.800c1.700.800 2.700 2.500 3 5.200"/></svg><span>Équipes</span><em id="nb-equipes" class="neutre" hidden></em></button>
     <button class="entree" type="button" data-vue="acces">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3"/></svg><span>Accès</span><em id="nb-acces" hidden></em></button>
     <button class="entree" type="button" data-vue="planning">
@@ -22,6 +26,8 @@
       <label class="interrupteur"><input type="checkbox" id="notifs" checked><i></i><span>Alertes sur mon écran</span></label>
       <button class="entree discret" type="button" id="effacer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg><span>Effacer les données</span></button>
+      <button class="entree discret" type="button" id="sortir" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg><span>Se déconnecter</span></button>
       <div class="profil"><b id="moi">Chargement…</b><span id="section"></span></div>
     </div>
   </aside>
@@ -31,6 +37,8 @@
       <div><h1 id="titre">En direct</h1><p id="sous-titre" class="page-sous"></p></div>
       <div class="outils">
         <span id="maj" class="doux"></span>
+        <label class="doux choix-equipe" hidden>Équipe
+          <select id="equipe" aria-label="Équipe suivie"></select></label>
         <label class="doux periode">Période
           <select id="periode"><option value="1">1 h</option><option value="8" selected>8 h</option><option value="24">24 h</option></select></label>
         <button id="ajouter" class="bouton fort" type="button">Ajouter un chatteur</button>
@@ -50,7 +58,8 @@
           <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
         </summary>
         <div>
-          <p class="aide">Une ligne par chatteur. Clique sur un nom pour voir à qui il n’a pas répondu à temps.</p>
+          <p class="aide">Une ligne par chatteur. Clique sur un nom pour voir à qui il n’a pas répondu à temps ; « Rapport » résume
+          toutes ses observations, à relire ou à copier dans ton rapport de fin de shift.</p>
           <div id="lignes-rapport" class="lignes-rapport"></div>
         </div>
         <div>
@@ -110,6 +119,40 @@
       </section>
     </main>
 
+    <main id="vue-equipes" class="vue grille" hidden>
+      <section class="carte c-6 m-12">
+        <header class="carte-tete"><h2>Tes équipes</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Une équipe, ce sont les chatteurs qui travaillent avec toi. Crée-la, range-y tes chatteurs, puis choisis-la
+          dans « En direct » : le tableau, le rapport et les alertes ne montrent plus qu’elle.</p>
+          <div class="ligne-champ"><input id="nom-equipe" maxlength="40" placeholder="Nom de la nouvelle équipe…" autocomplete="off"
+            aria-label="Nom de la nouvelle équipe"><button id="creer-equipe" class="bouton fort" type="button">Créer</button></div>
+        </div>
+        <div id="liste-equipes" class="liste"></div>
+      </section>
+      <section class="carte c-6 m-12">
+        <header class="carte-tete"><h2 id="titre-membres">Membres</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Supprimer une équipe ne retire rien aux chatteurs : ni leur accès, ni leurs chiffres.</p>
+        </div>
+        <div id="membres-equipe" class="liste"></div>
+      </section>
+    </main>
+
+    <main id="vue-connexion" class="vue" hidden>
+      <section class="carte connexion">
+        <header class="carte-tete"><h2>Connexion manager</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Saisis le code manager que l’agence t’a remis. Il sert une seule fois : ce navigateur reste ensuite
+          connecté, jusqu’à ce que tu te déconnectes ou que l’agence retire ton accès.</p>
+          <input id="code-manager" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"
+            maxlength="12" aria-label="Code manager">
+          <button id="entrer" class="bouton fort" type="button">Se connecter</button>
+          <p id="avis-connexion" class="avis" hidden></p>
+        </div>
+      </section>
+    </main>
+
     <main id="vue-planning" class="vue grille" hidden>
       <section class="carte c-12">
         <header class="carte-tete"><h2>Planning et jours de repos</h2></header>
@@ -123,6 +166,18 @@
     </main>
   </div>
 </div>
+<aside id="annonces" class="annonces" aria-label="Alertes à lire" hidden>
+  <div class="annonces-tete"><button id="plier-annonces" type="button" aria-expanded="true" title="Réduire ou rouvrir la pile"><em id="nb-annonces" class="compteur" hidden></em> à lire <i aria-hidden="true">▾</i></button>
+    <button id="fermer-annonces" type="button">Tout fermer</button></div>
+  <div id="pile-annonces" class="pile-annonces" aria-live="polite"></div>
+  <p id="reste-annonces" class="doux" hidden></p>
+</aside>
+
+<dialog id="boite-rapport">
+  <h2 id="titre-rapport">Rapport</h2>
+  <div id="corps-rapport" class="resume-rapport"></div>
+  <div class="actions"><button class="bouton" data-fermer type="button">Fermer</button><button id="copier-rapport" class="bouton fort" type="button">Copier le rapport</button></div>
+</dialog>
 <dialog id="boite-effacer">
   <h2>Effacer les données du rapport ?</h2>
   <p>Les discussions closes, leurs dépassements, les alertes réglées et les bilans de shift de ta section seront supprimés
