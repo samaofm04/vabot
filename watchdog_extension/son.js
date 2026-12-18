@@ -1,6 +1,6 @@
 // YouL4b Assistant — la page cachee qui joue les sons du chatteur.
 // Le service d'arriere-plan ne peut pas faire de bruit : il ouvre cette page (elle n'est jamais affichee) et lui
-// dit quelle famille d'alerte sonner. Elle lit le fichier choisi dans sons_chatteur.js, rien d'autre.
+// dit quelle famille d'alerte sonner, et a quel niveau. Elle lit le fichier choisi dans sons_chatteur.js, rien d'autre.
 (() => {
   'use strict';
   let audio = null, sortie = null;
@@ -23,12 +23,17 @@
     }
     return tampons.get(fichier);
   }
-  async function jouer(famille) {
-    const reglage = (globalThis.SONS_CHATTEUR || {})[famille];
-    if (!reglage || typeof reglage.fichier !== 'string') return false;
+  async function jouer(famille, niveau) {
+    const tous = globalThis.SONS_CHATTEUR || {};
+    let reglage = ['limite', 'rythme', 'relais'].includes(famille) ? tous[famille] : null;
+    // Deux sons par famille (« leger », « pousse ») ; a defaut de l'un, l'autre.
+    if (reglage && (reglage.leger || reglage.pousse)) reglage = reglage[niveau === 'pousse' ? 'pousse' : 'leger'] || reglage.leger || reglage.pousse;
+    // « son » designe un son de la banque ; « fichier » le nomme directement.
+    const fichier = reglage && (typeof reglage.fichier === 'string' ? reglage.fichier : (tous.banque || {})[reglage.son]);
+    if (typeof fichier !== 'string') return false;
     const ctx = contexte();
     if (ctx.state !== 'running') await ctx.resume();
-    const son = await tampon(reglage.fichier);
+    const son = await tampon(fichier);
     const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1));
     const fois = Math.min(5, Math.max(1, Math.round(Number(reglage.fois) || 1)));
     let quand = ctx.currentTime + 0.05;
@@ -42,7 +47,7 @@
   }
   chrome.runtime.onMessage.addListener((message, _expediteur, repondre) => {
     if (!message || message.t !== 'jouer_son') return undefined;      // tout autre message n'est pas pour cette page
-    jouer(String(message.famille || '')).then((ok) => repondre({ ok }), () => repondre({ ok: false }));
+    jouer(String(message.famille || ''), String(message.niveau || '')).then((ok) => repondre({ ok }), () => repondre({ ok: false }));
     return true;
   });
 })();

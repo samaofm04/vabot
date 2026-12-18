@@ -84,16 +84,23 @@ const TITRES = { wait: 'Ta conversation attend', free: 'Fans sans réponse', tre
 const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', quiet: 'N’écrit plus', idle: 'Chatteur inactif' };
 
 // --- les sons du chatteur : un par famille d'alerte --------------------------------------------
-// Limite depassee ou « tu ne reponds plus », rythme qui baisse, relais d'un collegue : trois sons distincts, pour
-// reconnaitre l'alerte a l'oreille (les fichiers se choisissent dans sons_chatteur.js). Un service d'arriere-plan
+// Limite depassee ou « tu ne reponds plus », rythme qui baisse, relais d'un collegue : trois familles, pour
+// reconnaitre l'alerte a l'oreille, et DEUX sons par famille (les fichiers se choisissent dans sons_chatteur.js) :
+//   limite   leger : sa conversation vient de passer la limite, ou il n'ecrit plus ;
+//            pousse : le rappel cinq minutes apres, ou il ne repond plus du tout ;
+//   rythme   leger : la premiere alerte de rythme du shift ; pousse : les suivantes ;
+//   relais   leger : un collegue a repondu a son fan avant la limite ;
+//            pousse : apres la limite, ou son assignation a ete reprise.
+// Un service d'arriere-plan
 // ne peut pas faire de bruit : il ouvre une page cachee de l'extension (son.html) qui joue le fichier. Ces
 // notifications-la sont alors muettes cote ordinateur, pour ne pas sonner deux fois. Si le son n'a pas pu partir
 // (vieux navigateur, fichier illisible), les suivantes reprennent le son de l'ordinateur : jamais d'alerte muette.
 const FAMILLE_SON = { wait: 'limite', idle: 'limite', quiet: 'limite', trend: 'rythme' };
+const POUSSE = 'pousse', LEGER = 'leger';
 const ORDRE_SON = ['limite', 'rythme', 'relais'];
 const sonPossible = () => Boolean(chrome.offscreen && chrome.offscreen.createDocument);
 let fileDeSons = Promise.resolve();
-function sonner(famille) {
+function sonner(famille, niveau) {
   if (!famille || !sonPossible()) return Promise.resolve(false);
   fileDeSons = fileDeSons.then(async () => {
     let joue = false;
@@ -106,7 +113,7 @@ function sonner(famille) {
         }
       } catch (e) { /* deja ouverte */ }
       try {
-        const rendu = await chrome.runtime.sendMessage({ t: 'jouer_son', famille });
+        const rendu = await chrome.runtime.sendMessage({ t: 'jouer_son', famille, niveau: niveau === POUSSE ? POUSSE : LEGER });
         joue = Boolean(rendu && rendu.ok);
       } catch (e) { /* la page s'est refermee entre-temps : on la rouvre */ }
     }
@@ -159,10 +166,14 @@ async function surveiller(jeton) {
 
 async function notifier(vue) {
   const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance', 'pause_dite',
-    'relais_dits', 'son_en_panne']);
+    'relais_dits', 'son_en_panne', 'rythme_dit']);
   // Nos sons remplacent celui de l'ordinateur, sauf si le dernier n'a pas pu partir.
   const nosSons = sonPossible() && !garde.son_en_panne;
-  const aSonner = new Set();
+  const aSonner = new Map();                    // famille -> niveau ; le plus pousse l'emporte
+  const noter = (famille, niveau) => { if (aSonner.get(famille) !== POUSSE) aSonner.set(famille, niveau); };
+  // Les alertes de rythme deja dites pendant CE shift : la premiere sonne leger, les suivantes pousse.
+  const debutShift = vue.shift ? vue.shift.started_at : 0;
+  const rythme = garde.rythme_dit && garde.rythme_dit.shift === debutShift ? garde.rythme_dit : { shift: debutShift, nombre: 0 };
   const vues = new Set(garde.notifiees || []);
   const rappels = garde.rappels || {};          // alerte de conversation -> quand elle a sonne pour la derniere fois
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
@@ -190,7 +201,8 @@ async function notifier(vue) {
       type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
       message: alerte.text, priority: 2, requireInteraction: sienne,
     }, famille && nosSons ? { silent: true } : {}));
-    if (famille) aSonner.add(famille);
+    if (famille === 'rythme') { noter(famille, rythme.nombre ? POUSSE : LEGER); rythme.nombre += 1; }
+    else if (famille) noter(famille, aRedire || alerte.kind === 'idle' ? POUSSE : LEGER);
     if (sienne) rappels[alerte.id] = Date.now();
   }
   // Il a repondu (ou la conversation n'est plus a lui) : la notification restee a l'ecran s'en va.
@@ -199,7 +211,7 @@ async function notifier(vue) {
     delete rappels[id];
     chrome.notifications.clear('alerte-' + id, () => {});
   }
-  const changements = { notifiees: Array.from(vues).slice(-300), rappels };
+  const changements = { notifiees: Array.from(vues).slice(-300), rappels, rythme_dit: rythme };
   // Un collegue a repondu a sa place, ou a repris son assignation : dit une fois par relais, avec son propre son.
   // Un relais vieux de plus de dix minutes (navigateur rouvert) est note sans bruit.
   {
@@ -213,7 +225,7 @@ async function notifier(vue) {
         title: relais.kind === 'handoff' ? 'Assignation reprise' : 'Un collègue a répondu à ta place',
         message: relais.text, priority: 1,
       }, nosSons ? { silent: true } : {}));
-      aSonner.add('relais');
+      noter('relais', relais.kind === 'handoff' || relais.case === 'late' ? POUSSE : LEGER);
     }
     changements.relais_dits = Array.from(dits).slice(-200);
   }
@@ -289,7 +301,8 @@ async function notifier(vue) {
   }
   await local.set(changements);
   // Un seul son par releve : celui de l'alerte la plus grave.
-  if (aSonner.size) await sonner(ORDRE_SON.find((famille) => aSonner.has(famille)));
+  const famille = ORDRE_SON.find((nom) => aSonner.has(nom));
+  if (famille) await sonner(famille, aSonner.get(famille));
 }
 
 async function recevoir(reponse) {
@@ -380,14 +393,14 @@ async function traiter(message) {
   }
   if (message.t === 'essai_notif') {
     // Le chatteur verifie que son ordinateur laisse passer les alertes (Windows peut les couper sans le dire).
-    // Elle sonne comme une vraie alerte « limite depassee » : il verifie aussi qu'il l'entend.
+    // Elle sonne comme une vraie alerte « limite depassee » (le son leger) : il verifie aussi qu'il l'entend.
     const { son_en_panne: panne } = await local.get('son_en_panne');
     const avecSon = sonPossible() && !panne;
     chrome.notifications.clear('essai', () => chrome.notifications.create('essai', Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: 'Notification de test',
       message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 },
       avecSon ? { silent: true } : {})));
-    await sonner('limite');
+    await sonner('limite', LEGER);
     return etat();
   }
   if (message.t === 'prendre') {
@@ -403,7 +416,7 @@ async function traiter(message) {
     return etat();
   }
   if (message.t === 'deconnecter') {
-    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels', 'relais_dits']);
+    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels', 'relais_dits', 'rythme_dit']);
     await session.set({ vue: null, recu: 0, erreur: null });
     pastille(null, null);
     return etat();

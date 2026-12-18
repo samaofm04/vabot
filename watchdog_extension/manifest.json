@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouL4b Assistant",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Tes conversations en attente, ton temps de réponse et tes alertes. Lit dans MyPuls le modèle affiché et les assignations.",
   "permissions": ["storage", "alarms", "notifications", "offscreen"],
   "host_permissions": ["https://youl4b.com/*"],
