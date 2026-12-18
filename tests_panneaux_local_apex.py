@@ -78,6 +78,8 @@ PAGES = {
     "knstjessye": page_os("VA 3 - ( Roucham )", 6, MR),
     "bloomemy": page_os("VA 1 - ( Eloo48 )", 20, AP),
     "emycutie": page_os("VA 2 - ( Nary )", 21, AP),
+    "apexisi": page_os("isiriny", 32, AP),                         # titres sans « VA n - ( … ) »
+    "apexisiemy": page_os("isiriny · Emy", 32, AP),
     "lovejessye": page_os("VA 1 - ( Tsiry )", 3, EL),
 }
 CLICS = {"quand": 1797500000, "depuis": "2026-12-11", "liens": {
@@ -97,7 +99,7 @@ for m, nom in ((lo, "local"), (ap, "apex"), (el, "elite"), (em, "emy")):
     m.CLE_FICHIER = TMP / f"cle_{nom}"
     m.CLE_PAIE_FICHIER = TMP / "cle_paie"
     m._aujourdhui = lambda: "2026-12-17"
-SUBS = {"1": 10, "2": 4, "5": 7, "6": 0, "20": 3, "21": 2, "3": 500}
+SUBS = {"32": 5, "1": 10, "2": 4, "5": 7, "6": 0, "20": 3, "21": 2, "3": 500}
 
 
 def fausse_periode(du, au):
@@ -165,7 +167,9 @@ check("1j. chaque ligne a autant de cellules que d'en-têtes",
 # ─── 2. panneau APEX ──────────────────────────────────────────────────────
 ta = ap.tableau_periode("2026-12-16", "2026-12-17")
 A = {x["cle"]: x for x in ta["lignes"]}
-check("2a. APEX : son dossier seul", sorted(A) == ["Eloo48", "Nary"], sorted(A))
+check("2a. APEX : son dossier seul ; « isiriny » et « isiriny · Emy » font UNE ligne",
+      sorted(A, key=str.lower) == ["Eloo48", "isiriny", "Nary"] and A["isiriny"]["nb_gms"] == 2
+      and A["isiriny"]["subs"] == 5 and ta["totaux"]["subs"] == 10, (sorted(A), ta["totaux"]["subs"]))
 check("2b. Eloo48 : 9 US, 12, 3 subs", (A["Eloo48"]["us"], A["Eloo48"]["glob"], A["Eloo48"]["subs"]) == (9, 12, 3))
 ha = ap.page(PER, cle=ap.cle_page(), paie=False)
 check("2c. mêmes quatre colonnes de chiffres, son titre",

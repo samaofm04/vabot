@@ -499,7 +499,10 @@ def _liens_openscale() -> Dict[str, Any]:
     hors: Dict[str, int] = {}
     vus: set = set()
     for slug_, p in sorted(pages.items()):
-        titre = str(p.get("titre") or slug_)
+        # « isiriny » et « isiriny · Emy » sont les deux pages du MÊME VA (la
+        # seconde est sa page Emy) : sans retirer le suffixe, un titre sans
+        # « VA n - ( … ) » faisait deux lignes (APEX, 18/12 : 51 lignes pour 26 VA)
+        titre = re.sub(r"\s*·\s*Emy\s*$", "", str(p.get("titre") or slug_)) or slug_
         qui = pd.personne(titre)[0]
         if PERSONNES_SEULES and qui not in PERSONNES_SEULES:
             hors[qui] = hors.get(qui, 0) + 1
