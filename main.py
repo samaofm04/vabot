@@ -60,6 +60,10 @@ MAIN_COGS = ["welcome", "onboarding", "autopost", "general", "user", "cta_remind
              # You FR : le role d'une model s'ecrit dans le pseudo du membre,
              # « yous1m (AMELIA) » (pseudo_model.py). ZERO commande slash.
              "pseudomodel",
+             # Salon « id-fast-lien » de POLE IG : chaque lien Instagram pose
+             # est remplace par sa video + le lien propre (fast_lien.py). ZERO
+             # commande slash.
+             "fastlien",
              # Salon -generateur-de-lien des VA US (un lien GetMySocial par
              # identite) : ZERO commande slash, comme spoofer.
              "generateur_lien",
