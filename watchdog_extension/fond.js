@@ -213,6 +213,12 @@ async function traiter(message) {
     if (jeton) await recevoir(await appel('/watchdog/assistant/shift', { jeton, corps: { action: message.action } }));
     return etat();
   }
+  if (message.t === 'prendre') {
+    // « Je la prends » : la meme porte que « ecarter », le serveur lit ce qu'on lui demande.
+    const { jeton } = await local.get('jeton');
+    if (jeton) await recevoir(await appel('/watchdog/assistant/ecarter', { jeton, corps: { prendre: String(message.attente || '') } }));
+    return etat();
+  }
   if (message.t === 'ecarter') {
     const { jeton } = await local.get('jeton');
     const corps = message.remettre ? { remettre: true } : { attente: String(message.attente || '') };

@@ -72,7 +72,7 @@
 .ya-rubrique em.vif { background:rgba(248,113,113,.16); color:var(--rouge); }
 .ya-rubrique small { font-size:11px; letter-spacing:0; text-transform:none; font-weight:400; }
 /* Les attentes : une seule carte, des lignes separees par un filet. */
-.ya-liste { max-height:192px; overflow:auto; border:1px solid var(--trait); border-radius:10px; background:var(--carte);
+.ya-liste { max-height:252px; overflow:auto; border:1px solid var(--trait); border-radius:10px; background:var(--carte);
   scrollbar-width:thin; scrollbar-color:#333 transparent; }
 .ya-alerte { padding:10px 12px; border-radius:8px; background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.26); color:#fde6a8; }
 .ya-alerte.passee { padding:0; background:transparent; border:0; color:var(--texte2); font-size:12.5px; }
@@ -91,6 +91,13 @@
 .ya-ecarter { all:unset; box-sizing:border-box; cursor:pointer; width:24px; height:24px; border-radius:6px; display:grid;
   place-items:center; color:#666; font:15px/1 system-ui,sans-serif; }
 .ya-ecarter:hover { color:var(--texte); background:var(--carte2); }
+/* « Je la prends » : sur un sub non pris seulement. */
+.ya-attente.libre { grid-template-columns:minmax(0,1fr) auto auto 24px; }
+.ya-prendre { all:unset; box-sizing:border-box; cursor:pointer; padding:5px 8px; border-radius:6px; white-space:nowrap;
+  border:1px solid rgba(59,130,246,.45); color:#93c5fd; font:600 11px/1 Inter,system-ui,sans-serif; }
+.ya-prendre:hover { background:rgba(59,130,246,.16); color:#fff; }
+.ya-prendre:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
+.ya-prendre:disabled { opacity:.5; cursor:default; }
 .ya-calme { color:var(--doux); padding:10px 12px; border:1px solid var(--trait); border-radius:10px; font-size:12.5px; }
 .ya-calme b { color:var(--vert); font-weight:600; margin-right:8px; }
 /* Les attentes de plus de 24 heures : rangees a part, repliees, sans couleur d'alerte. */
@@ -208,7 +215,7 @@
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen]), vue.alerts.map((a) => [a.id, a.active, a.text]),
+      vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at]), vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
   }
@@ -216,10 +223,16 @@
   function ligneAttente(attente, etat, actions) {
     // « vue » : la conversation a ete ouverte cote MyPuls. Absent quand MyPuls ne le dit pas.
     const precision = famille(attente) === 'mine'
-      ? (attente.seen === true ? ' · vue, sans réponse' : attente.seen === false ? ' · pas encore ouverte' : '')
+      ? (attente.taken_at ? ' · prise à ' + heure(attente.taken_at) : '')
+        + (attente.seen === true ? ' · vue, sans réponse' : attente.seen === false ? ' · pas encore ouverte' : '')
       : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
-    return h('div', { classe: 'ya-attente', 'data-attente': String(attente.waited) },
+    const libre = famille(attente) === 'free';
+    return h('div', { classe: 'ya-attente' + (libre ? ' libre' : ''), 'data-attente': String(attente.waited) },
       h('div', { classe: 'qui' }, h('b', { texte: attente.fan }), h('span', { texte: attente.model + precision })),
+      // Il se l'attribue : elle passe dans « Tes conversations » et disparait des subs non pris des autres.
+      libre ? h('button', { classe: 'ya-prendre', type: 'button', title: 'Elle passe dans tes conversations ; les autres ne la voient plus à prendre',
+        'aria-label': 'Prendre ' + attente.fan, texte: 'Je la prends',
+        surclick: (e) => { e.currentTarget.disabled = true; actions.prendre(attente.id); } }) : null,
       h('time', { texte: chrono(attendu(attente, etat)) }),
       h('button', { classe: 'ya-ecarter', type: 'button', title: 'Je n’ai pas à répondre : retirer de ma liste',
         'aria-label': 'Retirer ' + attente.fan + ' de ma liste', texte: '×',
@@ -277,7 +290,7 @@
     return cadre;
   }
 
-  // actions : { appairer(code) -> Promise<{ok, motif}>, shift(action), ecarter(id), remettre(), deconnecter(), tableau() }
+  // actions : { appairer(code) -> Promise<{ok, motif}>, shift(action), ecarter(id), prendre(id), remettre(), deconnecter(), tableau() }
   function rendre(racine, etat, actions, memoire) {
     memoire = memoire || {};
     const marque = signature(etat, memoire);

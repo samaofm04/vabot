@@ -316,18 +316,23 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
 
     @app.route("/watchdog/assistant/ecarter", methods=["POST"])
     def assistant_ecarter():
-        """Le chatteur retire une conversation de SA liste (elle revient si le fan recrit), ou remet tout."""
+        """Le chatteur retire une conversation de SA liste (elle revient si le fan recrit), remet tout,
+        ou PREND un sub non pris (« prendre »). Une seule porte : aucune route d'ecriture de plus a declarer."""
         ligne, refuse = acces("chatter")
         if refuse:
             return refuse
         demande = corps_json()
-        attente, remettre = demande.get("attente"), demande.get("remettre")
+        attente, remettre, prendre = demande.get("attente"), demande.get("remettre"), demande.get("prendre")
+        if prendre is not None:
+            attente = prendre
         if remettre is not True and (not isinstance(attente, str) or not attente or len(attente) > 80):
             return reponse({"ok": False, "erreur": "demande"}, 400)
 
         def agir(moteur):
             maintenant = time.time()
-            if remettre is True:
+            if prendre is not None:
+                fait = assistant.take(moteur, ligne["user_id"], maintenant, attente)
+            elif remettre is True:
                 assistant.restore(moteur, ligne["user_id"])
                 fait = True
             else:

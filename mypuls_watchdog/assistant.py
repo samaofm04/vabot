@@ -466,6 +466,8 @@ def end_shift(engine, user_id, now, basis='chatter'):
                           (end, basis, json.dumps(summary), shift['id']))
         engine.db.execute('UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND cleared_at IS NULL',
                           (end, user_id))
+        # Ce qu'il avait pris sans y repondre redevient un sub non pris pour ceux qui restent.
+        engine.db.execute('DELETE FROM assistant_claims WHERE user_id=?', (user_id,))
     return summary
 
 
@@ -518,6 +520,7 @@ def _waits(engine, user_id, creators, now, free_on=None):
     set_aside = {row['episode_id']: row['mark'] for row in engine.db.execute(
         'SELECT episode_id, mark FROM assistant_dismissed WHERE user_id=?', (user_id,))}
     free_on = set(names) if free_on is None else set(free_on)
+    claims = {row['episode_id']: row for row in engine.db.execute('SELECT * FROM assistant_claims')}
     waits = []
     for creator_id in names:
         at_work = _at_work(engine, creator_id, now)
@@ -527,6 +530,12 @@ def _waits(engine, user_id, creators, now, free_on=None):
             if episode['last_fan_message_at'] <= set_aside.get(episode['id'], float('-inf')):
                 continue                  # il l'a ecartee, et le fan n'a pas recrit depuis
             holder = engine.holder(episode)
+            claim = claims.get(episode['id'])
+            if claim is not None:
+                if claim['user_id'] != user_id:
+                    continue              # un collegue l'a prise : elle n'est plus a prendre
+                holder = user_id
+            taken = claim['at'] if claim is not None else None
             mine = holder == user_id
             if not mine and creator_id not in free_on:
                 continue                  # sub non pris d'un modele ou il n'ecrit pas en ce moment
@@ -538,7 +547,12 @@ def _waits(engine, user_id, creators, now, free_on=None):
             waited = now - episode['anchor_at']
             old = waited >= config.assistant_old_wait_seconds
             alert = None
-            if not old and occurrence is not None and report.exceeded(occurrence):
+            if taken is not None:
+                # Il l'a prise : la limite court pour lui depuis ce moment. Le fan, lui, attend depuis plus
+                # longtemps, et le chrono de la ligne le montre.
+                if not old and now - taken >= config.threshold_seconds:
+                    alert = 'wait'
+            elif not old and occurrence is not None and report.exceeded(occurrence):
                 if mine and occurrence['target_user'] in (user_id, None):
                     alert = 'wait'
                 elif not mine and (occurrence['target_user'] == user_id or (
@@ -550,7 +564,7 @@ def _waits(engine, user_id, creators, now, free_on=None):
                 fan=(episode['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
                 anchor_at=episode['anchor_at'], waited=waited,
                 group='old' if old else 'mine' if mine else 'free', mine=mine, old=old, alone=at_work <= {user_id},
-                over=waited >= config.threshold_seconds, alert=alert, seen=_seen(episode)))
+                over=waited >= config.threshold_seconds, alert=alert, seen=_seen(episode), taken_at=taken))
     return waits
 
 
@@ -695,6 +709,37 @@ def dismiss(engine, user_id, now, episode_id):
         engine.db.execute("UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND ref=? AND kind IN ('wait','free') "
                           "AND cleared_at IS NULL", (now, user_id, episode['id']))
         engine.db.execute('DELETE FROM assistant_dismissed WHERE at<?', (now - 7 * 86400,))
+        # S'il l'avait prise, il la rend : elle redevient un sub non pris pour les autres.
+        engine.db.execute('DELETE FROM assistant_claims WHERE episode_id=? AND user_id=?', (episode['id'], user_id))
+    return True
+
+
+def take(engine, user_id, now, episode_id):
+    """« Je la prends » : le chatteur s'attribue un sub non pris. Rend True si la conversation est a lui.
+
+    MyPuls ne donne pas l'assignation et rien n'est ecrit chez lui : c'est une marque de Watchdog. Elle range
+    la conversation dans « Tes conversations » du preneur et la retire des subs non pris des autres et du
+    manager. Elle tombe quand il l'ecarte, quand son shift se termine ou quand la conversation se ferme.
+    Refusee sans shift ouvert, si un collegue l'a deja prise, ou si un collegue au travail la tient.
+    """
+    member = engine.db.execute('SELECT creators FROM members WHERE user_id=? AND present=1', (user_id,)).fetchone()
+    episode = engine.db.execute("SELECT * FROM episodes WHERE id=? AND state='open'", (str(episode_id),)).fetchone()
+    if member is None or episode is None or _open_shift(engine, user_id) is None or episode['creator_id'] not in {
+            a['creator_id'] for a in json.loads(member['creators'])}:
+        return False
+    holder = engine.holder(episode)
+    with engine.tx():
+        engine.db.execute("DELETE FROM assistant_claims WHERE episode_id NOT IN (SELECT id FROM episodes WHERE state='open')")
+        claim = engine.db.execute('SELECT user_id FROM assistant_claims WHERE episode_id=?', (episode['id'],)).fetchone()
+        if claim is not None:
+            return claim['user_id'] == user_id
+        if holder == user_id:
+            return True                   # il la tient deja : rien a marquer
+        if holder is not None and holder in _at_work(engine, episode['creator_id'], now):
+            return False                  # un collegue au travail la tient : elle n'est pas a prendre
+        engine.db.execute('INSERT INTO assistant_claims(episode_id, user_id, at) VALUES (?,?,?)',
+                          (episode['id'], user_id, now))
+        engine.db.execute('DELETE FROM assistant_dismissed WHERE user_id=? AND episode_id=?', (user_id, episode['id']))
     return True
 
 
@@ -816,6 +861,7 @@ def team_view(engine, now, platforms=None, hours=8):
                                -sum(p['alerts'].values()), p['label'].lower()))
     # Les subs non pris, en direct : lus dans les attentes elles-memes, qu'un chatteur ait l'extension ou non.
     models, free, old = [], [], []
+    claimed = {row['episode_id'] for row in engine.db.execute('SELECT episode_id FROM assistant_claims')}
     for creator in creators:
         creator_id = creator['creator_id']
         at_work = _at_work(engine, creator_id, now)
@@ -833,7 +879,7 @@ def team_view(engine, now, platforms=None, hours=8):
         waits, unheld = [now - row['anchor_at'] for row in open_rows], 0
         for row in open_rows:
             holder = engine.holder(row)
-            if holder in at_work:
+            if holder in at_work or row['id'] in claimed:
                 continue
             unheld += 1
             free.append(dict(

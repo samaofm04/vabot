@@ -71,6 +71,7 @@
     appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); } return r; },
     shift: async (action) => { const r = await demander({ t: 'shift', action }); if (r) { etat = r; dessiner(); } },
     ecarter: async (attente) => { const r = await demander({ t: 'ecarter', attente }); if (r) { etat = r; dessiner(); } },
+    prendre: async (attente) => { const r = await demander({ t: 'prendre', attente }); if (r) { etat = r; dessiner(); } },
     remettre: async () => { const r = await demander({ t: 'ecarter', remettre: true }); if (r) { etat = r; dessiner(); } },
     deconnecter: async () => { const r = await demander({ t: 'deconnecter' }); if (r) { etat = r; dessiner(); } },
     tableau: () => {},

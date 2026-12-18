@@ -85,6 +85,8 @@ CREATE INDEX IF NOT EXISTS assistant_alerts_by_time ON assistant_alerts(at);
 -- a ce moment-la : si le fan recrit, la conversation revient.
 CREATE TABLE IF NOT EXISTS assistant_dismissed(user_id INTEGER NOT NULL, episode_id TEXT NOT NULL, at REAL NOT NULL,
     mark REAL NOT NULL, PRIMARY KEY(user_id, episode_id));
+-- « Je la prends » : un chatteur s'attribue un sub non pris. Une marque de Watchdog, rien n'est ecrit chez MyPuls.
+CREATE TABLE IF NOT EXISTS assistant_claims(episode_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, at REAL NOT NULL);
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,

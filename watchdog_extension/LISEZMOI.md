@@ -28,8 +28,11 @@ demander un nouveau code.
   panneau défile quand il dépasse l'écran. Sa place est gardée. Le panneau sépare **Tes
   conversations** (celles où tu es le dernier chatteur à avoir écrit, sur tous tes modèles)
   et **Subs non pris** (des fans que personne ne tient, sur les modèles où tu écris) : cette
-  seconde liste est repliée, clique son titre pour la voir. Une conversation que tu t'es
-  assignée dans MyPuls devient la tienne à ton premier message. Quand MyPuls le dit, une
+  seconde liste est repliée, clique son titre pour la voir. **« Je la prends »** sur un sub le
+  fait passer dans tes conversations : les autres ne le voient plus à prendre, et tu as la
+  limite (7 minutes) pour répondre à partir de ce moment. Le « × » le rend. S'assigner une
+  conversation dans MyPuls ne suffit pas : l'assistant ne le voit pas, clique « Je la prends »
+  ou envoie ton premier message. Quand MyPuls le dit, une
   ligne précise « vue, sans réponse » ou « pas encore ouverte ». Le « × » d'une ligne la
   retire de ta liste : elle revient
   si le fan récrit, et « Remettre » les ramène toutes. Une conversation sans réponse depuis
