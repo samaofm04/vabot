@@ -68,6 +68,14 @@ fan est en ligne.
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
 
+**Relance et entraide** (1.10.0) :
+
+- **Tu es à jour et des fans attendent sans personne** : une notification te le redit toutes les
+  deux minutes (« Tu es à jour : va prendre d'autres fans »). Elle s'arrête dès qu'une de tes
+  conversations attend, ou qu'il n'y a plus de fan à prendre.
+- **Tu réponds au fan assigné à un collègue pour l'aider** : la conversation reste chez lui. Si la
+  réponse arrive en retard, ce retard n'est pas compté pour toi.
+
 **Ce qui te prévient, même si tu regardes ailleurs** (1.9.0) :
 
 - **Ta conversation a passé la limite** : une notification qui reste à l'écran, qui se rappelle
