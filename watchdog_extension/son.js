@@ -5,6 +5,21 @@
   'use strict';
   let audio = null, sortie = null;
   const tampons = new Map();
+  // Jamais deux sons a la fois (demande du proprietaire, 18/12) : pendant qu'un son joue, une alerte moins
+  // importante ou egale ne sonne pas par-dessus (le son en cours vaut pour elle) ; une alerte plus importante
+  // coupe le son en cours et prend sa place. L'ordre : la famille d'abord, puis le niveau.
+  const RANG = { relais: 0, rythme: 2, limite: 4 };
+  let enCours = null;                             // { rang, fin, pistes } tant qu'un son joue
+  function couper() {
+    const maintenant = audio.currentTime;
+    for (const piste of enCours && maintenant < enCours.fin ? enCours.pistes : []) {
+      try {                                       // un fondu tres court : pas de claquement
+        piste.gain.gain.setTargetAtTime(0, maintenant, 0.02);
+        piste.source.stop(maintenant + 0.12);
+      } catch (e) { /* deja finie */ }
+    }
+    enCours = null;
+  }
   function contexte() {
     if (!audio) {
       audio = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
@@ -32,17 +47,25 @@
     const fichier = reglage && (typeof reglage.fichier === 'string' ? reglage.fichier : (tous.banque || {})[reglage.son]);
     if (typeof fichier !== 'string') return false;
     const ctx = contexte();
+    const rang = RANG[famille] + (niveau === 'pousse' ? 1 : 0);
+    const couvert = () => Boolean(enCours && ctx.currentTime < enCours.fin && rang <= enCours.rang);
+    if (couvert()) return true;                   // le son qui joue vaut pour cette alerte
     if (ctx.state !== 'running') await ctx.resume();
     const son = await tampon(fichier);
+    if (couvert()) return true;                   // un son plus important est parti pendant le chargement
+    couper();
     const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1));
     const fois = Math.min(5, Math.max(1, Math.round(Number(reglage.fois) || 1)));
     let quand = ctx.currentTime + 0.05;
+    const pistes = [];
     for (let i = 0; i < fois; i++) {
       const source = ctx.createBufferSource(), gain = ctx.createGain();
       source.buffer = son; gain.gain.value = volume;
       source.connect(gain); gain.connect(sortie); source.start(quand);
+      pistes.push({ source, gain });
       quand += son.duration + 0.15;
     }
+    enCours = { rang, fin: quand - 0.15, pistes };
     return true;
   }
   chrome.runtime.onMessage.addListener((message, _expediteur, repondre) => {

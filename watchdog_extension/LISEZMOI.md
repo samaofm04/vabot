@@ -185,7 +185,7 @@ une demande restée trente secondes sans réponse. Son battement (un relevé tou
 sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis son chargement), un avis
 « Son en attente » le dit sous l'interrupteur ; un clic n'importe où l'active.
 
-## Les sons du chatteur : deux par famille d'alerte (1.16.0)
+## Les sons du chatteur : deux par famille d'alerte (1.16.0, 1.16.1)
 
 Le chatteur reconnaît l'alerte à l'oreille. Trois familles, et pour chacune un son moins poussé et un son
 plus poussé. Les six sons ont été **fournis et classés par le propriétaire** (18 décembre) ; les noms entre
@@ -208,6 +208,11 @@ muettes côté ordinateur (pas de double sonnerie) ; les autres (nouveau fan à 
 rappel de shift) gardent le son de l'ordinateur. Un seul son par relevé : celui de la famille la plus
 grave. Si le son n'a pas pu partir, l'alerte suivante reprend le son de l'ordinateur : jamais d'alerte
 muette deux fois. « Envoyer une notification de test » fait entendre le son `limite` léger.
+
+**Jamais deux sons à la fois (1.16.1).** Pendant qu'un son joue, une alerte moins importante ou égale ne
+sonne pas par-dessus : le son en cours vaut pour elle (sa notification s'affiche quand même). Une alerte
+plus importante coupe le son en cours et prend sa place. L'ordre : limite, puis rythme, puis relais ;
+dans une famille, le poussé passe devant le léger.
 
 ## Les alertes
 
