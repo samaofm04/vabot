@@ -32,6 +32,20 @@
 
   const modele = () => numero(sur(() => window.CHAT_CURRENT_CREATOR_ID));
 
+  // Le compte connecte ici. La page le porte elle-meme (« currentUserId », et l'adresse de ses notifications) :
+  // c'est ce qui permet de dire « a moi » quand MyPuls annonce une assignation en direct.
+  function quiSuisJe() {
+    if (moi !== null) return moi;
+    let n = numero(sur(() => (typeof currentUserId !== 'undefined' ? currentUserId : undefined)));
+    if (n === null) {
+      const adresse = sur(() => window.MERCURE_CONFIG.notifEndpoint);
+      const trouve = typeof adresse === 'string' ? /^[/]user[/]([1-9][0-9]{0,14})[/]notifications$/.exec(adresse) : null;
+      n = trouve ? Number(trouve[1]) : null;
+    }
+    if (n !== null) moi = n;
+    return moi;
+  }
+
   function dire(instantanes, evenements) {
     sur(() => poster({ canal: CANAL, modele: modele(), instantanes, evenements }, location.origin));
   }
@@ -48,7 +62,7 @@
     const assigne = valeur && typeof valeur === 'object' && !Array.isArray(valeur) ? numero(valeur.id) : null;
     if (assigne === null) return null;
     if (aMoi === true) moi = assigne;
-    return [fan, assigne, aMoi === true || (aMoi === null && assigne === moi) ? 1 : 0];
+    return [fan, assigne, aMoi === true || (aMoi === null && assigne === quiSuisJe()) ? 1 : 0];
   }
 
   function retenir(m, lignes) {
@@ -78,15 +92,21 @@
     dire([], [[m, l[0], l[1], l[2]]]);
   }
 
-  // Ce que la page recoit : la liste (GET /chat/init) et la reponse a « s'assigner » quand le chatteur clique
-  // lui-meme le bouton de MyPuls. On LIT la reponse ; on n'envoie jamais cette demande.
+  // Ce que la page recoit : la liste des fans (GET .../chat/init, et la recherche) et la reponse a
+  // « s'assigner » quand le chatteur clique lui-meme le bouton de MyPuls. On LIT la reponse ; on n'envoie
+  // jamais cette demande.
+  // Le chat d'un modele MYM vit sous /chat ; celui d'un compte OnlyFans, Telegram ou Uncove sous
+  // /c/<cle du compte>/<plateforme>/chat (constate sur le vrai MyPuls le 18/12). Les deux se lisent.
+  const RACINE = '^(?:[/]c[/][A-Za-z0-9_-]{1,64}(?:[/][A-Za-z0-9_-]{1,24})?)?[/]chat';
+  const LISTE = new RegExp(RACINE + '[/](?:init|fans[/]search)$');
+  const PRISE = new RegExp(RACINE + '[/]fan[/]([1-9][0-9]{0,14})[/]assign$');
   function route(brut, methode) {
     if (typeof brut !== 'string' && !(brut instanceof URL)) return null;
     const url = new URL(String(brut), location.href);
     if (url.origin !== location.origin) return null;
     const verbe = String(methode || 'GET').toUpperCase();
-    if (verbe === 'GET' && url.pathname === '/chat/init') return { genre: 'liste' };
-    const prise = verbe === 'POST' ? /^[/]chat[/]fan[/]([1-9][0-9]{0,14})[/]assign$/.exec(url.pathname) : null;
+    if (verbe === 'GET' && LISTE.test(url.pathname)) return { genre: 'liste' };
+    const prise = verbe === 'POST' ? PRISE.exec(url.pathname) : null;
     return prise ? { genre: 'prise', fan: Number(prise[1]) } : null;
   }
 
@@ -148,17 +168,26 @@
   }));
 
   // Le flux en direct de MyPuls. On ne regarde que les messages qui parlent d'assignation.
+  // Rend le modele que ce flux sert (son sujet est « /chatv2/<modele> »), ou null si ce n'est pas un flux MyPuls.
   function fluxMyPuls(adresse) {
-    if (typeof adresse !== 'string') return false;
+    if (typeof adresse !== 'string') return null;
     const url = new URL(adresse, location.href);
-    return (url.origin === location.origin || url.origin === 'https://live.mypuls.app') && url.pathname === '/.well-known/mercure';
+    if ((url.origin !== location.origin && url.origin !== 'https://live.mypuls.app') || url.pathname !== '/.well-known/mercure') return null;
+    const sujets = url.searchParams.getAll('topic');
+    const trouve = sujets.length === 1 ? /^[/]chatv2[/]([1-9][0-9]{0,14})$/.exec(sujets[0]) : null;
+    return { modele: trouve ? Number(trouve[1]) : null };
   }
   function message(evenement, source) {
     const donnee = evenement && evenement.data;
     if (typeof donnee !== 'string' || donnee.length > LIMITE || donnee.indexOf('assign_chat') === -1) return;
-    if (!fluxMyPuls(source && source.url)) return;
+    const flux = fluxMyPuls(source && source.url);
+    if (!flux) return;
     const charge = lire(donnee);
-    if (charge && charge.type === 'assign_chat') changement(numero(charge.creator_id), ligne(charge.fan_id, charge, 'assigned_to', null));
+    if (!charge || charge.type !== 'assign_chat') return;
+    // Le modele : celui du sujet du flux, que le message peut confirmer. S'ils se contredisent, on ne retient rien.
+    const dit = numero(charge.creator_id);
+    const m = flux.modele === null ? dit : (dit === null || dit === flux.modele ? flux.modele : null);
+    changement(m, ligne(charge.fan_id, charge, 'assigned_to', null));
   }
   let pose = null;
   function accrocherFlux() {

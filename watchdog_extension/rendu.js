@@ -223,7 +223,7 @@
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.watching || null, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here]),
+      vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here]),
       vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
@@ -243,7 +243,7 @@
     const attributs = { classe: 'ya-attente' + (libre ? ' libre' : '') + (ouvrable ? ' ouvrable' : '') + (ailleurs ? ' ailleurs' : ''),
       'data-attente': String(attente.waited) };
     if (ouvrable) Object.assign(attributs, { role: 'button', tabindex: '0',
-      title: ailleurs ? 'Sur ' + attente.model + ', un autre modèle que celui affiché dans MyPuls' : 'Ouvrir la conversation dans MyPuls',
+      title: ailleurs ? 'Sur ' + attente.model + ', un autre modèle que celui affiché : clique pour y aller' : 'Ouvrir la conversation dans MyPuls',
       surclick: (e) => { if (!e.target.closest('button')) actions.ouvrir(attente); },
       surkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) actions.ouvrir(attente); } });
     return h('div', attributs,
@@ -404,9 +404,15 @@
 
     // Une ouverture qui n'a pas pu se faire (fan d'un autre modele, absent de la liste affichee).
     if (memoire.note) corps.append(h('p', { classe: 'ya-avis', texte: memoire.note }));
-    if (vue.watching && vue.watching.length) {
-      corps.append(h('p', { classe: 'ya-ici' }, 'Dans MyPuls, tu es sur ', h('b', { texte: vue.watching.join(', ') })));
+    // Ce que l'assistant lit dans MyPuls : le modele affiche, et combien de conversations lui sont assignees
+    // (qu'elles attendent une reponse ou non : il s'en assigne une, le chiffre bouge).
+    const lu = [];
+    if (vue.watching && vue.watching.length) lu.push('Dans MyPuls, tu es sur ', h('b', { texte: vue.watching.join(', ') }));
+    if (typeof vue.assigned_total === 'number' && (vue.assigned_total || lu.length)) {
+      lu.push(lu.length ? ' · ' : '', h('b', { texte: String(vue.assigned_total) }),
+        vue.assigned_total > 1 ? ' conversations te sont assignées' : ' conversation t’est assignée');
     }
+    if (lu.length) corps.append(h.apply(null, ['p', { classe: 'ya-ici' }].concat(lu)));
 
     const miennes = vue.waits.filter((w) => famille(w) === 'mine');
     const libres = vue.waits.filter((w) => famille(w) === 'free');

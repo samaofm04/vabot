@@ -43,7 +43,8 @@ _CACHE = {}                     # cle -> (instant, reponse)
 _ESSAIS = {}                    # adresse -> [instants]
 _ZIP = {"empreinte": None, "octets": b""}
 COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0, "observations": 0,
-             "observations_refusees": 0}
+             "observations_refusees": 0, "listes_lues": 0, "lignes_lues": 0, "dont_assignees": 0,
+             "evenements_lus": 0, "assignations_changees": 0}
 
 
 def _en_cache(cle, calcul, duree=None):
@@ -340,6 +341,13 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         resultat = avec_moteur(lambda moteur: assistant.observe(
             moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements))
         COMPTEURS["observations"] += 1
+        # De quoi verifier de loin que la lecture de la page marche (des nombres, rien d'autre) : une liste
+        # lue sans aucune ligne assignee n'a pas le meme sens qu'aucune liste lue.
+        COMPTEURS["listes_lues"] += len(instantanes)
+        COMPTEURS["lignes_lues"] += sum(len(lignes) for _modele, lignes in instantanes)
+        COMPTEURS["dont_assignees"] += sum(1 for _modele, lignes in instantanes for l in lignes if l[1])
+        COMPTEURS["evenements_lus"] += len(evenements)
+        COMPTEURS["assignations_changees"] += int(resultat["changed"] or 0)
         change = bool(resultat["changed"] or resultat["moved"])
         if change:
             with _VERROU:

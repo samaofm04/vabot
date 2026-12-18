@@ -63,8 +63,9 @@
           resoudre(reponse);
         });
       } catch (e) {
-        // L'extension a ete rechargee ou retiree : cette bulle est orpheline, elle s'efface.
-        mort = true; hote.remove(); resoudre(null);
+        // L'extension a ete rechargee ou mise a jour : cette bulle ne peut plus lui parler. Elle ne disparait
+        // pas (le chatteur la croirait cassee) : elle dit de recharger la page, et un clic le fait.
+        mort = true; cadre.hidden = true; bulle.style.visibility = ''; dessiner(); resoudre(null);
       }
     });
   }
@@ -85,6 +86,7 @@
     const d = e.data;
     if (!d || d.canal !== 'youl4b-capteur' || !Array.isArray(d.instantanes) || !Array.isArray(d.evenements)) return;
     lot.modele = typeof d.modele === 'number' ? d.modele : null;
+    if (lot.modele !== null) { modeleIci = lot.modele; retenirChemin(); }
     for (const instantane of d.instantanes.slice(0, 6)) lot.instantanes.push(instantane);
     for (const evenement of d.evenements.slice(0, 400)) lot.evenements.push(evenement);
     if (!depart) depart = setTimeout(vider, 400);
@@ -105,19 +107,44 @@
     if (texte) minuteurNote = setTimeout(() => { memoire.note = null; dessiner(); }, 10000);
     dessiner();
   }
+  // Le modele que CETTE page affiche (dit par le capteur), et l'adresse du chat de chaque modele deja vu :
+  // un compte OnlyFans, Telegram ou Uncove a la sienne (/c/<cle>/...). Les modeles MYM partagent /chat.
+  let modeleIci = null, chemins = {}, aConfirmer = null;
+  try { chrome.storage.local.get('chemins', (g) => { if (g && g.chemins && typeof g.chemins === 'object') chemins = g.chemins; }); } catch (e) { /* orpheline */ }
+  function retenirChemin() {
+    const chemin = location.pathname;
+    if (modeleIci === null || !/^[/]c[/][^/]+[/]/.test(chemin) || chemins[modeleIci] === chemin) return;
+    chemins[modeleIci] = chemin;
+    try { chrome.storage.local.set({ chemins }); } catch (e) { /* orpheline */ }
+  }
+  // L'adresse du chat d'un modele : seulement si on l'a vue, et qu'aucun autre modele ne la partage.
+  function cheminDe(modele) {
+    const chemin = chemins[modele];
+    if (!chemin || chemin === location.pathname) return null;
+    return Object.keys(chemins).some((m) => m !== String(modele) && chemins[m] === chemin) ? null : chemin;
+  }
   function ouvrirFan(attente) {
-    if (!attente) return;
-    // Sur un autre modele que celui affiche : on ne clique rien, le meme fan peut exister des deux cotes.
-    if (attente.here === false) { noter(attente.fan + ' est sur ' + attente.model + ' : passe sur ce modèle dans MyPuls, puis reclique.'); return; }
+    if (!attente || mort) return;
     const numero = Number(attente.fan_id);
-    const ligne = Number.isSafeInteger(numero) && numero > 0 ? document.querySelector('#fansList li[data-fan-id="' + numero + '"]') : null;
-    if (!ligne) { noter(attente.fan + ' n’est pas dans la liste affichée par MyPuls : cherche-le sur ' + attente.model + '.'); return; }
+    if (!Number.isSafeInteger(numero) || numero <= 0) { noter('Je n’ai pas le numéro de ' + attente.fan + ' : cherche-le dans MyPuls.'); return; }
+    const ailleurs = modeleIci !== null ? attente.creator_id !== modeleIci : attente.here === false;
+    if (ailleurs) {
+      // Un autre modele que celui affiche : on n'y va que si le chatteur le confirme d'un second clic, et
+      // seulement quand on connait l'adresse de ce modele. Le meme numero de fan peut exister des deux cotes.
+      const chemin = cheminDe(attente.creator_id);
+      if (!chemin) { aConfirmer = null; noter(attente.fan + ' est sur ' + attente.model + ' : passe sur ce modèle dans MyPuls, puis reclique.'); return; }
+      if (aConfirmer !== attente.id) { aConfirmer = attente.id; noter(attente.fan + ' est sur ' + attente.model + '. Reclique pour passer sur ' + attente.model + ' et ouvrir sa conversation.'); return; }
+      location.assign(chemin + '#' + numero);
+      return;
+    }
+    aConfirmer = null;
     noter(null);
-    ligne.scrollIntoView({ block: 'center' });
-    ligne.click();
-    setTimeout(() => {
-      if (!mort && ligne.isConnected && !ligne.classList.contains('active')) noter('Je n’ai pas pu ouvrir ' + attente.fan + ' : clique-le dans la liste de MyPuls.');
-    }, 1200);
+    const ligne = document.querySelector('#fansList li[data-fan-id="' + numero + '"]');
+    if (ligne) ligne.scrollIntoView({ block: 'center' });
+    // MyPuls ouvre une conversation quand l'adresse nomme le fan (« #numero ») : c'est ce que fait un clic dans
+    // sa liste, et cela marche aussi pour un fan qui n'est pas dans la partie de la liste deja affichee.
+    if (location.hash !== '#' + numero) location.hash = '#' + numero;
+    else if (ligne) ligne.click();
   }
 
   const actions = {
@@ -132,6 +159,15 @@
   };
 
   function dessiner() {
+    if (mort) {
+      bulle.className = 'bulle orange' + (place.droite <= 0 ? ' collee' : '');
+      bulle.replaceChildren();
+      const point = document.createElement('span'); point.className = 'point';
+      const texte = document.createElement('span'); texte.textContent = 'Recharger la page';
+      bulle.append(point, texte);
+      bulle.title = 'L’assistant a été mis à jour : clique pour recharger la page MyPuls.';
+      return;
+    }
     // Un manager n'a pas de bulle : son outil est le tableau, ouvert depuis l'icone.
     hote.style.display = etat.role === 'manager' ? 'none' : '';
     const vue = etat.vue;
@@ -214,10 +250,10 @@
     poignee.addEventListener('pointerup', lacher);
     poignee.addEventListener('pointercancel', lacher);
   }
-  tirable(bulle, () => true, () => ouvrir(true));
+  tirable(bulle, () => true, () => { if (mort) location.reload(); else ouvrir(true); });
   // Par l'en-tete seulement, et jamais depuis un de ses boutons : le reste du panneau se clique et se fait defiler.
   tirable(cadre, (e) => { const cible = e.target; return Boolean(cible.closest && cible.closest('.ya-tete') && !cible.closest('button')); }, null);
-  bulle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(true); } });
+  bulle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (mort) location.reload(); else ouvrir(true); } });
   window.addEventListener('resize', poser);
 
   async function actualiser() {
@@ -249,6 +285,10 @@
   dessiner();
   actualiser();
   setInterval(actualiser, 8000);
-  setInterval(() => { if (!mort && !document.hidden) { if (cadre.hidden) dessiner(); else A.tic(panneau, etat); } }, 1000);
+  setInterval(() => {
+    // Si MyPuls refait sa page, la bulle y est reposee.
+    if (!hote.isConnected) (document.body || document.documentElement).append(hote);
+    if (!mort && !document.hidden) { if (cadre.hidden) dessiner(); else A.tic(panneau, etat); }
+  }, 1000);
   document.addEventListener('visibilitychange', actualiser);
 })();

@@ -635,7 +635,8 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
     « free »  sub non pris : personne ne tient ce fan, ou celui qui le tenait ne travaille plus sur le modele.
               Montre a tous ceux qui travaillent sur le modele.
     Une conversation tenue par un AUTRE chatteur au travail n'est pas montree : elle est a lui. Assignee
-    dans MyPuls a un collegue en shift, ou a quelqu'un qu'on ne reconnait pas, elle n'est jamais proposee.
+    dans MyPuls a quelqu'un d'autre — en shift ou non, reconnu ou non — elle n'est JAMAIS proposee a un
+    chatteur (decision du proprietaire, 18/12) ; seul le manager la voit si son assigne n'est pas la.
 
     « old »   l'attente a plus de 24 heures (assistant_old_wait_seconds) : elle est rangee a part et ne
               declenche plus d'alerte. Un chatteur qui prend son shift n'herite pas des restes de la veille
@@ -650,7 +651,7 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
         'SELECT episode_id, mark FROM assistant_dismissed WHERE user_id=?', (user_id,))}
     free_on = set(names) if free_on is None else set(free_on)
     claims = {row['episode_id']: row for row in engine.db.execute('SELECT * FROM assistant_claims')}
-    assigned, on_shift = _assigned(engine, now), _on_shift(engine)
+    assigned = _assigned(engine, now)
     waits = []
     for creator_id in names:
         at_work = _at_work(engine, creator_id, now)
@@ -660,8 +661,8 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
             if episode['last_fan_message_at'] <= set_aside.get(episode['id'], float('-inf')):
                 continue                  # il l'a ecartee, et le fan n'a pas recrit depuis
             holder, pinned = _holder(engine, episode, assigned)
-            # Assignee dans MyPuls a quelqu'un d'autre, qui est la (ou qu'on ne reconnait pas) : elle est a lui.
-            elsewhere = pinned and holder != user_id and (holder == 0 or holder in at_work or holder in on_shift)
+            # Assignee dans MyPuls a quelqu'un d'autre : elle est a lui, qu'il soit la ou non.
+            elsewhere = pinned and holder != user_id
             claim, taken = claims.get(episode['id']), None
             if pinned and holder == user_id:
                 pass                      # MyPuls la lui assigne : c'est la sienne, quoi qu'on ait declare ici
@@ -749,6 +750,12 @@ def chatter_view(engine, user_id, now):
     waits = _waits(engine, user_id, creators, now,
                    ({c['creator_id'] for c in recent} | watching) or {c['creator_id'] for c in creators}, watching)
     view['watching'] = [c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators if c['creator_id'] in watching]
+    # Combien de conversations MyPuls lui assigne, qu'elles attendent une reponse ou non : il s'en assigne une,
+    # ce chiffre bouge aussitot, meme si le fan n'a rien ecrit depuis.
+    mine_in_mypuls = [key for key, owner in _assigned(engine, now).items() if owner == user_id]
+    view['assigned_total'] = sum(1 for creator_id, _fan in mine_in_mypuls if creator_id in {c['creator_id'] for c in creators})
+    view['assignments_read'] = engine.db.execute(
+        'SELECT MAX(seen_at) FROM assistant_assignments WHERE seen_by=?', (user_id,)).fetchone()[0]
     window = config.assistant_trend_window_seconds
     stats = _stats(engine, user_id, now - window, now)
     with engine.tx():
@@ -876,8 +883,8 @@ def take(engine, user_id, now, episode_id):
             a['creator_id'] for a in json.loads(member['creators'])}:
         return False
     holder, pinned = _holder(engine, episode, _assigned(engine, now))
-    if pinned and holder != user_id and (holder == 0 or holder in _on_shift(engine)):
-        return False                      # MyPuls l'assigne a un collegue : elle n'est pas a prendre
+    if pinned and holder != user_id:
+        return False                      # MyPuls l'assigne a quelqu'un d'autre : elle n'est pas a prendre
     with engine.tx():
         engine.db.execute("DELETE FROM assistant_claims WHERE episode_id NOT IN (SELECT id FROM episodes WHERE state='open')")
         claim = engine.db.execute('SELECT user_id FROM assistant_claims WHERE episode_id=?', (episode['id'],)).fetchone()

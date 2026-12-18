@@ -30,15 +30,19 @@ demander un nouveau code.
   - **Tes conversations** : celles qui te sont **assignées dans MyPuls** (marquées
     « assignée »), sur tous tes modèles, plus celles où tu es le dernier à avoir écrit quand
     MyPuls n'en dit rien. Tu t'assignes ou te désassignes dans MyPuls : la liste suit toute
-    seule, sans bouton. Une conversation assignée à un collègue ne t'est jamais proposée.
-  - **Clique une ligne** : la conversation s'ouvre dans MyPuls. Une ligne précédée de « ↗ »
-    est sur un autre modèle que celui affiché : passe sur ce modèle dans MyPuls, puis reclique.
+    seule, sans bouton. Une conversation assignée à quelqu'un d'autre ne t'est jamais proposée,
+    qu'il soit là ou non.
+  - **Clique une ligne** : la conversation s'ouvre dans MyPuls, même si le fan est plus bas que
+    la partie de la liste déjà affichée. Une ligne précédée de « ↗ » est sur un autre modèle
+    que celui affiché : un premier clic te le dit, un second t'y emmène (quand l'assistant
+    connaît l'adresse de ce modèle ; sinon passe sur le modèle toi-même, puis reclique).
   - **Subs non pris** (repliée, clique son titre) : des fans que personne ne tient, sur le
     modèle que tu regardes et ceux où tu écris. **« Je la prends »** ouvre la conversation dans
     MyPuls et la met dans tes conversations : tu as la limite (7 minutes) pour répondre à partir
     de ce moment. Assigne-la-toi ensuite dans MyPuls si tu la gardes : c'est toi qui cliques, pas
     l'assistant. Le « × » la rend.
-  - La ligne « Dans MyPuls, tu es sur … » dit quel modèle l'assistant te voit regarder. Quand
+  - La ligne « Dans MyPuls, tu es sur … · N conversations te sont assignées » dit ce que
+    l'assistant lit : assigne-toi un fan, le chiffre bouge, même si ce fan n'attend rien. Quand
     MyPuls le dit, une ligne précise « vue » ou « pas ouverte ».
   - Le « × » d'une ligne la retire de ta liste : elle revient d'elle-même si le fan récrit, et
     « Remettre » les ramène toutes. Elle reste comptée dans ton rapport.
@@ -63,6 +67,9 @@ fan est en ligne.
 
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
+
+**Après une mise à jour de l'extension**, la bulle des onglets MyPuls déjà ouverts affiche
+« Recharger la page » : clique-la (ou F5). Tant que la page n'est pas rechargée, rien n'y est lu.
 
 ## Les alertes
 
