@@ -27,6 +27,7 @@ import json
 import re
 import threading
 import time
+import hashlib
 import zipfile
 from pathlib import Path
 
@@ -319,11 +320,20 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
     @app.route("/watchdog-manager/")
     def manager_page():
         try:
-            octets = (EXTENSION / "tableau.html").read_bytes()
+            page = (EXTENSION / "tableau.html").read_text(encoding="utf-8")
         except OSError:
             return reponse({"ok": False}, 404)
+        # Le pare-feu devant le site garde les .js et .css quatre heures, et le navigateur aussi, quoi que dise
+        # notre en-tete : apres une mise a jour, la page neuve tournait avec l'ancien script. Chaque fichier est donc
+        # appele avec l'empreinte de son contenu : un contenu qui change est une adresse nouvelle, jamais gardee.
+        for nom in ("tableau.css", "tableau.js", "sons.js"):
+            try:
+                empreinte = hashlib.sha1((EXTENSION / nom).read_bytes()).hexdigest()[:12]
+            except OSError:
+                continue
+            page = page.replace('"%s"' % nom, '"%s?v=%s"' % (nom, empreinte))
         COMPTEURS["page_manager_ouverte"] += 1
-        return Response(octets, headers=_entetes_page("text/html; charset=utf-8"))
+        return Response(page.encode("utf-8"), headers=_entetes_page("text/html; charset=utf-8"))
 
     @app.route("/watchdog-manager/<path:nom>")
     def manager_fichier(nom):
