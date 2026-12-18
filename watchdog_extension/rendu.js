@@ -93,6 +93,11 @@
 .ya-ecarter:hover { color:var(--texte); background:var(--carte2); }
 /* « Je la prends » : sur un sub non pris seulement. */
 .ya-attente.libre { grid-template-columns:minmax(0,1fr) auto auto 24px; }
+/* Un fan que personne n'a pris et qui vient d'ecrire : en rouge, en haut de la liste. */
+.ya-attente.nouveau { background:rgba(248,113,113,.09); box-shadow:inset 3px 0 0 var(--rouge); }
+.ya-attente.nouveau .qui b { color:#fca5a5; }
+.ya-attente.nouveau .qui span::before { content:"nouveau"; margin-right:6px; padding:1px 5px; border-radius:4px; background:var(--rouge);
+  color:#1a1a1a; font-size:9.5px; font-weight:700; letter-spacing:.3px; text-transform:uppercase; vertical-align:1px; }
 .ya-prendre { all:unset; box-sizing:border-box; cursor:pointer; padding:5px 8px; border-radius:6px; white-space:nowrap;
   border:1px solid rgba(59,130,246,.45); color:#93c5fd; font:600 11px/1 Inter,system-ui,sans-serif; }
 .ya-prendre:hover { background:rgba(59,130,246,.16); color:#fff; }
@@ -219,16 +224,19 @@
 
   function signature(etat, memoire) {
     const vue = etat.vue;
-    const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts];
+    const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts,
+      s.score, s.pauses, Math.round((s.pause_total || 0) / 60)];
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here, w.direct || false, w.fan]),
+      vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here, w.direct || false, w.fan, w.unchecked || false]),
       vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
   }
 
+  // Un fan non pris est « nouveau » pendant ses dix premières minutes : c'est lui qu'il faut voir d'abord.
+  const NOUVEAU = 600;
   function ligneAttente(attente, etat, actions) {
     // « assignée » : MyPuls la lui assigne (lu dans la page). « vue » : elle a ete ouverte cote MyPuls.
     // « ↗ » : elle est sur un autre modele que celui qu'il a sous les yeux. Absents quand on ne le sait pas.
@@ -236,12 +244,15 @@
       ? (attente.assigned ? ' · assignée' : attente.taken_at ? ' · prise à ' + heure(attente.taken_at) : '')
         + (attente.direct ? ' · vient d’écrire' : attente.seen === true ? ' · vue' : attente.seen === false ? ' · pas ouverte' : '')
       // « direct » : vu passer dans la page a l'instant ; le releve de MyPuls ne l'a pas encore confirme.
-      : attente.direct ? ' · vient d’écrire' : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
+      // « non vérifiée » : aucune extension n'a lu récemment les assignations de ce modèle ; à regarder dans MyPuls.
+      : attente.direct ? ' · vient d’écrire' : attente.unchecked ? ' · assignation non vérifiée'
+        : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
     const libre = famille(attente) === 'free';
     // Sur MyPuls, la ligne se clique : elle ouvre la conversation. Dans la fenetre de l'icone, non.
     const ouvrable = typeof actions.ouvrir === 'function';
     const ailleurs = attente.here === false;
-    const attributs = { classe: 'ya-attente' + (libre ? ' libre' : '') + (ouvrable ? ' ouvrable' : '') + (ailleurs ? ' ailleurs' : ''),
+    const attributs = { classe: 'ya-attente' + (libre ? ' libre' : '') + (ouvrable ? ' ouvrable' : '') + (ailleurs ? ' ailleurs' : '')
+      + (libre && attendu(attente, etat) < NOUVEAU ? ' nouveau' : ''),
       'data-attente': String(attente.waited) };
     if (ouvrable) Object.assign(attributs, { role: 'button', tabindex: '0',
       title: ailleurs ? 'Sur ' + attente.model + ', un autre modèle que celui affiché : clique pour y aller' : 'Ouvrir la conversation dans MyPuls',
@@ -294,7 +305,10 @@
   function rapport(vue) {
     // Court : les memes trois chiffres, sur trente minutes puis sur le shift.
     const stats = vue.stats || {}, shift = vue.shift_stats || {};
-    const a_part = [shift.exceeded_free ? 'dont ' + shift.exceeded_free + ' sub(s) non pris' : null,
+    // La note : la part de ses réponses arrivées à temps. Les pauses : les moments où il n'a rien écrit.
+    const a_part = [typeof shift.score === 'number' ? 'note ' + shift.score + ' % à temps' : null,
+      shift.pauses ? shift.pauses + ' pause(s) d’écriture · ' + minutes(shift.pause_total) : null,
+      shift.exceeded_free ? 'dont ' + shift.exceeded_free + ' sub(s) non pris' : null,
       shift.dismissed ? shift.dismissed + ' écartée(s)' : null].filter(Boolean).join(' · ');
     return h('div', { classe: 'ya-rapport' },
       h('h4', { texte: 'Tes 30 dernières minutes' }),
@@ -423,7 +437,8 @@
     if (lu.length) corps.append(h.apply(null, ['p', { classe: 'ya-ici' }].concat(lu)));
 
     const miennes = vue.waits.filter((w) => famille(w) === 'mine');
-    const libres = vue.waits.filter((w) => famille(w) === 'free');
+    // Le plus récent en haut : les nouveaux se voient sans faire défiler, les plus anciens descendent.
+    const libres = vue.waits.filter((w) => famille(w) === 'free').sort((a, b) => a.waited - b.waited);
     rubrique(corps, 'Tes conversations', miennes, libres.length
       ? 'Tu es à jour. ' + (libres.length === 1 ? '1 fan attend' : libres.length + ' fans attendent') + ' sans personne : va en prendre, juste en dessous.'
       : 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
@@ -489,6 +504,7 @@
       ligne.querySelector('i').style.width = Math.min(100, (secondes / vue.threshold) * 100) + '%';
       ligne.classList.toggle('proche', secondes >= vue.threshold * 0.7 && secondes < vue.threshold);
       ligne.classList.toggle('depasse', secondes >= vue.threshold);
+      if (ligne.classList.contains('nouveau') && secondes >= NOUVEAU) ligne.classList.remove('nouveau');
     });
     const logo = racine.querySelector('.ya-logo');
     if (logo) logo.className = 'ya-logo ' + niveau(etat);

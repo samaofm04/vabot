@@ -77,7 +77,9 @@
   const chatteur = () => etat.appaire && etat.role === 'chatter';
   function vider() {
     depart = null;
-    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements, messages: lot.messages, diag: lot.diag };
+    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements, messages: lot.messages, diag: lot.diag,
+      frappe: Math.floor(frappe / 1000) };
+    frappeDite = Date.now();
     lot.instantanes = []; lot.evenements = []; lot.messages = []; lot.diag = {};
     if (mort || !chatteur()) return;
     demander(envoi).then((r) => { if (r) { etat = r; dessiner(); } });
@@ -100,6 +102,20 @@
     // Une assignation part vite ; des messages seuls sont regroupes un peu plus longtemps, pour ne pas charger le serveur.
     if (!depart) depart = setTimeout(vider, d.instantanes.length || d.evenements.length ? 400 : 1200);
   });
+  // --- « Il ecrit » : l'HEURE de sa derniere frappe dans un champ de MyPuls. Jamais la touche, jamais le texte.
+  // Elle part avec ce que le capteur dit deja, au plus toutes les trente secondes tant qu'il ecrit ; la premiere
+  // frappe apres un silence part dans la seconde, pour que l'alerte « tu n'ecris plus » se retire vite.
+  let frappe = 0, frappeDite = 0, minuteurFrappe = null;
+  function aTape(e) {
+    if (mort) return;
+    const cible = e.target;
+    if (!cible || cible === hote || !(cible.isContentEditable || cible.tagName === 'TEXTAREA' || cible.tagName === 'INPUT')) return;
+    frappe = Date.now();
+    if (minuteurFrappe || depart || !chatteur()) return;
+    minuteurFrappe = setTimeout(() => { minuteurFrappe = null; if (!depart) vider(); }, Math.max(1000, 30000 - (Date.now() - frappeDite)));
+  }
+  document.addEventListener('keydown', aTape, true);
+  document.addEventListener('input', aTape, true);
   // Le capteur tourne des le debut de la page, l'assistant arrive apres : on lui redemande ce qu'il sait deja.
   function toutDemander() {
     if (!chatteur()) { toutDemande = false; return; }

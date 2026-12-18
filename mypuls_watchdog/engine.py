@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS assistant_web_ids(web_id INTEGER PRIMARY KEY, user_id
 -- fan_seen / reply_seen : quand le serveur l'a appris. L'API reste la verite ; ceci la devance d'une minute ou deux.
 CREATE TABLE IF NOT EXISTS assistant_live(creator_id INTEGER NOT NULL, fan_id INTEGER NOT NULL, fan_at REAL,
     fan_seen REAL, reply_at REAL, reply_seen REAL, seen_by INTEGER NOT NULL, PRIMARY KEY(creator_id, fan_id));
+-- Quand le chatteur a tape pour la derniere fois dans MyPuls, d'apres son extension : une heure, jamais une
+-- touche ni un texte. seen_at : la derniere fois que l'extension l'a dit (elle sait le dire).
+-- Quand la liste des fans d'un modele a ete lue pour la derniere fois dans une page MyPuls.
+CREATE TABLE IF NOT EXISTS assistant_lists(creator_id INTEGER PRIMARY KEY, read_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_typing(user_id INTEGER PRIMARY KEY, typed_at REAL, seen_at REAL NOT NULL);
+-- Ses pauses d'ecriture pendant un shift : du dernier signe d'activite a la reprise.
+CREATE TABLE IF NOT EXISTS assistant_pauses(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+    started_at REAL NOT NULL, ended_at REAL, UNIQUE(user_id, started_at));
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,
@@ -314,6 +322,8 @@ class Engine:
                     self.db.execute('DELETE FROM assistant_alerts WHERE user_id=? AND creator_id IS NULL '
                                     'AND cleared_at IS NOT NULL', (member['user_id'],))
                     self.db.execute('DELETE FROM assistant_shifts WHERE user_id=? AND ended_at IS NOT NULL',
+                                    (member['user_id'],))
+                    self.db.execute('DELETE FROM assistant_pauses WHERE user_id=? AND ended_at IS NOT NULL',
                                     (member['user_id'],))
             self._audit(actor, 'report_erased', platforms=sorted(platforms) if platforms else 'all', **counts)
         return counts

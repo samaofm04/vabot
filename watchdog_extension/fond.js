@@ -80,8 +80,8 @@ function heureDe(epoque) { return new Date(epoque * 1000).toLocaleTimeString('fr
 function phraseArret(collecte) {
   return (collecte.at ? 'Le relevé des conversations est arrêté depuis ' + heureDe(collecte.at) + '.' : 'Le relevé des conversations ne tourne pas.');
 }
-const TITRES = { wait: 'Ta conversation attend', free: 'Fans sans réponse', trend: 'Temps de réponse', idle: 'Tu ne réponds plus' };
-const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', idle: 'Chatteur inactif' };
+const TITRES = { wait: 'Ta conversation attend', free: 'Fans sans réponse', trend: 'Temps de réponse', quiet: 'Tu n’écris plus', idle: 'Tu ne réponds plus' };
+const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', quiet: 'N’écrit plus', idle: 'Chatteur inactif' };
 
 // Le manager : une notification par NOUVELLE alerte d'un chatteur et par nouveau sub non pris passe hors limite.
 // Au premier releve, ce qui est deja la est note sans bruit : pas de rafale a l'ouverture du navigateur.
@@ -125,7 +125,7 @@ async function surveiller(jeton) {
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance', 'pause_dite']);
   const vues = new Set(garde.notifiees || []);
   const rappels = garde.rappels || {};          // alerte de conversation -> quand elle a sonne pour la derniere fois
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
@@ -145,7 +145,8 @@ async function notifier(vue) {
     const libre = alerte.kind === 'free';
     if (libre) horsLimiteDit = true;
     if (libre) annonceHorsLimite = true;
-    const nom = libre ? 'subs' : 'alerte-' + alerte.id;
+    // « Tu n'ecris plus » : une seule notification, qui se remplace et se retire quand il reprend.
+    const nom = libre ? 'subs' : alerte.kind === 'quiet' ? 'pause' : 'alerte-' + alerte.id;
     if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
     chrome.notifications.create(nom, {
       type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
@@ -161,6 +162,10 @@ async function notifier(vue) {
   }
   const changements = { notifiees: Array.from(vues).slice(-300), rappels };
   if (annonceHorsLimite) changements.annonce = true;
+  // Il a repris : la notification « Tu n'ecris plus » s'en va.
+  const enPause = vue.alerts.some((a) => a.active && a.kind === 'quiet');
+  if (!enPause && garde.pause_dite) chrome.notifications.clear('pause', () => {});
+  changements.pause_dite = enPause;
   // Un sub que personne n'a pris : dit des qu'il apparait, une fois par conversation. Plusieurs d'un coup (debut
   // de shift, retour de pause) : une seule notification qui dit combien. Hors shift, on oublie tout.
   if (!vue.shift) changements.subs_dits = [];
@@ -307,7 +312,10 @@ async function traiter(message) {
       instantanes: Array.isArray(message.instantanes) ? message.instantanes : [],
       evenements: Array.isArray(message.evenements) ? message.evenements : [],
       messages: Array.isArray(message.messages) ? message.messages.slice(0, 300) : [],
-      diag: message.diag && typeof message.diag === 'object' && !Array.isArray(message.diag) ? message.diag : {} };
+      diag: message.diag && typeof message.diag === 'object' && !Array.isArray(message.diag) ? message.diag : {},
+      // L'heure de sa derniere frappe dans MyPuls (0 : pas encore). Toujours envoyee : le serveur sait ainsi
+      // que cette extension sait le dire.
+      frappe: typeof message.frappe === 'number' && message.frappe > 0 ? message.frappe : 0 };
     const reponse = await appel('/watchdog/assistant/observer', { jeton, corps });
     if (reponse.code === 200 && reponse.donnees && reponse.donnees.change) await rafraichir();
     return etat();
@@ -370,7 +378,7 @@ async function montrer(identifiant) {
   } else if (identifiant.indexOf('alerte-') === 0) {
     const alerte = vue.alerts.find((a) => String(a.id) === identifiant.slice(7));
     if (alerte && alerte.ref) demande.attente = alerte.ref;
-  } else return;
+  } else if (identifiant !== 'pause') return;
   const { onglets } = await session.get('onglets');
   const recents = Object.keys(onglets || {}).sort((a, b) => onglets[b].vu - onglets[a].vu);
   for (const cle of recents) {

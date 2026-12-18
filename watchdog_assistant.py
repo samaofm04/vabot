@@ -48,7 +48,9 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
              "evenements_lus": 0, "assignations_changees": 0, "messages_lus": 0, "attentes_en_direct": 0,
              # Ce que les capteurs voient passer sur le flux de MyPuls : type d'evenement, messages vus, retenus,
              # rejetes et pourquoi, forme des messages (des types de champs). Des nombres, depuis le demarrage.
-             "flux": {}}
+             "flux": {},
+             # « Il ecrit » : observations qui portaient une heure de frappe, et reprises apres une pause.
+             "frappes_recues": 0, "reprises_apres_pause": 0, "rapports_de_chatteur_effaces": 0}
 _CLE_FLUX = re.compile(r"^[A-Za-z0-9_-]{1,90}$")
 
 
@@ -319,6 +321,21 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         if corps_json().get("confirmer") is not True:
             return reponse({"ok": False, "erreur": "confirmation"}, 400)
         section = assistant.scope(ligne)
+        membre = corps_json().get("membre")
+        if membre is not None:
+            # Le rapport d'UN chatteur, lu puis supprime. Meme porte que l'effacement de la section : aucune
+            # route d'ecriture de plus a declarer.
+            if type(membre) is not int:
+                return reponse({"ok": False, "erreur": "demande"}, 400)
+            compte = avec_moteur(lambda moteur: assistant.erase_member_report(
+                moteur, time.time(), "manager:%d" % ligne["id"], membre, section))
+            if compte is None:
+                return reponse({"ok": False, "erreur": "hors_section"}, 403)
+            COMPTEURS["rapports_de_chatteur_effaces"] += 1
+            with _VERROU:
+                _CACHE.clear()
+            return reponse({"ok": True, "discussions": compte["episodes"], "shifts": compte["shifts"],
+                            "pauses": compte["pauses"], "alertes": compte["alerts"]})
         compte = effacer_rapport("manager:%d" % ligne["id"], section)
         with _VERROU:
             _CACHE.clear()
@@ -345,8 +362,14 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         except (TypeError, KeyError, IndexError, AttributeError):
             COMPTEURS["observations_refusees"] += 1
             return reponse({"ok": False, "erreur": "demande"}, 400)
+        # L'heure de sa derniere frappe dans MyPuls (0 : pas encore) : une heure, jamais une touche. Absente d'une
+        # extension d'avant la 1.11.0 : rien n'est alors suivi pour ce chatteur.
+        frappe = demande.get("frappe")
+        frappe = frappe if type(frappe) in (int, float) else None
         resultat = avec_moteur(lambda moteur: assistant.observe(
-            moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements, messages))
+            moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements, messages, frappe))
+        COMPTEURS["frappes_recues"] += bool(frappe is not None and time.time() - 86400 <= frappe <= time.time() + 120)
+        COMPTEURS["reprises_apres_pause"] += bool(resultat.get("resumed"))
         COMPTEURS["observations"] += 1
         # De quoi verifier de loin que la lecture de la page marche (des nombres, rien d'autre) : une liste
         # lue sans aucune ligne assignee n'a pas le meme sens qu'aucune liste lue.
@@ -364,7 +387,7 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
                         and (cle in flux or len(flux) < 80):
                     flux[cle] = flux.get(cle, 0) + nombre
         COMPTEURS["attentes_en_direct"] += int(resultat["live"] or 0)
-        change = bool(resultat["changed"] or resultat["moved"] or resultat["live"])
+        change = bool(resultat["changed"] or resultat["moved"] or resultat["live"] or resultat.get("resumed"))
         if change:
             with _VERROU:
                 _CACHE.clear()           # une assignation change la liste de plusieurs chatteurs et le tableau
@@ -565,6 +588,26 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         for nom, creneau, code in codes:
             corps += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (e(nom), e(creneau or "—"), e(code))
         return _page_liste("Codes des chatteurs", corps + "</table>")
+
+    @app.route("/watchdog/assistant/effacer_chatteur", methods=["POST"])
+    def assistant_effacer_chatteur():
+        """Le proprietaire a lu le rapport d'un chatteur sur le site et le supprime (session du site, acces complet)."""
+        if refus():
+            return refus()
+        try:
+            membre = int(request.form.get("membre") or 0)
+        except ValueError:
+            membre = 0
+        if request.form.get("confirmer") != "oui" or not base.exists():
+            return retour("Rien n'a été supprimé.")
+        compte = avec_moteur(lambda moteur: assistant.erase_member_report(moteur, time.time(), "site", membre))
+        if compte is None:
+            return retour("Chatteur introuvable : rien n'a été supprimé.")
+        COMPTEURS["rapports_de_chatteur_effaces"] += 1
+        with _VERROU:
+            _CACHE.clear()
+        return retour("Rapport supprimé : %d discussion(s) close(s), %d bilan(s) de shift, %d pause(s). Son compteur repart de maintenant."
+                      % (compte["episodes"], compte["shifts"], compte["pauses"]))
 
     @app.route("/watchdog/assistant/revoquer", methods=["POST"])
     def assistant_revoquer():

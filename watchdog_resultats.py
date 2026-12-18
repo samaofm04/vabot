@@ -27,7 +27,7 @@ e = _html.escape
 
 PERIODES = ((1, "1 h"), (8, "8 h"), (24, "24 h"), (72, "3 j"))
 VERDICTS = {"bon": ("Bon rythme", "oui"), "moyen": ("À surveiller", "mi"), "mauvais": ("Trop lent", "non")}
-GENRES = {"wait": "sa conversation", "free": "sub non pris", "trend": "rythme", "idle": "inactivité"}
+GENRES = {"wait": "sa conversation", "free": "sub non pris", "trend": "rythme", "quiet": "n'écrit plus", "idle": "inactivité"}
 FINS = {"chatter": "terminé par lui", "lost": "extension fermée", "revoked": "accès retiré"}
 SECTIONS = {"mym": "MYM", "onlyfans": "OnlyFans"}
 TIRET = '<span class="doux">—</span>'
@@ -396,8 +396,17 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                if stats.get("exceeded_seen") or stats.get("exceeded_unseen")
                else "dont %d sub(s) non pris" % stats["exceeded_free"]),
         _tuile(nombre_alertes, "avertissements", "orange" if nombre_alertes else "vide",
-               "%d conv. · %d non pris · %d rythme" % (alertes["wait"], alertes["free"], alertes["trend"] + alertes["idle"])),
-        _tuile(stats["dismissed"], "écartées", "" if stats["dismissed"] else "vide", "retirées de sa liste")))
+               "%d conv. · %d non pris · %d rythme · %d pause" % (
+                   alertes["wait"], alertes["free"], alertes["trend"] + alertes["idle"], alertes.get("quiet", 0))),
+        _tuile(stats["dismissed"], "écartées", "" if stats["dismissed"] else "vide", "retirées de sa liste"),
+        # La note : la part de ses reponses arrivees a temps. C'est d'elle que vient le badge.
+        _tuile("%d %%" % stats["score"] if stats.get("score") is not None else "—", "note · à temps",
+               {"bon": "vert", "moyen": "orange", "mauvais": "rouge"}.get(stats.get("verdict"), "vide"),
+               "%d comptée(s) · %d lente(s)" % (stats.get("counted") or 0, stats["exceeded"])),
+        _tuile(stats.get("pauses") or 0, "pauses d'écriture",
+               "orange" if stats.get("pauses_long") else "" if stats.get("pauses") else "vide",
+               "%s au total · %d longue(s)" % (duree(stats.get("pause_total") or 0), stats.get("pauses_long") or 0)
+               if stats.get("pauses") else "aucune de plus de %s" % duree(detail.get("quiet_after", 120)))))
 
     if detail["answered"]:
         conversations = ('<div class="defile haut"><table><tr><th>Fan</th><th>Modèle</th><th class="num">A écrit</th>'
@@ -459,6 +468,25 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                                duree(d["waited"]), "d'attente à ce moment")
                        for d in detail["dismissed"]) or '<p class="vide">Aucune conversation écartée sur la période.</p>'
 
+    # Les moments ou il a arrete d'ecrire : ni frappe dans MyPuls, ni message envoye.
+    longue = detail.get("long_pause", 300)
+    pauses = "".join(_rangee(
+        "n2" if p["long"] else "calme",
+        "de %s %s" % (_heure(p["started_at"], fuseau, heures > 24),
+                      "· toujours en cours" if p["open"] else "à %s" % _heure(p["ended_at"], fuseau)),
+        "longue pause : plus de %s" % duree(longue) if p["long"] else "courte pause", duree(p["duration"]), "sans écrire")
+        for p in detail.get("pauses") or []) or (
+            '<p class="vide">Aucune pause de plus de %s sur la période.</p>' % e(duree(detail.get("quiet_after", 120))))
+    # Le rapport lu, on le supprime : deux gestes (deplier, puis confirmer), sans script.
+    supprimer = ('<details class="supprimer"><summary class="petit">Supprimer ce rapport</summary>'
+                 '<p class="doux">Ses bilans de shift, ses pauses, ses alertes réglées et les discussions closes auxquelles il a '
+                 'répondu seront supprimés définitivement. Son shift en cours et ses attentes ouvertes restent suivis.%s</p>'
+                 '<form method="post" action="/watchdog/assistant/effacer_chatteur"><input type="hidden" name="membre" value="%d">'
+                 '<input type="hidden" name="confirmer" value="oui"><button type="submit" class="petit">Oui, supprimer définitivement'
+                 '</button></form></details>' % (
+                     " Dernière remise à zéro : %s." % e(_heure(detail["erased_at"], fuseau, True)) if detail.get("erased_at") else "",
+                     membre))
+
     if detail["shift_started_at"]:
         etat = _puce("en shift depuis %s" % _heure(detail["shift_started_at"], fuseau), "oui")
     elif any(a["kind"] == "token" for a in acces):
@@ -484,11 +512,14 @@ def page_chatteur(moteur_de_page, base, membre, heures):
                         '<div class="rangees haut">%s</div>' % retards, "retards")
                + _carte("c-6 m-12", "Avertissements reçus", "%d sur %s" % (len(detail["warnings"]), _periode(heures)),
                         '<div class="rangees haut">%s</div>' % avertissements, "avertissements")
+               + _carte("c-6 m-12", "A arrêté d'écrire", "%d sur %s" % (len(detail.get("pauses") or []), _periode(heures)),
+                        '<div class="rangees haut">%s</div>' % pauses, "pauses")
+               + _carte("c-6 m-12", "Rapport lu ?", "", supprimer, "supprimer")
                + _carte("c-8 m-12", "Shifts terminés", "7 derniers jours", shifts, "shifts")
                + _carte("c-4 m-12", "Conversations écartées", "%d" % len(detail["dismissed"]),
                         '<div class="rangees">%s</div>' % ecartees))
     rail = watchdog_da.rail(
         (("Chatteur", (("#resume", "Résumé"), ("#conversations", "Conversations"), ("#retards", "Hors limite"),
-                       ("#avertissements", "Avertissements"), ("#shifts", "Shifts"))),),
+                       ("#avertissements", "Avertissements"), ("#pauses", "Pauses"), ("#shifts", "Shifts"))),),
         (("/watchdog/?heures=%d" % heures, "← Watchdog"),))
     return watchdog_da.page("%s · Watchdog" % detail["label"], rail, tete, contenu)

@@ -62,6 +62,11 @@ class Config:
     assistant_watching_seconds: int = 180          # le modele affiche : vrai tant que l'extension le redit
     assistant_live_wait_seconds: int = 240         # un fan vu ecrire en direct : montre en attendant que l'API le confirme
     assistant_live_reply_seconds: int = 300        # une reponse vue en direct : l'attente est cachee en attendant l'API
+    assistant_list_fresh_seconds: int = 600        # liste d'un modele lue depuis moins longtemps : ses assignations sont sues
+    assistant_quiet_seconds: int = 120             # en shift, sans rien ecrire ni envoyer : alerte « tu n'ecris plus »
+    assistant_long_pause_seconds: int = 300        # une pause d'ecriture de cette duree est signalee au manager
+    assistant_score_bad_percent: int = 80          # note (reponses a temps, en %) sous laquelle le rythme est « trop lent »...
+    assistant_score_bad_slow: int = 2              # ... a partir de ce nombre de reponses lentes
     channel: str = 'simulation'                    # 'simulation' ou 'discord'
     # Tant que cette liste n'est pas vide, aucun envoi ne part vers un autre destinataire.
     allowed_recipients: list = field(default_factory=list)
@@ -86,7 +91,9 @@ class Config:
                      'assistant_shift_lost_seconds', 'assistant_code_hours',
                      'assistant_old_wait_seconds', 'assistant_free_alert_gap_seconds',
                      'assistant_assignment_ttl_seconds', 'assistant_watching_seconds',
-                     'assistant_live_wait_seconds', 'assistant_live_reply_seconds'):
+                     'assistant_live_wait_seconds', 'assistant_live_reply_seconds',
+                     'assistant_list_fresh_seconds', 'assistant_quiet_seconds', 'assistant_long_pause_seconds',
+                     'assistant_score_bad_percent', 'assistant_score_bad_slow'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)

@@ -68,6 +68,24 @@ fan est en ligne.
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
 
+**Écriture, note et fans non pris** (1.11.0) :
+
+- **« Tu n'écris plus »** : en shift, si tu ne tapes rien dans MyPuls et n'envoies aucun message
+  pendant deux minutes, une notification te le dit. Elle se retire dès que tu reprends. Chaque
+  pause est comptée dans ton récapitulatif et dans le rapport de ton manager (une pause de cinq
+  minutes ou plus y est marquée « longue »). L'assistant ne lit que **l'heure** de ta dernière
+  frappe : jamais une touche, jamais ton texte.
+- **Ta note** : la part de tes réponses arrivées à temps. Aucune réponse lente : « Bon rythme ».
+  Dès une réponse lente : « À surveiller ». Moins de 80 % à temps avec au moins deux réponses
+  lentes : « Trop lent ».
+- **Fans non pris** : les plus récents sont en haut, en rouge avec l'étiquette « nouveau » pendant
+  leurs dix premières minutes ; les plus anciens descendent. « assignation non vérifiée » veut
+  dire que personne n'a lu récemment les assignations de ce modèle : regarde dans MyPuls avant
+  de le prendre, il est peut-être déjà à un collègue.
+- **Manager** : dans le rapport d'un chatteur, le bouton « Supprimer ce rapport » efface ses
+  données une fois lues (bilans de shift, pauses, alertes réglées, discussions closes). Son shift
+  en cours et ses attentes ouvertes restent suivis.
+
 **Relance et entraide** (1.10.0) :
 
 - **Tu es à jour et des fans attendent sans personne** : une notification te le redit toutes les
@@ -110,6 +128,7 @@ tard, c'est la conversation relevée par MyPuls qui la remplace.
 | Nouveau fan à prendre | dès qu'un fan que personne ne tient écrit (au relevé suivant, une à deux minutes) : une notification, cliquable, qui ouvre sa conversation |
 | Subs non pris | des fans que personne ne tient ont dépassé la limite : une seule alerte, qui dit combien |
 | Tendance | trois dépassements sur les trente dernières minutes |
+| Tu n'écris plus | en shift, ni frappe dans MyPuls ni message envoyé depuis deux minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
 
 ## Fichiers

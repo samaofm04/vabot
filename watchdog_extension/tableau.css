@@ -274,3 +274,4 @@ dialog p { margin-bottom:var(--e5); color:var(--texte2); }
   .chevron, .interrupteur i, .interrupteur i::after, .bouton { transition:none; }
   .bouton.fort:hover { transform:none; }
 }
+.fin-rapport { display:flex; align-items:center; justify-content:space-between; gap:var(--e3); margin-top:var(--e3); padding-top:var(--e3); border-top:1px solid var(--filet); }
