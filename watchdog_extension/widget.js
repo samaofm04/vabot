@@ -24,6 +24,7 @@
 .bulle .point { width:9px; height:9px; border-radius:50%; background:#888; flex:none; }
 .bulle.vert .point { background:#4ade80; } .bulle.orange .point { background:#fbbf24; }
 .bulle.rouge { border-color:rgba(248,113,113,.7); } .bulle.rouge .point { background:#f87171; animation:ya-pouls 1.4s ease-in-out infinite; }
+.bulle .plus { color:#9a9a9a; font-size:11px; }
 .bulle .nb { background:#ef4444; color:#fff; border-radius:999px; padding:2px 6px; font-size:11px; }
 .cadre { position:absolute; right:10px; top:0; border-radius:14px; overflow:hidden; border:1px solid #2a2a2a;
   box-shadow:0 18px 50px rgba(0,0,0,.6); }
@@ -88,11 +89,15 @@
     if (!etat.appaire) texte.textContent = 'Assistant';
     else if (!vue || !vue.known) texte.textContent = '…';
     else if (!vue.shift) texte.textContent = vue.working_without_shift || vue.expected_now ? 'Activer' : 'Pause';
-    else if (!vue.waits.some((w) => A.famille(w) !== 'old')) texte.textContent = '✓';
+    else if (A.arrete(vue)) texte.textContent = 'Relevé arrêté';
     else {
-      // Les attentes de plus de 24 heures sont rangees a part : elles ne font pas le chrono de la bulle.
-      texte.textContent = A.chrono(Math.max.apply(null, vue.waits.filter((w) => A.famille(w) !== 'old').map((w) => A.attendu(w, etat))));
-      const alertes = vue.alerts.filter((a) => a.active).length;
+      // Le chrono de la bulle est celui de SES conversations. Les subs non pris s'y lisent en petit (« +3 »),
+      // les attentes de plus de 24 heures pas du tout.
+      const miennes = vue.waits.filter((w) => A.famille(w) === 'mine');
+      const libres = vue.waits.filter((w) => A.famille(w) === 'free').length;
+      texte.textContent = miennes.length ? A.chrono(Math.max.apply(null, miennes.map((w) => A.attendu(w, etat)))) : '✓';
+      if (libres) { const plus = document.createElement('span'); plus.className = 'plus'; plus.textContent = '+' + libres; plus.title = libres + ' sub(s) non pris'; bulle.append(plus); }
+      const alertes = vue.alerts.filter((a) => a.active && a.kind !== 'free').length;
       if (alertes) { const nb = document.createElement('span'); nb.className = 'nb'; nb.textContent = String(alertes); bulle.append(nb); }
     }
     bulle.setAttribute('aria-expanded', String(!cadre.hidden));

@@ -388,8 +388,13 @@ def page_chatteur(moteur_de_page, base, membre, heures):
         _tuile(duree(stats["average"]), "temps moyen", _couleur(stats["average"], seuil), "médiane %s" % duree(stats["median"])),
         _tuile(duree(stats["longest"]), "plus longue", _couleur(stats["longest"], seuil), "limite %s" % duree(seuil)),
         _tuile(stats["answers"], "réponses", "" if stats["answers"] else "vide", "sur %s" % _periode(heures)),
+        # « vue / pas ouverte » : ce que MyPuls disait de la conversation au dernier releve. Affiche seulement
+        # quand il le dit : sinon la tuile garde son ancienne precision.
         _tuile(stats["exceeded"], "hors limite", "rouge" if stats["exceeded"] else "vide",
-               "dont %d sub(s) non pris" % stats["exceeded_free"]),
+               "%d vue(s) · %d pas ouverte(s) · %d non pris" % (
+                   stats.get("exceeded_seen", 0), stats.get("exceeded_unseen", 0), stats["exceeded_free"])
+               if stats.get("exceeded_seen") or stats.get("exceeded_unseen")
+               else "dont %d sub(s) non pris" % stats["exceeded_free"]),
         _tuile(nombre_alertes, "avertissements", "orange" if nombre_alertes else "vide",
                "%d conv. · %d non pris · %d rythme" % (alertes["wait"], alertes["free"], alertes["trend"] + alertes["idle"])),
         _tuile(stats["dismissed"], "écartées", "" if stats["dismissed"] else "vide", "retirées de sa liste")))
@@ -420,7 +425,9 @@ def page_chatteur(moteur_de_page, base, membre, heures):
     ancienne = lambda l: l["state"] == "open" and l["waited"] >= detail.get("old_after", 86400)
     retards = "".join(_rangee(
         "n1" if l["state"] == "open" and not ancienne(l) else "calme", "%s · %s" % (l["fan"], l["model"]),
-        ("sa conversation" if l["group"] == "mine" else "sub non pris") + " · le fan a écrit à %s" % _heure(
+        ("sa conversation" + (", vue sans réponse" if l.get("seen") is True else ", pas ouverte"
+                              if l.get("seen") is False else "")
+         if l["group"] == "mine" else "sub non pris") + " · le fan a écrit à %s" % _heure(
             l["since"], fuseau, l["waited"] >= 43200),
         duree(l["waited"]), "répondu par un collègue" if l["by_other"] else
         "rangée à part, plus de 24 h" if ancienne(l) else etats[l["state"]])

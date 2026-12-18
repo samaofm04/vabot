@@ -100,6 +100,7 @@
 .ya-pli:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
 .ya-pli em { font-style:normal; display:inline-block; min-width:20px; text-align:center; margin-left:8px; padding:1px 6px;
   border-radius:999px; background:var(--carte2); color:var(--texte2); letter-spacing:0; }
+.ya-pli em.vif { background:rgba(251,191,36,.14); color:var(--orange); }
 .ya-pli svg { width:12px; height:12px; transition:transform .18s ease; }
 .ya-pli[aria-expanded="true"] svg { transform:rotate(180deg); }
 .ya-liste[hidden] { display:none; }
@@ -180,14 +181,19 @@
   // Une troisieme, « old », range a part ce qui attend depuis plus de 24 heures : visible, mais sans alerte.
   const famille = (attente) => attente.group || (attente.mine ? 'mine' : 'free');
 
+  const arrete = (vue) => Boolean(vue && vue.collect && vue.collect.stale);
+
   // Couleur d'ensemble : ce que la bulle et l'icone du panneau montrent d'un coup d'oeil.
   function niveau(etat) {
     const vue = etat.vue;
     if (!etat.appaire || etat.role !== 'chatter' || !vue || !vue.known) return 'gris';
     if (!vue.shift) return vue.working_without_shift || vue.expected_now ? 'orange' : 'gris';
-    if (vue.alerts.some((a) => a.active)) return 'rouge';
+    // Releve arrete cote serveur : plus rien n'est a jour, on ne montre ni vert ni rouge.
+    if (arrete(vue)) return 'gris';
+    // Un sub non pris n'est pas un retard a lui : il ne rougit pas la bulle.
+    if (vue.alerts.some((a) => a.active && a.kind !== 'free')) return 'rouge';
     const seuil = vue.threshold;
-    if (vue.waits.some((w) => famille(w) !== 'old' && attendu(w, etat) >= seuil * 0.7)) return 'orange';
+    if (vue.waits.some((w) => famille(w) === 'mine' && attendu(w, etat) >= seuil * 0.7)) return 'orange';
     return 'vert';
   }
 
@@ -200,15 +206,18 @@
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts];
     return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, Boolean(memoire.rapport),
-      Boolean(memoire.anciennes), vue && [
+      Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone]), vue.alerts.map((a) => [a.id, a.active, a.text]),
+      vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen]), vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
   }
 
   function ligneAttente(attente, etat, actions) {
-    const precision = famille(attente) === 'mine' ? '' : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
+    // « vue » : la conversation a ete ouverte cote MyPuls. Absent quand MyPuls ne le dit pas.
+    const precision = famille(attente) === 'mine'
+      ? (attente.seen === true ? ' · vue, sans réponse' : attente.seen === false ? ' · pas encore ouverte' : '')
+      : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
     return h('div', { classe: 'ya-attente', 'data-attente': String(attente.waited) },
       h('div', { classe: 'qui' }, h('b', { texte: attente.fan }), h('span', { texte: attente.model + precision })),
       h('time', { texte: chrono(attendu(attente, etat)) }),
@@ -338,6 +347,13 @@
       return;
     }
 
+    if (arrete(vue)) {
+      corps.append(h('p', { classe: 'ya-avis rouge', texte: (vue.collect.at
+        ? 'Le relevé des conversations est arrêté depuis ' + heure(vue.collect.at) + '.'
+        : 'Le relevé des conversations ne tourne pas.')
+        + ' Ce que tu vois n’est plus à jour et aucune alerte ne partira : préviens ton manager.' }));
+    }
+
     // Le rapport : replie en haut a droite, il se deplie d'un clic.
     const stats = vue.stats || { verdict: 'neutre' };
     const cadre = rapport(vue);
@@ -360,7 +376,25 @@
     const miennes = vue.waits.filter((w) => famille(w) === 'mine');
     const libres = vue.waits.filter((w) => famille(w) === 'free');
     rubrique(corps, 'Tes conversations', miennes, 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
-    rubrique(corps, 'Subs non pris', libres, 'Aucun sub sans chatteur sur tes modèles.', etat, actions);
+    // Les subs non pris : replies. Ce qui compte d'abord, ce sont ses conversations ; il deplie s'il veut en prendre.
+    {
+      const contenu = h('div');
+      if (libres.length) {
+        const liste = h('div', { classe: 'ya-liste' });
+        for (const attente of libres) liste.append(ligneAttente(attente, etat, actions));
+        contenu.append(liste);
+      } else contenu.append(h('div', { classe: 'ya-calme' }, h('b', { texte: '✓' }), 'Aucun sub sans chatteur sur tes modèles.'));
+      contenu.hidden = !memoire.libres;
+      const hors = libres.filter((a) => a.over || a.alert).length;
+      const pli = h('button', { classe: 'ya-pli', type: 'button', 'aria-expanded': String(Boolean(memoire.libres)),
+        surclick: () => {
+          memoire.libres = !memoire.libres;
+          contenu.hidden = !memoire.libres;
+          pli.setAttribute('aria-expanded', String(memoire.libres));
+          racine.dataset.marque = signature(etat, memoire);
+        } }, h('span', null, 'Subs non pris', h('em', { classe: hors ? 'vif' : null, texte: String(libres.length) })), chevron());
+      corps.append(h('div', { classe: 'ya-bloc' }, pli, contenu));
+    }
 
     // Plus de 24 heures sans reponse : rangees ici, repliees. Elles ne sonnent plus et ne colorent plus la bulle.
     const anciennes = vue.waits.filter((w) => famille(w) === 'old');
@@ -405,5 +439,5 @@
     if (logo) logo.className = 'ya-logo ' + niveau(etat);
   }
 
-  globalThis.AssistantYoul4b = { STYLE, h, rendre, tic, niveau, attendu, chrono, minutes, heure, famille };
+  globalThis.AssistantYoul4b = { STYLE, h, rendre, tic, niveau, attendu, chrono, minutes, heure, famille, arrete };
 })();

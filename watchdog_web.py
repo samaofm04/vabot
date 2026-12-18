@@ -643,6 +643,12 @@ def chiffres():
         # de la base n'avait pas. Si elles echouent, tout ce qui precede est deja rendu.
         etat["decisions_par_regle"] = groupes("SELECT rule || ':' || decision || COALESCE(':' || reason, ''), "
                                               "COUNT(*) FROM occurrences GROUP BY 1")
+        # Ce que MyPuls dit du « non lu », sur les conversations ouvertes puis sur toutes. Si tout est « inconnu »,
+        # l'API ne renseigne pas ce champ et la marque « vue / pas ouverte » ne s'affichera nulle part.
+        lu = ("SELECT CASE WHEN unread IS NULL THEN 'inconnu' WHEN unread THEN 'non_lue' ELSE 'vue' END, COUNT(*) "
+              "FROM episodes %s GROUP BY 1")
+        etat["non_lu_ouvertes"] = groupes(lu % "WHERE state='open'")
+        etat["non_lu_toutes"] = groupes(lu % "")
         etat["au_travail_15_min"] = connexion.execute(
             "SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_sent_at>=?", (maintenant - 900,)).fetchone()[0]
     except sqlite3.Error as probleme:
@@ -746,17 +752,57 @@ def _tableau_alertes():
         connexion.close()
 
 
-def _collecte():
-    """L'etat du collecteur et son bouton, dans l'en-tete de la page : le seul reglage qui reste sous la main."""
+def _a_l_arret():
+    """La collecte ne tourne pas, et ce n'est pas le delai du demarrage. Rend la raison, ou None si elle tourne."""
+    fil = _ETAT["fil"]
+    if fil is not None and fil.is_alive() and (_ETAT["collecteur"] or _ETAT["raison"].startswith("démarrage")):
+        return None
+    return _ETAT["raison"] or "arrêtée"
+
+
+def _bandeau_arret():
+    """Dit EN GRAND que rien n'est releve. Le 17/12 la collecte est restee coupee des heures : la page
+    n'en montrait qu'une pastille grise, et l'extension un panneau calme."""
+    raison = _a_l_arret()
+    if raison is None:
+        return ""
+    if DRAPEAU_ARRET.exists():
+        # Arret demande depuis la page : on dit quand, c'est ce qui permet de comprendre un trou dans les chiffres.
+        raison = "arrêt demandé depuis le site"
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            quand = datetime.fromtimestamp(DRAPEAU_ARRET.stat().st_mtime, ZoneInfo(_configuration().timezone))
+            raison += ", le %s à %s" % (quand.strftime("%d/%m"), quand.strftime("%H h %M"))
+        except Exception:
+            pass                         # sans date plutot que sans bandeau
+    return ('<div class="avis arret c-12"><span><b>La collecte est arrêtée</b> — %s. Aucune conversation n\'est relevée : '
+            'les chatteurs ne voient plus rien de neuf et aucune alerte ne part.</span><form method="post" '
+            'action="/watchdog/collecte"><input type="hidden" name="etat" value="on">'
+            '<button type="submit">Relancer la collecte</button></form></div>' % _html.escape(raison))
+
+
+def _collecte(reglages=False):
+    """L'etat du collecteur, dans l'en-tete de la page.
+
+    « Arreter » n'est plus sous la main sur la page principale : un clic, sans confirmation, a cote du choix
+    de la periode, suffisait a tout couper. Il vit dans les Reglages et demande confirmation ; « Relancer »
+    est offert partout.
+    """
     etat = chiffres()
     marche = etat["en_marche"]
     detail = _ETAT["raison"]
     if marche and etat.get("dernier_cycle_il_y_a_s") is not None:
         detail = "dernier tour il y a %d s · %d panne(s)" % (etat["dernier_cycle_il_y_a_s"], etat["pannes"])
-    return ('<span class="etat %s">%s</span><span class="doux">%s</span><form method="post" action="/watchdog/collecte">'
-            '<input type="hidden" name="etat" value="%s"><button type="submit" class="petit">%s</button></form>' % (
-                "oui" if marche else "non", "Collecte en marche" if marche else "Collecte à l'arrêt", _html.escape(detail),
-                "off" if marche else "on", "Arrêter" if marche else "Relancer"))
+    puce = '<span class="etat %s">%s</span><span class="doux">%s</span>' % (
+        "oui" if marche else "non", "Collecte en marche" if marche else "Collecte à l'arrêt", _html.escape(detail))
+    if marche and not reglages:
+        return puce
+    confirme = (' data-confirme="Arrêter la collecte ? Plus aucune conversation ne sera relevée et les extensions des '
+                'chatteurs ne recevront plus rien, jusqu\'à ce que tu la relances."' if marche else "")
+    return puce + ('<form method="post" action="/watchdog/collecte"%s><input type="hidden" name="etat" value="%s">'
+                   '<button type="submit" class="petit">%s</button></form>' % (
+                       confirme, "off" if marche else "on", "Arrêter" if marche else "Relancer"))
 
 
 def _page(heures, message=""):
@@ -776,7 +822,7 @@ def _page(heures, message=""):
         periode = ""
     tete = ('<div><h1>Watchdog</h1><p class="page-sous">Temps de réponse des chatteurs · lecture seule chez MyPuls</p></div>'
             '<div class="outils">%s%s</div>' % (periode, _collecte()))
-    return watchdog_da.page("Watchdog", rail, tete, corps, message)
+    return watchdog_da.page("Watchdog", rail, tete, _bandeau_arret() + corps, message)
 
 
 # Les reglages du bot Discord : sortis de la page principale, ou ils noyaient les resultats. Rien n'y est
@@ -954,7 +1000,7 @@ def _page_reglages(heures, message="", adresse="/watchdog/interactions"):
             .replace("__SIMULES__", simules)
             .replace("__BILAN__", e(texte)))
     tete = ('<div><a class="fil" href="/watchdog/">← Watchdog</a><h1>Réglages Discord</h1><p class="page-sous">Le bot dédié, '
-            'ses salons et son mode d\'envoi · indépendant de l\'extension</p></div><div class="outils">%s</div>' % _collecte())
+            'ses salons et son mode d\'envoi · indépendant de l\'extension</p></div><div class="outils">%s</div>' % _collecte(True))
     rail = watchdog_da.rail((("Discord", (("#alertes", "Mode"), ("#bot", "Bot et salons"), ("#liaisons", "Liaisons"),
                                           ("#releve", "Relevé"))),), (("/watchdog/", "← Watchdog"),))
     return watchdog_da.page("Réglages Discord · Watchdog", rail, tete, corps, message)
@@ -1039,6 +1085,7 @@ def register(app, is_auth, is_admin, rig_ok):
         if (request.form.get("etat") or "").strip() == "off":
             DRAPEAU_ARRET.touch()
             arreter()
+            return redirect("/watchdog/reglages")
         else:
             try:
                 DRAPEAU_ARRET.unlink()

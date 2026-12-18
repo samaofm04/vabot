@@ -42,10 +42,13 @@ function pastille(vue, role) {
   let texte = '', couleur = '#5b6475';
   if (role === 'chatter' && vue && vue.known) {
     if (!vue.shift) { texte = vue.working_without_shift || vue.expected_now ? '!' : ''; couleur = '#d98a1f'; }
+    else if (vue.collect && vue.collect.stale) { texte = '!'; couleur = '#5b6475'; }
     else {
-      const alertes = vue.alerts.filter((a) => a.active).length;
+      // Ses conversations et son rythme : un sub non pris ne rougit pas l'icone.
+      const alertes = vue.alerts.filter((a) => a.active && a.kind !== 'free').length;
+      const miennes = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'mine').length;
       if (alertes) { texte = String(alertes); couleur = '#e5484d'; }
-      else if (vue.waits.length) { texte = String(vue.waits.length); couleur = '#3d7bfd'; }
+      else if (miennes) { texte = String(miennes); couleur = '#3d7bfd'; }
       else { texte = '✓'; couleur = '#2f9e62'; }
     }
   }
@@ -53,8 +56,14 @@ function pastille(vue, role) {
   chrome.action.setBadgeBackgroundColor({ color: couleur });
 }
 
-// Deux notifications distinctes : la conversation qu'il tient, et le sub que personne n'a pris.
-const TITRES = { wait: 'Ta conversation attend', free: 'Sub non pris', trend: 'Temps de réponse', idle: 'Tu ne réponds plus' };
+// Deux notifications distinctes : la conversation qu'il tient (une par conversation), et les subs que personne
+// n'a pris (UNE seule, qui dit combien il y en a ; le serveur n'en leve pas plus d'une par demi-heure).
+const DEMI_HEURE = 1800000;
+function heureDe(epoque) { return new Date(epoque * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+function phraseArret(collecte) {
+  return (collecte.at ? 'Le relevé des conversations est arrêté depuis ' + heureDe(collecte.at) + '.' : 'Le relevé des conversations ne tourne pas.');
+}
+const TITRES = { wait: 'Ta conversation attend', free: 'Subs non pris', trend: 'Temps de réponse', idle: 'Tu ne réponds plus' };
 const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', idle: 'Chatteur inactif' };
 
 // Le manager : une notification par NOUVELLE alerte d'un chatteur et par nouveau sub non pris passe hors limite.
@@ -63,7 +72,7 @@ async function surveiller(jeton) {
   const reponse = await appel(EQUIPE, { jeton });
   if (reponse.code !== 200 || !reponse.donnees || !reponse.donnees.ok) return;
   const vue = reponse.donnees.vue;
-  const garde = await local.get(['equipe_vues', 'alertes_manager']);
+  const garde = await local.get(['equipe_vues', 'alertes_manager', 'subs_manager', 'arret_dit']);
   const premier = !Array.isArray(garde.equipe_vues), muet = garde.alertes_manager === false;
   const vues = new Set(garde.equipe_vues || []);
   const dire = (cle, titre, message) => {
@@ -74,27 +83,51 @@ async function surveiller(jeton) {
   for (const alerte of vue.feed || []) {
     if (alerte.active) dire('a' + alerte.id, (TITRES_MANAGER[alerte.kind] || 'Alerte') + ' · ' + alerte.label, alerte.text);
   }
-  for (const sub of vue.free || []) {
-    if (sub.over) dire('s' + sub.id, 'Sub non pris · ' + sub.model, sub.fan + ' attend et personne ne l’a pris.' + (sub.at_work.length ? ' Au travail : ' + sub.at_work.join(', ') + '.' : ' Personne ne travaille sur ce modèle.'));
+  // Les subs non pris hors limite : une seule notification quand il recommence a y en avoir, au plus une par
+  // demi-heure. La liste complete est dans le tableau.
+  const hors = (vue.free || []).filter((sub) => sub.over);
+  const avant = garde.subs_manager || { nombre: 0, quand: 0 };
+  const subs = { nombre: hors.length, quand: avant.quand };
+  if (hors.length && !avant.nombre && Date.now() - avant.quand > DEMI_HEURE) {
+    subs.quand = Date.now();
+    const modeles = Array.from(new Set(hors.map((sub) => sub.model))).slice(0, 4).join(', ');
+    if (!premier && !muet) chrome.notifications.create('equipe-subs', { type: 'basic', iconUrl: 'icones/128.png',
+      title: 'Subs non pris', message: hors.length + ' sub(s) non pris hors limite (' + modeles + '). La liste est dans le tableau.', priority: 1 });
   }
-  await local.set({ equipe_vues: Array.from(vues).slice(-400) });
+  const changements = { equipe_vues: Array.from(vues).slice(-400), subs_manager: subs };
+  // Le releve ne tourne plus : le manager doit le savoir, son tableau n'est plus a jour.
+  if (vue.collect && vue.collect.stale && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
+    changements.arret_dit = Date.now();
+    if (!muet) chrome.notifications.create('equipe-arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
+      message: phraseArret(vue.collect) + ' Le tableau n’est plus à jour : à relancer sur la page Watchdog du site.', priority: 2 });
+  }
+  await local.set(changements);
   const total = (vue.totals.active_alerts || 0) + (vue.totals.free_over || 0);
   chrome.action.setBadgeText({ text: total ? String(total) : '' });
   chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit']);
   const vues = new Set(garde.notifiees || []);
+  const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
   for (const alerte of vue.alerts) {
     if (!alerte.active || vues.has(alerte.id)) continue;
     vues.add(alerte.id);
-    chrome.notifications.create('alerte-' + alerte.id, {
+    if (arrete) continue;                 // releve arrete : ces alertes datent, on ne les sonne pas
+    // Les subs non pris : une seule notification, qui se remplace elle-meme et ne presse pas.
+    const libre = alerte.kind === 'free';
+    chrome.notifications.create(libre ? 'subs' : 'alerte-' + alerte.id, {
       type: 'basic', iconUrl: 'icones/128.png', title: TITRES[alerte.kind] || 'Assistant',
-      message: alerte.text, priority: 2,
+      message: alerte.text, priority: libre ? 0 : 2,
     });
   }
   const changements = { notifiees: Array.from(vues).slice(-300) };
+  if (arrete && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
+    changements.arret_dit = Date.now();
+    chrome.notifications.create('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
+      message: phraseArret(vue.collect) + ' Ton panneau n’est plus à jour : préviens ton manager.', priority: 2 });
+  }
   // Il chatte sans avoir active l'assistant, ou son creneau a commence : on le lui rappelle, au plus toutes les dix minutes.
   if ((vue.working_without_shift || vue.expected_now) && Date.now() - (garde.rappel_shift || 0) > 600000) {
     changements.rappel_shift = Date.now();

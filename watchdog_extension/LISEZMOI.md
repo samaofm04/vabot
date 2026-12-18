@@ -22,11 +22,16 @@ demander un nouveau code.
 ## Utiliser
 
 - **Chatteur** : « Commencer mon shift » en arrivant, « Terminer mon shift » en partant.
-  La bulle montre le chrono de la plus ancienne attente ; elle se pose où tu veux en la
+  La bulle montre le chrono de la plus ancienne de TES conversations (et « +N » s'il y a des
+  subs non pris) ; elle se pose où tu veux en la
   faisant glisser (panneau ouvert : le tirer par son en-tête), s'ouvre d'un clic, et le
   panneau défile quand il dépasse l'écran. Sa place est gardée. Le panneau sépare **Tes
-  conversations** (celles où tu es le dernier chatteur à avoir écrit) et **Subs non pris**
-  (des fans que personne ne tient). Le « × » d'une ligne la retire de ta liste : elle revient
+  conversations** (celles où tu es le dernier chatteur à avoir écrit, sur tous tes modèles)
+  et **Subs non pris** (des fans que personne ne tient, sur les modèles où tu écris) : cette
+  seconde liste est repliée, clique son titre pour la voir. Une conversation que tu t'es
+  assignée dans MyPuls devient la tienne à ton premier message. Quand MyPuls le dit, une
+  ligne précise « vue, sans réponse » ou « pas encore ouverte ». Le « × » d'une ligne la
+  retire de ta liste : elle revient
   si le fan récrit, et « Remettre » les ramène toutes. Une conversation sans réponse depuis
   plus de 24 heures passe dans **Anciennes** (repliée, en bas) : elle ne sonne plus et ne
   colore plus la bulle, mais reste consultable. La pastille en haut à droite déplie
@@ -36,7 +41,10 @@ demander un nouveau code.
   dépliable en haut à droite : une ligne par chatteur, un clic ouvre à qui il n'a pas répondu
   à temps), **Accès** (créer le code d'un chatteur, voir qui est connecté, retirer un accès)
   et **Planning** (jours de repos). « Alertes sur mon écran » envoie une notification à chaque
-  nouvelle alerte d'un chatteur et à chaque sub non pris passé hors limite.
+  nouvelle alerte d'un chatteur, et une seule quand des subs non pris passent hors limite.
+
+Si le panneau ou le tableau affiche **« Le relevé des conversations est arrêté »**, plus rien
+n'est à jour : le propriétaire le relance sur la page Watchdog du site.
 
 **Les couleurs disent le temps d'attente, pas si le fan est connecté** : vert = dans les
 temps, orange = la limite approche, rouge = limite dépassée. L'assistant ne sait pas si un
@@ -50,7 +58,7 @@ et ton manager voit que tu es attendu.
 | Alerte | Quand |
 |---|---|
 | Ta conversation attend | une conversation que tu tiens a dépassé la limite (7 minutes) |
-| Sub non pris | un fan que personne ne tient a dépassé la limite ; montrée à tous ceux qui travaillent sur le modèle |
+| Subs non pris | des fans que personne ne tient ont dépassé la limite : une seule alerte, qui dit combien |
 | Tendance | trois dépassements sur les trente dernières minutes |
 | Inactivité | plus aucun message envoyé depuis dix minutes alors que des conversations attendent |
 

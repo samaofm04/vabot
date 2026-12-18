@@ -70,6 +70,8 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.8px;line-height:1.2}
 .msg,.avis{margin-bottom:var(--e4);padding:var(--e3) var(--e4);border-radius:8px;background:rgba(59,130,246,.08);
 border:1px solid rgba(59,130,246,.26);color:#bfdbfe}
 .avis{background:rgba(251,191,36,.08);border-color:rgba(251,191,36,.26);color:#fcd980}
+.avis.arret{display:flex;align-items:center;justify-content:space-between;gap:var(--e4);flex-wrap:wrap;background:rgba(248,113,113,.08);border-color:rgba(248,113,113,.32);color:#fca5a5}
+.avis.arret b{color:#fecaca}.avis.arret form{margin:0;flex:none}
 
 /* un groupe de cartes : son titre tient les 12 colonnes */
 .groupe{grid-column:1 / -1;margin-top:var(--e4);scroll-margin-top:var(--e6)}
@@ -218,6 +220,11 @@ button.fort:hover,.bouton.fort:hover{transform:none}}
 # Deux gestes, pas davantage : le rail suit la lecture, et une ligne de tableau s'ouvre d'un clic.
 SCRIPT = """
 (function () {
+  // Un formulaire qui porte data-confirme demande avant de partir (arret de la collecte).
+  document.addEventListener('submit', function (envoi) {
+    var question = envoi.target.getAttribute ? envoi.target.getAttribute('data-confirme') : null;
+    if (question && !window.confirm(question)) envoi.preventDefault();
+  });
   document.addEventListener('click', function (clic) {
     var cible = clic.target;
     if (!cible.closest || cible.closest('a,button,form,input,select,label')) return;

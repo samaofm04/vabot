@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouL4b Assistant",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "L’assistant du chatteur : tes conversations en attente, ton temps de réponse et tes alertes pendant que tu chattes. Ne lit rien dans MyPuls et n’y fait rien.",
   "permissions": ["storage", "alarms", "notifications"],
   "host_permissions": ["https://youl4b.com/*"],

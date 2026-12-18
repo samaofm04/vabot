@@ -83,7 +83,8 @@
       const quoi = l.state === 'open' ? 'attend depuis ' + minutes(l.waited)
         : l.state === 'answered' ? (l.by_other ? 'un collègue a répondu après ' : 'a répondu après ') + minutes(l.waited) : 'sortie de la liste sans réponse';
       boite.append(h('div', { classe: 'retard' + (l.state === 'open' ? ' ouvert' : '') },
-        h('div', { classe: 'qui' }, h('b', { texte: l.fan }), h('span', { texte: l.model + (l.group === 'free' ? ' · sub non pris, il était seul dessus' : ' · sa conversation') })),
+        h('div', { classe: 'qui' }, h('b', { texte: l.fan }), h('span', { texte: l.model + (l.group === 'free' ? ' · sub non pris, il était seul dessus' : ' · sa conversation'
+          + (l.seen === true ? ', vue sans réponse' : l.seen === false ? ', pas ouverte' : '')) })),
         h('div', { classe: 'combien' }, h('b', { texte: quoi }), h('span', { texte: 'le fan a écrit à ' + heure(l.since) }))));
     }
     if (d.alerts.length) {
@@ -188,7 +189,8 @@
       h('i', { classe: 'point' }),
       h('div', { classe: 'qui' }, h('b', { texte: f.fan + ' · ' + f.model }),
         h('span', { texte: (f.left_by ? 'tenu par ' + f.left_by + ', qui n’y travaille plus · ' : 'jamais pris · ')
-          + (f.at_work.length ? 'au travail : ' + f.at_work.join(', ') : 'personne au travail sur ce modèle') })),
+          + (f.at_work.length ? 'au travail : ' + f.at_work.join(', ') : 'personne au travail sur ce modèle')
+          + (f.seen === true ? ' · vue' : f.seen === false ? ' · pas ouverte' : '') })),
       h('div', { classe: 'quand' }, h('b', { texte: minutes(f.waited) }), h('span', { texte: f.over ? 'hors limite' : 'en attente' })))) : [h('p', { classe: 'vide', texte: 'Aucun sub sans chatteur en ce moment.' })]));
 
     // Plus de 24 heures : rangees a part, sous les subs non pris. Elles restent consultables.
@@ -219,7 +221,9 @@
     const reponse = await appel('/watchdog/assistant/equipe?heures=' + periode());
     if (reponse.code === 401) { avis('Cet accès n’est pas un accès manager, ou il a été retiré. Reconnecte l’extension avec ton code manager.'); montrer(null); return; }
     if (!bon(reponse)) { avis('Le serveur ne répond pas pour le moment. Nouvel essai dans quelques secondes.'); return; }
-    avis('');
+    const collecte = reponse.donnees.vue.collect;
+    avis(collecte && collecte.stale ? (collecte.at ? 'Le relevé des conversations est arrêté depuis ' + heure(collecte.at) + '.' : 'Le relevé des conversations ne tourne pas.')
+      + ' Ce tableau n’est plus à jour et aucune alerte ne part. Le propriétaire le relance sur la page Watchdog du site.' : '');
     dessiner(reponse.donnees.nom, reponse.donnees.vue);
     if (!document.querySelector('.vue:not([hidden])')) montrer(vueCourante);
   }

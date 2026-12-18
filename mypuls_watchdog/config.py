@@ -57,6 +57,7 @@ class Config:
     assistant_shift_lost_seconds: int = 1200       # extension muette : le shift est clos a sa derniere nouvelle
     assistant_code_hours: int = 48                 # duree de vie d'un code d'appairage
     assistant_old_wait_seconds: int = 86400        # une attente plus vieille est rangee a part, sans alerte
+    assistant_free_alert_gap_seconds: int = 1800   # subs non pris : UNE alerte, au plus une par demi-heure
     channel: str = 'simulation'                    # 'simulation' ou 'discord'
     # Tant que cette liste n'est pas vide, aucun envoi ne part vers un autre destinataire.
     allowed_recipients: list = field(default_factory=list)
@@ -79,7 +80,7 @@ class Config:
                      'max_requests_per_minute', 'working_window_seconds', 'activity_refresh_seconds',
                      'assistant_trend_window_seconds', 'assistant_trend_exceeded', 'assistant_idle_seconds',
                      'assistant_shift_lost_seconds', 'assistant_code_hours',
-                     'assistant_old_wait_seconds'):
+                     'assistant_old_wait_seconds', 'assistant_free_alert_gap_seconds'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)
