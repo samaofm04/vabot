@@ -68,6 +68,29 @@ fan est en ligne.
 Si l'agence a donné ton créneau, l'assistant te rappelle de l'activer à l'heure où il commence,
 et ton manager voit que tu es attendu.
 
+**Ce qui te prévient, même si tu regardes ailleurs** (1.9.0) :
+
+- **Ta conversation a passé la limite** : une notification qui reste à l'écran, qui se rappelle
+  toutes les cinq minutes tant que tu n'as pas répondu, et qui s'en va quand c'est fait.
+- **Un fan écrit et personne ne l'a pris** : une notification tout de suite, sur n'importe
+  lequel de tes modèles, que tu l'affiches ou non dans MyPuls.
+- **Des fans non pris ont passé la limite** : une notification qui dit combien.
+
+En bas du panneau, **« Tester »** envoie une notification d'essai : si rien n'apparaît,
+Windows ou Chrome les bloque sur cet ordinateur (Paramètres Windows → Notifications → Google
+Chrome ; et désactive « Ne pas déranger »). Le panneau te le dit quand Chrome les a refusées.
+
+**Une seule liste pour tous tes modèles.** Tes conversations et les fans à prendre de tous les
+modèles auxquels tu as accès sont dans le même panneau ; « ↗ » marque ceux d'un autre modèle
+que celui affiché.
+
+**« vient d'écrire »** : l'assistant a vu le message passer dans ta page MyPuls à l'instant
+(il ne lit pas le texte, seulement quel fan et à quelle heure). La ligne apparaît tout de
+suite, et disparaît dès qu'une réponse part. Elle ne s'écarte pas encore : une minute plus
+tard, c'est la conversation relevée par MyPuls qui la remplace.
+
+**Ce que tu écartes ne vaut que pour ton shift** : à ton prochain shift, la liste repart de zéro.
+
 **Après une mise à jour de l'extension**, la bulle des onglets MyPuls déjà ouverts affiche
 « Recharger la page » : clique-la (ou F5). Tant que la page n'est pas rechargée, rien n'y est lu.
 

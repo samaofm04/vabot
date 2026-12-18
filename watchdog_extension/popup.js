@@ -16,6 +16,7 @@
     ecarter: async (attente) => poser(await demander({ t: 'ecarter', attente })),
     prendre: async (attente) => poser(await demander({ t: 'prendre', attente })),
     remettre: async () => poser(await demander({ t: 'ecarter', remettre: true })),
+    essai: () => { demander({ t: 'essai_notif' }); },
     deconnecter: async () => poser(await demander({ t: 'deconnecter' })),
     tableau: () => { chrome.tabs.create({ url: chrome.runtime.getURL('tableau.html') }); window.close(); },
   };

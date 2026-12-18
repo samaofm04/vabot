@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS assistant_watching(user_id INTEGER NOT NULL, creator_
     seen_at REAL NOT NULL, PRIMARY KEY(user_id, creator_id));
 CREATE TABLE IF NOT EXISTS assistant_web_ids(web_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
     learned_at REAL NOT NULL);
+-- Ce que l'extension lit des messages que MyPuls pousse en direct a la page (jamais leur texte) : pour chaque
+-- fan, quand son attente a commence (fan_at) et quand on lui a repondu (reply_at), a l'heure de MyPuls ;
+-- fan_seen / reply_seen : quand le serveur l'a appris. L'API reste la verite ; ceci la devance d'une minute ou deux.
+CREATE TABLE IF NOT EXISTS assistant_live(creator_id INTEGER NOT NULL, fan_id INTEGER NOT NULL, fan_at REAL,
+    fan_seen REAL, reply_at REAL, reply_seen REAL, seen_by INTEGER NOT NULL, PRIMARY KEY(creator_id, fan_id));
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,

@@ -60,6 +60,8 @@ class Config:
     assistant_free_alert_gap_seconds: int = 1800   # subs non pris : UNE alerte, au plus une par demi-heure
     assistant_assignment_ttl_seconds: int = 86400  # une assignation lue dans MyPuls et jamais revue : oubliee
     assistant_watching_seconds: int = 180          # le modele affiche : vrai tant que l'extension le redit
+    assistant_live_wait_seconds: int = 240         # un fan vu ecrire en direct : montre en attendant que l'API le confirme
+    assistant_live_reply_seconds: int = 300        # une reponse vue en direct : l'attente est cachee en attendant l'API
     channel: str = 'simulation'                    # 'simulation' ou 'discord'
     # Tant que cette liste n'est pas vide, aucun envoi ne part vers un autre destinataire.
     allowed_recipients: list = field(default_factory=list)
@@ -83,7 +85,8 @@ class Config:
                      'assistant_trend_window_seconds', 'assistant_trend_exceeded', 'assistant_idle_seconds',
                      'assistant_shift_lost_seconds', 'assistant_code_hours',
                      'assistant_old_wait_seconds', 'assistant_free_alert_gap_seconds',
-                     'assistant_assignment_ttl_seconds', 'assistant_watching_seconds'):
+                     'assistant_assignment_ttl_seconds', 'assistant_watching_seconds',
+                     'assistant_live_wait_seconds', 'assistant_live_reply_seconds'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name)

@@ -508,7 +508,7 @@ def _whole(value):
     return value if type(value) is int and 0 < value < 10 ** 18 else None
 
 
-def observe(engine, user_id, now, model=None, snapshots=(), events=()):
+def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=()):
     """Ce que l'extension du chatteur a LU dans sa page MyPuls : le modele affiche, et qui est assigne a quoi.
 
     Des numeros seulement (modele, fan, membre assigne) : jamais un message ni un nom. L'API de MyPuls ne
@@ -520,11 +520,15 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=()):
     « a_moi » : MyPuls dit que la conversation est assignee au compte connecte dans CE navigateur. Elle est
     alors celle du chatteur appaire, meme si le numero MyPuls du navigateur n'est pas le sien (un essai du
     proprietaire avec le code d'un chatteur) ; ce numero est retenu pour reconnaitre les suivantes.
-    Rend dict(changed, moved) : assignations changees, et si le modele affiche a change.
+      messages   [(creator_id, fan_id, sortant, heure)] : un message que MyPuls vient de pousser a la page.
+                 « sortant » : il part du compte du modele (une reponse) ; sinon c'est le fan qui ecrit.
+                 Jamais le texte, ni qui l'a ecrit. Un message qui n'est pas de l'instant est ignore.
+    Rend dict(changed, moved, live) : assignations changees, si le modele affiche a change, et combien
+    d'attentes viennent de commencer ou de recevoir une reponse d'apres ces messages.
     """
     member = engine.db.execute('SELECT creators FROM members WHERE user_id=? AND present=1', (user_id,)).fetchone()
     if member is None:
-        return dict(changed=0, moved=False)
+        return dict(changed=0, moved=False, live=0)
     allowed = {a['creator_id'] for a in json.loads(member['creators'])}
     rows, budget = [], _MAX_ROWS
     for snapshot in snapshots:
@@ -578,7 +582,52 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=()):
                               (creator, fan, assignee, owner, now, user_id))
         engine.db.execute('DELETE FROM assistant_assignments WHERE seen_at<?', (now - 7 * 86400,))
         engine.db.execute('DELETE FROM assistant_watching WHERE seen_at<?', (now - 86400,))
-    return dict(changed=changed, moved=moved)
+        live = _hear(engine, user_id, now, allowed, messages)
+    return dict(changed=changed, moved=moved, live=live)
+
+
+def _hear(engine, user_id, now, allowed, messages):
+    """Retient, pour chaque fan, le debut de son attente et la derniere reponse, d'apres les messages vus en direct.
+
+    Tant que le fan attend, ses messages suivants ne deplacent pas le debut de l'attente : c'est le premier
+    reste sans reponse qui compte, comme pour l'API. Rend le nombre d'attentes commencees ou closes.
+    """
+    heard = []
+    for message in list(messages)[:400]:
+        try:
+            creator, fan, outgoing, at = message[0], message[1], bool(message[2]), message[3]
+        except (TypeError, IndexError, KeyError):
+            continue
+        if _whole(creator) not in allowed or _whole(fan) is None or type(at) not in (int, float):
+            continue
+        if not now - 900 <= at <= now + 120:
+            continue                      # pas de l'instant (historique recharge, horloge folle) : l'API le dira
+        heard.append((float(at), creator, fan, outgoing))
+    flips = 0
+    for at, creator, fan, outgoing in sorted(heard):
+        row = engine.db.execute('SELECT fan_at, reply_at FROM assistant_live WHERE creator_id=? AND fan_id=?',
+                                (creator, fan)).fetchone()
+        fan_at, reply_at = (row['fan_at'], row['reply_at']) if row is not None else (None, None)
+        waiting = fan_at is not None and (reply_at is None or fan_at > reply_at)
+        if outgoing:
+            if reply_at is not None and at <= reply_at:
+                continue
+            engine.db.execute('INSERT INTO assistant_live(creator_id, fan_id, reply_at, reply_seen, seen_by) VALUES (?,?,?,?,?) '
+                              'ON CONFLICT(creator_id, fan_id) DO UPDATE SET reply_at=excluded.reply_at, '
+                              'reply_seen=excluded.reply_seen, seen_by=excluded.seen_by', (creator, fan, at, now, user_id))
+            if (waiting and at >= fan_at) or engine.db.execute(
+                    "SELECT 1 FROM episodes WHERE state='open' AND creator_id=? AND fan_id=? AND last_fan_message_at<=?",
+                    (creator, fan, at)).fetchone() is not None:
+                flips += 1
+        elif not waiting and (reply_at is None or at > reply_at):
+            engine.db.execute('INSERT INTO assistant_live(creator_id, fan_id, fan_at, fan_seen, seen_by) VALUES (?,?,?,?,?) '
+                              'ON CONFLICT(creator_id, fan_id) DO UPDATE SET fan_at=excluded.fan_at, '
+                              'fan_seen=excluded.fan_seen, seen_by=excluded.seen_by', (creator, fan, at, now, user_id))
+            flips += 1
+    if heard:
+        engine.db.execute('DELETE FROM assistant_live WHERE MAX(COALESCE(fan_seen, 0), COALESCE(reply_seen, 0))<?',
+                          (now - 86400,))
+    return flips
 
 
 def _assigned(engine, now):
@@ -622,12 +671,14 @@ def sensor_counts(engine, now):
            FROM assistant_assignments a WHERE a.seen_at>=?""", (limit,)).fetchone()
     watching = engine.db.execute('SELECT COUNT(DISTINCT user_id) FROM assistant_watching WHERE seen_at>=?',
                                  (now - engine.config.assistant_watching_seconds,)).fetchone()[0]
+    heard = engine.db.execute('SELECT COUNT(*) FROM assistant_live WHERE fan_seen>=? OR reply_seen>=?',
+                              (now - 3600, now - 3600)).fetchone()[0]
     return dict(assignments=row['total'], recognized=row['known'] or 0, on_open_waits=row['waiting'] or 0,
-                age=None if row['latest'] is None else int(now - row['latest']), watching=watching,
+                age=None if row['latest'] is None else int(now - row['latest']), watching=watching, heard=heard,
                 browsers_under_another_account=engine.db.execute('SELECT COUNT(*) FROM assistant_web_ids').fetchone()[0])
 
 
-def _waits(engine, user_id, creators, now, free_on=None, watching=None):
+def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=None):
     """Les conversations en attente qui regardent ce chatteur, rangees en deux familles qui ne se melangent pas.
 
     « mine »  il TIENT la conversation : MyPuls la lui assigne (lu par l'extension) ; a defaut d'assignation
@@ -642,13 +693,25 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
               declenche plus d'alerte. Un chatteur qui prend son shift n'herite pas des restes de la veille
               en rouge ; elle reste consultable dans sa propre section.
 
-    free_on : les modeles ou il travaille en ce moment. Les subs non pris ne lui sont montres que la ; ses
-    conversations, elles, le sont sur TOUS ses modeles : un chatteur passe d'un modele a l'autre, et le fan
-    qu'il tenait sur le premier lui repond pendant qu'il ecrit sur le second.
+    free_on : les modeles dont on lui montre les subs non pris ; None = tous ceux auxquels il est rattache
+    (decision du proprietaire, 18/12 : une seule liste pour tous ses modeles, qu'il en affiche un ou non).
+    Ses conversations, elles, sont toujours montrees sur TOUS ses modeles.
+
+    since : le debut de son shift. Ce qu'il avait ecarte AVANT ne compte plus : chaque shift repart de zero.
+
+    L'API de MyPuls a une a deux minutes de retard. Quand l'extension a vu passer les messages dans la page :
+      - une reponse partie apres le dernier message du fan cache l'attente tout de suite (au plus
+        assistant_live_reply_seconds : si l'API la montre toujours apres cela, c'est l'API qui a raison) ;
+      - un fan qui vient d'ecrire et que l'API ne connait pas encore est montre tout de suite (« direct »),
+        au plus assistant_live_wait_seconds : au-dela, c'est a l'API de le confirmer.
     """
     config, names = engine.config, {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
     set_aside = {row['episode_id']: row['mark'] for row in engine.db.execute(
-        'SELECT episode_id, mark FROM assistant_dismissed WHERE user_id=?', (user_id,))}
+        'SELECT episode_id, mark FROM assistant_dismissed WHERE user_id=? AND at>=?',
+        (user_id, float('-inf') if since is None else since))}
+    live = {(row['creator_id'], row['fan_id']): row for row in engine.db.execute(
+        'SELECT * FROM assistant_live WHERE fan_seen>=? OR reply_seen>=?',
+        (now - config.assistant_live_wait_seconds, now - config.assistant_live_reply_seconds))}
     free_on = set(names) if free_on is None else set(free_on)
     claims = {row['episode_id']: row for row in engine.db.execute('SELECT * FROM assistant_claims')}
     assigned = _assigned(engine, now)
@@ -660,6 +723,12 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
                 (creator_id,)).fetchall():
             if episode['last_fan_message_at'] <= set_aside.get(episode['id'], float('-inf')):
                 continue                  # il l'a ecartee, et le fan n'a pas recrit depuis
+            heard = live.get((creator_id, episode['fan_id']))
+            if heard is not None and heard['reply_at'] is not None \
+                    and heard['reply_seen'] >= now - config.assistant_live_reply_seconds \
+                    and heard['reply_at'] >= episode['last_fan_message_at'] \
+                    and (heard['fan_at'] is None or heard['reply_at'] >= heard['fan_at']):
+                continue                  # on vient de lui repondre : vu dans la page, l'API le dira au prochain releve
             holder, pinned = _holder(engine, episode, assigned)
             # Assignee dans MyPuls a quelqu'un d'autre : elle est a lui, qu'il soit la ou non.
             elsewhere = pinned and holder != user_id
@@ -710,6 +779,34 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None):
                 # (None tant que son extension ne dit pas quel modele il regarde).
                 assigned=pinned and mine, fan_id=episode['fan_id'],
                 here=(creator_id in watching) if watching else None))
+        # Les fans qui viennent d'ecrire (vu dans la page) et que l'API ne montre pas encore.
+        known = {row['fan_id'] for row in engine.db.execute(
+            "SELECT fan_id FROM episodes WHERE state='open' AND creator_id=?", (creator_id,))}
+        for (creator, fan_id), heard in live.items():
+            if creator != creator_id or fan_id in known or heard['fan_at'] is None \
+                    or heard['fan_seen'] < now - config.assistant_live_wait_seconds \
+                    or (heard['reply_at'] is not None and heard['reply_at'] >= heard['fan_at']):
+                continue
+            prior = engine.db.execute('SELECT * FROM episodes WHERE creator_id=? AND fan_id=? ORDER BY anchor_at DESC LIMIT 1',
+                                      (creator_id, fan_id)).fetchone()
+            if prior is not None and prior['response_at'] is not None and prior['response_at'] >= heard['fan_at']:
+                continue                  # l'API sait deja qu'on lui a repondu depuis
+            if (creator_id, fan_id) in assigned:
+                holder, pinned = assigned[(creator_id, fan_id)], True
+            else:
+                holder, pinned = engine.holder(prior if prior is not None else dict(
+                    last_responder=None, creator_id=creator_id, fan_id=fan_id)), False
+            mine = holder == user_id
+            if (pinned and not mine) or (not mine and (creator_id not in free_on or holder in at_work)):
+                continue                  # assignee a un autre, ou tenue par un collegue au travail
+            name = prior['fan_name'] if prior is not None and config.reminder_shows_fan_name else None
+            waits.append(dict(
+                id='direct:%d:%d' % (creator_id, fan_id), creator_id=creator_id, model=names[creator_id],
+                fan=name or 'Nouveau fan', unnamed=not name, anchor_at=heard['fan_at'],
+                waited=max(0.0, now - heard['fan_at']), group='mine' if mine else 'free', mine=mine, old=False,
+                alone=at_work <= {user_id}, over=False, alert=None, seen=None, taken_at=None,
+                assigned=pinned and mine, fan_id=fan_id, here=(creator_id in watching) if watching else None,
+                direct=True))
     return waits
 
 
@@ -743,12 +840,11 @@ def chatter_view(engine, user_id, now):
                 last_sent_at=last_sent, stats=None, shift_stats=None)
     if shift is None:
         return view
-    # Les modeles ou il a ecrit dans l'heure, et celui qu'il a sous les yeux dans MyPuls (lu par son
-    # extension) ; a defaut des deux, tous ceux auxquels il est rattache.
+    # Une seule liste pour TOUS les modeles auxquels il est rattache, qu'il en affiche un ou non dans MyPuls :
+    # ses conversations comme les subs que personne n'a pris. « watching » sert a dire ou il est, pas a filtrer.
     recent = [c for c in creators if sent.get(c['creator_id'], 0) >= now - 3600]
     watching = _watching(engine, user_id, now) & {c['creator_id'] for c in creators}
-    waits = _waits(engine, user_id, creators, now,
-                   ({c['creator_id'] for c in recent} | watching) or {c['creator_id'] for c in creators}, watching)
+    waits = _waits(engine, user_id, creators, now, None, watching, since=shift['started_at'])
     view['watching'] = [c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators if c['creator_id'] in watching]
     # Combien de conversations MyPuls lui assigne, qu'elles attendent une reponse ou non : il s'en assigne une,
     # ce chiffre bouge aussitot, meme si le fan n'a rien ecrit depuis.
@@ -834,20 +930,24 @@ def chatter_view(engine, user_id, now):
     shift_stats['verdict'] = _verdict(engine, shift_stats)
     shift_stats['alerts'] = _alert_counts(engine, user_id, shift['started_at'], now)
     view.update(shift=dict(started_at=shift['started_at']), waits=waits, stats=stats, shift_stats=shift_stats,
-                dismissed=_set_aside(engine, user_id))
+                dismissed=_set_aside(engine, user_id, shift['started_at']))
     return view
 
 
 # --- ecarter : « je n'ai pas a repondre a celle-ci » -------------------------------------------
-def _set_aside(engine, user_id):
-    """Combien de conversations encore en attente ce chatteur a ecartees (et qui n'ont pas bouge depuis)."""
+def _set_aside(engine, user_id, since):
+    """Combien de conversations encore en attente ce chatteur a ecartees PENDANT CE SHIFT (et qui n'ont pas bouge)."""
     return engine.db.execute(
         '''SELECT COUNT(*) FROM assistant_dismissed d JOIN episodes e ON e.id=d.episode_id
-           WHERE d.user_id=? AND e.state='open' AND e.last_fan_message_at<=d.mark''', (user_id,)).fetchone()[0]
+           WHERE d.user_id=? AND d.at>=? AND e.state='open' AND e.last_fan_message_at<=d.mark''',
+        (user_id, since)).fetchone()[0]
 
 
 def dismiss(engine, user_id, now, episode_id):
-    """Le chatteur retire une conversation de sa liste. Elle revient si le fan recrit.
+    """Le chatteur retire une conversation de sa liste. Elle revient si le fan recrit, et a son prochain shift.
+
+    La ligne reste en base apres le shift : c'est elle qui dit, dans les rapports, qu'une conversation ecartee
+    a temps n'etait pas un retard. Elle cesse seulement de cacher la conversation au shift suivant.
 
     Rien n'est ferme ni cache au manager : il voit combien chaque chatteur en ecarte. Ecartee AVANT la
     limite, elle ne compte pas comme un retard ; apres, le retard reste.
@@ -901,11 +1001,13 @@ def take(engine, user_id, now, episode_id):
 
 
 def restore(engine, user_id):
-    """Remet dans sa liste tout ce qu'il avait ecarte et qui attend encore."""
+    """Remet dans sa liste tout ce qu'il a ecarte pendant ce shift et qui attend encore."""
+    shift = _open_shift(engine, user_id)
     with engine.tx():
         return engine.db.execute(
-            "DELETE FROM assistant_dismissed WHERE user_id=? AND episode_id IN (SELECT id FROM episodes WHERE state='open')",
-            (user_id,)).rowcount
+            "DELETE FROM assistant_dismissed WHERE user_id=? AND at>=? "
+            "AND episode_id IN (SELECT id FROM episodes WHERE state='open')",
+            (user_id, shift['started_at'] if shift is not None else float('inf'))).rowcount
 
 
 def _kind(kind, facts):

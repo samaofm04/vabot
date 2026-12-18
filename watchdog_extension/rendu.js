@@ -220,10 +220,10 @@
   function signature(etat, memoire) {
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts];
-    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
+    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here]),
+      vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here, w.direct || false, w.fan]),
       vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
@@ -234,8 +234,9 @@
     // « ↗ » : elle est sur un autre modele que celui qu'il a sous les yeux. Absents quand on ne le sait pas.
     const precision = famille(attente) === 'mine'
       ? (attente.assigned ? ' · assignée' : attente.taken_at ? ' · prise à ' + heure(attente.taken_at) : '')
-        + (attente.seen === true ? ' · vue' : attente.seen === false ? ' · pas ouverte' : '')
-      : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
+        + (attente.direct ? ' · vient d’écrire' : attente.seen === true ? ' · vue' : attente.seen === false ? ' · pas ouverte' : '')
+      // « direct » : vu passer dans la page a l'instant ; le releve de MyPuls ne l'a pas encore confirme.
+      : attente.direct ? ' · vient d’écrire' : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
     const libre = famille(attente) === 'free';
     // Sur MyPuls, la ligne se clique : elle ouvre la conversation. Dans la fenetre de l'icone, non.
     const ouvrable = typeof actions.ouvrir === 'function';
@@ -252,9 +253,13 @@
       libre ? h('button', { classe: 'ya-prendre', type: 'button',
         title: 'Elle s’ouvre dans MyPuls : assigne-la-toi là-bas. Les autres ne la voient plus à prendre',
         'aria-label': 'Prendre ' + attente.fan, texte: 'Je la prends',
-        surclick: (e) => { e.currentTarget.disabled = true; if (ouvrable) actions.ouvrir(attente); actions.prendre(attente.id); } }) : null,
+        surclick: (e) => {
+          if (ouvrable) actions.ouvrir(attente);
+          if (!attente.direct) { e.currentTarget.disabled = true; actions.prendre(attente.id); }
+        } }) : null,
       h('time', { texte: chrono(attendu(attente, etat)) }),
-      h('button', { classe: 'ya-ecarter', type: 'button', title: 'Je n’ai pas à répondre : retirer de ma liste',
+      // Une ligne vue en direct ne s'ecarte pas encore : dans une minute, c'est la conversation relevee qui la remplace.
+      attente.direct ? null : h('button', { classe: 'ya-ecarter', type: 'button', title: 'Je n’ai pas à répondre : retirer de ma liste',
         'aria-label': 'Retirer ' + attente.fan + ' de ma liste', texte: '×',
         surclick: (e) => { e.currentTarget.disabled = true; actions.ecarter(attente.id); } }),
       h('i'));
@@ -404,6 +409,9 @@
 
     // Une ouverture qui n'a pas pu se faire (fan d'un autre modele, absent de la liste affichee).
     if (memoire.note) corps.append(h('p', { classe: 'ya-avis', texte: memoire.note }));
+    if (etat.notifs === 'denied') {
+      corps.append(h('p', { classe: 'ya-avis rouge', texte: 'Les notifications de Chrome sont bloquées sur cet ordinateur : hors de cette page, rien ne te préviendra. Autorise-les dans les réglages de Chrome.' }));
+    }
     // Ce que l'assistant lit dans MyPuls : le modele affiche, et combien de conversations lui sont assignees
     // (qu'elles attendent une reponse ou non : il s'en assigne une, le chiffre bouge).
     const lu = [];
@@ -459,6 +467,10 @@
     if (vue.dismissed) {
       sous.append(h('div', { classe: 'ya-pied' }, h('span', { texte: vue.dismissed + ' conversation(s) écartée(s) de ta liste' }),
         h('button', { classe: 'ya-lien', texte: 'Remettre', surclick: (e) => { e.currentTarget.disabled = true; actions.remettre(); } })));
+    }
+    if (typeof actions.essai === 'function') {
+      sous.append(h('div', { classe: 'ya-pied' }, h('span', { texte: 'Une alerte doit apparaître hors de cette page' }),
+        h('button', { classe: 'ya-lien', texte: 'Tester', title: 'Envoie une notification de test', surclick: () => actions.essai() })));
     }
     corps.append(h('button', { classe: 'ya-bouton discret', texte: 'Terminer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('fin'); } }));
     tic(racine, etat);

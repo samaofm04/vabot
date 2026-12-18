@@ -1,10 +1,11 @@
-// YouL4b Assistant — le capteur. Il tourne DANS la page MyPuls et y lit trois choses, rien d'autre :
+// YouL4b Assistant — le capteur. Il tourne DANS la page MyPuls et y lit quatre choses, rien d'autre :
 //   1. le modele affiche ;
 //   2. a qui chaque conversation est assignee, dans la liste que la page recoit elle-meme de MyPuls ;
-//   3. les changements d'assignation que MyPuls pousse en direct a la page.
-// Il ne retient que des numeros (modele, fan, membre assigne). Il ne lit aucun message, aucun nom, aucun
-// cookie ; il n'envoie aucune requete a MyPuls et ne clique nulle part. L'API de MyPuls ne donne pas
-// l'assignation : c'est la seule facon de savoir quelles conversations sont celles du chatteur.
+//   3. les changements d'assignation que MyPuls pousse en direct a la page ;
+//   4. le passage d'un message en direct : QUEL fan, dans QUEL sens (le fan ecrit / on lui repond), a QUELLE
+//      heure. C'est ce qui rend le suivi immediat ; l'API de MyPuls, elle, a une a deux minutes de retard.
+// Il ne retient que des numeros (modele, fan, membre assigne, heure). Il ne garde le texte d'aucun message,
+// aucun nom, aucun cookie ; il n'envoie aucune requete a MyPuls et ne clique nulle part.
 //
 // Chaque accroche rend la main a la fonction d'origine quoi qu'il arrive : si le capteur se trompe ou si
 // MyPuls change, la page ne s'en apercoit pas, et l'assistant retombe sur « le dernier a avoir ecrit ».
@@ -46,8 +47,8 @@
     return moi;
   }
 
-  function dire(instantanes, evenements) {
-    sur(() => poster({ canal: CANAL, modele: modele(), instantanes, evenements }, location.origin));
+  function dire(instantanes, evenements, messages) {
+    sur(() => poster({ canal: CANAL, modele: modele(), instantanes, evenements, messages: messages || [] }, location.origin));
   }
 
   // Une ligne d'assignation, ou null si la page ne dit rien de net.
@@ -177,17 +178,48 @@
     const trouve = sujets.length === 1 ? /^[/]chatv2[/]([1-9][0-9]{0,14})$/.exec(sujets[0]) : null;
     return { modele: trouve ? Number(trouve[1]) : null };
   }
+  // Un message qui passe : [modele, fan, sens (1 = il part du compte du modele, 0 = le fan ecrit), heure].
+  // Son texte n'est ni lu ni garde. Pour le serveur, seul compte le moment ou une attente commence et celui ou
+  // elle recoit une reponse : le meme fan, dans le meme sens, n'est redit qu'apres une minute.
+  const dits = new Map();            // « modele:fan » -> [sens, quand on l'a dit]
+  function parole(m, brut) {
+    if (m === null || !brut || typeof brut !== 'object' || brut.aiFan || typeof brut.isMine !== 'boolean') return null;
+    const fan = numero(brut.fan);
+    let quand = typeof brut.date === 'string' && /^[0-9]{10,13}$/.test(brut.date) ? Number(brut.date) : brut.date;
+    if (fan === null || typeof quand !== 'number' || !Number.isFinite(quand)) return null;
+    if (quand > 100000000000) quand = quand / 1000;          // en millisecondes
+    quand = Math.floor(quand);
+    const maintenant = Date.now();
+    if (Math.abs(maintenant / 1000 - quand) > 900) return null;   // pas de l'instant : l'API s'en charge
+    const sens = brut.isMine ? 1 : 0, cle = m + ':' + fan, avant = dits.get(cle);
+    if (avant && avant[0] === sens && maintenant - avant[1] < 60000) return null;
+    if (dits.size > 5000) dits.clear();
+    dits.set(cle, [sens, maintenant]);
+    return [m, fan, sens, quand];
+  }
   function message(evenement, source) {
     const donnee = evenement && evenement.data;
-    if (typeof donnee !== 'string' || donnee.length > LIMITE || donnee.indexOf('assign_chat') === -1) return;
+    if (typeof donnee !== 'string' || donnee.length > LIMITE) return;
+    const assignation = donnee.indexOf('assign_chat') !== -1;
+    if (!assignation && donnee.indexOf('new_message') === -1 && donnee.indexOf('BATCH_MESSAGES') === -1) return;
     const flux = fluxMyPuls(source && source.url);
     if (!flux) return;
     const charge = lire(donnee);
-    if (!charge || charge.type !== 'assign_chat') return;
-    // Le modele : celui du sujet du flux, que le message peut confirmer. S'ils se contredisent, on ne retient rien.
-    const dit = numero(charge.creator_id);
-    const m = flux.modele === null ? dit : (dit === null || dit === flux.modele ? flux.modele : null);
-    changement(m, ligne(charge.fan_id, charge, 'assigned_to', null));
+    if (!charge || typeof charge !== 'object') return;
+    if (charge.type === 'assign_chat') {
+      // Le modele : celui du sujet du flux, que le message peut confirmer. S'ils se contredisent, on ne retient rien.
+      const dit = numero(charge.creator_id);
+      const m = flux.modele === null ? dit : (dit === null || dit === flux.modele ? flux.modele : null);
+      changement(m, ligne(charge.fan_id, charge, 'assigned_to', null));
+      return;
+    }
+    // Un message, ou plusieurs d'un coup : seul le sujet du flux dit de quel modele il s'agit.
+    const lot = charge.type === 'new_message' ? [charge]
+      : charge.type === 'BATCH_MESSAGES' && Array.isArray(charge.messages) ? charge.messages.slice(0, 500) : null;
+    if (!lot || flux.modele === null) return;
+    const paroles = [];
+    for (const brut of lot) { const p = parole(flux.modele, brut); if (p) paroles.push(p); }
+    if (paroles.length) dire([], [], paroles);
   }
   let pose = null;
   function accrocherFlux() {

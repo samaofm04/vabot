@@ -30,12 +30,19 @@ async function appel(chemin, options = {}) {
   }
 }
 
+// Chrome a-t-il le droit d'afficher des notifications sur cet ordinateur ? (« granted », « denied », ou null.)
+function droitDeNotifier() {
+  return new Promise((resoudre) => {
+    try { chrome.notifications.getPermissionLevel((niveau) => resoudre(niveau || null)); } catch (e) { resoudre(null); }
+  });
+}
+
 async function etat() {
   const garde = await local.get(['jeton', 'role', 'nom', 'section']);
   const vif = await session.get(['vue', 'recu', 'erreur']);
   return {
     appaire: Boolean(garde.jeton), role: garde.role || null, nom: garde.nom || null, section: garde.section || null,
-    vue: vif.vue || null, recu: vif.recu || 0, erreur: vif.erreur || null,
+    vue: vif.vue || null, recu: vif.recu || 0, erreur: vif.erreur || null, notifs: await droitDeNotifier(),
   };
 }
 
@@ -57,15 +64,20 @@ function pastille(vue, role) {
   chrome.action.setBadgeBackgroundColor({ color: couleur });
 }
 
-// Trois notifications distinctes : la conversation qu'il tient (une par conversation) ; le sub que personne
-// n'a pris, signale DES que le fan ecrit (« nouveau », une seule, qui se remplace elle-meme) ; et les subs
-// passes hors limite (UNE seule, qui dit combien ; le serveur n'en leve pas plus d'une par demi-heure).
+// Trois notifications distinctes, toutes urgentes : la conversation qu'il tient et qui a passe la limite (une par
+// conversation ; elle RESTE a l'ecran, se rappelle toutes les cinq minutes et se retire quand il a repondu) ; le
+// fan que personne n'a pris, signale DES qu'il ecrit (« nouveau », une seule, qui se remplace elle-meme) ; et
+// les fans non pris passes hors limite (UNE seule, qui dit combien ; le serveur n'en leve qu'une par demi-heure).
 const DEMI_HEURE = 1800000;
+const RAPPEL = 300000;
+// Un fan se reconnait a son numero, pas a la ligne qui le montre : vu en direct dans la page puis releve par
+// l'API une minute apres, c'est le meme fan, annonce une seule fois.
+const cleDe = (w) => (w.fan_id && w.creator_id ? w.creator_id + ':' + w.fan_id : String(w.id));
 function heureDe(epoque) { return new Date(epoque * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
 function phraseArret(collecte) {
   return (collecte.at ? 'Le relevé des conversations est arrêté depuis ' + heureDe(collecte.at) + '.' : 'Le relevé des conversations ne tourne pas.');
 }
-const TITRES = { wait: 'Ta conversation attend', free: 'Subs non pris', trend: 'Temps de réponse', idle: 'Tu ne réponds plus' };
+const TITRES = { wait: 'Ta conversation attend', free: 'Fans sans réponse', trend: 'Temps de réponse', idle: 'Tu ne réponds plus' };
 const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de réponse', idle: 'Chatteur inactif' };
 
 // Le manager : une notification par NOUVELLE alerte d'un chatteur et par nouveau sub non pris passe hors limite.
@@ -110,43 +122,60 @@ async function surveiller(jeton) {
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels']);
   const vues = new Set(garde.notifiees || []);
+  const rappels = garde.rappels || {};          // alerte de conversation -> quand elle a sonne pour la derniere fois
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
   let horsLimiteDit = false;
+  const enCours = new Set();
   for (const alerte of vue.alerts) {
-    if (!alerte.active || vues.has(alerte.id)) continue;
+    if (!alerte.active) continue;
+    // SA conversation hors limite : la seule qui insiste, tant qu'il n'a pas repondu.
+    const sienne = alerte.kind === 'wait';
+    if (sienne) enCours.add(String(alerte.id));
+    const neuve = !vues.has(alerte.id);
+    const aRedire = sienne && !neuve && Date.now() - (rappels[alerte.id] || 0) >= RAPPEL;
+    if (!neuve && !aRedire) continue;
     vues.add(alerte.id);
     if (arrete) continue;                 // releve arrete : ces alertes datent, on ne les sonne pas
-    // Les subs non pris : une seule notification, qui se remplace elle-meme et ne presse pas.
+    // Les fans non pris hors limite : une seule notification, qui se remplace elle-meme.
     const libre = alerte.kind === 'free';
     if (libre) horsLimiteDit = true;
-    chrome.notifications.create(libre ? 'subs' : 'alerte-' + alerte.id, {
-      type: 'basic', iconUrl: 'icones/128.png', title: TITRES[alerte.kind] || 'Assistant',
-      message: alerte.text, priority: libre ? 0 : 2,
+    const nom = libre ? 'subs' : 'alerte-' + alerte.id;
+    if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
+    chrome.notifications.create(nom, {
+      type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
+      message: alerte.text, priority: 2, requireInteraction: sienne,
     });
+    if (sienne) rappels[alerte.id] = Date.now();
   }
-  const changements = { notifiees: Array.from(vues).slice(-300) };
+  // Il a repondu (ou la conversation n'est plus a lui) : la notification restee a l'ecran s'en va.
+  for (const id of Object.keys(rappels)) {
+    if (enCours.has(id)) continue;
+    delete rappels[id];
+    chrome.notifications.clear('alerte-' + id, () => {});
+  }
+  const changements = { notifiees: Array.from(vues).slice(-300), rappels };
   // Un sub que personne n'a pris : dit des qu'il apparait, une fois par conversation. Plusieurs d'un coup (debut
   // de shift, retour de pause) : une seule notification qui dit combien. Hors shift, on oublie tout.
   if (!vue.shift) changements.subs_dits = [];
   else if (!arrete) {
     const dits = new Set(garde.subs_dits || []);
-    const nouveaux = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free' && !dits.has(w.id));
-    for (const w of nouveaux) dits.add(w.id);
+    const nouveaux = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free' && !dits.has(cleDe(w)));
+    for (const w of nouveaux) dits.add(cleDe(w));
     changements.subs_dits = Array.from(dits).slice(-300);
     // La notification « hors limite » de ce meme releve les annonce deja : pas deux sonneries pour la meme chose.
     if (nouveaux.length && !horsLimiteDit) {
       const seul = nouveaux.length === 1 ? nouveaux[0] : null;
       const modeles = Array.from(new Set(nouveaux.map((w) => w.model))).slice(0, 4).join(', ');
-      await session.set({ nouveau: seul ? seul.id : null });
+      await session.set({ nouveau: seul ? cleDe(seul) : null });
       chrome.notifications.create('nouveau', {
         type: 'basic', iconUrl: 'icones/128.png',
         title: seul ? 'Nouveau fan à prendre' : nouveaux.length + ' fans à prendre',
         message: seul
           ? seul.fan + ' écrit sur ' + seul.model + ' : personne ne l’a pris. Clique pour ouvrir la conversation.'
           : 'Sur ' + modeles + ' : personne ne les a pris. Clique pour voir la liste.',
-        priority: 1,
+        priority: 2,
       });
     }
   }
@@ -246,9 +275,17 @@ async function traiter(message) {
     if (!jeton || role !== 'chatter') return etat();
     const corps = { modele: typeof message.modele === 'number' ? message.modele : null,
       instantanes: Array.isArray(message.instantanes) ? message.instantanes : [],
-      evenements: Array.isArray(message.evenements) ? message.evenements : [] };
+      evenements: Array.isArray(message.evenements) ? message.evenements : [],
+      messages: Array.isArray(message.messages) ? message.messages.slice(0, 300) : [] };
     const reponse = await appel('/watchdog/assistant/observer', { jeton, corps });
     if (reponse.code === 200 && reponse.donnees && reponse.donnees.change) await rafraichir();
+    return etat();
+  }
+  if (message.t === 'essai_notif') {
+    // Le chatteur verifie que son ordinateur laisse passer les alertes (Windows peut les couper sans le dire).
+    chrome.notifications.clear('essai', () => chrome.notifications.create('essai', {
+      type: 'basic', iconUrl: 'icones/128.png', title: 'Notification de test',
+      message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 }));
     return etat();
   }
   if (message.t === 'prendre') {
@@ -264,7 +301,7 @@ async function traiter(message) {
     return etat();
   }
   if (message.t === 'deconnecter') {
-    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits']);
+    await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels']);
     await session.set({ vue: null, recu: 0, erreur: null });
     pastille(null, null);
     return etat();
@@ -296,7 +333,8 @@ async function montrer(identifiant) {
     if (identifiant === 'nouveau') {
       // Le fan annonce, s'il est encore a prendre ; sinon la liste, sans rien imposer.
       const { nouveau } = await session.get('nouveau');
-      if (nouveau && libres.some((w) => w.id === nouveau)) demande.attente = nouveau;
+      const annonce = nouveau ? libres.find((w) => cleDe(w) === nouveau) : null;
+      if (annonce) demande.attente = annonce.id;
     }
   } else if (identifiant.indexOf('alerte-') === 0) {
     const alerte = vue.alerts.find((a) => String(a.id) === identifiant.slice(7));

@@ -1,6 +1,7 @@
 // YouL4b Assistant — la bulle posee sur MyPuls pendant que le chatteur travaille.
 // Elle DESSINE par-dessus la page, dans un arbre ferme. Elle relaie ce que le capteur (capteur.js) lit de la page :
-// le modele affiche et les assignations, jamais un message. Elle ne touche a MyPuls que sur un clic du chatteur
+// le modele affiche, les assignations et le passage des messages (quel fan, quel sens, quelle heure), jamais
+// leur texte. Elle ne touche a MyPuls que sur un clic du chatteur
 // dans le panneau, et seulement pour OUVRIR une conversation, comme s'il l'avait cliquee dans la liste des fans.
 (function () {
   if (window.top !== window || window.__assistantYoul4b) return;
@@ -71,13 +72,13 @@
   }
 
   // --- Le capteur : il poste ce qu'il lit dans la page ; on le passe au service, par petits lots. ---
-  const lot = { modele: null, instantanes: [], evenements: [] };
+  const lot = { modele: null, instantanes: [], evenements: [], messages: [] };
   let depart = null, toutDemande = false;
   const chatteur = () => etat.appaire && etat.role === 'chatter';
   function vider() {
     depart = null;
-    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements };
-    lot.instantanes = []; lot.evenements = [];
+    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements, messages: lot.messages };
+    lot.instantanes = []; lot.evenements = []; lot.messages = [];
     if (mort || !chatteur()) return;
     demander(envoi).then((r) => { if (r) { etat = r; dessiner(); } });
   }
@@ -89,7 +90,11 @@
     if (lot.modele !== null) { modeleIci = lot.modele; retenirChemin(); }
     for (const instantane of d.instantanes.slice(0, 6)) lot.instantanes.push(instantane);
     for (const evenement of d.evenements.slice(0, 400)) lot.evenements.push(evenement);
-    if (!depart) depart = setTimeout(vider, 400);
+    if (Array.isArray(d.messages)) for (const message of d.messages) lot.messages.push(message);
+    // Une rafale (un envoi groupe du modele a tous ses fans) : on garde ce que les fans ecrivent, c'est ce qui presse.
+    if (lot.messages.length > 300) lot.messages = lot.messages.filter((m) => m[2] === 0).slice(-300);
+    // Une assignation part vite ; des messages seuls sont regroupes un peu plus longtemps, pour ne pas charger le serveur.
+    if (!depart) depart = setTimeout(vider, d.instantanes.length || d.evenements.length ? 400 : 1200);
   });
   // Le capteur tourne des le debut de la page, l'assistant arrive apres : on lui redemande ce qu'il sait deja.
   function toutDemander() {
@@ -147,7 +152,21 @@
     else if (ligne) ligne.click();
   }
 
+  // Un fan qui vient d'ecrire pour la premiere fois : le serveur n'a pas encore son nom, la liste de MyPuls si.
+  // On le lit ici pour l'afficher ; il ne quitte pas la page.
+  function nommer() {
+    const vue = etat.vue;
+    if (!vue || !Array.isArray(vue.waits)) return;
+    for (const attente of vue.waits) {
+      if (!attente.unnamed || attente.creator_id !== modeleIci) continue;
+      const ligne = document.querySelector('#fansList li[data-fan-id="' + Number(attente.fan_id) + '"]');
+      const nom = ligne && ligne.getAttribute('data-fan-username');
+      if (nom) { attente.fan = nom.slice(0, 60); attente.unnamed = false; }
+    }
+  }
+
   const actions = {
+    essai: () => { demander({ t: 'essai_notif' }); },
     appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); toutDemander(); } return r; },
     ouvrir: (attente) => ouvrirFan(attente),
     shift: async (action) => { const r = await demander({ t: 'shift', action }); if (r) { etat = r; dessiner(); } },
@@ -170,6 +189,7 @@
     }
     // Un manager n'a pas de bulle : son outil est le tableau, ouvert depuis l'icone.
     hote.style.display = etat.role === 'manager' ? 'none' : '';
+    try { nommer(); } catch (e) { /* la liste de MyPuls a change : on garde « Nouveau fan » */ }
     const vue = etat.vue;
     const couleur = A.niveau(etat);
     bulle.className = 'bulle ' + couleur + (place.droite <= 0 ? ' collee' : '');

@@ -44,7 +44,7 @@ _ESSAIS = {}                    # adresse -> [instants]
 _ZIP = {"empreinte": None, "octets": b""}
 COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0, "observations": 0,
              "observations_refusees": 0, "listes_lues": 0, "lignes_lues": 0, "dont_assignees": 0,
-             "evenements_lus": 0, "assignations_changees": 0}
+             "evenements_lus": 0, "assignations_changees": 0, "messages_lus": 0, "attentes_en_direct": 0}
 
 
 def _en_cache(cle, calcul, duree=None):
@@ -335,11 +335,13 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
             instantanes = [(i["modele"], [(l[0], l[1], l[2] == 1) for l in i["lignes"][:12000]])
                            for i in (demande.get("instantanes") or [])[:6]]
             evenements = [(e[0], e[1], e[2], e[3] == 1) for e in (demande.get("evenements") or [])[:400]]
+            # Un message vu passer dans la page : modele, fan, sens (1 = reponse), heure. Jamais son texte.
+            messages = [(m[0], m[1], m[2] == 1, m[3]) for m in (demande.get("messages") or [])[:400]]
         except (TypeError, KeyError, IndexError, AttributeError):
             COMPTEURS["observations_refusees"] += 1
             return reponse({"ok": False, "erreur": "demande"}, 400)
         resultat = avec_moteur(lambda moteur: assistant.observe(
-            moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements))
+            moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements, messages))
         COMPTEURS["observations"] += 1
         # De quoi verifier de loin que la lecture de la page marche (des nombres, rien d'autre) : une liste
         # lue sans aucune ligne assignee n'a pas le meme sens qu'aucune liste lue.
@@ -348,7 +350,9 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         COMPTEURS["dont_assignees"] += sum(1 for _modele, lignes in instantanes for l in lignes if l[1])
         COMPTEURS["evenements_lus"] += len(evenements)
         COMPTEURS["assignations_changees"] += int(resultat["changed"] or 0)
-        change = bool(resultat["changed"] or resultat["moved"])
+        COMPTEURS["messages_lus"] += len(messages)
+        COMPTEURS["attentes_en_direct"] += int(resultat["live"] or 0)
+        change = bool(resultat["changed"] or resultat["moved"] or resultat["live"])
         if change:
             with _VERROU:
                 _CACHE.clear()           # une assignation change la liste de plusieurs chatteurs et le tableau

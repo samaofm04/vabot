@@ -667,6 +667,13 @@ def chiffres():
                     (maintenant - 180,)).fetchone()[0],
                 "navigateurs_sous_un_autre_compte": connexion.execute(
                     "SELECT COUNT(*) FROM assistant_web_ids").fetchone()[0]}
+            try:
+                # Les fans dont l'extension a vu passer un message dans l'heure (un nombre, rien d'autre).
+                etat["capteur"]["fans_suivis_en_direct_1h"] = connexion.execute(
+                    "SELECT COUNT(*) FROM assistant_live WHERE fan_seen>=? OR reply_seen>=?",
+                    (maintenant - 3600, maintenant - 3600)).fetchone()[0]
+            except sqlite3.Error:
+                etat["capteur"]["fans_suivis_en_direct_1h"] = None      # base d'avant la lecture des messages
         except sqlite3.Error:
             etat["capteur"] = "pas encore de lecture"
     except sqlite3.Error as probleme:
