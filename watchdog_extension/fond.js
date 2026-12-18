@@ -276,7 +276,8 @@ async function traiter(message) {
     const corps = { modele: typeof message.modele === 'number' ? message.modele : null,
       instantanes: Array.isArray(message.instantanes) ? message.instantanes : [],
       evenements: Array.isArray(message.evenements) ? message.evenements : [],
-      messages: Array.isArray(message.messages) ? message.messages.slice(0, 300) : [] };
+      messages: Array.isArray(message.messages) ? message.messages.slice(0, 300) : [],
+      diag: message.diag && typeof message.diag === 'object' && !Array.isArray(message.diag) ? message.diag : {} };
     const reponse = await appel('/watchdog/assistant/observer', { jeton, corps });
     if (reponse.code === 200 && reponse.donnees && reponse.donnees.change) await rafraichir();
     return etat();

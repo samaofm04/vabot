@@ -47,8 +47,17 @@
     return moi;
   }
 
+  // Le bilan de ce qui passe sur le flux, en nombres : il part avec tout ce que le capteur dit, puis repart de zero.
+  // C'est ce qui permet de savoir, de loin, si la lecture des messages marche et sinon pourquoi.
+  let bilan = {}, nbBilan = 0, bilanDit = 0;
+  function compter(cle) {
+    if (!(cle in bilan)) { if (nbBilan >= 60) return; nbBilan++; }
+    bilan[cle] = (bilan[cle] || 0) + 1;
+  }
   function dire(instantanes, evenements, messages) {
-    sur(() => poster({ canal: CANAL, modele: modele(), instantanes, evenements, messages: messages || [] }, location.origin));
+    const diag = bilan;
+    bilan = {}; nbBilan = 0; bilanDit = Date.now();
+    sur(() => poster({ canal: CANAL, modele: modele(), instantanes, evenements, messages: messages || [], diag }, location.origin));
   }
 
   // Une ligne d'assignation, ou null si la page ne dit rien de net.
@@ -182,28 +191,57 @@
   // Son texte n'est ni lu ni garde. Pour le serveur, seul compte le moment ou une attente commence et celui ou
   // elle recoit une reponse : le meme fan, dans le meme sens, n'est redit qu'apres une minute.
   const dits = new Map();            // « modele:fan » -> [sens, quand on l'a dit]
+  // La FORME d'un message, pour le bilan : le type de quatre champs, jamais leur valeur.
+  function genreDe(v) {
+    if (v === null) return 'nul';
+    if (Array.isArray(v)) return 'liste';
+    if (typeof v === 'string') return /^[0-9]+$/.test(v) ? 'chiffres' : /^[0-9]+[.][0-9]+$/.test(v) ? 'decimal' : 'texte';
+    if (typeof v === 'number') return Number.isInteger(v) ? (v > 100000000000 ? 'ms' : 'entier') : 'decimal';
+    return typeof v;
+  }
   function parole(m, brut) {
-    if (m === null || !brut || typeof brut !== 'object' || brut.aiFan || typeof brut.isMine !== 'boolean') return null;
+    compter('vus');
+    if (!brut || typeof brut !== 'object') { compter('rejet_forme'); return null; }
+    compter('forme_fan-' + genreDe(brut.fan) + '_sens-' + genreDe(brut.isMine) + '_heure-' + genreDe(brut.date) + '_genre-' + genreDe(brut.senderKind));
+    if (m === null) { compter('rejet_modele'); return null; }
+    if (brut.aiFan) { compter('rejet_ia'); return null; }
+    const sens = brut.isMine === true || brut.isMine === 1 ? 1 : brut.isMine === false || brut.isMine === 0 ? 0 : null;
+    if (sens === null) { compter('rejet_sens'); return null; }
     const fan = numero(brut.fan);
-    let quand = typeof brut.date === 'string' && /^[0-9]{10,13}$/.test(brut.date) ? Number(brut.date) : brut.date;
-    if (fan === null || typeof quand !== 'number' || !Number.isFinite(quand)) return null;
+    if (fan === null) { compter('rejet_fan'); return null; }
+    // L'heure : des secondes ou des millisecondes, en nombre ou en chiffres, avec ou sans decimales.
+    let quand = typeof brut.date === 'string' && /^[0-9]{10,13}([.][0-9]+)?$/.test(brut.date) ? Number(brut.date) : brut.date;
+    if (typeof quand !== 'number' || !Number.isFinite(quand)) { compter('rejet_heure'); return null; }
     if (quand > 100000000000) quand = quand / 1000;          // en millisecondes
     quand = Math.floor(quand);
     const maintenant = Date.now();
-    if (Math.abs(maintenant / 1000 - quand) > 900) return null;   // pas de l'instant : l'API s'en charge
-    const sens = brut.isMine ? 1 : 0, cle = m + ':' + fan, avant = dits.get(cle);
-    if (avant && avant[0] === sens && maintenant - avant[1] < 60000) return null;
+    if (Math.abs(maintenant / 1000 - quand) > 900) { compter('rejet_ancien'); return null; }   // pas de l'instant : l'API s'en charge
+    const cle = m + ':' + fan, avant = dits.get(cle);
+    if (avant && avant[0] === sens && maintenant - avant[1] < 60000) { compter('redits'); return null; }
     if (dits.size > 5000) dits.clear();
     dits.set(cle, [sens, maintenant]);
+    compter('retenus');
     return [m, fan, sens, quand];
   }
+  // Le flux d'une source, retenu une fois pour toutes : la question se pose a chaque evenement.
+  const fluxConnus = new WeakMap();
+  function fluxDe(source) {
+    if (!source || typeof source !== 'object') return null;
+    let flux = fluxConnus.get(source);
+    if (flux === undefined) { flux = fluxMyPuls(source.url); if (flux) fluxConnus.set(source, flux); }
+    return flux || null;
+  }
+  const TYPE = /"type"[ ]*:[ ]*"([A-Za-z0-9_]{1,40})"/;
   function message(evenement, source) {
     const donnee = evenement && evenement.data;
     if (typeof donnee !== 'string' || donnee.length > LIMITE) return;
+    const flux = fluxDe(source);
+    if (!flux) return;
+    // Quel genre d'evenement passe (son nom seulement) : si « new_message » n'y est jamais, MyPuls l'appelle autrement.
+    const genre = TYPE.exec(donnee.length > 2000 ? donnee.slice(0, 2000) : donnee);
+    compter('type_' + (genre ? genre[1] : 'inconnu'));
     const assignation = donnee.indexOf('assign_chat') !== -1;
     if (!assignation && donnee.indexOf('new_message') === -1 && donnee.indexOf('BATCH_MESSAGES') === -1) return;
-    const flux = fluxMyPuls(source && source.url);
-    if (!flux) return;
     const charge = lire(donnee);
     if (!charge || typeof charge !== 'object') return;
     if (charge.type === 'assign_chat') {
@@ -216,7 +254,7 @@
     // Un message, ou plusieurs d'un coup : seul le sujet du flux dit de quel modele il s'agit.
     const lot = charge.type === 'new_message' ? [charge]
       : charge.type === 'BATCH_MESSAGES' && Array.isArray(charge.messages) ? charge.messages.slice(0, 500) : null;
-    if (!lot || flux.modele === null) return;
+    if (!lot) return;
     const paroles = [];
     for (const brut of lot) { const p = parole(flux.modele, brut); if (p) paroles.push(p); }
     if (paroles.length) dire([], [], paroles);
@@ -247,9 +285,10 @@
   setInterval(() => sur(() => {
     accrocherFlux();
     const m = modele(), maintenant = Date.now();
-    if (m === null || (m === dernierModele && (document.hidden || maintenant - ditA < 45000))) return;
-    dernierModele = m; ditA = maintenant;
-    dire([], []);
+    if (m !== null && !(m === dernierModele && (document.hidden || maintenant - ditA < 45000))) {
+      dernierModele = m; ditA = maintenant;
+      dire([], []);
+    } else if (nbBilan && maintenant - bilanDit > 20000) dire([], []);      // le bilan seul, au plus trois fois par minute
   }), 1500);
 
   // L'assistant demande tout ce qui est connu (il se charge apres la page, ou vient d'etre connecte).

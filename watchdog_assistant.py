@@ -24,6 +24,7 @@ par necessite (l'extension n'a pas de session du site) : leur seule serrure est 
 import html as _html
 import io
 import json
+import re
 import threading
 import time
 import zipfile
@@ -44,7 +45,11 @@ _ESSAIS = {}                    # adresse -> [instants]
 _ZIP = {"empreinte": None, "octets": b""}
 COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0, "observations": 0,
              "observations_refusees": 0, "listes_lues": 0, "lignes_lues": 0, "dont_assignees": 0,
-             "evenements_lus": 0, "assignations_changees": 0, "messages_lus": 0, "attentes_en_direct": 0}
+             "evenements_lus": 0, "assignations_changees": 0, "messages_lus": 0, "attentes_en_direct": 0,
+             # Ce que les capteurs voient passer sur le flux de MyPuls : type d'evenement, messages vus, retenus,
+             # rejetes et pourquoi, forme des messages (des types de champs). Des nombres, depuis le demarrage.
+             "flux": {}}
+_CLE_FLUX = re.compile(r"^[A-Za-z0-9_-]{1,90}$")
 
 
 def _en_cache(cle, calcul, duree=None):
@@ -351,6 +356,13 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         COMPTEURS["evenements_lus"] += len(evenements)
         COMPTEURS["assignations_changees"] += int(resultat["changed"] or 0)
         COMPTEURS["messages_lus"] += len(messages)
+        bilan = demande.get("diag")
+        if isinstance(bilan, dict):
+            flux = COMPTEURS["flux"]
+            for cle, nombre in list(bilan.items())[:60]:
+                if isinstance(cle, str) and _CLE_FLUX.match(cle) and type(nombre) is int and 0 < nombre <= 100000 \
+                        and (cle in flux or len(flux) < 80):
+                    flux[cle] = flux.get(cle, 0) + nombre
         COMPTEURS["attentes_en_direct"] += int(resultat["live"] or 0)
         change = bool(resultat["changed"] or resultat["moved"] or resultat["live"])
         if change:

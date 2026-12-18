@@ -72,13 +72,13 @@
   }
 
   // --- Le capteur : il poste ce qu'il lit dans la page ; on le passe au service, par petits lots. ---
-  const lot = { modele: null, instantanes: [], evenements: [], messages: [] };
+  const lot = { modele: null, instantanes: [], evenements: [], messages: [], diag: {} };
   let depart = null, toutDemande = false;
   const chatteur = () => etat.appaire && etat.role === 'chatter';
   function vider() {
     depart = null;
-    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements, messages: lot.messages };
-    lot.instantanes = []; lot.evenements = []; lot.messages = [];
+    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements, messages: lot.messages, diag: lot.diag };
+    lot.instantanes = []; lot.evenements = []; lot.messages = []; lot.diag = {};
     if (mort || !chatteur()) return;
     demander(envoi).then((r) => { if (r) { etat = r; dessiner(); } });
   }
@@ -91,6 +91,10 @@
     for (const instantane of d.instantanes.slice(0, 6)) lot.instantanes.push(instantane);
     for (const evenement of d.evenements.slice(0, 400)) lot.evenements.push(evenement);
     if (Array.isArray(d.messages)) for (const message of d.messages) lot.messages.push(message);
+    // Le bilan du capteur (des nombres) : on additionne ce qui arrive entre deux envois.
+    if (d.diag && typeof d.diag === 'object') {
+      for (const cle of Object.keys(d.diag).slice(0, 60)) lot.diag[cle] = (lot.diag[cle] || 0) + (Number(d.diag[cle]) || 0);
+    }
     // Une rafale (un envoi groupe du modele a tous ses fans) : on garde ce que les fans ecrivent, c'est ce qui presse.
     if (lot.messages.length > 300) lot.messages = lot.messages.filter((m) => m[2] === 0).slice(-300);
     // Une assignation part vite ; des messages seuls sont regroupes un peu plus longtemps, pour ne pas charger le serveur.
