@@ -2,7 +2,8 @@
 //
 // Il demande au serveur de l'agence ce qui attend ce chatteur, tient le compteur de l'icone
 // et pousse une notification a chaque NOUVELLE alerte. Pour un manager, il surveille l'equipe de
-// sa section de la meme facon. Il ne touche jamais a MyPuls : ni page, ni cookie, ni requete.
+// sa section de la meme facon. Il ne touche jamais a MyPuls : ni page, ni cookie, ni requete ; il transmet
+// au serveur de l'agence ce que le capteur a lu dans la page (modele affiche, assignations : des numeros).
 // Le jeton d'acces reste dans le stockage de l'extension.
 const SERVEUR = globalThis.SERVEUR_ASSISTANT || 'https://youl4b.com';
 const MOI = '/watchdog/assistant/moi';
@@ -213,6 +214,17 @@ async function traiter(message) {
     if (jeton) await recevoir(await appel('/watchdog/assistant/shift', { jeton, corps: { action: message.action } }));
     return etat();
   }
+  if (message.t === 'capteur') {
+    // Ce que le capteur a lu dans la page MyPuls. Si cela change quelque chose, la vue est relue aussitot.
+    const { jeton, role } = await local.get(['jeton', 'role']);
+    if (!jeton || role !== 'chatter') return etat();
+    const corps = { modele: typeof message.modele === 'number' ? message.modele : null,
+      instantanes: Array.isArray(message.instantanes) ? message.instantanes : [],
+      evenements: Array.isArray(message.evenements) ? message.evenements : [] };
+    const reponse = await appel('/watchdog/assistant/observer', { jeton, corps });
+    if (reponse.code === 200 && reponse.donnees && reponse.donnees.change) await rafraichir();
+    return etat();
+  }
   if (message.t === 'prendre') {
     // « Je la prends » : la meme porte que « ecarter », le serveur lit ce qu'on lui demande.
     const { jeton } = await local.get('jeton');
@@ -234,7 +246,45 @@ async function traiter(message) {
   return etat();
 }
 
+// Les onglets MyPuls ou tourne l'assistant : pour y amener le chatteur quand il clique une notification.
+async function noterOnglet(onglet) {
+  const { onglets } = await session.get('onglets');
+  const connus = onglets || {};
+  const avant = connus[onglet.id];
+  if (avant && Date.now() - avant.vu < 20000) return;
+  connus[onglet.id] = { fenetre: onglet.windowId, vu: Date.now() };
+  for (const cle of Object.keys(connus)) if (Date.now() - connus[cle].vu > 600000) delete connus[cle];
+  await session.set({ onglets: connus });
+}
+
+// Clic sur une notification : l'onglet MyPuls passe devant, le panneau s'ouvre, et la conversation de
+// l'alerte s'ouvre dans MyPuls (les subs non pris : leur liste, ou le sub s'il n'y en a qu'un).
+async function montrer(identifiant) {
+  const { vue } = await session.get('vue');
+  if (!vue || !vue.shift) return;
+  const demande = { t: 'montrer', attente: null, libres: false };
+  if (identifiant === 'subs') {
+    const libres = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free');
+    demande.libres = true;
+    if (libres.length === 1) demande.attente = libres[0].id;
+  } else if (identifiant.indexOf('alerte-') === 0) {
+    const alerte = vue.alerts.find((a) => String(a.id) === identifiant.slice(7));
+    if (alerte && alerte.ref) demande.attente = alerte.ref;
+  } else return;
+  const { onglets } = await session.get('onglets');
+  const recents = Object.keys(onglets || {}).sort((a, b) => onglets[b].vu - onglets[a].vu);
+  for (const cle of recents) {
+    try {
+      await chrome.tabs.update(Number(cle), { active: true });
+      await chrome.windows.update(onglets[cle].fenetre, { focused: true });
+      await chrome.tabs.sendMessage(Number(cle), demande);
+      return;
+    } catch (e) { /* onglet ferme depuis : on essaie le suivant */ }
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, expediteur, repondre) => {
+  if (expediteur && expediteur.tab && typeof expediteur.tab.id === 'number') noterOnglet(expediteur.tab).catch(() => {});
   traiter(message || {}).then(repondre, () => repondre(null));
   return true;            // la reponse arrive apres un appel au serveur
 });
@@ -245,4 +295,7 @@ chrome.runtime.onStartup.addListener(armer);
 chrome.alarms.onAlarm.addListener(async (alarme) => {
   if (alarme.name === 'tic' && perime(await etat())) await rafraichir();
 });
-chrome.notifications.onClicked.addListener((identifiant) => chrome.notifications.clear(identifiant));
+chrome.notifications.onClicked.addListener((identifiant) => {
+  chrome.notifications.clear(identifiant);
+  montrer(String(identifiant)).catch(() => {});
+});

@@ -10,6 +10,9 @@ par necessite (l'extension n'a pas de session du site) : leur seule serrure est 
     POST /watchdog/assistant/appairer   {code}            -> {jeton, role, nom}
     GET  /watchdog/assistant/moi                          -> la vue du chatteur
     POST /watchdog/assistant/shift      {action}          -> debut | fin
+    POST /watchdog/assistant/observer   {modele, instantanes, evenements} -> ce que l'extension a lu dans la
+                                        page MyPuls du chatteur : modele affiche, qui est assigne a quoi
+                                        (des numeros ; jamais un message ni un nom)
     GET  /watchdog/assistant/equipe                       -> le tableau du manager
     GET  /watchdog/assistant/membres                      -> a qui remettre un code
     POST /watchdog/assistant/inviter    {membre}          -> un code pour ce chatteur
@@ -39,7 +42,8 @@ _VERROU = threading.Lock()
 _CACHE = {}                     # cle -> (instant, reponse)
 _ESSAIS = {}                    # adresse -> [instants]
 _ZIP = {"empreinte": None, "octets": b""}
-COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0}
+COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0, "observations": 0,
+             "observations_refusees": 0}
 
 
 def _en_cache(cle, calcul, duree=None):
@@ -313,6 +317,34 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         with _VERROU:
             _CACHE.clear()
         return reponse({"ok": True, "discussions": compte["episodes"]})
+
+    @app.route("/watchdog/assistant/observer", methods=["POST"])
+    def assistant_observer():
+        """Ce que l'extension a lu dans la page MyPuls du chatteur : le modele qu'il a sous les yeux et a qui
+        MyPuls assigne chaque conversation. L'API de MyPuls ne donne pas l'assignation ; sa page, si.
+        Des numeros seulement. Le paquet verifie chaque ligne et ecarte les modeles qui ne sont pas les siens."""
+        ligne, refuse = acces("chatter")
+        if refuse:
+            return refuse
+        if (request.content_length or 0) > 1500000:
+            COMPTEURS["observations_refusees"] += 1
+            return reponse({"ok": False, "erreur": "trop_gros"}, 413)
+        demande = corps_json()
+        try:
+            instantanes = [(i["modele"], [(l[0], l[1], l[2] == 1) for l in i["lignes"][:12000]])
+                           for i in (demande.get("instantanes") or [])[:6]]
+            evenements = [(e[0], e[1], e[2], e[3] == 1) for e in (demande.get("evenements") or [])[:400]]
+        except (TypeError, KeyError, IndexError, AttributeError):
+            COMPTEURS["observations_refusees"] += 1
+            return reponse({"ok": False, "erreur": "demande"}, 400)
+        resultat = avec_moteur(lambda moteur: assistant.observe(
+            moteur, ligne["user_id"], time.time(), demande.get("modele"), instantanes, evenements))
+        COMPTEURS["observations"] += 1
+        change = bool(resultat["changed"] or resultat["moved"])
+        if change:
+            with _VERROU:
+                _CACHE.clear()           # une assignation change la liste de plusieurs chatteurs et le tableau
+        return reponse({"ok": True, "change": change})
 
     @app.route("/watchdog/assistant/ecarter", methods=["POST"])
     def assistant_ecarter():

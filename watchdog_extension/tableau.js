@@ -188,7 +188,8 @@
     $('libres').replaceChildren(...(libres.length ? libres.map((f) => h('div', { classe: 'rangee libre actif' + (f.over ? ' n1' : '') },
       h('i', { classe: 'point' }),
       h('div', { classe: 'qui' }, h('b', { texte: f.fan + ' · ' + f.model }),
-        h('span', { texte: (f.left_by ? 'tenu par ' + f.left_by + ', qui n’y travaille plus · ' : 'jamais pris · ')
+        h('span', { texte: (f.assigned ? (f.left_by ? 'assignée à ' + f.left_by + ', qui n’est pas en shift · ' : 'assignée dans MyPuls à un compte non reconnu · ')
+          : f.left_by ? 'tenu par ' + f.left_by + ', qui n’y travaille plus · ' : 'jamais pris · ')
           + (f.at_work.length ? 'au travail : ' + f.at_work.join(', ') : 'personne au travail sur ce modèle')
           + (f.seen === true ? ' · vue' : f.seen === false ? ' · pas ouverte' : '') })),
       h('div', { classe: 'quand' }, h('b', { texte: minutes(f.waited) }), h('span', { texte: f.over ? 'hors limite' : 'en attente' })))) : [h('p', { classe: 'vide', texte: 'Aucun sub sans chatteur en ce moment.' })]));

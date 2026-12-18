@@ -1,5 +1,7 @@
 // YouL4b Assistant — la bulle posee sur MyPuls pendant que le chatteur travaille.
-// Elle DESSINE par-dessus la page, dans un arbre ferme : elle ne lit rien de la page et n'y clique jamais.
+// Elle DESSINE par-dessus la page, dans un arbre ferme. Elle relaie ce que le capteur (capteur.js) lit de la page :
+// le modele affiche et les assignations, jamais un message. Elle ne touche a MyPuls que sur un clic du chatteur
+// dans le panneau, et seulement pour OUVRIR une conversation, comme s'il l'avait cliquee dans la liste des fans.
 (function () {
   if (window.top !== window || window.__assistantYoul4b) return;
   window.__assistantYoul4b = true;
@@ -67,8 +69,60 @@
     });
   }
 
+  // --- Le capteur : il poste ce qu'il lit dans la page ; on le passe au service, par petits lots. ---
+  const lot = { modele: null, instantanes: [], evenements: [] };
+  let depart = null, toutDemande = false;
+  const chatteur = () => etat.appaire && etat.role === 'chatter';
+  function vider() {
+    depart = null;
+    const envoi = { t: 'capteur', modele: lot.modele, instantanes: lot.instantanes, evenements: lot.evenements };
+    lot.instantanes = []; lot.evenements = [];
+    if (mort || !chatteur()) return;
+    demander(envoi).then((r) => { if (r) { etat = r; dessiner(); } });
+  }
+  window.addEventListener('message', (e) => {
+    if (mort || e.source !== window || e.origin !== location.origin) return;
+    const d = e.data;
+    if (!d || d.canal !== 'youl4b-capteur' || !Array.isArray(d.instantanes) || !Array.isArray(d.evenements)) return;
+    lot.modele = typeof d.modele === 'number' ? d.modele : null;
+    for (const instantane of d.instantanes.slice(0, 6)) lot.instantanes.push(instantane);
+    for (const evenement of d.evenements.slice(0, 400)) lot.evenements.push(evenement);
+    if (!depart) depart = setTimeout(vider, 400);
+  });
+  // Le capteur tourne des le debut de la page, l'assistant arrive apres : on lui redemande ce qu'il sait deja.
+  function toutDemander() {
+    if (!chatteur()) { toutDemande = false; return; }
+    if (toutDemande) return;
+    toutDemande = true;
+    window.postMessage({ canal: 'youl4b-assistant', demande: 'tout' }, location.origin);
+  }
+
+  // --- Ouvrir une conversation dans MyPuls, sur un clic du chatteur dans le panneau. ---
+  let minuteurNote = null;
+  function noter(texte) {
+    memoire.note = texte || null;
+    clearTimeout(minuteurNote);
+    if (texte) minuteurNote = setTimeout(() => { memoire.note = null; dessiner(); }, 10000);
+    dessiner();
+  }
+  function ouvrirFan(attente) {
+    if (!attente) return;
+    // Sur un autre modele que celui affiche : on ne clique rien, le meme fan peut exister des deux cotes.
+    if (attente.here === false) { noter(attente.fan + ' est sur ' + attente.model + ' : passe sur ce modèle dans MyPuls, puis reclique.'); return; }
+    const numero = Number(attente.fan_id);
+    const ligne = Number.isSafeInteger(numero) && numero > 0 ? document.querySelector('#fansList li[data-fan-id="' + numero + '"]') : null;
+    if (!ligne) { noter(attente.fan + ' n’est pas dans la liste affichée par MyPuls : cherche-le sur ' + attente.model + '.'); return; }
+    noter(null);
+    ligne.scrollIntoView({ block: 'center' });
+    ligne.click();
+    setTimeout(() => {
+      if (!mort && ligne.isConnected && !ligne.classList.contains('active')) noter('Je n’ai pas pu ouvrir ' + attente.fan + ' : clique-le dans la liste de MyPuls.');
+    }, 1200);
+  }
+
   const actions = {
-    appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); } return r; },
+    appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); toutDemander(); } return r; },
+    ouvrir: (attente) => ouvrirFan(attente),
     shift: async (action) => { const r = await demander({ t: 'shift', action }); if (r) { etat = r; dessiner(); } },
     ecarter: async (attente) => { const r = await demander({ t: 'ecarter', attente }); if (r) { etat = r; dessiner(); } },
     prendre: async (attente) => { const r = await demander({ t: 'prendre', attente }); if (r) { etat = r; dessiner(); } },
@@ -169,7 +223,7 @@
   async function actualiser() {
     if (mort || document.hidden) return;
     const reponse = await demander({ t: 'etat', frais: true });
-    if (reponse) { etat = reponse; dessiner(); }
+    if (reponse) { etat = reponse; dessiner(); toutDemander(); }
   }
 
   try {
@@ -181,6 +235,16 @@
       poser();
     });
   } catch (e) { /* stockage indisponible : position par defaut */ }
+  // Un clic sur une notification : le service amene cet onglet devant et dit quoi montrer.
+  try {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (mort || !message || message.t !== 'montrer') return;
+      if (message.libres) memoire.libres = true;
+      ouvrir(true);
+      const attente = message.attente && etat.vue && etat.vue.waits ? etat.vue.waits.find((w) => w.id === message.attente) : null;
+      if (attente) ouvrirFan(attente);
+    });
+  } catch (e) { /* orpheline */ }
   (document.body || document.documentElement).append(hote);
   dessiner();
   actualiser();

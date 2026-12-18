@@ -500,13 +500,142 @@ def _at_work(engine, creator_id, now):
     return {m['user_id'] for m in working}
 
 
-def _waits(engine, user_id, creators, now, free_on=None):
+# --- ce que l'extension lit dans la page MyPuls ---------------------------------------------------
+_MAX_ROWS = 12000
+
+
+def _whole(value):
+    return value if type(value) is int and 0 < value < 10 ** 18 else None
+
+
+def observe(engine, user_id, now, model=None, snapshots=(), events=()):
+    """Ce que l'extension du chatteur a LU dans sa page MyPuls : le modele affiche, et qui est assigne a quoi.
+
+    Des numeros seulement (modele, fan, membre assigne) : jamais un message ni un nom. L'API de MyPuls ne
+    donne pas l'assignation ; la page du chatteur, elle, la recoit. Un chatteur ne renseigne que les modeles
+    auxquels il est rattache.
+      snapshots  [(creator_id, [(fan_id, assigne ou 0, a_moi)])] : la liste que la page a recue. Une
+                 conversation absente de la liste ne dit rien.
+      events     [(creator_id, fan_id, assigne ou 0, a_moi)] : un changement pousse en direct.
+    « a_moi » : MyPuls dit que la conversation est assignee au compte connecte dans CE navigateur. Elle est
+    alors celle du chatteur appaire, meme si le numero MyPuls du navigateur n'est pas le sien (un essai du
+    proprietaire avec le code d'un chatteur) ; ce numero est retenu pour reconnaitre les suivantes.
+    Rend dict(changed, moved) : assignations changees, et si le modele affiche a change.
+    """
+    member = engine.db.execute('SELECT creators FROM members WHERE user_id=? AND present=1', (user_id,)).fetchone()
+    if member is None:
+        return dict(changed=0, moved=False)
+    allowed = {a['creator_id'] for a in json.loads(member['creators'])}
+    rows, budget = [], _MAX_ROWS
+    for snapshot in snapshots:
+        creator, lines = _whole(snapshot[0]), snapshot[1]
+        if creator not in allowed or not isinstance(lines, (list, tuple)):
+            continue
+        for line in lines[:budget]:
+            rows.append((creator, line[0], line[1], bool(line[2])))
+        budget = max(0, _MAX_ROWS - len(rows))
+    for event in list(events)[:400]:
+        if _whole(event[0]) in allowed:
+            rows.append((event[0], event[1], event[2], bool(event[3])))
+    changed, moved = 0, False
+    with engine.tx():
+        if _whole(model) in allowed:
+            limit = now - engine.config.assistant_watching_seconds
+            moved = engine.db.execute('SELECT 1 FROM assistant_watching WHERE user_id=? AND creator_id=? AND seen_at>=?',
+                                      (user_id, model, limit)).fetchone() is None
+            engine.db.execute('INSERT INTO assistant_watching VALUES (?,?,?) ON CONFLICT(user_id, creator_id) '
+                              'DO UPDATE SET seen_at=excluded.seen_at', (user_id, model, now))
+        members = {row['user_id'] for row in engine.db.execute('SELECT user_id FROM members')}
+        learned = {row['web_id']: row['user_id'] for row in engine.db.execute('SELECT * FROM assistant_web_ids')}
+        known = {}
+        for creator in {row[0] for row in rows}:
+            for row in engine.db.execute('SELECT fan_id, assignee, user_id FROM assistant_assignments WHERE creator_id=?',
+                                         (creator,)):
+                known[(creator, row['fan_id'])] = (row['assignee'], row['user_id'])
+        for creator, fan, assignee, mine in rows:
+            if _whole(fan) is None or (assignee != 0 and _whole(assignee) is None):
+                continue
+            if assignee == 0:
+                if known.pop((creator, fan), None) is not None:
+                    engine.db.execute('DELETE FROM assistant_assignments WHERE creator_id=? AND fan_id=?', (creator, fan))
+                    changed += 1
+                continue
+            if mine:
+                # Le numero MyPuls de ce navigateur : appris s'il n'est pas celui du membre, oublie s'il l'est.
+                if assignee == user_id:
+                    if learned.pop(assignee, None) is not None:
+                        engine.db.execute('DELETE FROM assistant_web_ids WHERE web_id=?', (assignee,))
+                elif learned.get(assignee) != user_id:
+                    learned[assignee] = user_id
+                    engine.db.execute('INSERT OR REPLACE INTO assistant_web_ids VALUES (?,?,?)', (assignee, user_id, now))
+            owner = user_id if mine else learned.get(assignee, assignee if assignee in members else None)
+            if known.get((creator, fan)) != (assignee, owner):
+                changed += 1
+            known[(creator, fan)] = (assignee, owner)
+            engine.db.execute('INSERT INTO assistant_assignments VALUES (?,?,?,?,?,?) ON CONFLICT(creator_id, fan_id) '
+                              'DO UPDATE SET assignee=excluded.assignee, user_id=excluded.user_id, '
+                              'seen_at=excluded.seen_at, seen_by=excluded.seen_by',
+                              (creator, fan, assignee, owner, now, user_id))
+        engine.db.execute('DELETE FROM assistant_assignments WHERE seen_at<?', (now - 7 * 86400,))
+        engine.db.execute('DELETE FROM assistant_watching WHERE seen_at<?', (now - 86400,))
+    return dict(changed=changed, moved=moved)
+
+
+def _assigned(engine, now):
+    """(modele, fan) -> le membre a qui MyPuls assigne la conversation ; 0 si ce n'est pas un membre reconnu."""
+    limit = now - engine.config.assistant_assignment_ttl_seconds
+    return {(row['creator_id'], row['fan_id']): row['user_id'] or 0 for row in engine.db.execute(
+        'SELECT creator_id, fan_id, user_id FROM assistant_assignments WHERE seen_at>=?', (limit,))}
+
+
+def _holder(engine, episode, assigned):
+    """(qui tient la conversation, lu dans MyPuls ?).
+
+    Celui a qui MyPuls l'assigne, quand une extension l'a lu. Sinon le dernier de l'equipe a avoir ecrit au
+    fan : c'est ce qui en tenait lieu avant, et ce qui reste vrai pour une conversation que personne ne
+    s'est assignee.
+    """
+    key = (episode['creator_id'], episode['fan_id'])
+    if episode['fan_id'] is not None and key in assigned:
+        return assigned[key], True
+    return engine.holder(episode), False
+
+
+def _on_shift(engine):
+    return {row['user_id'] for row in engine.db.execute('SELECT user_id FROM assistant_shifts WHERE ended_at IS NULL')}
+
+
+def _watching(engine, user_id, now):
+    """Les modeles que ce chatteur a sous les yeux dans MyPuls, d'apres son extension."""
+    limit = now - engine.config.assistant_watching_seconds
+    return {row['creator_id'] for row in engine.db.execute(
+        'SELECT creator_id FROM assistant_watching WHERE user_id=? AND seen_at>=?', (user_id, limit))}
+
+
+def sensor_counts(engine, now):
+    """Des chiffres, pour verifier de loin que la lecture de MyPuls marche. Aucun nom."""
+    limit = now - engine.config.assistant_assignment_ttl_seconds
+    row = engine.db.execute(
+        """SELECT COUNT(*) AS total, SUM(a.user_id IS NOT NULL) AS known, MAX(a.seen_at) AS latest,
+                  SUM(EXISTS(SELECT 1 FROM episodes e WHERE e.state='open' AND e.creator_id=a.creator_id
+                             AND e.fan_id=a.fan_id)) AS waiting
+           FROM assistant_assignments a WHERE a.seen_at>=?""", (limit,)).fetchone()
+    watching = engine.db.execute('SELECT COUNT(DISTINCT user_id) FROM assistant_watching WHERE seen_at>=?',
+                                 (now - engine.config.assistant_watching_seconds,)).fetchone()[0]
+    return dict(assignments=row['total'], recognized=row['known'] or 0, on_open_waits=row['waiting'] or 0,
+                age=None if row['latest'] is None else int(now - row['latest']), watching=watching,
+                browsers_under_another_account=engine.db.execute('SELECT COUNT(*) FROM assistant_web_ids').fetchone()[0])
+
+
+def _waits(engine, user_id, creators, now, free_on=None, watching=None):
     """Les conversations en attente qui regardent ce chatteur, rangees en deux familles qui ne se melangent pas.
 
-    « mine »  il TIENT la conversation : il est le dernier de l'equipe a avoir ecrit a ce fan.
+    « mine »  il TIENT la conversation : MyPuls la lui assigne (lu par l'extension) ; a defaut d'assignation
+              connue, il est le dernier de l'equipe a avoir ecrit a ce fan.
     « free »  sub non pris : personne ne tient ce fan, ou celui qui le tenait ne travaille plus sur le modele.
               Montre a tous ceux qui travaillent sur le modele.
-    Une conversation tenue par un AUTRE chatteur au travail n'est pas montree : elle est a lui.
+    Une conversation tenue par un AUTRE chatteur au travail n'est pas montree : elle est a lui. Assignee
+    dans MyPuls a un collegue en shift, ou a quelqu'un qu'on ne reconnait pas, elle n'est jamais proposee.
 
     « old »   l'attente a plus de 24 heures (assistant_old_wait_seconds) : elle est rangee a part et ne
               declenche plus d'alerte. Un chatteur qui prend son shift n'herite pas des restes de la veille
@@ -521,6 +650,7 @@ def _waits(engine, user_id, creators, now, free_on=None):
         'SELECT episode_id, mark FROM assistant_dismissed WHERE user_id=?', (user_id,))}
     free_on = set(names) if free_on is None else set(free_on)
     claims = {row['episode_id']: row for row in engine.db.execute('SELECT * FROM assistant_claims')}
+    assigned, on_shift = _assigned(engine, now), _on_shift(engine)
     waits = []
     for creator_id in names:
         at_work = _at_work(engine, creator_id, now)
@@ -529,19 +659,24 @@ def _waits(engine, user_id, creators, now, free_on=None):
                 (creator_id,)).fetchall():
             if episode['last_fan_message_at'] <= set_aside.get(episode['id'], float('-inf')):
                 continue                  # il l'a ecartee, et le fan n'a pas recrit depuis
-            holder = engine.holder(episode)
-            claim = claims.get(episode['id'])
-            if claim is not None:
+            holder, pinned = _holder(engine, episode, assigned)
+            # Assignee dans MyPuls a quelqu'un d'autre, qui est la (ou qu'on ne reconnait pas) : elle est a lui.
+            elsewhere = pinned and holder != user_id and (holder == 0 or holder in at_work or holder in on_shift)
+            claim, taken = claims.get(episode['id']), None
+            if pinned and holder == user_id:
+                pass                      # MyPuls la lui assigne : c'est la sienne, quoi qu'on ait declare ici
+            elif claim is not None:
                 if claim['user_id'] != user_id:
                     continue              # un collegue l'a prise : elle n'est plus a prendre
-                holder = user_id
-            taken = claim['at'] if claim is not None else None
+                if not elsewhere:
+                    holder, taken = user_id, claim['at']
             mine = holder == user_id
-            if not mine and creator_id not in free_on:
-                continue                  # sub non pris d'un modele ou il n'ecrit pas en ce moment
-            target, _basis = engine.route(episode, now)
-            if not mine and ((target is not None and target != user_id) or holder in at_work):
-                continue
+            if not mine:
+                if creator_id not in free_on or elsewhere:
+                    continue              # sub d'un modele ou il n'est pas, ou conversation d'un collegue
+                target, _basis = engine.route(episode, now)
+                if (target is not None and target != user_id) or holder in at_work:
+                    continue
             occurrence = engine.db.execute('SELECT * FROM occurrences WHERE episode_id=? AND rule=?',
                                            (episode['id'], RULE)).fetchone()
             waited = now - episode['anchor_at']
@@ -551,6 +686,11 @@ def _waits(engine, user_id, creators, now, free_on=None):
                 # Il l'a prise : la limite court pour lui depuis ce moment. Le fan, lui, attend depuis plus
                 # longtemps, et le chrono de la ligne le montre.
                 if not old and now - taken >= config.threshold_seconds:
+                    alert = 'wait'
+            elif pinned and mine:
+                # Assignee a lui dans MyPuls : la limite est la sienne, quel que soit le routage du moteur.
+                if not old and waited >= config.threshold_seconds and not (
+                        occurrence is not None and occurrence['correction'] == 'response_before_due'):
                     alert = 'wait'
             elif not old and occurrence is not None and report.exceeded(occurrence):
                 if mine and occurrence['target_user'] in (user_id, None):
@@ -564,7 +704,11 @@ def _waits(engine, user_id, creators, now, free_on=None):
                 fan=(episode['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
                 anchor_at=episode['anchor_at'], waited=waited,
                 group='old' if old else 'mine' if mine else 'free', mine=mine, old=old, alone=at_work <= {user_id},
-                over=waited >= config.threshold_seconds, alert=alert, seen=_seen(episode), taken_at=taken))
+                over=waited >= config.threshold_seconds, alert=alert, seen=_seen(episode), taken_at=taken,
+                # assigned : MyPuls la lui assigne. here : elle est sur le modele qu'il a sous les yeux
+                # (None tant que son extension ne dit pas quel modele il regarde).
+                assigned=pinned and mine, fan_id=episode['fan_id'],
+                here=(creator_id in watching) if watching else None))
     return waits
 
 
@@ -598,9 +742,13 @@ def chatter_view(engine, user_id, now):
                 last_sent_at=last_sent, stats=None, shift_stats=None)
     if shift is None:
         return view
-    # Les modeles ou il a ecrit dans l'heure ; en debut de shift, tous ceux auxquels il est rattache.
+    # Les modeles ou il a ecrit dans l'heure, et celui qu'il a sous les yeux dans MyPuls (lu par son
+    # extension) ; a defaut des deux, tous ceux auxquels il est rattache.
     recent = [c for c in creators if sent.get(c['creator_id'], 0) >= now - 3600]
-    waits = _waits(engine, user_id, creators, now, {c['creator_id'] for c in recent or creators})
+    watching = _watching(engine, user_id, now) & {c['creator_id'] for c in creators}
+    waits = _waits(engine, user_id, creators, now,
+                   ({c['creator_id'] for c in recent} | watching) or {c['creator_id'] for c in creators}, watching)
+    view['watching'] = [c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators if c['creator_id'] in watching]
     window = config.assistant_trend_window_seconds
     stats = _stats(engine, user_id, now - window, now)
     with engine.tx():
@@ -727,7 +875,9 @@ def take(engine, user_id, now, episode_id):
     if member is None or episode is None or _open_shift(engine, user_id) is None or episode['creator_id'] not in {
             a['creator_id'] for a in json.loads(member['creators'])}:
         return False
-    holder = engine.holder(episode)
+    holder, pinned = _holder(engine, episode, _assigned(engine, now))
+    if pinned and holder != user_id and (holder == 0 or holder in _on_shift(engine)):
+        return False                      # MyPuls l'assigne a un collegue : elle n'est pas a prendre
     with engine.tx():
         engine.db.execute("DELETE FROM assistant_claims WHERE episode_id NOT IN (SELECT id FROM episodes WHERE state='open')")
         claim = engine.db.execute('SELECT user_id FROM assistant_claims WHERE episode_id=?', (episode['id'],)).fetchone()
@@ -862,6 +1012,7 @@ def team_view(engine, now, platforms=None, hours=8):
     # Les subs non pris, en direct : lus dans les attentes elles-memes, qu'un chatteur ait l'extension ou non.
     models, free, old = [], [], []
     claimed = {row['episode_id'] for row in engine.db.execute('SELECT episode_id FROM assistant_claims')}
+    assigned, on_shift = _assigned(engine, now), _on_shift(engine)
     for creator in creators:
         creator_id = creator['creator_id']
         at_work = _at_work(engine, creator_id, now)
@@ -871,22 +1022,23 @@ def team_view(engine, now, platforms=None, hours=8):
         open_rows = [row for row in every if now - row['anchor_at'] < config.assistant_old_wait_seconds]
         for row in every:
             if now - row['anchor_at'] >= config.assistant_old_wait_seconds:
-                holder = engine.holder(row)
+                holder = _holder(engine, row, assigned)[0] or None
                 old.append(dict(id=row['id'], model=names[creator_id], platform=creator['platform'],
                                 fan=(row['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
                                 waited=now - row['anchor_at'], seen=_seen(row),
                                 left_by=report.member_label(engine, holder) if holder is not None else None))
         waits, unheld = [now - row['anchor_at'] for row in open_rows], 0
         for row in open_rows:
-            holder = engine.holder(row)
-            if holder in at_work or row['id'] in claimed:
+            holder, pinned = _holder(engine, row, assigned)
+            if holder in at_work or (pinned and holder in on_shift) or row['id'] in claimed:
                 continue
+            holder = holder or None         # 0 : assignee dans MyPuls a quelqu'un qu'on ne reconnait pas
             unheld += 1
             free.append(dict(
                 id=row['id'], model=names[creator_id], platform=creator['platform'],
                 fan=(row['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
                 waited=now - row['anchor_at'], over=now - row['anchor_at'] >= config.threshold_seconds,
-                seen=_seen(row),
+                seen=_seen(row), assigned=pinned,
                 # Celui qui tenait ce fan, s'il ne travaille plus sur le modele ; None si personne ne l'a jamais pris.
                 left_by=report.member_label(engine, holder) if holder is not None else None,
                 at_work=sorted(labels[u] for u in at_work if u in labels)))

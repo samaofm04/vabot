@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS assistant_dismissed(user_id INTEGER NOT NULL, episode
     mark REAL NOT NULL, PRIMARY KEY(user_id, episode_id));
 -- « Je la prends » : un chatteur s'attribue un sub non pris. Une marque de Watchdog, rien n'est ecrit chez MyPuls.
 CREATE TABLE IF NOT EXISTS assistant_claims(episode_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, at REAL NOT NULL);
+-- Ce que l'extension LIT dans la page MyPuls du chatteur (jamais un message ni un nom, des numeros) : a qui
+-- chaque conversation est assignee, quel modele chaque chatteur a sous les yeux, et sous quel numero MyPuls
+-- un navigateur est connecte quand ce n'est pas celui du membre appaire.
+CREATE TABLE IF NOT EXISTS assistant_assignments(creator_id INTEGER NOT NULL, fan_id INTEGER NOT NULL,
+    assignee INTEGER NOT NULL, user_id INTEGER, seen_at REAL NOT NULL, seen_by INTEGER NOT NULL,
+    PRIMARY KEY(creator_id, fan_id));
+CREATE TABLE IF NOT EXISTS assistant_watching(user_id INTEGER NOT NULL, creator_id INTEGER NOT NULL,
+    seen_at REAL NOT NULL, PRIMARY KEY(user_id, creator_id));
+CREATE TABLE IF NOT EXISTS assistant_web_ids(web_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+    learned_at REAL NOT NULL);
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,

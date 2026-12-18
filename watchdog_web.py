@@ -651,6 +651,24 @@ def chiffres():
         etat["non_lu_toutes"] = groupes(lu % "")
         etat["au_travail_15_min"] = connexion.execute(
             "SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_sent_at>=?", (maintenant - 900,)).fetchone()[0]
+        # Ce que les extensions lisent dans MyPuls. « sur_attentes_ouvertes » a zero alors qu'il y a des
+        # assignations : les numeros de fan de la page ne sont pas ceux de l'API, la lecture ne sert a rien.
+        try:
+            lu = connexion.execute(
+                "SELECT COUNT(*), SUM(a.user_id IS NOT NULL), MAX(a.seen_at), SUM(EXISTS(SELECT 1 FROM episodes e "
+                "WHERE e.state='open' AND e.creator_id=a.creator_id AND e.fan_id=a.fan_id)) "
+                "FROM assistant_assignments a WHERE a.seen_at>=?", (maintenant - 86400,)).fetchone()
+            etat["capteur"] = {
+                "assignations_lues_24h": lu[0], "dont_membre_reconnu": lu[1] or 0,
+                "sur_attentes_ouvertes": lu[3] or 0,
+                "derniere_lecture_il_y_a_s": None if lu[2] is None else int(maintenant - lu[2]),
+                "chatteurs_dont_on_sait_le_modele": connexion.execute(
+                    "SELECT COUNT(DISTINCT user_id) FROM assistant_watching WHERE seen_at>=?",
+                    (maintenant - 180,)).fetchone()[0],
+                "navigateurs_sous_un_autre_compte": connexion.execute(
+                    "SELECT COUNT(*) FROM assistant_web_ids").fetchone()[0]}
+        except sqlite3.Error:
+            etat["capteur"] = "pas encore de lecture"
     except sqlite3.Error as probleme:
         etat["base"] = "illisible : %s" % str(probleme)[:120]
     finally:

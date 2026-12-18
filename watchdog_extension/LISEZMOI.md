@@ -5,9 +5,11 @@ attendent, depuis combien de temps, son temps de réponse sur la dernière demi-
 prévient quand une attente dépasse la limite de l'agence. Le manager y trouve un tableau en
 direct : qui chatte, qui a reçu quelle alerte, puis le bilan de chaque shift.
 
-**Elle ne lit rien dans MyPuls et n'y fait rien.** Pas de page lue, pas de cookie, pas de
-clic : tout ce qu'elle affiche vient du serveur de l'agence, qui l'obtient par l'API de MyPuls.
-Sur MyPuls, elle se contente de dessiner une bulle par-dessus la page.
+**Ce qu'elle lit dans MyPuls, et rien d'autre** (depuis la 1.7.0) : le modèle affiché, et à qui
+chaque conversation est assignée. Des numéros seulement : jamais un message, un nom de fan, un
+cookie. Elle n'envoie aucune requête à MyPuls et n'y assigne rien ; elle n'y clique que
+lorsque TU cliques une conversation dans l'assistant, pour l'ouvrir dans la liste de MyPuls.
+Tout le reste vient du serveur de l'agence, qui l'obtient par l'API de MyPuls.
 
 ## Installer (Chrome, Edge, Brave ; pas sur téléphone)
 
@@ -23,22 +25,28 @@ demander un nouveau code.
 
 - **Chatteur** : « Commencer mon shift » en arrivant, « Terminer mon shift » en partant.
   La bulle montre le chrono de la plus ancienne de TES conversations (et « +N » s'il y a des
-  subs non pris) ; elle se pose où tu veux en la
-  faisant glisser (panneau ouvert : le tirer par son en-tête), s'ouvre d'un clic, et le
-  panneau défile quand il dépasse l'écran. Sa place est gardée. Le panneau sépare **Tes
-  conversations** (celles où tu es le dernier chatteur à avoir écrit, sur tous tes modèles)
-  et **Subs non pris** (des fans que personne ne tient, sur les modèles où tu écris) : cette
-  seconde liste est repliée, clique son titre pour la voir. **« Je la prends »** sur un sub le
-  fait passer dans tes conversations : les autres ne le voient plus à prendre, et tu as la
-  limite (7 minutes) pour répondre à partir de ce moment. Le « × » le rend. S'assigner une
-  conversation dans MyPuls ne suffit pas : l'assistant ne le voit pas, clique « Je la prends »
-  ou envoie ton premier message. Quand MyPuls le dit, une
-  ligne précise « vue, sans réponse » ou « pas encore ouverte ». Le « × » d'une ligne la
-  retire de ta liste : elle revient
-  si le fan récrit, et « Remettre » les ramène toutes. Une conversation sans réponse depuis
-  plus de 24 heures passe dans **Anciennes** (repliée, en bas) : elle ne sonne plus et ne
-  colore plus la bulle, mais reste consultable. La pastille en haut à droite déplie
-  **ton rapport** (30 dernières minutes, puis depuis le début du shift).
+  subs non pris) ; elle se pose où tu veux en la faisant glisser (panneau ouvert : le tirer par
+  son en-tête), s'ouvre d'un clic, et le panneau défile quand il dépasse l'écran.
+  - **Tes conversations** : celles qui te sont **assignées dans MyPuls** (marquées
+    « assignée »), sur tous tes modèles, plus celles où tu es le dernier à avoir écrit quand
+    MyPuls n'en dit rien. Tu t'assignes ou te désassignes dans MyPuls : la liste suit toute
+    seule, sans bouton. Une conversation assignée à un collègue ne t'est jamais proposée.
+  - **Clique une ligne** : la conversation s'ouvre dans MyPuls. Une ligne précédée de « ↗ »
+    est sur un autre modèle que celui affiché : passe sur ce modèle dans MyPuls, puis reclique.
+  - **Subs non pris** (repliée, clique son titre) : des fans que personne ne tient, sur le
+    modèle que tu regardes et ceux où tu écris. **« Je la prends »** ouvre la conversation dans
+    MyPuls et la met dans tes conversations : tu as la limite (7 minutes) pour répondre à partir
+    de ce moment. Assigne-la-toi ensuite dans MyPuls si tu la gardes : c'est toi qui cliques, pas
+    l'assistant. Le « × » la rend.
+  - La ligne « Dans MyPuls, tu es sur … » dit quel modèle l'assistant te voit regarder. Quand
+    MyPuls le dit, une ligne précise « vue » ou « pas ouverte ».
+  - Le « × » d'une ligne la retire de ta liste : elle revient d'elle-même si le fan récrit, et
+    « Remettre » les ramène toutes. Elle reste comptée dans ton rapport.
+  - Une conversation sans réponse depuis plus de 24 heures passe dans **Anciennes** (repliée,
+    en bas) : elle ne sonne plus et ne colore plus la bulle, mais reste consultable.
+  - La pastille en haut à droite déplie **ton rapport** : trois chiffres pour les 30 dernières
+    minutes, trois pour le shift.
+  - **Cliquer une notification** t'amène sur ton onglet MyPuls, à la conversation concernée.
 - **Manager** : icône de l'assistant → « Ouvrir le tableau ». Trois vues dans le rail :
   **En direct** (chiffres, chatteurs, alertes des chatteurs, subs non pris, et le **rapport**
   dépliable en haut à droite : une ligne par chatteur, un clic ouvre à qui il n'a pas répondu
@@ -69,9 +77,10 @@ et ton manager voit que tu es attendu.
 
 | Fichier | Rôle |
 |---|---|
-| `fond.js` | interroge le serveur, tient le compteur de l'icône, pousse les notifications |
+| `capteur.js` | dans la page MyPuls : lit le modèle affiché et les assignations (numéros seulement) |
+| `fond.js` | interroge le serveur, lui transmet ce que le capteur a lu, tient le compteur de l'icône, pousse les notifications |
 | `rendu.js` | le panneau du chatteur, partagé par la bulle et la fenêtre de l'icône |
-| `widget.js` | la bulle posée sur MyPuls |
+| `widget.js` | la bulle posée sur MyPuls ; ouvre une conversation dans la liste de MyPuls sur un clic du chatteur |
 | `popup.html`, `popup.js` | la fenêtre de l'icône |
 | `tableau.*` | le tableau du manager |
 

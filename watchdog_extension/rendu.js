@@ -98,6 +98,14 @@
 .ya-prendre:hover { background:rgba(59,130,246,.16); color:#fff; }
 .ya-prendre:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
 .ya-prendre:disabled { opacity:.5; cursor:default; }
+/* Une ligne se clique : elle ouvre la conversation dans MyPuls. */
+.ya-attente.ouvrable { cursor:pointer; }
+.ya-attente.ouvrable:hover { background:var(--carte2); }
+.ya-attente.ouvrable:focus-visible { outline:2px solid var(--bleu); outline-offset:-2px; }
+.ya-attente.ailleurs .qui span { color:var(--bleu-clair); }
+/* Ce que l'assistant lit de MyPuls : le modele que le chatteur a sous les yeux. */
+.ya-ici { margin:-6px 0 -8px; color:var(--doux); font-size:11.5px; }
+.ya-ici b { color:var(--texte2); font-weight:600; }
 .ya-calme { color:var(--doux); padding:10px 12px; border:1px solid var(--trait); border-radius:10px; font-size:12.5px; }
 .ya-calme b { color:var(--vert); font-weight:600; margin-right:8px; }
 /* Les attentes de plus de 24 heures : rangees a part, repliees, sans couleur d'alerte. */
@@ -212,27 +220,39 @@
   function signature(etat, memoire) {
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts];
-    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, Boolean(memoire.rapport),
+    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
-      vue.dismissed, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at]), vue.alerts.map((a) => [a.id, a.active, a.text]),
+      vue.dismissed, vue.watching || null, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here]),
+      vue.alerts.map((a) => [a.id, a.active, a.text]),
       chiffres(vue.stats), chiffres(vue.shift_stats),
     ]]);
   }
 
   function ligneAttente(attente, etat, actions) {
-    // « vue » : la conversation a ete ouverte cote MyPuls. Absent quand MyPuls ne le dit pas.
+    // « assignée » : MyPuls la lui assigne (lu dans la page). « vue » : elle a ete ouverte cote MyPuls.
+    // « ↗ » : elle est sur un autre modele que celui qu'il a sous les yeux. Absents quand on ne le sait pas.
     const precision = famille(attente) === 'mine'
-      ? (attente.taken_at ? ' · prise à ' + heure(attente.taken_at) : '')
-        + (attente.seen === true ? ' · vue, sans réponse' : attente.seen === false ? ' · pas encore ouverte' : '')
+      ? (attente.assigned ? ' · assignée' : attente.taken_at ? ' · prise à ' + heure(attente.taken_at) : '')
+        + (attente.seen === true ? ' · vue' : attente.seen === false ? ' · pas ouverte' : '')
       : attente.alone ? ' · tu es seul dessus' : ' · personne ne l’a pris';
     const libre = famille(attente) === 'free';
-    return h('div', { classe: 'ya-attente' + (libre ? ' libre' : ''), 'data-attente': String(attente.waited) },
-      h('div', { classe: 'qui' }, h('b', { texte: attente.fan }), h('span', { texte: attente.model + precision })),
-      // Il se l'attribue : elle passe dans « Tes conversations » et disparait des subs non pris des autres.
-      libre ? h('button', { classe: 'ya-prendre', type: 'button', title: 'Elle passe dans tes conversations ; les autres ne la voient plus à prendre',
+    // Sur MyPuls, la ligne se clique : elle ouvre la conversation. Dans la fenetre de l'icone, non.
+    const ouvrable = typeof actions.ouvrir === 'function';
+    const ailleurs = attente.here === false;
+    const attributs = { classe: 'ya-attente' + (libre ? ' libre' : '') + (ouvrable ? ' ouvrable' : '') + (ailleurs ? ' ailleurs' : ''),
+      'data-attente': String(attente.waited) };
+    if (ouvrable) Object.assign(attributs, { role: 'button', tabindex: '0',
+      title: ailleurs ? 'Sur ' + attente.model + ', un autre modèle que celui affiché dans MyPuls' : 'Ouvrir la conversation dans MyPuls',
+      surclick: (e) => { if (!e.target.closest('button')) actions.ouvrir(attente); },
+      surkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) actions.ouvrir(attente); } });
+    return h('div', attributs,
+      h('div', { classe: 'qui' }, h('b', { texte: attente.fan }), h('span', { texte: (ailleurs ? '↗ ' : '') + attente.model + precision })),
+      // Il la prend : elle s'ouvre dans MyPuls, ou il se l'assigne lui-meme ; en attendant elle est notee a lui ici.
+      libre ? h('button', { classe: 'ya-prendre', type: 'button',
+        title: 'Elle s’ouvre dans MyPuls : assigne-la-toi là-bas. Les autres ne la voient plus à prendre',
         'aria-label': 'Prendre ' + attente.fan, texte: 'Je la prends',
-        surclick: (e) => { e.currentTarget.disabled = true; actions.prendre(attente.id); } }) : null,
+        surclick: (e) => { e.currentTarget.disabled = true; if (ouvrable) actions.ouvrir(attente); actions.prendre(attente.id); } }) : null,
       h('time', { texte: chrono(attendu(attente, etat)) }),
       h('button', { classe: 'ya-ecarter', type: 'button', title: 'Je n’ai pas à répondre : retirer de ma liste',
         'aria-label': 'Retirer ' + attente.fan + ' de ma liste', texte: '×',
@@ -267,30 +287,26 @@
   }
 
   function rapport(vue) {
-    const stats = vue.stats || {}, shift = vue.shift_stats || {}, recues = shift.alerts || {};
-    const passees = vue.alerts.filter((a) => !a.active).slice(0, 3);
-    const cadre = h('div', { classe: 'ya-rapport' },
+    // Court : les memes trois chiffres, sur trente minutes puis sur le shift.
+    const stats = vue.stats || {}, shift = vue.shift_stats || {};
+    const a_part = [shift.exceeded_free ? 'dont ' + shift.exceeded_free + ' sub(s) non pris' : null,
+      shift.dismissed ? shift.dismissed + ' écartée(s)' : null].filter(Boolean).join(' · ');
+    return h('div', { classe: 'ya-rapport' },
       h('h4', { texte: 'Tes 30 dernières minutes' }),
       h('div', { classe: 'ya-chiffres' },
         h('div', { classe: 'ya-chiffre' }, h('b', { texte: String(stats.answers || 0) }), h('span', { texte: 'réponses' })),
         h('div', { classe: 'ya-chiffre' }, h('b', { texte: minutes(stats.average) }), h('span', { texte: 'moyenne' })),
         h('div', { classe: 'ya-chiffre ' + (stats.exceeded ? 'alerte' : 'calme') }, h('b', { texte: String(stats.exceeded || 0) }), h('span', { texte: 'hors limite' }))),
-      h('h4', { texte: 'Depuis le début du shift · ' + heure(vue.shift.started_at) }),
-      h('div', { classe: 'ya-ligne' }, h('span', { texte: 'Réponses' }), h('b', { texte: String(shift.answers || 0) })),
-      h('div', { classe: 'ya-ligne' }, h('span', { texte: 'Temps de réponse moyen' }), h('b', { texte: minutes(shift.average) })),
-      h('div', { classe: 'ya-ligne' }, h('span', { texte: 'Hors limite' }),
-        h('b', { texte: String(shift.exceeded || 0) + (shift.exceeded_free ? ' · dont ' + shift.exceeded_free + ' sub(s) non pris' : '') })),
-      h('div', { classe: 'ya-ligne' }, h('span', { texte: 'Alertes reçues' }),
-        h('b', { texte: (recues.wait || 0) + ' conv. · ' + (recues.free || 0) + ' non pris · ' + ((recues.trend || 0) + (recues.idle || 0)) + ' rythme' })),
-      shift.dismissed ? h('div', { classe: 'ya-ligne' }, h('span', { texte: 'Conversations écartées' }), h('b', { texte: String(shift.dismissed) })) : null);
-    if (passees.length) {
-      cadre.append(h('h4', { texte: 'Dernières alertes réglées' }));
-      for (const alerte of passees) cadre.append(h('div', { classe: 'ya-alerte passee' }, alerte.text, h('small', { texte: 'Signalée à ' + heure(alerte.at) })));
-    }
-    return cadre;
+      h('h4', { texte: 'Ton shift · depuis ' + heure(vue.shift.started_at) }),
+      h('div', { classe: 'ya-chiffres' },
+        h('div', { classe: 'ya-chiffre' }, h('b', { texte: String(shift.answers || 0) }), h('span', { texte: 'réponses' })),
+        h('div', { classe: 'ya-chiffre' }, h('b', { texte: minutes(shift.average) }), h('span', { texte: 'moyenne' })),
+        h('div', { classe: 'ya-chiffre ' + (shift.exceeded ? 'alerte' : 'calme') }, h('b', { texte: String(shift.exceeded || 0) }), h('span', { texte: 'hors limite' }))),
+      a_part ? h('div', { classe: 'ya-ligne' }, h('span', { texte: a_part })) : null);
   }
 
-  // actions : { appairer(code) -> Promise<{ok, motif}>, shift(action), ecarter(id), prendre(id), remettre(), deconnecter(), tableau() }
+  // actions : { appairer(code) -> Promise<{ok, motif}>, shift(action), ecarter(id), prendre(id), remettre(), deconnecter(), tableau(),
+  //             ouvrir(attente) : seulement sur MyPuls, ouvre la conversation dans la page }
   function rendre(racine, etat, actions, memoire) {
     memoire = memoire || {};
     const marque = signature(etat, memoire);
@@ -384,6 +400,12 @@
     // Les alertes sur son rythme (tendance, inactivite). Celles d'une conversation se lisent dans les listes.
     for (const alerte of vue.alerts.filter((a) => a.active && a.kind !== 'wait' && a.kind !== 'free')) {
       corps.append(h('div', { classe: 'ya-alerte', texte: alerte.text }));
+    }
+
+    // Une ouverture qui n'a pas pu se faire (fan d'un autre modele, absent de la liste affichee).
+    if (memoire.note) corps.append(h('p', { classe: 'ya-avis', texte: memoire.note }));
+    if (vue.watching && vue.watching.length) {
+      corps.append(h('p', { classe: 'ya-ici' }, 'Dans MyPuls, tu es sur ', h('b', { texte: vue.watching.join(', ') })));
     }
 
     const miennes = vue.waits.filter((w) => famille(w) === 'mine');
