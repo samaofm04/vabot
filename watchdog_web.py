@@ -1058,6 +1058,9 @@ def _chiffres_assistant():
                     "SELECT COUNT(*) FROM assistant_access WHERE kind='token' AND revoked_at IS NULL").fetchone()[0]
                 compte["alertes_24h"] = {l[0]: l[1] for l in connexion.execute(
                     "SELECT kind, COUNT(*) FROM assistant_alerts WHERE at>=? GROUP BY kind", (time.time() - 86400,))}
+                # La taille de ce que les vues relisent : pour juger une lenteur de loin.
+                compte["conversations_en_base"] = connexion.execute("SELECT COUNT(*) FROM episodes").fetchone()[0]
+                compte["relais_en_base"] = connexion.execute("SELECT COUNT(*) FROM assistant_relays").fetchone()[0]
             except sqlite3.Error:
                 pass                     # base d'avant l'assistant : le collecteur la mettra a niveau
             finally:

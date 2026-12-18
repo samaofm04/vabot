@@ -77,13 +77,14 @@
   async function appel(chemin, corps) {
     const entetes = { Accept: 'application/json', Authorization: 'Bearer ' + jeton };
     if (corps) entetes['Content-Type'] = 'application/json';
+    const abandon = new AbortController(), delai = setTimeout(() => abandon.abort(), 30000);
     try {
       const reponse = await fetch(SERVEUR + chemin, { method: corps ? 'POST' : 'GET', headers: entetes, cache: 'no-store',
-        credentials: 'omit', body: corps ? JSON.stringify(corps) : undefined });
+        credentials: 'omit', body: corps ? JSON.stringify(corps) : undefined, signal: abandon.signal });
       let donnees = null;
       try { donnees = await reponse.json(); } catch (e) { /* pas du JSON */ }
       return { code: reponse.status, donnees };
-    } catch (e) { return { code: 0, donnees: null }; }
+    } catch (e) { return { code: 0, donnees: null }; } finally { clearTimeout(delai); }
   }
   const bon = (reponse) => reponse.code === 200 && reponse.donnees && reponse.donnees.ok;
 
@@ -514,8 +515,17 @@
     if (bon(reponse) && ouverts.has(identifiant)) { details.set(identifiant, reponse.donnees.detail); if (derniere) rapport(derniere); }
   }
 
+  let releveEnCours = false, releveVoulu = false;
   async function actualiser() {
     if (!jeton) return;
+    if (releveEnCours) { releveVoulu = true; return; }      // celui qui tourne sera suivi d'un autre, pas double
+    releveEnCours = true;
+    try { await relever(); } finally {
+      releveEnCours = false;
+      if (releveVoulu) { releveVoulu = false; actualiser(); }
+    }
+  }
+  async function relever() {
     const reponse = await appel('/watchdog/assistant/equipe?heures=' + periode());
     if (reponse.code === 401) {
       if (WEB) { depot.ecrire({ jeton: null }); demanderCode('Cet accès a été retiré, ou ce n’est pas un accès manager. Saisis un nouveau code.'); return; }

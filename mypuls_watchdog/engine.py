@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS episodes(
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_episode ON episodes(creator_id, chat_ref) WHERE state='open';
 CREATE INDEX IF NOT EXISTS episodes_by_anchor ON episodes(anchor_at);
 CREATE INDEX IF NOT EXISTS episodes_by_closed ON episodes(closed_at);
+-- Retrouver les conversations d'un fan, et les reponses d'un membre, sans relire toute la table. Le fan d'abord :
+-- un index qui commencerait par le modele detournerait les lectures « attentes ouvertes de ce modele ».
+CREATE INDEX IF NOT EXISTS episodes_of_fan ON episodes(fan_id, creator_id, anchor_at);
+CREATE INDEX IF NOT EXISTS episodes_by_response ON episodes(response_author, response_at);
 CREATE TABLE IF NOT EXISTS occurrences(id INTEGER PRIMARY KEY, episode_id TEXT NOT NULL, rule TEXT NOT NULL,
     threshold INTEGER NOT NULL, due_at REAL NOT NULL, decided_at REAL NOT NULL, decision TEXT NOT NULL,
     reason TEXT, target_user INTEGER, target_basis TEXT, correction TEXT, candidates TEXT,

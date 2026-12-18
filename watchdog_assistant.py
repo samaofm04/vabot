@@ -42,6 +42,15 @@ ESSAIS_EN_TOUT = 150
 
 _VERROU = threading.Lock()
 _CACHE = {}                     # cle -> (instant, reponse)
+_EN_COURS = {}                  # cle -> signal leve a la fin du calcul en cours
+#: Une reponse reste servable ce temps-la pendant qu'un calcul plus recent tourne ; une demande sans reponse
+#: connue attend le calcul en cours au plus ATTENTE_CALCUL_S, puis s'entend dire que le serveur est occupe.
+PERIME_S = 180
+ATTENTE_CALCUL_S = 25
+
+
+class CalculOccupe(Exception):
+    """Un calcul de cette vue tourne deja et n'a pas fini a temps : on ne l'empile pas."""
 _ESSAIS = {}                    # adresse -> [instants]
 _ZIP = {"empreinte": None, "octets": b""}
 COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses": 0, "observations": 0,
@@ -55,7 +64,11 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
              # Une assignation vue passer d'un membre a un autre, ou retiree, dans la page MyPuls.
              "changements_de_main_vus": 0,
              # La page des managers sur le site : connexions par code, ouvertures de la page, equipes modifiees.
-             "connexions_site": 0, "page_manager_ouverte": 0, "equipes_modifiees": 0}
+             "connexions_site": 0, "page_manager_ouverte": 0, "equipes_modifiees": 0,
+             # La vitesse : le temps de chaque calcul par genre de vue (millisecondes), les erreurs par genre et par
+             # type, et ce que le garde-fou a evite (reponses servies ou mises en attente pendant un calcul).
+             "durees_ms": {}, "erreurs": {}, "servies_pendant_un_calcul": 0, "attentes_d_un_calcul": 0,
+             "calculs_refuses_car_occupe": 0}
 #: Ce que la page des managers a le droit de charger : elle-meme. Aucun script ni style en ligne, aucun autre site.
 _CSP_PAGE = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -68,18 +81,69 @@ _SON_PAGE = re.compile(r"^sons/[a-z0-9-]{1,48}\.(wav|ogg)$")
 _CLE_FLUX = re.compile(r"^[A-Za-z0-9_-]{1,90}$")
 
 
+def _mesurer(nom, debut, erreur=None):
+    """Le temps d'un calcul, par genre de vue : combien, le dernier, le plus long, la somme. Des nombres."""
+    duree = int((time.perf_counter() - debut) * 1000)
+    with _VERROU:
+        ligne = COMPTEURS["durees_ms"].setdefault(nom, {"calculs": 0, "dernier": 0, "max": 0, "somme": 0, "lents": 0})
+        ligne["calculs"] += 1
+        ligne["dernier"] = duree
+        ligne["max"] = max(ligne["max"], duree)
+        ligne["somme"] += duree
+        ligne["lents"] += duree >= 2000
+        if erreur is not None:
+            genre = COMPTEURS["erreurs"].setdefault(nom, {})
+            genre[type(erreur).__name__] = genre.get(type(erreur).__name__, 0) + 1
+
+
 def _en_cache(cle, calcul, duree=None):
+    """La reponse gardee quelques secondes, et UN SEUL calcul a la fois par cle.
+
+    Le 18/12, une vue devenue lente (quinze secondes) etait recalculee par chaque page ouverte, toutes les quinze
+    secondes : les calculs s'empilaient et tout le site ralentissait. Depuis, pendant qu'un calcul tourne, les
+    autres demandes recoivent la derniere reponse connue, ou attendent CE calcul : elles n'en lancent pas un autre.
+    """
     duree = DUREE_CACHE_S if duree is None else min(duree, DUREE_CACHE_S * 3)
     maintenant = time.time()
     with _VERROU:
         garde = _CACHE.get(cle)
         if garde and maintenant - garde[0] < duree:
             return garde[1]
-    valeur = calcul()
+        attente = _EN_COURS.get(cle)
+        if attente is None:
+            _EN_COURS[cle] = threading.Event()                # ce fil calcule, les autres le suivent
+        elif garde and maintenant - garde[0] < PERIME_S:
+            COMPTEURS["servies_pendant_un_calcul"] += 1
+            return garde[1]
+    if attente is not None:
+        COMPTEURS["attentes_d_un_calcul"] += 1
+        attente.wait(ATTENTE_CALCUL_S)
+        with _VERROU:
+            garde = _CACHE.get(cle)
+            if garde and time.time() - garde[0] < PERIME_S:
+                return garde[1]
+            # Le calcul suivi a echoue ou depasse l'attente : ce fil prend le relais, seul lui aussi.
+            if cle in _EN_COURS and not _EN_COURS[cle].is_set():
+                raise CalculOccupe(cle[0])
+            _EN_COURS[cle] = threading.Event()
+    debut = time.perf_counter()
+    try:
+        valeur = calcul()
+    except BaseException as erreur:
+        _mesurer(cle[0], debut, erreur)
+        with _VERROU:
+            fini = _EN_COURS.pop(cle, None)
+        if fini is not None:
+            fini.set()
+        raise
+    _mesurer(cle[0], debut)
     with _VERROU:
         if len(_CACHE) > 2000:
             _CACHE.clear()
-        _CACHE[cle] = (maintenant, valeur)
+        _CACHE[cle] = (time.time(), valeur)
+        fini = _EN_COURS.pop(cle, None)
+    if fini is not None:
+        fini.set()
     return valeur
 
 
@@ -161,6 +225,11 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         rendu.status_code = code
         rendu.headers["Cache-Control"] = "no-store"
         return rendu
+
+    @app.errorhandler(CalculOccupe)
+    def assistant_occupe(_erreur):
+        COMPTEURS["calculs_refuses_car_occupe"] += 1
+        return reponse({"ok": False, "erreur": "occupe"}, 503)
 
     def corps_json():
         donnees = request.get_json(silent=True)
