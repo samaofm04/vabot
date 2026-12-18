@@ -73,7 +73,7 @@ COMPTEURS = {"appairages": 0, "codes_refuses": 0, "appels": 0, "jetons_refuses":
 _CSP_PAGE = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _FICHIERS_PAGE = {"tableau.css": "text/css; charset=utf-8", "tableau.js": "application/javascript; charset=utf-8",
-                  "sons.js": "application/javascript; charset=utf-8",
+                  "sons.js": "application/javascript; charset=utf-8", "tic.js": "application/javascript; charset=utf-8",
                   "icones/16.png": "image/png", "icones/32.png": "image/png", "icones/48.png": "image/png",
                   "icones/128.png": "image/png"}
 #: Les sons du tableau : seulement des fichiers audio du dossier sons/, au nom simple (ni sous-dossier, ni « .. »).

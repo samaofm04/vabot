@@ -179,6 +179,12 @@ Un seul son par relevé, celui de la nouveauté la plus grave. Les réglages son
 navigateur. Un navigateur ne laisse une page faire du bruit qu'après un premier clic dans cette
 page.
 
+**Vitesse et fiabilité (1.14.1 et 1.14.2)** — le tableau n'envoie jamais deux relevés à la fois et abandonne
+une demande restée trente secondes sans réponse. Son battement (un relevé toutes les quinze secondes) vient de
+`tic.js`, une minuterie tenue hors de la page : un onglet laissé en arrière-plan garde ainsi son rythme, et
+sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis son chargement), un avis
+« Son en attente » le dit sous l'interrupteur ; un clic n'importe où l'active.
+
 ## Les alertes
 
 | Alerte | Quand |

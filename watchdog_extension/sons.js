@@ -106,7 +106,8 @@
   }
   let reglages = defaut(), persos = [];
   const ecouteurs = new Set();
-  const garder = () => { ecrire(reglages); for (const suite of ecouteurs) suite(reglages); };
+  const prevenir = () => { for (const suite of ecouteurs) suite(reglages); };
+  const garder = () => { ecrire(reglages); prevenir(); };
   const trouver = (id) => BANQUE.find((p) => p.id === id) || persos.find((p) => p.id === id) || null;
 
   // --- les sons que le manager ajoute : dans la base du navigateur, jamais sur le serveur ---------
@@ -169,6 +170,7 @@
       sortie = audio.createDynamicsCompressor();     // un limiteur : monter le volume ne fait pas saturer
       sortie.threshold.value = -6; sortie.ratio.value = 12;
       sortie.connect(audio.destination);
+      audio.onstatechange = prevenir;
     } catch (e) { audio = null; }
     return audio;
   }
@@ -204,7 +206,10 @@
     if (!contexte()) return 0;
     const n = reglage || reglages.niveaux[niveau], moi = ++tour, demande = Date.now();
     if (!n) return 0;
-    try { if (audio.state !== 'running') await audio.resume(); } catch (e) { return 0; }
+    // Tant que personne n'a clique dans la page, le navigateur retient le son : on n'attend pas, et on ne
+    // programme rien (tout partirait d'un coup au premier clic).
+    try { if (audio.state !== 'running') await Promise.race([audio.resume(), new Promise((suite) => setTimeout(suite, 400))]); } catch (e) { return 0; }
+    if (audio.state !== 'running') { prevenir(); return 0; }
     const pistes = n.etapes.map(trouver).filter(Boolean);
     const prets = await Promise.all(pistes.map((p) => (p.voix ? null : tampon(p).catch(() => undefined))));
     if (moi !== tour || Date.now() - demande > 4000) return 0;     // un autre son a ete demande, ou celui-ci arrive trop tard
@@ -241,7 +246,9 @@
     return voulus[0];
   }
   // Un navigateur ne laisse une page faire du bruit qu'apres un premier geste : on prepare le son au premier clic.
-  document.addEventListener('pointerdown', () => { const a = contexte(); if (a && a.state === 'suspended') a.resume().catch(() => {}); }, { once: true });
+  const debloquer = () => { const a = contexte(); if (a && a.state !== 'running') a.resume().then(prevenir).catch(() => {}); };
+  document.addEventListener('pointerdown', debloquer);
+  document.addEventListener('keydown', debloquer);
 
   // --- la page « Sons » --------------------------------------------------------------------------
   function h(balise, proprietes, ...enfants) {
@@ -349,6 +356,8 @@
     pret, alerte, jouer, dessiner, ajouterPerso, supprimerPerso,
     etat: () => reglages,
     actif: () => reglages.actif,
+    // Le navigateur retient-il encore le son (aucun clic dans la page depuis son chargement) ?
+    bloque: () => { const a = contexte(); return Boolean(a) && a.state !== 'running'; },
     activer(oui) { reglages.actif = Boolean(oui); garder(); if (racine && !racine.hidden) dessiner(); },
     surChangement(suite) { ecouteurs.add(suite); },
     banque: () => BANQUE.map((p) => ({ id: p.id, nom: p.nom, groupe: p.groupe, fichier: p.fichier || null })),

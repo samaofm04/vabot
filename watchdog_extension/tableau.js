@@ -341,7 +341,7 @@
   const Sons = globalThis.SonsAlertes;
   const relaisVus = new Set();
   $('sons').addEventListener('change', () => { Sons.activer($('sons').checked); if ($('sons').checked) Sons.jouer('doux'); });
-  Sons.surChangement((reglages) => { $('sons').checked = reglages.actif; });
+  Sons.surChangement((reglages) => { $('sons').checked = reglages.actif; $('son-bloque').hidden = !(reglages.actif && Sons.bloque()); });
 
   // --- les annonces : une pile sur le cote, que le manager ferme lui-meme ---------------------------
   // Une alerte en cours fait une carte. Elle reste, meme reglee, jusqu'a ce qu'il la ferme ; fermee, elle ne revient pas.
@@ -735,7 +735,11 @@
     const voulue = location.hash.slice(1);
     if (TITRES[voulue]) vueCourante = voulue;
     // Sur le site, la page continue de relever en arriere-plan : c'est ce qui fait sonner le navigateur.
-    setInterval(() => { if (jeton && (WEB || !document.hidden)) actualiser(); }, 15000);
+    // Le battement vient d'une minuterie hors de la page (tic.js) : un onglet en arriere-plan garde ainsi son rythme.
+    const battre = () => { if (jeton && (WEB || !document.hidden)) actualiser(); };
+    let secours = null;
+    const sansBattement = () => { if (!secours) secours = setInterval(battre, 15000); };      // minuterie ordinaire, a defaut
+    try { const battement = new Worker('tic.js'); battement.onmessage = battre; battement.onerror = sansBattement; } catch (e) { sansBattement(); }
     if (!garde.jeton) {
       if (WEB) { demanderCode(''); return; }
       $('moi').textContent = 'Non connecté'; avis('Extension non connectée : clique sur l’icône de l’assistant et saisis ton code manager.'); return;

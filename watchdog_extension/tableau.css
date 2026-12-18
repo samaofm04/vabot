@@ -353,3 +353,5 @@ input[type="range"]:focus-visible { outline:2px solid var(--bleu); outline-offse
 label.bouton { cursor:pointer; align-self:flex-start; position:relative; }
 label.bouton:focus-within { outline:2px solid var(--bleu); outline-offset:2px; }
 #vue-sons .rang select { flex:none; max-width:52%; }
+.son-bloque { margin:0 14px 6px; padding:8px 10px; border-radius:8px; font-size:12px; line-height:1.4; color:#fbbf24;
+  background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.26); }
