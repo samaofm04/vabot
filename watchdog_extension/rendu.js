@@ -424,7 +424,9 @@
 
     const miennes = vue.waits.filter((w) => famille(w) === 'mine');
     const libres = vue.waits.filter((w) => famille(w) === 'free');
-    rubrique(corps, 'Tes conversations', miennes, 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
+    rubrique(corps, 'Tes conversations', miennes, libres.length
+      ? 'Tu es à jour. ' + (libres.length === 1 ? '1 fan attend' : libres.length + ' fans attendent') + ' sans personne : va en prendre, juste en dessous.'
+      : 'Aucune de tes conversations n’attend.', etat, actions, 'limite ' + minutes(vue.threshold));
     // Les subs non pris : replies. Ce qui compte d'abord, ce sont ses conversations ; il deplie s'il veut en prendre.
     {
       const contenu = h('div');

@@ -70,6 +70,9 @@ function pastille(vue, role) {
 // les fans non pris passes hors limite (UNE seule, qui dit combien ; le serveur n'en leve qu'une par demi-heure).
 const DEMI_HEURE = 1800000;
 const RAPPEL = 300000;
+// « Tu es a jour : va prendre d'autres fans » : toutes les deux minutes, tant qu'aucune de SES conversations
+// n'attend et que des fans attendent sans personne (demande du proprietaire, 18/12).
+const RELANCE = 120000;
 // Un fan se reconnait a son numero, pas a la ligne qui le montre : vu en direct dans la page puis releve par
 // l'API une minute apres, c'est le meme fan, annonce une seule fois.
 const cleDe = (w) => (w.fan_id && w.creator_id ? w.creator_id + ':' + w.fan_id : String(w.id));
@@ -122,11 +125,11 @@ async function surveiller(jeton) {
 }
 
 async function notifier(vue) {
-  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels']);
+  const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance']);
   const vues = new Set(garde.notifiees || []);
   const rappels = garde.rappels || {};          // alerte de conversation -> quand elle a sonne pour la derniere fois
   const arrete = Boolean(vue.shift && vue.collect && vue.collect.stale);
-  let horsLimiteDit = false;
+  let horsLimiteDit = false, annonceHorsLimite = false;
   const enCours = new Set();
   for (const alerte of vue.alerts) {
     if (!alerte.active) continue;
@@ -141,6 +144,7 @@ async function notifier(vue) {
     // Les fans non pris hors limite : une seule notification, qui se remplace elle-meme.
     const libre = alerte.kind === 'free';
     if (libre) horsLimiteDit = true;
+    if (libre) annonceHorsLimite = true;
     const nom = libre ? 'subs' : 'alerte-' + alerte.id;
     if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
     chrome.notifications.create(nom, {
@@ -156,6 +160,7 @@ async function notifier(vue) {
     chrome.notifications.clear('alerte-' + id, () => {});
   }
   const changements = { notifiees: Array.from(vues).slice(-300), rappels };
+  if (annonceHorsLimite) changements.annonce = true;
   // Un sub que personne n'a pris : dit des qu'il apparait, une fois par conversation. Plusieurs d'un coup (debut
   // de shift, retour de pause) : une seule notification qui dit combien. Hors shift, on oublie tout.
   if (!vue.shift) changements.subs_dits = [];
@@ -169,6 +174,7 @@ async function notifier(vue) {
       const seul = nouveaux.length === 1 ? nouveaux[0] : null;
       const modeles = Array.from(new Set(nouveaux.map((w) => w.model))).slice(0, 4).join(', ');
       await session.set({ nouveau: seul ? cleDe(seul) : null });
+      changements.annonce = true;           // la relance « va prendre d'autres fans » repart de zero
       chrome.notifications.create('nouveau', {
         type: 'basic', iconUrl: 'icones/128.png',
         title: seul ? 'Nouveau fan à prendre' : nouveaux.length + ' fans à prendre',
@@ -178,6 +184,30 @@ async function notifier(vue) {
         priority: 2,
       });
     }
+  }
+  // Il a traite toutes ses conversations et des fans attendent sans personne (moins de 24 heures : au-dela ils
+  // sont ranges a part) : on le lui redit toutes les deux minutes. Le compte part du moment ou il est a jour, et
+  // repart a chaque fan qui vient d'etre annonce : jamais deux sonneries coup sur coup pour la meme chose.
+  {
+    const famille = (w) => w.group || (w.mine ? 'mine' : 'free');
+    const aPrendre = vue.shift && !arrete ? vue.waits.filter((w) => famille(w) === 'free') : [];
+    const aJour = aPrendre.length > 0 && !vue.waits.some((w) => famille(w) === 'mine');
+    const depuis = garde.relance || 0;
+    if (!aJour) {
+      if (depuis) { changements.relance = 0; chrome.notifications.clear('relance', () => {}); }
+    } else if (!depuis || changements.annonce) changements.relance = Date.now();
+    else if (Date.now() - depuis >= RELANCE - 10000) {          // le releve passe toutes les trente secondes
+      changements.relance = Date.now();
+      const modeles = Array.from(new Set(aPrendre.map((w) => w.model))).slice(0, 4).join(', ');
+      await new Promise((fait) => chrome.notifications.clear('relance', () => fait()));      // pour qu'elle ressorte
+      chrome.notifications.create('relance', {
+        type: 'basic', iconUrl: 'icones/128.png', title: 'Tu es à jour : va prendre d’autres fans',
+        message: (aPrendre.length === 1 ? '1 fan attend' : aPrendre.length + ' fans attendent') + ' sans personne sur ' + modeles
+          + '. Clique pour ' + (aPrendre.length === 1 ? 'ouvrir la conversation.' : 'voir la liste.'),
+        priority: 2,
+      });
+    }
+    delete changements.annonce;
   }
   if (arrete && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
     changements.arret_dit = Date.now();
@@ -327,7 +357,7 @@ async function montrer(identifiant) {
   const { vue } = await session.get('vue');
   if (!vue || !vue.shift) return;
   const demande = { t: 'montrer', attente: null, libres: false };
-  if (identifiant === 'subs' || identifiant === 'nouveau') {
+  if (identifiant === 'subs' || identifiant === 'nouveau' || identifiant === 'relance') {
     const libres = vue.waits.filter((w) => (w.group || (w.mine ? 'mine' : 'free')) === 'free');
     demande.libres = true;
     if (libres.length === 1) demande.attente = libres[0].id;

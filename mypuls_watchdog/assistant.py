@@ -393,16 +393,37 @@ def _open_shift(engine, user_id):
 
 
 def _late(engine, user_id, start, end, creator_ids=None):
-    """Les depassements etablis au nom de ce chatteur sur une periode, hors conversations qu'il avait ecartees A TEMPS."""
+    """Les depassements etablis au nom de ce chatteur sur une periode, hors conversations qu'il avait ecartees A TEMPS.
+
+    A qui est le retard (decision du proprietaire, 18/12) :
+      - la conversation est ASSIGNEE dans MyPuls (lu par une extension) : a son assigne, s'il etait en shift a
+        l'echeance. Le collegue qui l'aide en repondant a sa place ne porte jamais ce retard, meme s'il est
+        le dernier a avoir ecrit au fan ; et un assigne qui n'etait pas la n'en herite pas non plus (c'est
+        le manager qui voit la conversation laissee) ;
+      - aucune assignation connue : a celui que le moteur avait designe (le dernier a avoir ecrit au fan).
+    Chaque ligne porte « own » : c'etait SA conversation (assignee a lui, ou il etait le dernier a ecrire).
+    """
+    assigned = _assigned(engine, end)
+    shifts = engine.db.execute('SELECT started_at, ended_at FROM assistant_shifts WHERE user_id=?', (user_id,)).fetchall()
     rows = []
     for row in engine.db.execute(
-            '''SELECT o.*, e.creator_id, e.last_responder, e.fan_name, e.anchor_at, e.state, e.response_at,
+            '''SELECT o.*, e.creator_id, e.fan_id, e.last_responder, e.fan_name, e.anchor_at, e.state, e.response_at,
                       e.response_author, e.last_fan_message_at, e.unread, d.at AS dismissed_at,
                       d.mark AS dismissed_mark
                FROM occurrences o JOIN episodes e ON e.id=o.episode_id
-               LEFT JOIN assistant_dismissed d ON d.episode_id=e.id AND d.user_id=o.target_user
-               WHERE o.rule=? AND o.target_user=? AND o.due_at>=? AND o.due_at<=? ORDER BY o.due_at DESC''',
-            (RULE, user_id, start, end)):
+               LEFT JOIN assistant_dismissed d ON d.episode_id=e.id AND d.user_id=?
+               WHERE o.rule=? AND o.due_at>=? AND o.due_at<=? ORDER BY o.due_at DESC''',
+            (user_id, RULE, start, end)):
+        owner = assigned.get((row['creator_id'], row['fan_id'])) if row['fan_id'] is not None else None
+        if owner is None:
+            if row['target_user'] != user_id:
+                continue
+        elif owner != user_id:
+            continue                      # assignee a un autre : ce n'est pas son retard, meme s'il a aide
+        elif row['target_user'] != user_id and not any(
+                shift['started_at'] <= row['due_at'] and (shift['ended_at'] is None or shift['ended_at'] >= row['due_at'])
+                for shift in shifts):
+            continue                      # assignee a lui, mais il n'etait pas en shift a l'echeance
         if not report.exceeded(row) or row['due_at'] < engine.report_floor(row['creator_id']):
             continue
         if creator_ids is not None and row['creator_id'] not in creator_ids:
@@ -411,7 +432,7 @@ def _late(engine, user_id, start, end, creator_ids=None):
         if row['dismissed_at'] is not None and row['dismissed_at'] <= row['due_at'] \
                 and row['last_fan_message_at'] <= row['dismissed_mark']:
             continue
-        rows.append(row)
+        rows.append(dict(row, own=owner == user_id or row['last_responder'] == user_id))
     return rows
 
 
@@ -428,10 +449,10 @@ def _stats(engine, user_id, start, end, creator_ids=None):
     return dict(answers=len(waits), median=median(waits) if waits else None,
                 average=sum(waits) / len(waits) if waits else None,
                 longest=max(waits) if waits else None, exceeded=len(over),
-                exceeded_free=sum(1 for row in over if row['last_responder'] != user_id),
+                exceeded_free=sum(1 for row in over if not row['own']),
                 # Parmi SES conversations en retard : celles qui avaient ete ouvertes, et celles restees non lues.
-                exceeded_seen=sum(1 for row in over if row['last_responder'] == user_id and _seen(row) is True),
-                exceeded_unseen=sum(1 for row in over if row['last_responder'] == user_id and _seen(row) is False),
+                exceeded_seen=sum(1 for row in over if row['own'] and _seen(row) is True),
+                exceeded_unseen=sum(1 for row in over if row['own'] and _seen(row) is False),
                 dismissed=dismissed)
 
 
@@ -1210,7 +1231,7 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
         answered = row['state'] == 'answered' and row['response_at'] is not None
         late.append(dict(
             fan=fan(row), model=names[row['creator_id']], since=row['anchor_at'],
-            group='mine' if row['last_responder'] == user_id else 'free', seen=_seen(row),
+            group='mine' if row['own'] else 'free', seen=_seen(row),
             # « answered » : il a fini par repondre (ou un collegue) ; « open » : le fan attend encore ; « closed » : sortie de la liste.
             state='answered' if answered else 'open' if row['state'] == 'open' else 'closed',
             waited=(row['response_at'] if answered else now if row['state'] == 'open' else row['due_at']) - row['anchor_at'],

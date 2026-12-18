@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS occurrences(id INTEGER PRIMARY KEY, episode_id TEXT N
     threshold INTEGER NOT NULL, due_at REAL NOT NULL, decided_at REAL NOT NULL, decision TEXT NOT NULL,
     reason TEXT, target_user INTEGER, target_basis TEXT, correction TEXT, candidates TEXT,
     UNIQUE(episode_id, rule, threshold));
+CREATE INDEX IF NOT EXISTS occurrences_by_due ON occurrences(rule, due_at);
 CREATE TABLE IF NOT EXISTS activity(creator_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
     last_sent_at REAL NOT NULL, PRIMARY KEY(creator_id, user_id));
 -- Qui a ecrit en dernier a quel fan. MyPuls ne donne pas l'assignation : c'est ce qui en tient lieu.
