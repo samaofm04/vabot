@@ -261,8 +261,14 @@ class Salon:
         raise discord.NotFound(types.SimpleNamespace(status=404, reason="x"), "absent")
 
     def history(self, limit=100, after=None, oldest_first=True):
+        self.journal.append(("history", limit, after, oldest_first))
+        # comme Discord : les `limit` premiers d'après la borne si
+        # oldest_first, sinon les `limit` derniers, le plus récent en tête
+        tous = list(self.msgs)
+        lot = tous[:limit] if oldest_first else tous[::-1][:limit]
+
         async def gen():
-            for m in list(self.msgs)[-limit:]:
+            for m in lot:
                 yield m
         return gen()
 
@@ -504,6 +510,25 @@ async def _scenarios():
     await c.rattraper(s)
     check("réponse du bot déjà accrochée (registre perdu) : tenu pour fait",
           len(s.envois) == avant and fl.fiche(m.id).get("retrouve") is True)
+
+    c, s = _neuf()
+    for i in range(cog_mod.HISTORIQUE + 40):
+        s.poste(MOI, f"message {i}")
+    m = s.poste(MOI, REEL)
+    await c.rattraper(s)
+    check("salon plus long que la fenêtre : le DERNIER lien posé est bien vu",
+          m.supprime and len(s.envois) == 1, len(s.envois))
+    h = [x for x in s.journal if x[0] == "history"][-1]
+    check("le rattrapage part de la borne DEPUIS, les plus récents d'abord",
+          h[2] == fl.DEPUIS and h[3] is False, h)
+    c, s = _neuf()
+    anciens = [s.poste(MOI, REEL), s.poste(Auteur(43, name="nourdine"), SHARE),
+               s.poste(MOI, PROFIL)]
+    await c.rattraper(s)
+    check("anciens liens : repris dans l'ordre où ils ont été posés, le profil laissé",
+          [x["content"].split(" · ")[1] for x in s.envois] == ["<@42>", "<@43>"]
+          and anciens[0].supprime and anciens[1].supprime and not anciens[2].supprime,
+          [x["content"] for x in s.envois])
 
     # ── 7. trop lourd ──
     print("\n7. Une vidéo trop lourde est allégée")

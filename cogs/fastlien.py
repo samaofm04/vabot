@@ -135,8 +135,13 @@ class FastLien(commands.Cog):
     async def rattraper(self, canal) -> int:
         """Reprend les messages du salon restés sans vidéo ; rend le nombre."""
         try:
+            # Les PLUS RÉCENTS d'abord, puis remis dans l'ordre : avec
+            # oldest_first=True, Discord rend les cent PREMIERS messages
+            # d'après la borne, et une fois le salon plus long que ça le
+            # rattrapage n'aurait plus jamais vu les derniers liens posés.
             msgs = [m async for m in canal.history(limit=HISTORIQUE, after=fl.DEPUIS,
-                                                   oldest_first=True)]
+                                                   oldest_first=False)]
+            msgs.reverse()
         except discord.HTTPException as e:
             print(f"[fast-lien] relecture de #{canal.name} impossible "
                   f"(HTTP {getattr(e, 'status', '?')})", flush=True)

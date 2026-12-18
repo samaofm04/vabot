@@ -53,11 +53,11 @@ ALLEGES = DATA_DIR / "telechargement" / "fast_lien"
 #: Les salons suivis, par leur nom sans décor (welcome.nom_sans_decor).
 SALONS = ("id-fast-lien",)
 
-#: Rien de ce qui a été posté AVANT la mise en service n'est repris : le salon
-#: portait déjà 43 liens, les reprendre d'office aurait déversé 43 réponses
-#: d'un coup sans que personne l'ait demandé. Le rattrapage (messages arrivés
-#: pendant un redémarrage) part de cette date.
-DEPUIS = datetime(2026, 12, 18, 13, 30, tzinfo=timezone.utc)
+#: Borne basse du rattrapage. D'abord posée à la mise en service (18/12,
+#: 13:30 UTC) pour ne pas déverser d'office 43 remplacements que personne
+#: n'avait demandés ; le propriétaire a dit le jour même « reprendre les
+#: anciens » : elle est donc avant le premier lien du salon (12/12).
+DEPUIS = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 #: Au-delà, les liens d'un même message sont comptés et dits, pas traités :
 #: un message de 40 liens viderait la réserve du jour.
