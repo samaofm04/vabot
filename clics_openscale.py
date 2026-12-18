@@ -97,9 +97,12 @@ def pages(dossier: Any) -> Optional[Dict[str, Dict[str, Any]]]:
         return None
     if not isinstance(d, dict) or not isinstance(d.get("pages"), dict):
         return None
-    voulu = str(dossier or "").strip().casefold()
+    # un panneau peut couvrir plusieurs dossiers (« Local Madagascar » avec
+    # ceux des manageurs) : une liste de chemins vaut leur réunion
+    voulus = {str(x or "").strip().casefold()
+              for x in ((dossier,) if isinstance(dossier, str) or dossier is None else dossier)}
     return {str(s): dict(p) for s, p in d["pages"].items()
-            if isinstance(p, dict) and str(p.get("dossier") or "").strip().casefold() == voulu}
+            if isinstance(p, dict) and str(p.get("dossier") or "").strip().casefold() in voulus}
 
 
 def pages_relevees_a() -> Optional[int]:

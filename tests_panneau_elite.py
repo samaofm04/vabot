@@ -182,9 +182,11 @@ check("0b. page des VA : ni « 35 », ni « Subs comptés », ni « Gagné », n
       not re.search(r"35|Subs comptés|Gagné|Rémunération|retirés|par sub compté", _t0),
       re.findall(r"35|Subs comptés|Gagné|Rémunération|retirés", _t0))
 check("0c. les vrais chiffres y sont : Tsiry 100 subs, 39 clics US, 57 clics globaux",
-      re.search(r"\|\s*39\s*\|\s*57\s*\|", rangee(_h0, "Tsiry")) and re.search(r"\|\s*100\s*\|", rangee(_h0, "Tsiry")),
+      re.search(r"\|\s*39\s*\|\s*57\s*\|", rangee(_h0, "Tsiry")) and re.search(r"\|\s*100\s*$", rangee(_h0, "Tsiry")),
       rangee(_h0, "Tsiry"))
 _hp0 = texte(el.page({"du": "2026-12-16", "au": "2026-12-17"}, cle="", paie=True, lien_perso=True))
+check("0c bis. 18/12 : ni CVR ni $ / sub, Subs est la dernière colonne",
+      not re.search(r"CVR|/\s*sub|\$", _t0), re.findall(r"CVR|/\s*sub|\$", _t0)[:4])
 check("0d. vue du propriétaire : rien non plus sur 35 %", not re.search(r"35|Subs comptés|retirés", _hp0),
       re.findall(r"35|Subs comptés|retirés", _hp0))
 check("0e. trier par subs_comptes ou gagne : refusé, la colonne n'existe pas",

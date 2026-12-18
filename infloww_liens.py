@@ -175,6 +175,11 @@ PERSONNES_A_TROUVER: Tuple[str, ...] = ()
 #: qui commence le `depuis` ou après ; « — » sinon (depuis toujours compris :
 #: les subs d'avant la règle n'ont pas été payés ainsi).
 PAIE_REDUITE: Optional[Dict[str, Any]] = None
+#: True : ni « CVR » ni « $ / sub » au tableau des personnes : seulement les
+#: chiffres relevés (clics US, clics globaux, clics Infloww, subs).
+#: Propriétaire, 18/12/2026, panneaux Local et APEX : « tu mets pas Gagné,
+#: même pas le dollar par sub. Juste clic US, clic global, clic Infloww et sub ».
+CHIFFRES_SEULS = False
 #: Titre de la page ; vide : « Liens de suivi · <créatrice> ».
 TITRE_PAGE = ""
 #: True : pas de vue paiement (Paiement, Gain / perte) même pour le
@@ -5118,7 +5123,8 @@ def _tri_valide(tri: Any, sens: Any) -> Tuple[str, str]:
     # page Lia : pas de colonne des clics du lien de suivi, pas de tri dessus
     if (tri not in TRIS or (tri == "clics" and not CLICS_OF) or (tri == "glob" and not CLICS_GLOBAUX)
             or (tri == "clics_cvr" and not COLONNE_CLICS_CVR) or (tri == "gagne" and not COLONNE_GAGNE)
-            or (tri == "equipe" and not PAR_EQUIPE) or (tri == "subs_comptes" and not PAIE_REDUITE)):
+            or (tri == "equipe" and not PAR_EQUIPE) or (tri == "subs_comptes" and not PAIE_REDUITE)
+            or (tri in ("cvr", "par_sub") and CHIFFRES_SEULS)):
         return TRI_DEFAUT, "asc"
     sens = str(sens or "")
     if sens not in SENS:
@@ -5353,6 +5359,8 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
             ("subs", "Subs", "n"), ("cvr", "CVR", "n"), ("par_sub", "$\u00a0/\u00a0sub", "n"))
     if not CLICS_OF:
         cols = tuple(c for c in cols if c[0] != "clics")
+    if CHIFFRES_SEULS:
+        cols = tuple(c for c in cols if c[0] not in ("cvr", "par_sub"))
     if CLICS_GLOBAUX:
         # page Lia (31/10) : « les clics globaux ... entre subs et clics US »
         cols = cols[:2] + (("glob", "Clics globaux", "n"),) + cols[2:]
@@ -5369,7 +5377,7 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
         cols = cols[:k] + (("subs_comptes", f"Subs comptés (−{int(PAIE_REDUITE['reduction_pct'])} %)", "n"),
                            ) + cols[k:]
     if COLONNE_GAGNE:
-        k = [c[0] for c in cols].index("par_sub") + 1
+        k = [c[0] for c in cols].index("par_sub" if not CHIFFRES_SEULS else "subs") + 1
         cols = cols[:k] + (("gagne", "Gagné", "n"),) + cols[k:]
     if avec:
         cols += (("paie", "Paiement", "paie"), ("gain", "Gain\u00a0/\u00a0perte", "n"))
@@ -5396,9 +5404,10 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
                         if CLICS_OF else "")
                      + f'<td class="n fort">{_nb(x.get("subs"))}{d_subs}</td>'
                      + (f'<td class="n">{_subs_c(x.get("subs_comptes"))}</td>' if PAIE_REDUITE else "")
-                     + f'<td class="n">{_pastille(_pct(x.get("cvr")), niveau(x.get("cvr"), SEUIL_CVR))}</td>'
-                     f'<td class="n">{_pastille(_dollars(x.get("par_sub")), niveau(x.get("par_sub"), SEUIL_PAR_SUB))}'
-                     f'{d_par_sub}</td>'
+                     + ("" if CHIFFRES_SEULS else
+                        f'<td class="n">{_pastille(_pct(x.get("cvr")), niveau(x.get("cvr"), SEUIL_CVR))}</td>'
+                        f'<td class="n">{_pastille(_dollars(x.get("par_sub")), niveau(x.get("par_sub"), SEUIL_PAR_SUB))}'
+                        f'{d_par_sub}</td>')
                      + (f'<td class="n fort">{_dollars(x.get("gagne"))}</td>' if COLONNE_GAGNE else "")
                      + f'{_cellule_paie(x, cle, tri, sens, du, au) + _cellule_gain(x) if avec else ""}</tr>'
                      # le détail du gain : sa propre ligne, pleine largeur, juste dessous
@@ -5414,9 +5423,10 @@ def _table_personnes(lignes: List[Mapping[str, Any]], T: Mapping[str, Any], tri:
                if CLICS_OF else "")
             + f'<td class="n">{_nb(T.get("subs"))}{t_subs}</td>'
             + (f'<td class="n">{_subs_c(T.get("subs_comptes"))}</td>' if PAIE_REDUITE else "")
-            + f'<td class="n">{_pastille(_pct(T.get("cvr")), niveau(T.get("cvr"), SEUIL_CVR))}</td>'
-            f'<td class="n">{_pastille(_dollars(T.get("par_sub")), niveau(T.get("par_sub"), SEUIL_PAR_SUB))}'
-            f'{t_par_sub}</td>'
+            + ("" if CHIFFRES_SEULS else
+               f'<td class="n">{_pastille(_pct(T.get("cvr")), niveau(T.get("cvr"), SEUIL_CVR))}</td>'
+               f'<td class="n">{_pastille(_dollars(T.get("par_sub")), niveau(T.get("par_sub"), SEUIL_PAR_SUB))}'
+               f'{t_par_sub}</td>')
             + (f'<td class="n">{_dollars(T.get("gagne"))}</td>' if COLONNE_GAGNE else "")
             + f'{_cellules_total_paie(P) if avec else ""}</tr>')
     return (f'<div class="boite"><table><thead><tr>{"".join(th)}</tr></thead>'
@@ -6367,12 +6377,14 @@ def page_html(t: Mapping[str, Any], tri: str = "nom", sens: str = "asc", cle: st
         h.append(_table_personnes(lignes, T, tri, sens, cle, du, au, source,
                                   (t.get("paie") or {}) if paie else None))
         h.append(_regle_reduite(t))
-        h.append('<p class="legende">Couleurs : <span class="nv v1">vert</span> dès '
-                 f'{_dec(SEUIL_CVR, 0)}\u00a0% de CVR et dès {_dollars(SEUIL_PAR_SUB)}\u00a0par sub '
-                 '(plus foncé = mieux), <span class="nv o1">orange</span> en dessous, '
-                 '<span class="nv r">rouge</span> sous la moitié.'
-                 + (' Gain / perte : <span class="nv gp">vert</span> si le VA rapporte au moins ce '
-                    'qu\'il coûte, <span class="nv gn">rouge</span> sinon.' if paie else "") + '</p>')
+        # sans CVR ni $ / sub, plus aucune pastille de couleur à expliquer
+        if not CHIFFRES_SEULS:
+            h.append('<p class="legende">Couleurs : <span class="nv v1">vert</span> dès '
+                     f'{_dec(SEUIL_CVR, 0)}\u00a0% de CVR et dès {_dollars(SEUIL_PAR_SUB)}\u00a0par sub '
+                     '(plus foncé = mieux), <span class="nv o1">orange</span> en dessous, '
+                     '<span class="nv r">rouge</span> sous la moitié.'
+                     + (' Gain / perte : <span class="nv gp">vert</span> si le VA rapporte au moins ce '
+                        'qu\'il coûte, <span class="nv gn">rouge</span> sinon.' if paie else "") + '</p>')
         if hors and not HORS_DETAIL:
             # page Lia : les autres liens de suivi de Lia (Twitter, Threads,
             # Agency) ne sont pas ceux de YouCham ; leur nombre seul est dit
@@ -6579,7 +6591,9 @@ def page(args: Mapping[str, Any], cle: str = "", paie: bool = False, lien_perso:
 # créatrice) et taux de change restent communs.
 PROFILS: Dict[str, Tuple[str, str]] = {"emy": ("emy.brw", "Emy"), "lia": ("liasxcret", "Lia"),
                                        # le panneau YouLab ELITE : mêmes liens de suivi qu'Emy
-                                       "elite": ("emy.brw", "Emy")}
+                                       "elite": ("emy.brw", "Emy"),
+                                       # les deux panneaux suivants (18/12/2026), mêmes liens de suivi
+                                       "local": ("emy.brw", "Emy"), "apex": ("emy.brw", "Emy")}
 # Page Lia (propriétaire, 31/10/2026, pour YouCham : « comme lui mais pour
 # Lia, et pour les clics pas Infloww mais ceux de GMS, les US, après sub, CVR
 # et LTV », puis « même truc, la même exacte »). Ses personnes sont les liens
@@ -6717,12 +6731,34 @@ REGLAGES["elite"] = {
     # écrit ici doit être celui qui est réellement payé (PAIE_REDUITE, quand
     # il sert, s'affiche toujours avec sa colonne et sa règle).
     "CLICS_GLOBAUX": True, "COLONNE_GAGNE": False,
+    # 18/12/2026 : « juste clic US, clic global, clic Infloww et sub », pour
+    # les trois panneaux (« apex / local / elite », « les 3 »)
+    "CHIFFRES_SEULS": True,
     "PAIE_REDUITE": None,
     "SANS_VUE_PAIE": True, "VUE_DEFAUT_QUINZAINE": True,
     # sa clé à elle : le lien privé de l'équipe
     "CLE_VA_OUVERTE": True, "CLE_FICHIER": DATA_DIR / "infloww_liens_cle_elite",
     "PAIE_FICHIER": DATA_DIR / "infloww_liens_paie_elite.json",
 }
+# Les deux panneaux suivants (propriétaire, 18/12/2026 : « comme sur YouLab
+# […] tu mets pas Gagné, même pas le dollar par sub. Juste clic US, clic
+# global, clic Infloww et sub », « pour Local avec Roucham et les autres ») :
+# le panneau ELITE sans liste de personnes (tout le dossier) ni CVR ni $ / sub.
+# Chacun sa clé : le lien d'une équipe n'ouvre pas le panneau d'une autre.
+def _panneau_chiffres(nom: str, dossiers: Any, equipe: str, titre: str) -> Dict[str, Any]:
+    r = dict(REGLAGES["elite"])
+    r.update({"DOSSIER_OPENSCALE": dossiers, "NOM_EQUIPE": equipe, "TITRE_PAGE": titre,
+              "MARQUE": "OpenScale · " + equipe, "PERSONNES_SEULES": {}, "CHIFFRES_SEULS": True,
+              "CLE_FICHIER": DATA_DIR / f"infloww_liens_cle_{nom}",
+              "PAIE_FICHIER": DATA_DIR / f"infloww_liens_paie_{nom}.json"})
+    return r
+
+
+REGLAGES["local"] = _panneau_chiffres(
+    "local", ("Emy LE RETOUR / Local Madagascar", "Emy LE RETOUR / Manageur Roucham",
+              "Emy LE RETOUR / Manageur Safidy"), "Local Madagascar", "Tracking Sub – Local Madagascar")
+REGLAGES["apex"] = _panneau_chiffres("apex", "Emy LE RETOUR / APEX Recrutement", "APEX Recrutement",
+                                     "Tracking Sub – APEX Recrutement")
 # la créatrice dont la page additionne la part (voir PARTENAIRE) : le 27/10,
 # les liens de la page Emy sont passés sur Jessye
 PARTENAIRES: Dict[str, Tuple[str, str]] = {"emy": (pd.CREATRICE_JESSYE, "Jessye")}
