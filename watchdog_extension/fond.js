@@ -38,10 +38,11 @@ function droitDeNotifier() {
 }
 
 async function etat() {
-  const garde = await local.get(['jeton', 'role', 'nom', 'section']);
+  const garde = await local.get(['jeton', 'role', 'nom', 'section', 'son_fort']);
   const vif = await session.get(['vue', 'recu', 'erreur']);
   return {
     appaire: Boolean(garde.jeton), role: garde.role || null, nom: garde.nom || null, section: garde.section || null,
+    son_fort: garde.son_fort !== false,          // case « son a 100 % » du panneau ; decochee : 50 %
     vue: vif.vue || null, recu: vif.recu || 0, erreur: vif.erreur || null, notifs: await droitDeNotifier(),
   };
 }
@@ -100,10 +101,13 @@ const POUSSE = 'pousse', LEGER = 'leger';
 const ORDRE_SON = ['limite', 'rythme', 'relais'];
 const sonPossible = () => Boolean(chrome.offscreen && chrome.offscreen.createDocument);
 let fileDeSons = Promise.resolve();
-function sonner(famille, niveau) {
+function sonner(famille, niveau, force) {
   if (!famille || !sonPossible()) return Promise.resolve(false);
   fileDeSons = fileDeSons.then(async () => {
     let joue = false;
+    // Le seul reglage du chatteur : la case « son a 100 % ». Decochee, nos sons passent a la moitie.
+    const { son_fort: fort } = await local.get('son_fort');
+    const demande = { t: 'jouer_son', famille, niveau: niveau === POUSSE ? POUSSE : LEGER, volume: fort === false ? 0.5 : 1, force: Boolean(force) };
     for (let essai = 0; essai < 2 && !joue; essai++) {
       try {
         const ouverte = chrome.offscreen.hasDocument ? await chrome.offscreen.hasDocument() : false;
@@ -113,7 +117,7 @@ function sonner(famille, niveau) {
         }
       } catch (e) { /* deja ouverte */ }
       try {
-        const rendu = await chrome.runtime.sendMessage({ t: 'jouer_son', famille, niveau: niveau === POUSSE ? POUSSE : LEGER });
+        const rendu = await chrome.runtime.sendMessage(demande);
         joue = Boolean(rendu && rendu.ok);
       } catch (e) { /* la page s'est refermee entre-temps : on la rouvre */ }
     }
@@ -401,6 +405,12 @@ async function traiter(message) {
       message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 },
       avecSon ? { silent: true } : {})));
     await sonner('limite', LEGER);
+    return etat();
+  }
+  if (message.t === 'volume_son') {
+    // La case du panneau : cochee, nos sons a 100 % ; decochee, a 50 %. Il entend aussitot ce que ca donne.
+    await local.set({ son_fort: message.fort !== false });
+    await sonner('limite', LEGER, true);
     return etat();
   }
   if (message.t === 'prendre') {

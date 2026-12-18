@@ -136,6 +136,8 @@
 .ya-legende span.o::before { background:var(--orange); } .ya-legende span.r::before { background:var(--rouge); }
 .ya-pied { display:flex; gap:8px; align-items:center; justify-content:space-between; color:var(--doux); font-size:11.5px; }
 .ya-lien { all:unset; cursor:pointer; color:var(--bleu-clair); font-size:11.5px; }
+.ya-case { display:flex; gap:7px; align-items:center; cursor:pointer; color:var(--doux); font-size:11.5px; }
+.ya-case input { all:revert; margin:0; width:14px; height:14px; accent-color:var(--bleu); cursor:pointer; }
 .ya-lien:hover { text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris { color:var(--doux); text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris:hover { color:var(--texte); }
@@ -226,7 +228,7 @@
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts,
       s.score, s.pauses, Math.round((s.pause_total || 0) / 60)];
-    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
+    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, etat.son_fort !== false, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
       vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here, w.direct || false, w.fan, w.unchecked || false]),
@@ -488,6 +490,15 @@
     if (typeof actions.essai === 'function') {
       sous.append(h('div', { classe: 'ya-pied' }, h('span', { texte: 'Une alerte doit apparaître hors de cette page' }),
         h('button', { classe: 'ya-lien', texte: 'Tester', title: 'Envoie une notification de test', surclick: () => actions.essai() })));
+    }
+    if (typeof actions.volume === 'function') {
+      // Le seul reglage de son du chatteur : cochee, les alertes sonnent a 100 % ; decochee, a 50 %.
+      const fort = etat.son_fort !== false;
+      sous.append(h('div', { classe: 'ya-pied' },
+        h('label', { classe: 'ya-case', title: 'Décoche pour baisser le son des alertes de moitié' },
+          h('input', { type: 'checkbox', checked: fort, surchange: (e) => actions.volume(e.currentTarget.checked) }),
+          h('span', { texte: 'Son des alertes à 100 %' })),
+        h('span', { texte: fort ? '' : 'actuellement à 50 %' })));
     }
     corps.append(h('button', { classe: 'ya-bouton discret', texte: 'Terminer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('fin'); } }));
     tic(racine, etat);

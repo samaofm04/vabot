@@ -185,7 +185,7 @@ une demande restée trente secondes sans réponse. Son battement (un relevé tou
 sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis son chargement), un avis
 « Son en attente » le dit sous l'interrupteur ; un clic n'importe où l'active.
 
-## Les sons du chatteur : deux par famille d'alerte (1.16.0, 1.16.1)
+## Les sons du chatteur : deux par famille d'alerte (1.16.0 à 1.17.0)
 
 Le chatteur reconnaît l'alerte à l'oreille. Trois familles, et pour chacune un son moins poussé et un son
 plus poussé. Les six sons ont été **fournis et classés par le propriétaire** (18 décembre) ; les noms entre
@@ -200,7 +200,7 @@ guillemets sont ceux de ses fichiers.
 Pour changer : dans `sons_chatteur.js`, `banque` liste les six sons (`sons/chatteur-*.ogg`) et chaque case en
 désigne un par son nom — remplacer le nom, ou régler `volume` et `fois` (répétitions). Pour un nouveau son :
 déposer le fichier dans `sons/`, l'ajouter à `banque`. Puis relever la version, recopier, pousser.
-**Rien ne se règle dans l'extension** : le chatteur n'a aucun écran de son.
+Le chatteur ne choisit pas les sons ; il n'a qu'une case de volume (voir plus bas).
 
 Comment ça marche : le service d'arrière-plan ne peut pas faire de bruit, il ouvre une page cachée
 de l'extension (`son.html`, permission `offscreen`) qui joue le fichier. Ces notifications sont alors
@@ -208,6 +208,17 @@ muettes côté ordinateur (pas de double sonnerie) ; les autres (nouveau fan à 
 rappel de shift) gardent le son de l'ordinateur. Un seul son par relevé : celui de la famille la plus
 grave. Si le son n'a pas pu partir, l'alerte suivante reprend le son de l'ordinateur : jamais d'alerte
 muette deux fois. « Envoyer une notification de test » fait entendre le son `limite` léger.
+
+**Quand ça sonne, précisément.** Il faut un shift commencé. *Limite, léger* : une conversation qu'il tient
+attend depuis 7 minutes — et pour une conversation prise avec « Je la prends », les 7 minutes comptent **à
+partir du clic**, pas depuis le message du fan (le chrono de la ligne, lui, montre l'attente du fan). *Limite,
+poussé* : 5 minutes plus tard, toujours sans réponse ; ou plus aucun message envoyé depuis 10 minutes alors que
+des conversations attendent. *Rythme* : 3 dépassements sur les 30 dernières minutes. L'alerte part au relevé
+suivant : compter jusqu'à une demi-minute de plus.
+
+**La case « Son des alertes à 100 % » (1.17.0).** Dans le panneau, sous « Tester ». Cochée (par défaut) :
+nos sons à plein volume. Décochée : à 50 %, pour ne pas couvrir le reste. Un son d'essai part à chaque
+changement. C'est le seul réglage du chatteur ; il est retenu par son navigateur.
 
 **Jamais deux sons à la fois (1.16.1).** Pendant qu'un son joue, une alerte moins importante ou égale ne
 sonne pas par-dessus : le son en cours vaut pour elle (sa notification s'affiche quand même). Une alerte

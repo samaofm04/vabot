@@ -38,7 +38,7 @@
     }
     return tampons.get(fichier);
   }
-  async function jouer(famille, niveau) {
+  async function jouer(famille, niveau, part, force) {
     const tous = globalThis.SONS_CHATTEUR || {};
     let reglage = ['limite', 'rythme', 'relais'].includes(famille) ? tous[famille] : null;
     // Deux sons par famille (« leger », « pousse ») ; a defaut de l'un, l'autre.
@@ -48,13 +48,15 @@
     if (typeof fichier !== 'string') return false;
     const ctx = contexte();
     const rang = RANG[famille] + (niveau === 'pousse' ? 1 : 0);
-    const couvert = () => Boolean(enCours && ctx.currentTime < enCours.fin && rang <= enCours.rang);
+    // « force » : l'essai du volume, qui doit s'entendre tout de suite, meme par-dessus un son en cours.
+    const couvert = () => Boolean(!force && enCours && ctx.currentTime < enCours.fin && rang <= enCours.rang);
     if (couvert()) return true;                   // le son qui joue vaut pour cette alerte
     if (ctx.state !== 'running') await ctx.resume();
     const son = await tampon(fichier);
     if (couvert()) return true;                   // un son plus important est parti pendant le chargement
     couper();
-    const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1));
+    // « part » : le volume choisi par le chatteur (1 = 100 %, 0,5 = 50 %), applique au reglage du proprietaire.
+    const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1)) * (part >= 0.1 && part <= 1 ? part : 1);
     const fois = Math.min(5, Math.max(1, Math.round(Number(reglage.fois) || 1)));
     let quand = ctx.currentTime + 0.05;
     const pistes = [];
@@ -70,7 +72,7 @@
   }
   chrome.runtime.onMessage.addListener((message, _expediteur, repondre) => {
     if (!message || message.t !== 'jouer_son') return undefined;      // tout autre message n'est pas pour cette page
-    jouer(String(message.famille || ''), String(message.niveau || '')).then((ok) => repondre({ ok }), () => repondre({ ok: false }));
+    jouer(String(message.famille || ''), String(message.niveau || ''), Number(message.volume), message.force === true).then((ok) => repondre({ ok }), () => repondre({ ok: false }));
     return true;
   });
 })();
