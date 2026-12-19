@@ -36999,6 +36999,11 @@ body.light .mypuls-bar{background:#e5e7eb}
     creators_map = dict(creators_map or {})
     for _nom_ifw, _cid_ifw in _rc_equipe.comptes_infloww(res).items():
         creators_map.setdefault(_nom_ifw, _cid_ifw)
+    # Les photos deposees des models Infloww. UNE table pour les deux endroits
+    # qui montrent une photo : la legende du graphique (faite ici) et la liste
+    # que lit le navigateur. Le 19/12/2026 seule la seconde les avait, et la
+    # legende gardait ses pastilles de couleur a cote de la photo de Lia.
+    _photos_ifw = _rc_equipe.photos_infloww(res)
 
     # Construire les datasets pour Chart.js
     import json as _json
@@ -37029,9 +37034,11 @@ body.light .mypuls-bar{background:#e5e7eb}
         creator_id = creators_map.get(ds["label"])
         ds_label = ds["label"]
         ds_total = ds["total"]
-        if creator_id:
+        _photo_url = _photos_ifw.get(ds_label) or (
+            f"/mypuls/avatar/{creator_id}?j={today.isoformat()}" if creator_id else "")
+        if _photo_url:
             avatar_img = (
-                f"<img src='/mypuls/avatar/{creator_id}?j={today.isoformat()}' alt='{ds_label}' data-couleur='{color}' "
+                f"<img src='{_photo_url}' alt='{ds_label}' data-couleur='{color}' "
                 f"title='Clic pour activer / désactiver {ds_label}' "
                 f"onclick=\"mpToggleCreator('{ds_label.replace(chr(39), chr(92)+chr(39))}')\" "
                 f"data-mp-avatar='{ds_label}' "
@@ -37042,7 +37049,7 @@ body.light .mypuls-bar{background:#e5e7eb}
                 # data-couleur : si la photo ne vient pas (cookie MyPuls mort),
                 # le navigateur remet la pastille de couleur a la place — pas
                 # une icone d'image cassee.
-                f"<img src='/mypuls/avatar/{creator_id}?j={today.isoformat()}' data-couleur='{color}' alt='' loading='lazy' decoding='async' style='width:18px;height:18px;border-radius:50%;object-fit:cover;border:1px solid {color}'>"
+                f"<img src='{_photo_url}' data-couleur='{color}' alt='' loading='lazy' decoding='async' style='width:18px;height:18px;border-radius:50%;object-fit:cover;border:1px solid {color}'>"
             )
         else:
             avatar_legend = f"<span style='width:8px;height:8px;background:{color};border-radius:50%;display:inline-block'></span>"
@@ -38085,7 +38092,7 @@ document.addEventListener('DOMContentLoaded', function(){
     for _nom_ifw, _seg_ifw in _rc_equipe.segments_infloww(res).items():
         _segments_page.setdefault(_nom_ifw, _seg_ifw)
     return css + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map),
-                                                  _rc_equipe.photos_infloww(res)) + chart_init_js
+                                                  _photos_ifw) + chart_init_js
 
 
 def _render_revenus_html() -> str:

@@ -1965,6 +1965,12 @@ def test_site(tmp):
                 page_p = admin.get("/?tab=revenus&mp_start=2026-11-01&mp_end=2026-11-15").get_data(as_text=True)
                 check("page : Luna, sans aucun compte MyPuls, montre sa photo deposee",
                       '"LunaW": "/infloww/avatar/222?v=' in page_p, re.findall(r'"LunaW": "[^"]*"', page_p))
+                leg = re.search(r"<button[^>]*data-mp-legend='LunaW'.*?</button>", page_p, re.S)
+                check("page : la LEGENDE du graphique montre aussi sa photo (elle est faite par le serveur, pas par le navigateur)",
+                      bool(leg) and "<img src='/infloww/avatar/222?v=" in leg.group(0), leg.group(0)[:300] if leg else None)
+                leg = re.search(r"<button[^>]*data-mp-legend='Lolatacrush'.*?</button>", page_p, re.S)
+                check("page : ... et une model MyPuls y garde la sienne",
+                      bool(leg) and "<img src='/mypuls/avatar/1116?j=" in leg.group(0), leg.group(0)[:300] if leg else None)
                 rp = admin.get("/infloww/avatar/222")
                 check("la photo deposee est servie telle quelle, comme une image",
                       rp.status_code == 200 and rp.data == png and rp.mimetype == "image/png", (rp.status_code, rp.mimetype))
