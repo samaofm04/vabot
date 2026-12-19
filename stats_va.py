@@ -474,10 +474,19 @@ def _conversion(of: List[str], d0: str, d1: str) -> Optional[float]:
         return None
 
 
-def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
+def chiffres(gid: str, uid: str, du: str = "", au: str = "",
+             sans_clics: bool = False) -> Dict[str, Any]:
     """{numero, pseudo, du, au, us, glob, infloww, subs, communs,
     lu_a} sur [du, au] (jours de Paris, bornes incluses) ; sans du : depuis
-    toujours. Une valeur illisible vaut None. Lève LookupError sans fiche."""
+    toujours. Une valeur illisible vaut None. Lève LookupError sans fiche.
+
+    `sans_clics` : tout sauf GetMySocial -- les clics (us, glob) et la paie
+    aux clics de Threads restent None, et le résultat porte « sans_clics ».
+    Pour la page de la direction (stats_trust, 19/12/2026) : les subs, la LTV
+    et le Gagné de ~300 VA tiennent dans quelques listes MyPuls communes à
+    tous, alors que les clics coûtent un appel GetMySocial par VA ; elle les
+    montre d'abord, puis relit chaque VA en entier. Les mêmes lignes de code
+    dans les deux cas : jamais deux règles pour le même chiffre."""
     if str(gid) == POLE_TWITTER_FR_ID:
         import pole_twitter_fr
         return pole_twitter_fr.chiffres_stats(uid, du, au)
@@ -492,9 +501,10 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
     d1 = au or pod._aujourdhui().isoformat()
     ts = subs_va.trackings_du_va(gid, uid)
     try:
-        c = (pod.clics_du_va(str(gid), str(uid), [(dt.date.fromisoformat(d0), dt.date.fromisoformat(d1))],
-                             pays=_pays_comptes(gid))
-             or [None])[0]
+        c = None if sans_clics else (
+            pod.clics_du_va(str(gid), str(uid), [(dt.date.fromisoformat(d0), dt.date.fromisoformat(d1))],
+                            pays=_pays_comptes(gid))
+            or [None])[0]
     except Exception as e:                                   # noqa: BLE001
         print(f"[stats-va] clics GetMySocial illisibles : {type(e).__name__}: {e}", flush=True)
         c = None
@@ -541,7 +551,7 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
             d0_g = pod.saison_en_cours(deb)[0].isoformat()
         if str(gid) in GRILLE_CLICS_ICI:
             # Threads : payé aux clics (« Système de paiement par clics »)
-            gagne = _gagne_clics(str(gid), str(uid), d0_g, d1)
+            gagne = None if sans_clics else _gagne_clics(str(gid), str(uid), d0_g, d1)
         else:
             gagne = _gagne(of, mym, d0_g, d1, fige, gid=str(gid)) if ts else None
     except Exception as e:                                   # noqa: BLE001
@@ -556,7 +566,8 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
         except Exception as e:                               # noqa: BLE001
             print(f"[stats-va] pages retirées illisibles : {type(e).__name__}: {e}", flush=True)
             partiel = True
-    return {"numero": f.get("numero"), "pseudo": str(f.get("pseudo") or ""),
+    return {**({"sans_clics": True} if sans_clics else {}),
+            "numero": f.get("numero"), "pseudo": str(f.get("pseudo") or ""),
             "du": "" if toujours else d0, "au": "" if toujours else d1,
             "us": c[0] if c else None, "glob": c[1] if c else None,
             "infloww": i["n"], "subs": subs,

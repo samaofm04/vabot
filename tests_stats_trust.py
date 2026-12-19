@@ -792,6 +792,198 @@ for _k in [x for x in pod._RETIREES_LUES if x[0] in ("2026-11-01", "2026-11-07")
     pod._RETIREES_LUES.pop(_k, None)
 sv.chiffres = _chiffres_fin
 
+print("5d. Très, très court (19/12/2026) : subs d'abord, clics à plusieurs, lecture d'avance")
+_chiffres_fin_d = sv.chiffres
+PASSES, ENSEMBLE = [], {"n": 0, "max": 0}
+_v_ens = threading.Lock()
+BLOQUE_C = threading.Event()
+BLOQUE_C.set()
+
+
+def _chiffres_2p(g, u, du="", au="", sans_clics=False):
+    """Le bouchon à deux passes : la première rend tout sauf les clics."""
+    PASSES.append((u, bool(sans_clics)))
+    if sans_clics:
+        if u in ("5", "7"):
+            raise LookupError("pas de fiche")
+        d = dict(CH[u], us=None, glob=None, sans_clics=True)
+        d.update(numero=FICHES[f"{g}:{u}"]["numero"], pseudo=FICHES[f"{g}:{u}"]["pseudo"], gid=g, du=du, au=au)
+        return d
+    with _v_ens:
+        ENSEMBLE["n"] += 1
+        ENSEMBLE["max"] = max(ENSEMBLE["max"], ENSEMBLE["n"])
+    try:
+        BLOQUE_C.wait(20)
+        _time.sleep(0.15)
+        return _chiffres(g, u, du, au)
+    finally:
+        with _v_ens:
+            ENSEMBLE["n"] -= 1
+
+
+def _a_zero():
+    st._LOTS.clear(); st._FILE.clear(); st._VUS.clear(); st._LECTURES.clear(); st._COMPTEES.clear()
+    st._PRELUES.clear(); st._SEUL_JUSQUA = 0.0
+    APPELS.clear(); PASSES.clear(); ENSEMBLE.update(n=0, max=0)
+
+
+sv.chiffres = _chiffres_2p
+_a_zero()
+P_2 = ("2026-05-01", "2026-05-15")
+BLOQUE_C.clear()
+st.page({"du": P_2[0], "au": P_2[1]}, cle_=k)
+for _i in range(100):                       # la première passe finit, les clics attendent
+    if sum(1 for _u, sc in PASSES if not sc) >= 1:
+        break
+    _time.sleep(0.05)
+c2, h2p = st.page({"du": P_2[0], "au": P_2[1]}, cle_=k)
+_l_alpha = re.search(r'<tr><td class="rang">\d+</td><td class="nom">@alpha.*?</tr>', h2p, flags=re.S)
+check("période jamais lue : les subs de tous d'abord, triés, les clics en « — »",
+      _l_alpha and '<td class="subs">100</td>' in _l_alpha.group(0) and "<td>—</td><td>—</td>" in _l_alpha.group(0)
+      and h2p.index("@alpha") < h2p.index("@gamma") < h2p.index("@delta"), (_l_alpha.group(0) if _l_alpha else h2p[-600:]))
+check("… le bandeau le dit, compte les VA lus EN ENTIER (0 / 6) et la page se recharge",
+      "Subs et montants affichés, clics en cours : 0 / 6 VA. La page se complète seule." in h2p
+      and 'http-equiv="refresh"' in h2p, re.findall(r'class="encours">[^<]*', h2p))
+check("… la première passe a lu chaque VA une fois, sans les clics, avant toute lecture complète",
+      sorted(u for u, sc in PASSES if sc) == ["1", "2", "4", "5", "6", "7"]
+      and [sc for _u, sc in PASSES[:6]] == [True] * 6, PASSES)
+BLOQUE_C.set()
+if st._FIL:
+    st._FIL.join(20)
+c2, h2f = st.page({"du": P_2[0], "au": P_2[1]}, cle_=k)
+_lot2 = st._LOTS[P_2]["fait"]
+check("puis chaque VA lu en entier, une fois : clics là, plus aucune ligne « sans_clics », les 2 pannes dites",
+      sorted(u for u, sc in PASSES if not sc) == ["1", "2", "4", "5", "6", "7"]
+      and not any(v.get("sans_clics") for v in _lot2["lignes"].values()) and len(_lot2["lignes"]) == 4
+      and sorted(_lot2["pannes"]) == [f"{IG}:5", f"{TH}:7"] and "encours" not in h2f.split("</style>", 1)[1]
+      and 'http-equiv="refresh"' not in h2f, (PASSES, sorted(_lot2["pannes"])))
+check("… le premier VA de chaque serveur seul, les autres à plusieurs à la fois (jamais plus de 3)",
+      [u for u, sc in PASSES if not sc][:3] == ["1", "4", "6"] and 2 <= ENSEMBLE["max"] <= st.CLICS_A_LA_FOIS,
+      ([u for u, sc in PASSES if not sc], ENSEMBLE))
+PASSES.clear()
+st._LOTS[P_2]["fait"]["fin"] = _time.time() - 3600
+st._calculer(*P_2)
+check("une lecture précédente à montrer : pas de première passe, la relecture va droit aux clics",
+      not any(sc for _u, sc in PASSES) and len(PASSES) == 6, PASSES)
+_a_zero()
+st._LOTS[("2026-11-01", "2026-11-06")] = {"fait": dict(lot, fin=_time.time() - 3600), "encours": None}
+st._calculer("2026-11-01", "2026-11-07")
+check("… pareil quand la page montre la période d'hier en attendant",
+      not any(sc for _u, sc in PASSES) and len(PASSES) == 6, PASSES)
+
+# GetMySocial refuse des appels pendant la lecture à plusieurs
+_a_zero()
+_refus_vrai = st._refus_gms
+_trous = {"2": 1}
+
+
+def _chiffres_refuse(g, u, du="", au="", sans_clics=False):
+    d = _chiffres_2p(g, u, du, au, sans_clics)
+    if not sans_clics and _trous.get(u):
+        _trous[u] -= 1
+        d = dict(d, us=None, glob=None)     # son appel est tombé : pas de clics
+    return d
+
+
+sv.chiffres = _chiffres_refuse
+st._refus_gms = lambda depuis: 2
+lot_r = st._calculer("2026-04-01", "2026-04-15")
+check("un refus de GetMySocial : le VA resté sans clics est relu, seul, et les retrouve",
+      [u for u, sc in PASSES if not sc].count("2") == 2 and lot_r["lignes"][f"{TW}:2"]["us"] == 100
+      and sorted(u for u, sc in PASSES if not sc) == ["1", "2", "2", "4", "5", "6", "7"], PASSES)
+check("… et les lots suivants repassent à un VA à la fois pendant une heure",
+      3500 < st._SEUL_JUSQUA - _time.time() <= st.SEUL_S)
+ENSEMBLE.update(n=0, max=0)
+st._refus_gms = lambda depuis: 0
+st._calculer("2026-04-16", "2026-04-30")
+check("un VA à la fois : jamais deux lectures ensemble", ENSEMBLE["max"] == 1, ENSEMBLE)
+st._SEUL_JUSQUA = 0.0
+_fils_avant, st.CLICS_A_LA_FOIS = st.CLICS_A_LA_FOIS, 1
+ENSEMBLE.update(n=0, max=0)
+st._calculer("2026-03-01", "2026-03-15")
+st.CLICS_A_LA_FOIS = _fils_avant
+check("CLICS_A_LA_FOIS = 1 : retour à un seul fil", ENSEMBLE["max"] == 1, ENSEMBLE)
+st._refus_gms = _refus_vrai
+check("le compte des refus lit le journal d'appels de GetMySocial (429 seulement, depuis l'heure dite)",
+      st._refus_gms(_time.time() + 60) == 0 and isinstance(st._refus_gms(0), int))
+
+# les mémoires partagées par les fils d'un lot
+_LUES2 = []
+
+
+def _faux_mypuls_lent(du, au, forcer=False):
+    _LUES2.append((du, au))
+    _time.sleep(0.2)
+    pod._RETIREES_LUES[(du, au)] = (_time.time(), {})
+    return {"lia/c1": {"subs": 1}}, ""
+
+
+_vrai_sans_lot2, pod._lire_mypuls_sans_lot = pod._lire_mypuls_sans_lot, _faux_mypuls_lent
+_garde2, _verrou2, _rendus = {}, threading.Lock(), []
+
+
+def _fil_mp():
+    with pod.mypuls_du_lot(_garde2, 600, _verrou2):
+        _rendus.append(pod._lire_mypuls("2026-01-01", "2026-01-15"))
+
+
+_fils_mp = [threading.Thread(target=_fil_mp) for _i in range(3)]
+[x.start() for x in _fils_mp]
+[x.join(10) for x in _fils_mp]
+check("trois fils, la même liste MyPuls absente : un seul la demande, les trois la reçoivent",
+      len(_LUES2) == 1 and len(_rendus) == 3 and all(r == ({"lia/c1": {"subs": 1}}, "") for r in _rendus), _LUES2)
+pod._lire_mypuls_sans_lot = _vrai_sans_lot2
+pod._RETIREES_LUES.pop(("2026-01-01", "2026-01-15"), None)
+_memo_l, _vu_l = {"x": 1}, []
+
+
+def _fil_listes():
+    with pod.listes_du_lot(_memo_l):
+        _vu_l.append(pod._LISTES_DU_FIL.memo is _memo_l)
+    _vu_l.append(getattr(pod._LISTES_DU_FIL, "memo", None) is None)
+
+
+_tl = threading.Thread(target=_fil_listes); _tl.start(); _tl.join(10)
+with pod.listes_du_lot():
+    _seul = pod._LISTES_DU_FIL.memo
+check("listes GetMySocial : le mémo donné est partagé par le fil, rendu à la sortie ; sans mémo, comme avant",
+      _vu_l == [True, True] and _seul == {} and _seul is not _memo_l, _vu_l)
+
+# la lecture d'avance
+sv.chiffres = _chiffres_2p
+_a_zero()
+P_Q = ("2026-11-01", "2026-11-07")           # « Cette quinzaine » le 07/11
+_lancees = st.prelire()
+if st._FIL:
+    st._FIL.join(20)
+check("lecture d'avance : « Depuis toujours » et « Cette quinzaine » lues sans que personne n'ouvre la page",
+      sorted(_lancees) == sorted([("", ""), P_Q]) and all((st._LOTS.get(x) or {}).get("fait") for x in (("", ""), P_Q))
+      and not st._LECTURES, (_lancees, sorted(st._LOTS)))
+PASSES.clear()
+check("… encore fraîches : rien de relancé", st.prelire() == [] and not PASSES and not st._FILE)
+st._LOTS[P_Q]["fait"]["fin"] = _time.time() - st.PRELECTURE_S - 5
+_lancees = st.prelire()
+if st._FIL:
+    st._FIL.join(20)
+check("… plus vieille que PRELECTURE_S : relue, et seulement elle",
+      _lancees == [P_Q] and sorted({u for u, _sc in PASSES}) == ["1", "2", "4", "5", "6", "7"]
+      and _time.time() - st._LOTS[P_Q]["fait"]["fin"] < 60, _lancees)
+# une période d'avance n'est jamais sortie de la file faute de spectateur
+st._VUS[P_Q] = _time.time() - 3600
+check("… et elle ne sort pas de la file quand personne ne la regarde (une période à la main, si)",
+      st._abandonnee(*P_Q) is False and st._abandonnee("", "") is False
+      and (st._VUS.__setitem__(P_2, _time.time() - 3600) or st._abandonnee(*P_2)) is True)
+_pre, st.PRELECTURE_S = st.PRELECTURE_S, 0
+st._LOTS.clear()
+check("PRELECTURE_S = 0 : coupée", st.prelire() == [] and not st._FILE and not st._LOTS)
+st.PRELECTURE_S = _pre
+import web_upload as _wu   # noqa: E402
+check("le site arme la lecture d'avance, sur la machine propriétaire seulement (ici : non)",
+      callable(getattr(_wu, "_start_stats_trust_daemon", None)) and os.environ.get("VA_MACHINE_PROD") != "1"
+      and _wu._start_stats_trust_daemon() is False)
+_a_zero()
+sv.chiffres = _chiffres_fin_d
+
 print("7. Isolation")
 check("rien écrit dans le vrai data/", (VRAI.stat().st_mtime if VRAI.exists() else None) == AVANT
       and (VRAI_ADR.stat().st_mtime if VRAI_ADR.exists() else None) == AVANT_ADR)

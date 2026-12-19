@@ -1170,9 +1170,11 @@ _LISTES_DU_FIL = threading.local()
 
 
 @contextlib.contextmanager
-def listes_du_lot():
+def listes_du_lot(memo: Optional[Dict[str, Any]] = None):
+    """`memo` : le même dictionnaire donné à chaque fil d'un lot lu à plusieurs
+    fils (stats_trust, 19/12/2026) : ils partagent les listes déjà lues."""
     avant = getattr(_LISTES_DU_FIL, "memo", None)
-    _LISTES_DU_FIL.memo = {} if avant is None else avant
+    _LISTES_DU_FIL.memo = memo if memo is not None else ({} if avant is None else avant)
     try:
         yield
     finally:
@@ -7077,12 +7079,15 @@ _MP_DU_FIL = threading.local()
 
 
 @contextlib.contextmanager
-def mypuls_du_lot(memo: Dict[Tuple[str, str], Tuple[float, Any]], garde_s: float):
+def mypuls_du_lot(memo: Dict[Tuple[str, str], Tuple[float, Any]], garde_s: float,
+                  verrou: Optional[Any] = None):
     """Dans ce bloc, _lire_mypuls garde ses listes `garde_s` secondes dans
-    `memo` (au fil appelant : le garder d'un lot à l'autre, et n'y toucher que
-    depuis ce fil)."""
+    `memo` (à l'appelant : le garder d'un lot à l'autre). `verrou` : quand
+    plusieurs fils lisent le même lot avec le même `memo`, leur verrou commun
+    -- une liste absente n'est alors demandée à MyPuls que par un seul fil,
+    les autres attendent la sienne au lieu de la relire chacun."""
     avant = getattr(_MP_DU_FIL, "memo", None)
-    _MP_DU_FIL.memo = (memo, float(garde_s))
+    _MP_DU_FIL.memo = (memo, float(garde_s), verrou)
     try:
         yield
     finally:
@@ -7097,12 +7102,21 @@ def _lire_mypuls(du: str, au: str, forcer: bool = False   # noqa: F811
     m = getattr(_MP_DU_FIL, "memo", None)
     if m is None or forcer or _BONUS_EN_COURS.get():
         return _lire_mypuls_sans_lot(du, au, forcer)
-    memo, garde = m
-    t0 = time.time()
+    memo, garde, verrou = m
     deja = memo.get((du, au))
+    if deja and 0 <= time.time() - deja[0] < garde:
+        return deja[1], ""
+    with (verrou if verrou is not None else contextlib.nullcontext()):
+        return _lire_mypuls_du_lot(memo, garde, du, au)
+
+
+def _lire_mypuls_du_lot(memo: Dict[Tuple[str, str], Tuple[float, Any]], garde: float,
+                        du: str, au: str) -> Tuple[Optional[Dict[str, Dict[str, Any]]], str]:
+    t0 = time.time()
+    deja = memo.get((du, au))            # un autre fil vient peut-être de la lire
     if deja and 0 <= t0 - deja[0] < garde:
         return deja[1], ""
-    vus, raison = _lire_mypuls_sans_lot(du, au, forcer)
+    vus, raison = _lire_mypuls_sans_lot(du, au, False)
     # jamais gardée : une panne, ni une liste rendue pendant qu'Infloww est
     # muet (_retirees ne garde pas la sienne non plus) — les trackings d'Emy y
     # manquent, et ils manqueraient à tout le lot au lieu d'un seul VA

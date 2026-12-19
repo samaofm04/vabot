@@ -16,8 +16,11 @@ d'agence, il ne va pas chez les VA.
 - LTV = le « $ / sub » de sa page : revenu net MyPuls de ses liens ÷ ses subs.
   Coût / sub = Gagné ÷ subs. Marge / sub = LTV − coût / sub : ce que rapporte un
   sub une fois le VA payé (« rentable »).
-- La page montre près de 80 VA. Ils sont relus EN FOND, un VA après l'autre,
-  par un seul fil : la page s'affiche tout de suite avec ce qui est déjà lu et
+- La page montre près de 300 VA. Ils sont relus EN FOND, une période à la fois :
+  d'abord les subs et les montants de tous (listes MyPuls, sans GetMySocial),
+  puis les clics, quelques VA à la fois (CLICS_A_LA_FOIS). Le bot relit de
+  lui-même les périodes les plus regardées (prelire). La page s'affiche tout de
+  suite avec ce qui est déjà lu et
   se recharge seule jusqu'à la fin. Une période relue est gardée CACHE_S, et
   sa dernière lecture complète reste sur disque : rouvrir la page, même après
   un redémarrage, la montre tout de suite pendant la relecture. La
@@ -100,6 +103,32 @@ LENT_S = 60
 LENTS_MAX = 3
 ESSAI_S = 300
 
+#: Propriétaire, 19/12/2026, après la lecture gardée sur disque : « optimiser
+#: [...] ce temps-là pour qu'il soit très, très court » -- les trois pistes
+#: proposées, « les trois ».
+#: 1. Les subs et les montants d'abord (stats_va.chiffres sans_clics) : la
+#:    première passe ne dépasse pas PASSE1_MAX_S, MyPuls muet ne doit pas
+#:    retarder les clics de plusieurs minutes.
+PASSE1_MAX_S = 90
+#: 2. Les clics de plusieurs VA à la fois. GetMySocial jette les rafales sur
+#:    UNE clé (gms.py : ~2,5 appels par seconde passent), mais les lectures
+#:    tournent sur les cinq clés du compte (gms._choisir_cle). Au premier
+#:    refus (HTTP 429) vu pendant un lot : les VA restés sans clics sont relus
+#:    un par un, et les lots suivants repassent à un VA à la fois pendant
+#:    SEUL_S. POUR REVENIR à un seul fil : CLICS_A_LA_FOIS = 1.
+CLICS_A_LA_FOIS = 3
+SEUL_S = 3600
+#: 3. Le bot relit de lui-même « Cette quinzaine » et « Depuis toujours »
+#:    quand leur lecture a plus de PRELECTURE_S : la page les montre sans
+#:    attendre. Coût : ~450 appels GetMySocial par période et par passage,
+#:    répartis sur les cinq clés (10 000 lectures par jour et par clé).
+#:    POUR COUPER : PRELECTURE_S = 0.
+PRELECTURE_S = 2 * 3600
+#: Réveil de la prélecture, et délai après le démarrage du bot (laisser le
+#: site et les autres relevés se lever : mesuré le 19/12, une lecture lancée
+#: dans la minute du redémarrage a pris 6 min au lieu de 2).
+PRELECTURE_REVEIL_S = 300
+
 #: Les tris : clé dans l'adresse -> (libellé de colonne, sens par défaut).
 TRIS: Dict[str, Tuple[str, str]] = {
     "nom": ("VA", "asc"),
@@ -137,6 +166,13 @@ _LOTS_RELUS = False
 #: (podium_discord.mypuls_du_lot) : deux périodes lues de suite partagent le
 #: jour et les quinzaines.
 _MP_GARDE: Dict[Tuple[str, str], Tuple[float, Any]] = {}
+#: ... et leur verrou : à plusieurs fils, une liste n'est lue que par l'un d'eux.
+_MP_VERROU = threading.Lock()
+#: Jusqu'à quand lire un VA à la fois (GetMySocial a refusé des appels).
+_SEUL_JUSQUA = 0.0
+#: Les périodes que le bot relit de lui-même : jamais sorties de la file faute
+#: de spectateur (_abandonnee), personne ne les regarde quand il les demande.
+_PRELUES: set = set()
 _FILE: List[Tuple[str, str]] = []
 _FIL: Optional[threading.Thread] = None
 _LECTURES: Dict[str, int] = {}
@@ -365,6 +401,8 @@ def _nouveau_lot() -> Dict[str, Any]:
 
 def _abandonnee(du: str, au: str) -> bool:
     """Plus regardée depuis ABANDON_S. Jamais affichée (appel direct) : non."""
+    if (du, au) in _PRELUES:
+        return False
     t = _VUS.get((du, au))
     return t is not None and time.time() - t > ABANDON_S
 
@@ -374,41 +412,150 @@ def _abandonnee(du: str, au: str) -> bool:
 ARRET = "Lecture arrêtée"
 
 
+def _refus_gms(depuis: float) -> int:
+    """Les appels que GetMySocial a refusés (HTTP 429) depuis `depuis`, tous
+    consommateurs confondus (son journal d'appels) ; 0 s'il est illisible."""
+    try:
+        import gms
+        return sum(1 for ts, _tag, st in list(gms._API_LOG) if ts >= depuis and st == 429)
+    except Exception:                                        # noqa: BLE001
+        return 0
+
+
+def _premiere_passe(lot: Dict[str, Any], gens: List[Dict[str, Any]], du: str, au: str) -> None:
+    """Les subs et les montants de tous les VA, sans GetMySocial : leurs lignes
+    paraissent (et se trient) pendant que les clics se lisent. Un VA qui ne se
+    lit pas ici n'est pas une panne : la lecture complète le reprend et dit
+    pourquoi. S'arrête après PASSE1_MAX_S."""
+    t0, rates, exemple = time.time(), 0, ""
+    for i, p in enumerate(gens):
+        if time.time() - t0 > PASSE1_MAX_S:
+            print(f"[stats-trust] subs d'abord : arrêt après {PASSE1_MAX_S} s, {len(gens) - i} VA attendront "
+                  "leurs clics", flush=True)
+            break
+        try:
+            d = sv.chiffres(p["gid"], p["uid"], du, au, sans_clics=True)
+        except Exception as e:                               # noqa: BLE001
+            rates, exemple = rates + 1, f"{type(e).__name__}: {str(e)[:80]}"
+            continue
+        lot["lignes"].setdefault(f"{p['gid']}:{p['uid']}", d)
+    if rates:
+        print(f"[stats-trust] subs d'abord : {rates} VA sur {len(gens)} pas lus à cette passe "
+              f"(ex. {exemple}), repris avec leurs clics", flush=True)
+
+
+def _lire_un(lot: Dict[str, Any], p: Mapping[str, Any], du: str, au: str) -> float:
+    """Lit un VA en entier dans le lot ; rend le temps pris."""
+    k = f"{p['gid']}:{p['uid']}"
+    t = time.time()
+    try:
+        d, panne = sv.chiffres(p["gid"], p["uid"], du, au), ""
+    except LookupError:
+        d, panne = None, "pas de fiche"
+    except Exception as e:                                   # noqa: BLE001
+        d, panne = None, f"{type(e).__name__} : {str(e)[:120]}"
+    if d is not None:
+        lot["lignes"][k] = d
+        lot["pannes"].pop(k, None)
+    else:
+        # sa ligne « subs d'abord » ne reste pas : une lecture qui a levé ne
+        # garantit plus ces chiffres-là non plus
+        lot["lignes"].pop(k, None)
+        lot["pannes"][k] = panne
+    return time.time() - t
+
+
+def _lire_tous(lot: Dict[str, Any], gens: List[Dict[str, Any]], du: str, au: str,
+               listes: Dict[str, Any], fils: int) -> bool:
+    """Lit chaque VA en entier, `fils` à la fois ; vrai si la lecture s'est
+    arrêtée (LENTS_MAX VA de plus de LENT_S d'affilée : une source muette).
+    Le premier VA de chaque serveur est lu d'abord, seul : il charge les
+    listes (espaces GetMySocial, MyPuls) que tous les autres partagent."""
+    import podium_discord as pod
+    etat = {"i": 0, "lents": 0, "arret": False}
+    verrou = threading.Lock()
+    vus_codes: set = set()
+    amorce = [p for p in gens if p["code"] not in vus_codes and not vus_codes.add(p["code"])]
+    ordre = amorce + [p for p in gens if not any(p is a for a in amorce)]
+
+    def un() -> bool:
+        with verrou:
+            if etat["arret"] or etat["i"] >= len(ordre):
+                return False
+            p = ordre[etat["i"]]
+            etat["i"] += 1
+        pris = _lire_un(lot, p, du, au)
+        with verrou:
+            etat["lents"] = etat["lents"] + 1 if pris > LENT_S else 0
+            if etat["lents"] >= LENTS_MAX:
+                etat["arret"] = True
+        return True
+
+    def fil() -> None:
+        try:
+            with pod.listes_du_lot(listes), pod.mypuls_du_lot(_MP_GARDE, CACHE_S, _MP_VERROU):
+                while un():
+                    pass
+        except Exception as e:                               # noqa: BLE001
+            print(f"[stats-trust] un fil de lecture s'est arrêté : {type(e).__name__}: {e}", flush=True)
+
+    with pod.listes_du_lot(listes), pod.mypuls_du_lot(_MP_GARDE, CACHE_S, _MP_VERROU):
+        for _p in amorce:
+            if not un():
+                break
+    autres = [threading.Thread(target=fil, name=f"stats-trust-{n}", daemon=True)
+              for n in range(2, max(1, fils) + 1)]
+    for t in autres:
+        t.start()
+    fil()
+    for t in autres:
+        t.join()
+    if etat["arret"]:
+        reste = ordre[etat["i"]:]
+        for q in reste:
+            lot["pannes"][f"{q['gid']}:{q['uid']}"] = "pas lu : une source ne répond plus"
+            lot["lignes"].pop(f"{q['gid']}:{q['uid']}", None)
+        lot["remarques"].append(
+            f"{ARRET} après {LENTS_MAX} VA de plus de {LENT_S} s chacun (MyPuls, Infloww "
+            f"ou GetMySocial ne répond plus) : {len(reste)} VA pas lus")
+        print(f"[stats-trust] lecture {du or 'toujours'}→{au} arrêtée : {len(reste)} VA pas lus", flush=True)
+    return bool(etat["arret"])
+
+
 def _calculer(du: str, au: str) -> Dict[str, Any]:
-    """Lit tous les VA sur [du, au] (("", "") : depuis toujours), un par un,
-    dans le lot « encours » de la période ; le lot passe « fait » à la fin
-    (sauf arrêt « source muette » quand une lecture complète existe déjà)."""
+    """Lit tous les VA sur [du, au] (("", "") : depuis toujours) dans le lot
+    « encours » de la période ; le lot passe « fait » à la fin (sauf arrêt
+    « source muette » quand une lecture complète existe déjà)."""
+    global _SEUL_JUSQUA
     import podium_discord as pod
     with _VERROU:
         e = _LOTS.setdefault((du, au), {"fait": None, "encours": None})
         lot = e.get("encours") or _nouveau_lot()
         e["encours"] = lot
+        rien_a_montrer = e.get("fait") is None
     gens, remarques = personnes()
     lot["gens"], lot["remarques"] = gens, list(remarques)
-    lents, arrete = 0, False
-    with pod.listes_du_lot(), pod.mypuls_du_lot(_MP_GARDE, CACHE_S):
-        for i, p in enumerate(gens):
-            if lents >= LENTS_MAX:
-                for q in gens[i:]:
-                    lot["pannes"][f"{q['gid']}:{q['uid']}"] = "pas lu : une source ne répond plus"
-                lot["remarques"].append(
-                    f"{ARRET} après {LENTS_MAX} VA de plus de {LENT_S} s chacun (MyPuls, Infloww "
-                    f"ou GetMySocial ne répond plus) : {len(gens) - i} VA pas lus")
-                print(f"[stats-trust] lecture {du or 'toujours'}→{au} arrêtée : {len(gens) - i} VA pas lus",
-                      flush=True)
-                arrete = True
-                break
-            k = f"{p['gid']}:{p['uid']}"
-            t = time.time()
-            try:
-                d = sv.chiffres(p["gid"], p["uid"], du, au)
-            except LookupError:
-                d, lot["pannes"][k] = None, "pas de fiche"
-            except Exception as e:                           # noqa: BLE001
-                d, lot["pannes"][k] = None, f"{type(e).__name__} : {str(e)[:120]}"
-            if d is not None:
-                lot["lignes"][k] = d
-            lents = lents + 1 if time.time() - t > LENT_S else 0
+    listes: Dict[str, Any] = {}
+    # les subs d'abord : seulement quand la page n'a rien d'autre à montrer
+    # (ni lecture précédente, ni la période d'hier) -- sinon personne ne les
+    # verrait, et la relecture finirait plus tard pour rien
+    if rien_a_montrer and lecture_voisine(du, au, pod._aujourdhui()) is None:
+        with pod.listes_du_lot(listes), pod.mypuls_du_lot(_MP_GARDE, CACHE_S, _MP_VERROU):
+            _premiere_passe(lot, gens, du, au)
+    t0 = time.time()
+    fils = 1 if time.time() < _SEUL_JUSQUA else max(1, int(CLICS_A_LA_FOIS))
+    arrete = _lire_tous(lot, gens, du, au, listes, fils)
+    refus = _refus_gms(t0) if fils > 1 else 0
+    if refus:
+        # GetMySocial a jeté des appels pendant la lecture à plusieurs fils :
+        # un VA dont l'appel est tombé sort sans clics. Ceux-là sont relus un
+        # par un, et les prochains lots aussi, le temps que ça retombe.
+        _SEUL_JUSQUA = time.time() + SEUL_S
+        sans = [p for p in gens if (lot["lignes"].get(f"{p['gid']}:{p['uid']}") or {}).get("us", 0) is None]
+        print(f"[stats-trust] GetMySocial a refusé {refus} appel(s) à {fils} VA à la fois : {len(sans)} VA "
+              f"sans clics relus un par un, un VA à la fois pendant {SEUL_S // 60} min", flush=True)
+        if sans and not arrete:
+            arrete = _lire_tous(lot, sans, du, au, listes, 1)
     lot["fin"] = time.time()
     with _VERROU:
         e = _LOTS.setdefault((du, au), {"fait": None, "encours": None})
@@ -478,6 +625,40 @@ def demander(du: str, au: str) -> None:
         if _FIL is None or not _FIL.is_alive():
             _FIL = threading.Thread(target=_boucle, name="stats-trust", daemon=True)
             _FIL.start()
+
+
+def prelire() -> List[Tuple[str, str]]:
+    """Met en file « Depuis toujours » et « Cette quinzaine » (le préréglage
+    de la page) quand leur dernière lecture complète a plus de PRELECTURE_S ou
+    manque ; rend les périodes mises en file. Appelé par le démon du site
+    toutes les PRELECTURE_REVEIL_S : après un redémarrage, une lecture gardée
+    sur disque et encore fraîche n'est pas relue. Une lecture arrêtée par une
+    source muette attend son nouvel essai (demander). Ne lève pas."""
+    if not PRELECTURE_S:
+        return []
+    try:
+        _charger_lots()
+        voulues = [("", ""), tuple(sv.periode({}))]
+        with _VERROU:
+            _PRELUES.clear()
+            _PRELUES.update(voulues)
+        lancees = []
+        for du, au in voulues:
+            with _VERROU:
+                e = _LOTS.get((du, au)) or {}
+                fait = e.get("fait")
+                occupe = bool(e.get("encours")) or (du, au) in _FILE
+            if occupe or (fait and not fait.get("incomplet")
+                          and time.time() - float(fait.get("fin") or 0) < PRELECTURE_S):
+                continue
+            demander(du, au)
+            with _VERROU:
+                if (du, au) in _FILE or (_LOTS.get((du, au)) or {}).get("encours"):
+                    lancees.append((du, au))
+        return lancees
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[stats-trust] prélecture en panne : {type(e).__name__}: {e}", flush=True)
+        return []
 
 
 class TropDePeriodes(Exception):
@@ -830,10 +1011,16 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     if encours:
         a_lui = {f"{p['gid']}:{p['uid']}" for p in (encours.get("gens") or [])
                  if not verrou or p.get("code") == verrou}
-        fait_n = sum(1 for k_ in list(encours.get("lignes") or {}) + list(encours.get("pannes") or {})
-                     if k_ in a_lui)
+        # list(...) : les fils de lecture écrivent dans ces dictionnaires
+        lignes_e = list((encours.get("lignes") or {}).items())
+        # une ligne « subs d'abord » (sans_clics) n'est pas encore lue en entier
+        fait_n = (sum(1 for k_, v in lignes_e if k_ in a_lui and not (v or {}).get("sans_clics"))
+                  + sum(1 for k_ in list(encours.get("pannes") or {}) if k_ in a_lui))
+        subs_la = not lot and any(k_ in a_lui and (v or {}).get("sans_clics") for k_, v in lignes_e)
         total_n = len(a_lui)
-        bandeau = (f'<div class="encours">Lecture en cours : {fait_n} / {total_n} VA. '
+        bandeau = ('<div class="encours">'
+                   + (f"Subs et montants affichés, clics en cours : {fait_n} / {total_n} VA. " if subs_la
+                      else f"Lecture en cours : {fait_n} / {total_n} VA. ")
                    + (f"{_e(montree)} et se met à jour seule." if lot else "La page se complète seule.")
                    + '</div>')
     elif essai_apres > time.time():

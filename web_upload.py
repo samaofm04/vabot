@@ -63414,6 +63414,48 @@ def _start_conversion_va_daemon() -> bool:
     return True
 
 
+def _start_stats_trust_daemon() -> bool:
+    """Tient prêtes les deux périodes les plus regardées de /trust/liens
+    (« Cette quinzaine », « Depuis toujours »).
+
+    Propriétaire, 19/12/2026, devant deux minutes de tirets : « optimiser ce
+    temps-là pour qu'il soit très, très court ». Le bot relit ces périodes de
+    lui-même quand leur lecture a plus de stats_trust.PRELECTURE_S : la page
+    les montre sans attendre personne. Réveil toutes les
+    stats_trust.PRELECTURE_REVEIL_S ; c'est stats_trust.prelire() qui décide.
+    Seule la machine propriétaire tourne : le poste de dev n'a pas les fiches
+    des VA, et deux machines videraient deux fois le quota GetMySocial.
+    """
+    import threading as _th_st
+    if not _machine_proprietaire("stats-trust"):
+        return False
+    if getattr(_start_stats_trust_daemon, "_on", False):
+        return False
+    _start_stats_trust_daemon._on = True
+
+    def _boucle():
+        import time as _t_st
+        _pause = 300                        # laisser le site et les autres relevés se lever
+        while True:
+            _t_st.sleep(_pause)
+            try:
+                import stats_trust as _st
+                _pause = max(60, int(_st.PRELECTURE_REVEIL_S))
+                _lancees = _st.prelire()
+                if _lancees:
+                    print("[stats-trust] prélecture : "
+                          + ", ".join(f"{d or 'toujours'}→{a or 'aujourd hui'}" for d, a in _lancees),
+                          flush=True)
+            except Exception as e:
+                print(f"[stats-trust] prélecture : {type(e).__name__}: {e}", flush=True)
+                _pause = 600
+
+    _th_st.Thread(target=_boucle, daemon=True, name="stats-trust-prelecture").start()
+    print("[stats-trust] prélecture armée (cette quinzaine et depuis toujours, vérifié toutes les 5 min)",
+          flush=True)
+    return True
+
+
 def _start_infloww_liens_daemon() -> bool:
     """Les liens de suivi de Jessye, par personne : clics US et salon Discord.
 
@@ -64042,6 +64084,11 @@ def create_app():
         _start_conversion_va_daemon()
     except Exception as _e:
         log.warning(f"conversion des VA non démarrée: {_e}")
+    # Page /trust/liens : ses deux périodes les plus regardées, lues d'avance.
+    try:
+        _start_stats_trust_daemon()
+    except Exception as _e:
+        log.warning(f"prélecture des stats TRUST non démarrée: {_e}")
     # Salon « all-banger » : chaque banger dont la video est descendue, poste
     # des qu'il est detecte. Lance ici aussi pour reprendre, apres un
     # redemarrage, les videos pretes qui n etaient pas encore parties.

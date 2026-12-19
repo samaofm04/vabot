@@ -400,6 +400,23 @@ check("sans période : cette quinzaine par défaut (« pas depuis toujours mais 
       sv.periode({}) == ("2026-11-01", "2026-11-03") and sv.periode(None) == ("2026-11-01", "2026-11-03")
       and sv.periode({"du": "zzz"}) == ("2026-11-01", "2026-11-03"))
 
+# 19/12/2026 : la page de la direction lit d'abord tout sauf GetMySocial
+_vus_gms = []
+_cv_sc = pod.clics_du_va
+pod.clics_du_va = lambda g, u, p, pays=None: (_vus_gms.append(u), _cv_sc(g, u, p, pays=pays))[1]
+for _nom in ("periode", "precedente", "toujours"):
+    _plein = sv.chiffres(GID, U108, *P[_nom])
+    _vus_gms.clear()
+    _sans = sv.chiffres(GID, U108, *P[_nom], sans_clics=True)
+    check(f"sans_clics ({_nom}) : GetMySocial pas appelé, clics à None, marqué",
+          not _vus_gms and _sans["us"] is None and _sans["glob"] is None and _sans.get("sans_clics") is True
+          and "sans_clics" not in _plein, (_vus_gms, _sans.get("us")))
+    check(f"sans_clics ({_nom}) : tout le reste est le chiffre de la lecture complète",
+          {k: v for k, v in _sans.items() if k not in ("us", "glob", "sans_clics", "lu_a")}
+          == {k: v for k, v in _plein.items() if k not in ("us", "glob", "lu_a")},
+          {k: (_sans.get(k), _plein.get(k)) for k in _plein if k not in ("us", "glob", "lu_a") and _sans.get(k) != _plein.get(k)})
+pod.clics_du_va = _cv_sc
+
 print("3. La page")
 h = sv.page_html(D["precedente"], t108, JOUR)
 vue = h
