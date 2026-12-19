@@ -7066,6 +7066,54 @@ def _lire_mypuls(du: str, au: str, forcer: bool = False   # noqa: F811
     return out, raison
 
 
+#: Le temps d'un lot de la page TRUST (stats_trust : ~300 VA lus d'affilée par
+#: un seul fil), une liste MyPuls rendue est gardée par CE fil, le temps que le
+#: lot donne. Mesuré le 19/12/2026 : la lecture « depuis toujours » demande
+#: neuf listes (le jour, depuis 2024, sept quinzaines), ~6 s chacune avec le
+#: relevé Infloww d'Emy ; le lot dure plus que MP_CACHE_S, et les neuf étaient
+#: relues en cours de route — près d'une minute de plus sur deux. Hors d'un
+#: lot, rien ne change : le podium et la paie gardent leurs 90 s.
+_MP_DU_FIL = threading.local()
+
+
+@contextlib.contextmanager
+def mypuls_du_lot(memo: Dict[Tuple[str, str], Tuple[float, Any]], garde_s: float):
+    """Dans ce bloc, _lire_mypuls garde ses listes `garde_s` secondes dans
+    `memo` (au fil appelant : le garder d'un lot à l'autre, et n'y toucher que
+    depuis ce fil)."""
+    avant = getattr(_MP_DU_FIL, "memo", None)
+    _MP_DU_FIL.memo = (memo, float(garde_s))
+    try:
+        yield
+    finally:
+        _MP_DU_FIL.memo = avant
+
+
+_lire_mypuls_sans_lot = _lire_mypuls
+
+
+def _lire_mypuls(du: str, au: str, forcer: bool = False   # noqa: F811
+                 ) -> Tuple[Optional[Dict[str, Dict[str, Any]]], str]:
+    m = getattr(_MP_DU_FIL, "memo", None)
+    if m is None or forcer or _BONUS_EN_COURS.get():
+        return _lire_mypuls_sans_lot(du, au, forcer)
+    memo, garde = m
+    t0 = time.time()
+    deja = memo.get((du, au))
+    if deja and 0 <= t0 - deja[0] < garde:
+        return deja[1], ""
+    vus, raison = _lire_mypuls_sans_lot(du, au, forcer)
+    # jamais gardée : une panne, ni une liste rendue pendant qu'Infloww est
+    # muet (_retirees ne garde pas la sienne non plus) — les trackings d'Emy y
+    # manquent, et ils manqueraient à tout le lot au lieu d'un seul VA
+    entiere = _aujourdhui().isoformat() < RETIREES_DEPUIS or (du, au) in _RETIREES_LUES
+    if vus is not None and entiere:
+        for k in [k for k, (t, _v) in memo.items() if not 0 <= t0 - t < garde]:
+            memo.pop(k, None)
+        memo[(du, au)] = (t0, vus)
+    return vus, raison
+
+
 _rafraichir_bonus_mypuls = rafraichir_bonus
 
 

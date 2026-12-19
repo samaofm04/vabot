@@ -18,7 +18,9 @@ d'agence, il ne va pas chez les VA.
   sub une fois le VA payé (« rentable »).
 - La page montre près de 80 VA. Ils sont relus EN FOND, un VA après l'autre,
   par un seul fil : la page s'affiche tout de suite avec ce qui est déjà lu et
-  se recharge seule jusqu'à la fin. Une période relue est gardée CACHE_S. La
+  se recharge seule jusqu'à la fin. Une période relue est gardée CACHE_S, et
+  sa dernière lecture complète reste sur disque : rouvrir la page, même après
+  un redémarrage, la montre tout de suite pendant la relecture. La
   liste de chaque espace GetMySocial n'est lue qu'une fois par lecture
   (podium_discord.listes_du_lot) ; une période en file que plus personne ne
   regarde en sort ; trois VA lents d'affilée (source muette) arrêtent la
@@ -65,6 +67,22 @@ CACHE_S = 600
 PERIODES_JOUR_MAX = 10
 #: Périodes gardées en mémoire ; au-delà, la plus ancienne sort.
 LOTS_MAX = 12
+#: Les lectures finies et complètes, gardées aussi sur disque (0600, hors git :
+#: elles portent le revenu net de chaque VA). Propriétaire, 19/12/2026, devant
+#: « Lecture en cours : 0 / 297 VA » et un tableau de tirets : « ça prend trop
+#: de temps pour charger ça ». Mesuré ce jour-là : 18 s à 0 / 297 (les listes
+#: MyPuls) puis ~4 VA par seconde, un appel GetMySocial chacun -- près de deux
+#: minutes, à refaire à chaque redémarrage du bot (un par déploiement) puisque
+#: rien ne restait en mémoire. GetMySocial jette les appels en rafale (gms.py :
+#: « 8 threads = 429 en masse ») : lire plusieurs VA à la fois n'est pas une
+#: option. Donc : la dernière lecture s'affiche tout de suite, la nouvelle la
+#: remplace quand elle est finie.
+LOTS_FICHIER = sv.DATA_DIR / "stats_trust_lots.json"
+#: Une lecture sur disque plus vieille que ça n'est plus remise en mémoire.
+LOTS_GARDES_S = 7 * 86400
+#: Au-delà, le bandeau dit de quand date la lecture montrée (sinon « la
+#: lecture précédente » suffit : elle a quelques minutes).
+AGE_DIT_S = 3600
 #: Recharge de la page tant que la lecture n'est pas finie, en secondes.
 RECHARGE_S = 8
 #: Une période EN FILE que plus personne ne regarde depuis ça (la page en
@@ -112,6 +130,13 @@ RACCOURCIS_TRI: Tuple[Tuple[str, str, str], ...] = (
 _VERROU = threading.Lock()
 #: (du, au) -> {"fait": lot fini ou None, "encours": lot en lecture ou None}
 _LOTS: Dict[Tuple[str, str], Dict[str, Any]] = {}
+#: Le fichier des lectures : un seul fil le lit ou l'écrit à la fois.
+_VERROU_DISQUE = threading.Lock()
+_LOTS_RELUS = False
+#: Les listes MyPuls du fil de lecture, gardées d'un lot à l'autre
+#: (podium_discord.mypuls_du_lot) : deux périodes lues de suite partagent le
+#: jour et les quinzaines.
+_MP_GARDE: Dict[Tuple[str, str], Tuple[float, Any]] = {}
 _FILE: List[Tuple[str, str]] = []
 _FIL: Optional[threading.Thread] = None
 _LECTURES: Dict[str, int] = {}
@@ -242,6 +267,97 @@ def personnes() -> Tuple[List[Dict[str, Any]], List[str]]:
     return out, remarques
 
 
+# ─── les lectures gardées sur disque ─────────────────────────────────────
+def _charger_lots() -> None:
+    """Remet en mémoire, une fois par démarrage, les lectures complètes gardées
+    sur disque : elles s'affichent tout de suite, et `demander` les fait relire
+    si elles ont plus de CACHE_S. Une lecture déjà en mémoire n'est pas
+    remplacée. Fichier absent ou illisible : dit au journal, la page lit comme
+    avant. Ne lève pas."""
+    global _LOTS_RELUS
+    with _VERROU_DISQUE:
+        if _LOTS_RELUS:
+            return
+        _LOTS_RELUS = True
+        try:
+            d = safe_json.load(LOTS_FICHIER, {})
+        except Exception as e:                               # noqa: BLE001
+            print(f"[stats-trust] lectures gardées illisibles : {type(e).__name__}: {e}", flush=True)
+            return
+        lots = d.get("lots") if isinstance(d, dict) else None
+        if not isinstance(lots, dict):
+            return
+        remis, ecartes = 0, 0
+        with _VERROU:
+            for k, lot in lots.items():
+                du, sep, au = str(k).partition("|")
+                fin = lot.get("fin") if isinstance(lot, dict) else None
+                if (not sep or not isinstance(fin, (int, float)) or isinstance(fin, bool)
+                        or not isinstance(lot.get("gens"), list) or not isinstance(lot.get("lignes"), dict)
+                        or lot.get("incomplet") or not 0 <= time.time() - fin < LOTS_GARDES_S):
+                    ecartes += 1
+                    continue
+                lot.setdefault("pannes", {})
+                lot.setdefault("remarques", [])
+                e = _LOTS.setdefault((du, au), {"fait": None, "encours": None})
+                if e.get("fait") is None:
+                    e["fait"] = lot
+                    remis += 1
+        if remis or ecartes:
+            print(f"[stats-trust] {remis} lecture(s) reprise(s) du disque, {ecartes} écartée(s) "
+                  "(trop vieille ou illisible)", flush=True)
+
+
+def _garder_lots() -> None:
+    """Écrit sur disque les lectures finies et complètes en mémoire. Une
+    écriture ratée est dite au journal et ne change rien à la page : elle
+    relira après le prochain redémarrage. Ne lève pas."""
+    _charger_lots()                  # jamais par-dessus des lectures pas encore relues
+    with _VERROU:
+        lots = {f"{du}|{au}": e["fait"] for (du, au), e in _LOTS.items()
+                if e.get("fait") and not e["fait"].get("incomplet") and e["fait"].get("fin")}
+    try:
+        with _VERROU_DISQUE:
+            # indent=None, pas de .prev : ~80 Ko par période, réécrit à chaque lecture
+            ok = safe_json.write(LOTS_FICHIER, {"ecrit": int(time.time()), "lots": lots},
+                                 indent=None, backup=False)
+            if ok:
+                try:
+                    LOTS_FICHIER.chmod(0o600)
+                except Exception:
+                    pass
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[stats-trust] lectures non gardées sur disque : {type(e).__name__}: {e}", flush=True)
+        return
+    if not ok:
+        print(f"[stats-trust] lectures non gardées sur disque ({LOTS_FICHIER})", flush=True)
+
+
+def lecture_voisine(du: str, au: str, jour: dt.date) -> Optional[Tuple[str, str, Dict[str, Any]]]:
+    """(du, au, lot) de la même période telle qu'elle était HIER, si elle a été
+    lue : une période qui finit aujourd'hui change de bornes chaque matin
+    (« Cette quinzaine » : même début, un jour de plus ; « 7 / 30 derniers
+    jours » : la fenêtre glisse d'un jour), et sans ça la première ouverture
+    de chaque jour retombait sur deux minutes de tirets. Rien pour « depuis
+    toujours » (ses bornes ne bougent pas) ni pour un seul jour (hier n'est pas
+    aujourd'hui). La page dit quelle période elle montre."""
+    if not du or au != jour.isoformat() or du == au:
+        return None
+    try:
+        d = dt.date.fromisoformat(du)
+    except ValueError:
+        return None
+    hier = jour - dt.timedelta(days=1)
+    candidates = ([(du, hier.isoformat())] if d < hier else []) \
+        + [((d - dt.timedelta(days=1)).isoformat(), hier.isoformat())]
+    with _VERROU:
+        for c in candidates:
+            f = (_LOTS.get(c) or {}).get("fait")
+            if f and not f.get("incomplet"):
+                return c[0], c[1], f
+    return None
+
+
 # ─── la lecture en fond ──────────────────────────────────────────────────
 def _nouveau_lot() -> Dict[str, Any]:
     return {"debut": time.time(), "fin": None, "gens": [], "lignes": {}, "pannes": {}, "remarques": []}
@@ -270,7 +386,7 @@ def _calculer(du: str, au: str) -> Dict[str, Any]:
     gens, remarques = personnes()
     lot["gens"], lot["remarques"] = gens, list(remarques)
     lents, arrete = 0, False
-    with pod.listes_du_lot():
+    with pod.listes_du_lot(), pod.mypuls_du_lot(_MP_GARDE, CACHE_S):
         for i, p in enumerate(gens):
             if lents >= LENTS_MAX:
                 for q in gens[i:]:
@@ -314,6 +430,8 @@ def _calculer(du: str, au: str) -> Dict[str, Any]:
             for x in vieux[:len(_LOTS) - LOTS_MAX]:
                 if not _LOTS[x].get("encours"):
                     _LOTS.pop(x, None)
+    if not arrete:
+        _garder_lots()
     return lot
 
 
@@ -343,6 +461,7 @@ def demander(du: str, au: str) -> None:
     déjà en lecture ou en attente ; un seul fil lit, une période après
     l'autre."""
     global _FIL
+    _charger_lots()
     with _VERROU:
         _VUS[(du, au)] = time.time()
         for x in [x for x, t in _VUS.items() if time.time() - t > 86400]:
@@ -564,7 +683,8 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
               cle_: str, s: str, du: str, au: str, tri: str, sens: str,
               jour: dt.date, lien_mgr: Any = "", en_file: bool = False,
               essai_apres: float = 0.0, echec: str = "", verrou: str = "",
-              adresses: Any = _A_LIRE, modifier: bool = False) -> str:
+              adresses: Any = _A_LIRE, modifier: bool = False,
+              voisine: Optional[Tuple[str, str]] = None) -> str:
     """La page ; un seul script, le QR d'une adresse USDC en grand (stats_va.
     SCRIPT_ADRESSE), le reste marche sans. `adresses` : stats_va.paiements()
     ({« gid:uid » : {adresse, reseau}}, None si illisibles), lues ici, à
@@ -576,7 +696,9 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     `encours` : celle qui tourne (ou None) ; `en_file` : une relecture attend
     son tour ; `verrou` : le serveur d'un lien « un seul serveur » (tw, ig,
     th) : ni les autres serveurs, ni leurs VA, ni leurs comptes n'y
-    paraissent. `lien_mgr` : un lien ou [(libellé, lien)]. Tout est échappé."""
+    paraissent. `lien_mgr` : un lien ou [(libellé, lien)]. `voisine` : (du, au)
+    de `lot` quand ce n'est pas la période demandée mais celle d'hier
+    (lecture_voisine) : le bandeau le dit. Tout est échappé."""
     import infloww_liens as il
     montre = lot or encours or {}
     if adresses is _A_LIRE:
@@ -692,6 +814,19 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
         # de ce serveur sont nommés au pied (« Non lus »)
         echec = "Lecture interrompue : MyPuls, Infloww ou GetMySocial ne répond plus"
     bandeau = ""
+    # ce que la page montre en attendant la lecture en cours : la période
+    # d'hier (dite, ce ne sont pas les bornes demandées), ou la lecture
+    # précédente, datée quand elle n'est plus de la dernière heure (une
+    # lecture reprise du disque peut dater de la veille)
+    montree = "La page montre la lecture précédente"
+    if lot and voisine:
+        montree = (f"En attendant, la page montre les chiffres du {sv._jj_mm(voisine[0])} "
+                   f"au {sv._jj_mm(voisine[1])}")
+    elif lot and lot.get("fin") and time.time() - float(lot["fin"]) > AGE_DIT_S:
+        q, auj = sv._paris(lot["fin"]), sv._paris(time.time())
+        if q and auj:
+            montree = ("La page montre la lecture de " + q.strftime("%H:%M") if q.date() == auj.date()
+                       else "La page montre la lecture du " + q.strftime("%d/%m à %H:%M"))
     if encours:
         a_lui = {f"{p['gid']}:{p['uid']}" for p in (encours.get("gens") or [])
                  if not verrou or p.get("code") == verrou}
@@ -699,16 +834,17 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
                      if k_ in a_lui)
         total_n = len(a_lui)
         bandeau = (f'<div class="encours">Lecture en cours : {fait_n} / {total_n} VA. '
-                   + ("La page montre la lecture précédente et se met à jour seule."
-                      if lot else "La page se complète seule.") + '</div>')
+                   + (f"{_e(montree)} et se met à jour seule." if lot else "La page se complète seule.")
+                   + '</div>')
     elif essai_apres > time.time():
         h = sv._paris(essai_apres)
         bandeau = (f'<div class="encours">{_e(echec)}. '
-                   + ("La page montre la dernière lecture complète. " if lot and not lot.get("incomplet") else "")
+                   + (f"{_e(montree)}. " if voisine and lot else
+                      "La page montre la dernière lecture complète. " if lot and not lot.get("incomplet") else "")
                    + f'Nouvel essai à {_e(h.strftime("%H:%M") if h else "?")}, la page se recharge seule.</div>')
     elif en_file and lot:
         bandeau = ('<div class="encours">Mise à jour en attente (une autre période est en lecture). '
-                   'La page montre la lecture précédente et se met à jour seule.</div>')
+                   f'{_e(montree)} et se met à jour seule.</div>')
     elif not montre:
         bandeau = '<div class="encours">Lecture en attente. La page se complète seule.</div>'
 
@@ -780,6 +916,8 @@ def page(args: Any, cle_: str = "", lien_mgr: Any = "", verrou: str = "",
         if sens not in ("asc", "desc"):
             sens = TRI_DEFAUT[1] if tri == TRI_DEFAUT[0] else TRIS[tri][1]
         du, au = sv.periode(args)
+        # avant le compte : une période reprise du disque est déjà « en mémoire »
+        _charger_lots()
         try:
             _compter_periode(du, au, jour)
         except TropDePeriodes:
@@ -791,10 +929,19 @@ def page(args: Any, cle_: str = "", lien_mgr: Any = "", verrou: str = "",
         with _VERROU:
             e = dict(_LOTS.get((du, au)) or {})
             en_file = (du, au) in _FILE
-        return 200, page_html(e.get("fait"), e.get("encours"), cle_=cle_, s=s, du=du, au=au,
+        fait, voisine = e.get("fait"), None
+        if fait is None:
+            # jamais lue : la même période telle qu'elle était hier, en attendant
+            v = lecture_voisine(du, au, jour)
+            # ... seulement si une lecture est lancée, en file ou reportée : le
+            # bandeau dit alors quelle période est montrée, et la page se
+            # recharge. Sinon rien : jamais les chiffres d'hier sans le dire.
+            if v and (e.get("encours") or en_file or float(e.get("essai_apres") or 0) > time.time()):
+                voisine, fait = (v[0], v[1]), v[2]
+        return 200, page_html(fait, e.get("encours"), cle_=cle_, s=s, du=du, au=au,
                               tri=tri, sens=sens, jour=jour, lien_mgr=lien_mgr, en_file=en_file,
                               essai_apres=float(e.get("essai_apres") or 0), echec=str(e.get("echec") or ""),
-                              verrou=verrou, modifier=modifier)
+                              verrou=verrou, modifier=modifier, voisine=voisine)
     except Exception as e:                                   # noqa: BLE001
         return 200, _gabarit("VA TRUST", f'<h1>📊 VA TRUST</h1><div class="err"><b>Lecture impossible.</b>'
                              f'<br>{_e(type(e).__name__)} : {_e(str(e)[:200])}</div>', marque=_marque(verrou))

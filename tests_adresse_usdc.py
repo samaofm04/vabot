@@ -73,6 +73,8 @@ import verif_discord as vd      # noqa: E402
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="adresse_usdc_"))
 suivi_va.ETAT_FICHIER = TMP / "suivi_va.json"
 st.CLE_FICHIER = TMP / "stats_trust_cle.json"
+# 19/12/2026 : les lectures finies sont gardées sur disque ; ici, jamais dans le vrai data/
+st.LOTS_FICHIER = TMP / "stats_trust_lots.json"
 sv.CLES_FICHIER = TMP / "stats_va_cles.json"
 JOUR = dt.date(2026, 11, 17)
 pod._aujourdhui = lambda: JOUR

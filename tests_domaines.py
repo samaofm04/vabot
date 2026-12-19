@@ -59,6 +59,8 @@ import stats_va as sv  # noqa: E402
 import stats_trust as st  # noqa: E402
 sv.CLES_FICHIER = _tmp / "stats_va_cles.json"
 st.CLE_FICHIER = _tmp / "stats_trust_cle.json"
+# 19/12/2026 : les lectures finies sont gardées sur disque ; ici, jamais dans le vrai data/
+st.LOTS_FICHIER = _tmp / "stats_trust_lots.json"
 U = "111111111111111111"
 for g in (TW, IG, TH):
     check(f"page perso {g[-4:]} sur trust-ofm.com",

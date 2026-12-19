@@ -72,6 +72,8 @@ import tickets_discord          # noqa: E402
 
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="stats_trust_"))
 st.CLE_FICHIER = TMP / "stats_trust_cle.json"
+# 19/12/2026 : les lectures finies sont gardées sur disque ; ici, jamais dans le vrai data/
+st.LOTS_FICHIER = TMP / "stats_trust_lots.json"
 # 17/11/2026 : la colonne « Adresse USDC » lit data/suivi_va.json ; ici, une
 # copie vide, pour ne ni lire ni écrire les adresses des vrais VA
 import suivi_va                 # noqa: E402
@@ -628,6 +630,167 @@ check("... et une adresse donnée dans Discord y paraît au prochain affichage",
 check("une ligne sans adresse lisible trie en bas, quel que soit le sens",
       [x["adr"] for x in st.trier([st._ligne(lot["gens"][0], None, {}), st._ligne(lot["gens"][1], None, None),
                                    st._ligne(lot["gens"][2], None, {"adresse": SOL})], "adr", "desc")] == [1, 0, None])
+
+print("5c. Lectures gardées sur disque (19/12/2026 : « ça prend trop de temps pour charger ça »)")
+import json as _json   # noqa: E402
+_chiffres_fin = sv.chiffres
+sv.chiffres = _chiffres
+
+
+def _redemarrage():
+    """Le bot redémarre : plus rien en mémoire, le disque est relu au premier besoin."""
+    st._LOTS.clear(); st._FILE.clear(); st._VUS.clear(); st._LECTURES.clear(); st._COMPTEES.clear()
+    st._LOTS_RELUS = False
+    APPELS.clear()
+
+
+def _disque():
+    return _json.loads(st.LOTS_FICHIER.read_text(encoding="utf-8"))
+
+
+_redemarrage()
+if st.LOTS_FICHIER.exists():
+    st.LOTS_FICHIER.unlink()
+P_D = ("2026-10-01", "2026-10-15")          # une période choisie à la main
+K_D = "|".join(P_D)
+st._calculer(*P_D)
+check("une lecture finie est écrite sur disque, fichier 0600",
+      st.LOTS_FICHIER.exists() and stat.S_IMODE(st.LOTS_FICHIER.stat().st_mode) == 0o600
+      and len(_disque()["lots"][K_D]["lignes"]) == 4, st.LOTS_FICHIER)
+_redemarrage()
+ck, hk = st.page({"du": P_D[0], "au": P_D[1]}, cle_=k)
+check("redémarrage, lecture de moins de 10 min : montrée tout de suite, rien relu, rien compté au quota",
+      ck == 200 and "alpha" in hk and hk.count('<tr class="vide"') == 2 and 'http-equiv="refresh"' not in hk
+      and not APPELS and not st._LECTURES, (len(APPELS), st._LECTURES))
+# la même, lue il y a deux heures : montrée tout de suite, relue derrière
+_d = _disque()
+_d["lots"][K_D]["fin"] = _time.time() - 7200
+st.LOTS_FICHIER.write_text(_json.dumps(_d), encoding="utf-8")
+BLOQUE_D = threading.Event()
+
+
+def _chiffres_bloque_d(g, u, du="", au=""):
+    if du in (P_D[0], "2026-11-01"):
+        BLOQUE_D.wait(20)
+    return _chiffres(g, u, du, au)
+
+
+sv.chiffres = _chiffres_bloque_d
+_redemarrage()
+ck, hk = st.page({"du": P_D[0], "au": P_D[1]}, cle_=k)
+check("redémarrage, lecture de deux heures : ses chiffres tout de suite, le bandeau la date, la page se recharge",
+      "alpha" in hk and hk.count('<tr class="vide"') == 2 and 'http-equiv="refresh"' in hk
+      and re.search(r"La page montre la lecture de \d\d:\d\d et se met à jour seule", hk)
+      and "lecture précédente" not in hk, re.findall(r'class="encours">[^<]*', hk))
+BLOQUE_D.set()
+if st._FIL:
+    st._FIL.join(20)
+ck, hk = st.page({"du": P_D[0], "au": P_D[1]}, cle_=k)
+check("… puis la relecture la remplace, sur la page comme sur le disque",
+      'http-equiv="refresh"' not in hk and "encours" not in hk.split("</style>", 1)[1] and len(APPELS) == 6
+      and _time.time() - _disque()["lots"][K_D]["fin"] < 60, len(APPELS))
+# ce qui ne doit pas revenir du disque
+st._LOTS[("2026-09-01", "2026-09-15")] = {"fait": dict(lot, fin=_time.time(), incomplet=True), "encours": None}
+st._garder_lots()
+check("une lecture arrêtée (source muette) n'est pas gardée sur disque",
+      "2026-09-01|2026-09-15" not in _disque()["lots"] and K_D in _disque()["lots"])
+_d = _disque()
+_d["lots"]["2026-08-01|2026-08-15"] = dict(_d["lots"][K_D], fin=_time.time() - 8 * 86400)
+_d["lots"]["sans barre"] = dict(_d["lots"][K_D])
+_d["lots"]["2026-07-01|2026-07-15"] = "pas un lot"
+st.LOTS_FICHIER.write_text(_json.dumps(_d), encoding="utf-8")
+_redemarrage()
+st._charger_lots()
+check("du disque : la lecture de 8 jours et les entrées illisibles sont écartées, la bonne reprise",
+      sorted(st._LOTS) == [P_D], sorted(st._LOTS))
+st.LOTS_FICHIER.write_text("{ pas du json", encoding="utf-8")
+_redemarrage()
+BLOQUE_D.set()
+ck, hk = st.page({"du": P_D[0], "au": P_D[1]}, cle_=k)
+if st._FIL:
+    st._FIL.join(20)
+check("fichier abîmé : la page lit comme avant, et le réécrit entier",
+      ck == 200 and len(APPELS) == 6 and K_D in _disque()["lots"], (ck, len(APPELS)))
+
+# la période d'hier, en attendant (JOUR = 07/11 : « Cette quinzaine » = 01/11 → 07/11)
+_redemarrage()
+st._LOTS_RELUS = True
+st._LOTS[("2026-11-01", "2026-11-06")] = {"fait": dict(lot, fin=_time.time() - 20 * 3600), "encours": None}
+BLOQUE_D.clear()
+cv, hv = st.page({}, cle_=k)
+check("première ouverture du jour : les chiffres d'hier tout de suite, la période montrée est dite",
+      cv == 200 and "alpha" in hv and hv.count('<tr class="vide"') == 2 and 'http-equiv="refresh"' in hv
+      and "En attendant, la page montre les chiffres du 01/11 au 06/11 et se met à jour seule" in hv
+      and "Cette quinzaine (du 01/11 au 07/11)" in hv, re.findall(r'class="encours">[^<]*', hv))
+BLOQUE_D.set()
+if st._FIL:
+    st._FIL.join(20)
+cv, hv = st.page({}, cle_=k)
+check("… puis la vraie période, sans bandeau ni rechargement",
+      "En attendant" not in hv and 'http-equiv="refresh"' not in hv and "alpha" in hv)
+sv.chiffres = _chiffres
+_lv = dict(lot, fin=_time.time())
+st._LOTS[("2026-10-08", "2026-11-06")] = {"fait": _lv, "encours": None}
+st._LOTS[("2026-11-06", "2026-11-06")] = {"fait": _lv, "encours": None}
+check("fenêtre glissante (30 derniers jours) : celle d'hier, décalée d'un jour",
+      (st.lecture_voisine("2026-10-09", "2026-11-07", JOUR) or ())[:2] == ("2026-10-08", "2026-11-06"))
+check("jamais pour « depuis toujours », un seul jour, ou une période qui ne finit pas aujourd'hui",
+      st.lecture_voisine("", "", JOUR) is None and st.lecture_voisine("2026-11-07", "2026-11-07", JOUR) is None
+      and st.lecture_voisine("2026-10-09", "2026-11-06", JOUR) is None)
+st._LOTS[("2026-10-08", "2026-11-06")]["fait"] = dict(_lv, incomplet=True)
+check("une lecture d'hier arrêtée en route n'est pas montrée",
+      st.lecture_voisine("2026-10-09", "2026-11-07", JOUR) is None)
+
+# les listes MyPuls du lot (podium_discord.mypuls_du_lot)
+_LUES = []
+
+
+def _faux_mypuls(du, au, forcer=False):
+    _LUES.append((du, au))
+    if du == "panne":
+        return None, "MyPuls muet"
+    if du != "infloww-muet":
+        pod._RETIREES_LUES[(du, au)] = (_time.time(), {})      # _retirees a gardé la sienne
+    return {"lia/c1": {"subs": 1}}, ""
+
+
+_vrai_sans_lot, pod._lire_mypuls_sans_lot = pod._lire_mypuls_sans_lot, _faux_mypuls
+_garde = {}
+with pod.mypuls_du_lot(_garde, 600):
+    _r = [pod._lire_mypuls("2026-11-01", "2026-11-07") for _i in range(5)]
+    check("dans un lot : la même liste MyPuls n'est lue qu'une fois",
+          len(_LUES) == 1 and all(x == ({"lia/c1": {"subs": 1}}, "") for x in _r), _LUES)
+    pod._lire_mypuls("2026-11-01", "2026-11-07", forcer=True)
+    check("… sauf lecture forcée", len(_LUES) == 2)
+    _LUES.clear()
+    [pod._lire_mypuls("panne", "x") for _i in range(2)]
+    [pod._lire_mypuls("infloww-muet", "x") for _i in range(2)]
+    check("une panne, ou une liste rendue pendant qu'Infloww est muet, n'est jamais gardée", len(_LUES) == 4, _LUES)
+_LUES.clear()
+with pod.mypuls_du_lot(_garde, 600):
+    pod._lire_mypuls("2026-11-01", "2026-11-07")
+check("la garde tient d'un lot à l'autre", not _LUES, _LUES)
+with pod.mypuls_du_lot(_garde, 0):
+    pod._lire_mypuls("2026-11-01", "2026-11-07")
+check("… mais pas au-delà de sa durée", len(_LUES) == 1, _LUES)
+_LUES.clear()
+[pod._lire_mypuls("2026-11-01", "2026-11-07") for _i in range(3)]
+check("hors d'un lot : rien ne change, chaque appel va à la lecture habituelle", len(_LUES) == 3, _LUES)
+
+
+def _chiffres_mypuls(g, u, du="", au=""):
+    pod._lire_mypuls("2026-11-07", "2026-11-07")
+    return _chiffres(g, u, du, au)
+
+
+sv.chiffres = _chiffres_mypuls
+_LUES.clear(); st._MP_GARDE.clear()
+st._calculer("2026-06-10", "2026-06-11")
+check("la lecture de la page passe par cette garde : une liste pour six VA", len(_LUES) == 1, _LUES)
+pod._lire_mypuls_sans_lot = _vrai_sans_lot
+for _k in [x for x in pod._RETIREES_LUES if x[0] in ("2026-11-01", "2026-11-07")]:
+    pod._RETIREES_LUES.pop(_k, None)
+sv.chiffres = _chiffres_fin
 
 print("7. Isolation")
 check("rien écrit dans le vrai data/", (VRAI.stat().st_mtime if VRAI.exists() else None) == AVANT
