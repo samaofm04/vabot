@@ -645,6 +645,55 @@ def comptes_infloww(res: dict) -> dict:
             if c.get("nom") and c.get("id_mypuls") is not None}
 
 
+#: Les photos des models lues chez Infloww, deposees a la main : Infloww n'en
+#: donne aucune (/v1/creators : nom, pseudo, identifiant, rien d'autre), et
+#: Luna comme Lexie n'ont aucun compte MyPuls sous lequel ranger la leur.
+#: Proprietaire, 19/12/2026 : « tu n'utilises pas leur PP ».
+PHOTOS_INFLOWW = "infloww_avatars"
+#: Un autre dossier que data/infloww_avatars (les tests : jamais le vrai data/).
+DOSSIER_PHOTOS_INFLOWW = None
+
+
+def _fichier_photo_infloww(id_infloww):
+    """Le fichier de la photo, ou None si l'identifiant n'est pas un nombre
+    (il vient d'une adresse : rien d'autre qu'un nombre ne nomme un fichier)."""
+    import mypuls
+    cle = str(id_infloww or "").strip()
+    if not cle.isdigit():
+        return None
+    return (DOSSIER_PHOTOS_INFLOWW or mypuls.DATA_DIR / PHOTOS_INFLOWW) / (cle + ".img")
+
+
+def photo_infloww(id_infloww) -> dict:
+    """{ok, content, content_type} de la photo deposee, ou {ok: False}."""
+    chemin = _fichier_photo_infloww(id_infloww)
+    try:
+        octets = chemin.read_bytes() if chemin is not None and chemin.exists() else b""
+    except OSError:
+        octets = b""
+    import mypuls
+    genre = mypuls.type_image(octets)
+    if not genre:
+        return {"ok": False}
+    return {"ok": True, "content": octets, "content_type": genre}
+
+
+def photos_infloww(res: dict) -> dict:
+    """{nom de la model: adresse de sa photo} pour celles qui en ont une de
+    deposee. L'adresse porte la date du fichier : le navigateur garde une
+    photo un jour entier, une photo remplacee doit se voir tout de suite."""
+    out = {}
+    for c in ((res or {}).get("infloww") or {}).get("creatrices") or []:
+        chemin = _fichier_photo_infloww(c.get("id_infloww"))
+        try:
+            if not c.get("nom") or chemin is None or not chemin.exists():
+                continue
+            out[str(c["nom"])] = "/infloww/avatar/%s?v=%d" % (chemin.stem, int(chemin.stat().st_mtime))
+        except OSError:
+            continue
+    return out
+
+
 def _usd(v) -> str:
     return ("%.2f" % float(v or 0)).replace(".", ",") + " $"
 

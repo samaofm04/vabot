@@ -27370,8 +27370,9 @@ try:
     import re as _reI, glob as _gI
     _importeurs = []
     for _f in _gI.glob("*.py") + _gI.glob("cogs/*.py"):
-        # tests_paie_equipe.py remplace le module par un faux : ce n est pas un lecteur
-        if _f in ("infloww.py", "tests_site.py", "tests_paie_equipe.py"):
+        # tests_paie_equipe.py remplace le module par un faux, et
+        # tests_revenus_chatteurs.py en bouche les portes : ce ne sont pas des lecteurs
+        if _f in ("infloww.py", "tests_site.py", "tests_paie_equipe.py", "tests_revenus_chatteurs.py"):
             continue
         _src = open(_f, encoding="utf-8", errors="replace").read()
         if (_reI.search(r"^\s*(import infloww\b|from infloww import)", _src, _reI.M)
@@ -27393,7 +27394,7 @@ try:
           str(sorted(_importeurs)))
     _impRI = []
     for _f in _gI.glob("*.py") + _gI.glob("cogs/*.py"):
-        if _f in ("revenus_infloww.py", "tests_site.py"):
+        if _f in ("revenus_infloww.py", "tests_site.py", "tests_revenus_chatteurs.py"):
             continue
         if _reI.search(r"^\s*(import revenus_infloww\b|from revenus_infloww import)",
                        open(_f, encoding="utf-8", errors="replace").read(), _reI.M):

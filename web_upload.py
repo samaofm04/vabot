@@ -38084,7 +38084,8 @@ document.addEventListener('DOMContentLoaded', function(){
     _segments_page = dict(creator_segments(creators_map, _segment_accounts))
     for _nom_ifw, _seg_ifw in _rc_equipe.segments_infloww(res).items():
         _segments_page.setdefault(_nom_ifw, _seg_ifw)
-    return css + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map)) + chart_init_js
+    return css + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map),
+                                                  _rc_equipe.photos_infloww(res)) + chart_init_js
 
 
 def _render_revenus_html() -> str:
@@ -76325,6 +76326,24 @@ def create_app():
         from flask import Response
         resp = Response(res["content"], mimetype=res.get("content_type", "image/jpeg"))
         resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+    @app.route("/infloww/avatar/<int:creator_id>")
+    def infloww_avatar(creator_id):
+        """La photo deposee d'une model lue chez Infloww (data/infloww_avatars).
+        Infloww n'en donne aucune et Luna comme Lexie n'ont pas de compte
+        MyPuls : sans cette route, leurs pastilles restaient des initiales."""
+        from flask import Response as _RepIfw
+        if not is_auth():
+            return redirect("/")
+        import revenus_chatteurs as _rc_photo
+        res = _rc_photo.photo_infloww(creator_id)
+        if not res.get("ok"):
+            _vide = _RepIfw("", status=404)
+            _vide.headers["Cache-Control"] = "no-store"
+            return _vide
+        resp = _RepIfw(res["content"], mimetype=res["content_type"])
+        resp.headers["Cache-Control"] = "private, max-age=86400"
         return resp
 
     # Les jetons de depot de photos : en memoire, 10 minutes, rien d'autre.

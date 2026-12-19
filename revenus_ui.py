@@ -89,7 +89,7 @@ def logos_adresse():
     return {nom: url for nom, url in logos.items() if url}
 
 
-def render_revenus_ui(creators, segments=None, chatter_names=None):
+def render_revenus_ui(creators, segments=None, chatter_names=None, photos=None):
     # « ?j=<jour> » : l'adresse change chaque jour. La route gardait 24 h dans
     # le navigateur meme une reponse cassee (page de connexion servie comme une
     # image, le 18/11/2026) ; sans ce jeton, les photos des models seraient
@@ -97,6 +97,9 @@ def render_revenus_ui(creators, segments=None, chatter_names=None):
     jour = date.today().isoformat()
     avatars = {str(name): '/mypuls/avatar/' + quote(str(cid), safe='') + '?j=' + jour
                for name, cid in (creators or {}).items() if cid is not None}
+    # Les models sans compte MyPuls (lues chez Infloww) arrivent avec l'adresse
+    # de leur photo toute faite ; elle passe devant celle d'un ancien compte.
+    avatars.update({str(nom): str(url) for nom, url in (photos or {}).items() if url})
     payload = (json.dumps(avatars, ensure_ascii=False)
                .replace('&', '\\u0026').replace('<', '\\u003c')
                .replace('>', '\\u003e').replace('\u2028', '\\u2028')

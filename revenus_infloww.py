@@ -516,5 +516,8 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
                 "source": "infloww",
             })
         out["creatrices"].append({"nom": nom, "id_mypuls": cid, "pseudo_of": pseudo,
+                                  # sa photo se range sous cet identifiant : le nom
+                                  # et le pseudo changent (Lexie2 -> LexieW le 19/12)
+                                  "id_infloww": str(c.get("id") or ""),
                                   "segment": seg, "nb": nb, "brut": round(brut_total, 2)})
     return out

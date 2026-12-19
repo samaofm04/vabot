@@ -140,8 +140,8 @@ RELEVE_INFLOWW = dict(
         _vi("LunaW", "Kei", 50.0, "ppv", "2026-11-06T09:00:00+01:00", "d"),
         _vi("LunaW", "mazid", 10.0, "ppv", "2026-11-07T09:00:00+01:00", "e"),
     ],
-    creatrices=[{"nom": "Emy", "id_mypuls": 3352, "pseudo_of": "emy.brw", "segment": "of_us", "nb": 3, "brut": 129.0},
-                {"nom": "LunaW", "id_mypuls": None, "pseudo_of": "lunawdiference", "segment": "of_us", "nb": 2, "brut": 60.0}],
+    creatrices=[{"nom": "Emy", "id_mypuls": 3352, "id_infloww": "111", "pseudo_of": "emy.brw", "segment": "of_us", "nb": 3, "brut": 129.0},
+                {"nom": "LunaW", "id_mypuls": None, "id_infloww": "222", "pseudo_of": "lunawdiference", "segment": "of_us", "nb": 2, "brut": 60.0}],
     a_rattacher=["Lia"], exclues=1, hors_messagerie={"nb": 2, "montant": 35.0})
 
 
@@ -1952,8 +1952,30 @@ def test_site(tmp):
                 check("page : la vente Infloww sans chatteur porte le nom de la ligne « non attribue »",
                       any(t["c"] == "Emy" and t["h"] == rc.SANS_CHATTEUR and t["a"] == 9.0 for t in tx_i))
                 check("page : la note dit ce qui vient d'Infloww", "Lues chez Infloww" in page_i and "Emy, LunaW" in page_i)
-                check("page : la photo d'Emy se cherche par son ancien compte MyPuls",
-                      '"Emy": "/mypuls/avatar/3352' in page_i)
+                check("page : sans photo deposee, celle d'Emy se cherche par son ancien compte MyPuls, et Luna reste en initiales",
+                      '"Emy": "/mypuls/avatar/3352' in page_i and '"LunaW": "/' not in page_i)
+                # ---- les photos deposees (proprietaire, 19/12/2026 : « tu n'utilises pas leur PP »)
+                dossier = pathlib.Path(tmp) / "photos_infloww"       # jamais le vrai data/
+                dossier.mkdir(parents=True, exist_ok=True)
+                rc.DOSSIER_PHOTOS_INFLOWW = dossier
+                png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
+                (dossier / "222.img").write_bytes(png)
+                (dossier / "111.img").write_bytes(b"<html>pas une image</html>")
+                w._render_mypuls_section_html.invalidate()
+                page_p = admin.get("/?tab=revenus&mp_start=2026-11-01&mp_end=2026-11-15").get_data(as_text=True)
+                check("page : Luna, sans aucun compte MyPuls, montre sa photo deposee",
+                      '"LunaW": "/infloww/avatar/222?v=' in page_p, re.findall(r'"LunaW": "[^"]*"', page_p))
+                rp = admin.get("/infloww/avatar/222")
+                check("la photo deposee est servie telle quelle, comme une image",
+                      rp.status_code == 200 and rp.data == png and rp.mimetype == "image/png", (rp.status_code, rp.mimetype))
+                rp = admin.get("/infloww/avatar/111")
+                check("un fichier qui n'est pas une image n'est jamais servi (et ne se garde pas dans le navigateur)",
+                      rp.status_code == 404 and "no-store" in (rp.headers.get("Cache-Control") or ""),
+                      (rp.status_code, rp.headers.get("Cache-Control")))
+                check("sans photo deposee : 404", admin.get("/infloww/avatar/333").status_code == 404)
+                check("sans session, aucune photo n'est servie",
+                      app.test_client().get("/infloww/avatar/222").status_code in (302, 401, 403))
+                rc.DOSSIER_PHOTOS_INFLOWW = None
                 if node:
                     rates_i = []
                     for i, bloc in enumerate(b for b in _scripts(page_i) if "mp" in b or "fx" in b):
@@ -2071,8 +2093,8 @@ def test_infloww():
               any("Khlo" in e and "500" in e for e in r["erreurs"]) and not any(t["creator"].startswith("Khlo") for t in tx),
               r["erreurs"])
         check("chaque model lue porte son segment (Luna n'a aucun compte MyPuls : sans lui « OF US » la cacherait)",
-              {c["nom"]: (c["segment"], c["id_mypuls"], c["nb"]) for c in r["creatrices"]}
-              == {"Emy": ("of_us", 3352, 5), "LunaW": ("of_us", None, 1)},
+              {c["nom"]: (c["segment"], c["id_mypuls"], c["id_infloww"], c["nb"]) for c in r["creatrices"]}
+              == {"Emy": ("of_us", 3352, "emy", 5), "LunaW": ("of_us", None, "luna", 1)},
               r["creatrices"])
         vieux = ri.ventes_chatteurs([], dt.date(2020, 1, 1), dt.date(2026, 11, 15), (), [(3992, "Lia")])
         check("Infloww ne garde qu'un an : la lecture part de la, et le DIT",
