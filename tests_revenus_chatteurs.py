@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ICI = pathlib.Path(__file__).resolve().parent
@@ -116,17 +117,53 @@ def _stats_messages(debut, fin, creator="all", _ignorer_le_filtre=False):
         for nom, (m, e) in lignes.items()], "non_attribues": 0}
 
 
+RELEVE_INFLOWW_VIDE = {"transactions": [], "creatrices": [], "erreurs": [], "a_rattacher": [],
+                       "a_classer": [], "exclues": 0, "ecartees": 0,
+                       "hors_messagerie": {"nb": 0, "montant": 0.0}, "depuis": ""}
+
+
+def _vi(model, chatteur, montant, genre, quand, cle):
+    """Une vente Infloww telle que revenus_infloww.ventes_chatteurs la rend."""
+    return {"creator": model, "chatter": chatteur, "fan": "fan-ifw", "amount": montant,
+            "net_apres_frais": round(montant * 0.8, 2), "currency": "USD",
+            "type": {"ppv": "Média privé", "tip": "Pourboires"}[genre], "date": quand, "context": "",
+            "payment_id": "infloww:%s" % cle, "attributed_user_id": None, "source": "infloww"}
+
+
+# Du 01 au 15/11 : Emy (ancien compte MyPuls 3352) et Luna (aucun compte MyPuls).
+RELEVE_INFLOWW = dict(
+    RELEVE_INFLOWW_VIDE,
+    transactions=[
+        _vi("Emy", "Francis", 100.0, "ppv", "2026-11-03T15:00:00+01:00", "a"),
+        _vi("Emy", "Francis", 20.0, "tip", "2026-11-04T21:30:00+01:00", "b"),
+        _vi("Emy", "", 9.0, "ppv", "2026-11-05T04:00:00+01:00", "c"),
+        _vi("LunaW", "Kei", 50.0, "ppv", "2026-11-06T09:00:00+01:00", "d"),
+        _vi("LunaW", "mazid", 10.0, "ppv", "2026-11-07T09:00:00+01:00", "e"),
+    ],
+    creatrices=[{"nom": "Emy", "id_mypuls": 3352, "pseudo_of": "emy.brw", "segment": "of_us", "nb": 3, "brut": 129.0},
+                {"nom": "LunaW", "id_mypuls": None, "pseudo_of": "lunawdiference", "segment": "of_us", "nb": 2, "brut": 60.0}],
+    a_rattacher=["Lia"], exclues=1, hors_messagerie={"nb": 2, "montant": 35.0})
+
+
 class Bouchon:
     """Toutes les portes de MyPuls que la page et le complement empruntent."""
 
     NOMS = ("is_configured", "fetch_team_stats", "api_team_money", "api_team_messages_stats",
             "api_users", "list_creators", "api_creators_cached", "get_eur_usd_rate")
 
-    def __init__(self, messages=_stats_messages):
+    def __init__(self, messages=_stats_messages, infloww=None):
         self.messages = messages
+        # AUCUN RESEAU : sans ce bouchon, la page lirait le VRAI Infloww (la
+        # cle du poste est reelle) et les vraies ventes du jour s'ajouteraient
+        # au jeu d'essai. Par defaut Infloww n'apporte rien ; un cas qui veut
+        # des ventes Infloww passe son releve.
+        self.infloww = infloww
 
     def __enter__(self):
         self._sauve = {n: getattr(mypuls, n) for n in self.NOMS}
+        self._sauve_infloww = rc._lire_infloww
+        rc._lire_infloww = lambda debut, fin, noms_vus: dict(
+            self.infloww if self.infloww is not None else RELEVE_INFLOWW_VIDE)
         mypuls.is_configured = lambda: True
         mypuls.api_team_money = lambda start, end, *a, **k: {
             "ok": True, "ventes": VENTES.get(str(start)[:10], []), "pages": 1,
@@ -149,6 +186,7 @@ class Bouchon:
     def __exit__(self, *a):
         for n, f in self._sauve.items():
             setattr(mypuls, n, f)
+        rc._lire_infloww = self._sauve_infloww
         rc.vider_cache()
         return False
 
@@ -1897,6 +1935,36 @@ def test_site(tmp):
             else:
                 print("     (node absent : scripts non verifies)")
 
+            # ---- la meme page, avec des models lues chez Infloww (19/12/2026)
+            with Bouchon(infloww=RELEVE_INFLOWW):
+                w._render_mypuls_section_html.invalidate()
+                page_i = admin.get("/?tab=revenus&mp_start=2026-11-01&mp_end=2026-11-15").get_data(as_text=True)
+                seg = re.search(r"window\.__mpCreatorSegments=(\{.*?\});</script>", page_i)
+                seg = json.loads(seg.group(1)) if seg else {}
+                check("page : les models Infloww sont rangees en OF US (sans ca le filtre les cachait)",
+                      seg.get("Emy") == "of_us" and seg.get("LunaW") == "of_us" and seg.get("Lolatacrush") == "mym", seg)
+                tx_i = re.search(r"window\.__mpTransactions = (\[.*?\]);</script>", page_i)
+                tx_i = json.loads(tx_i.group(1)) if tx_i else []
+                check("page : leurs ventes sont dans le journal du navigateur, avec chatteur, heure de Paris et dollars",
+                      any(t["c"] == "Emy" and t["h"] == "Francis" and t["a"] == 100.0 and t["t"] == 15
+                          and t["u"] == 1 and t["k"] == "p" and t["day"] == "2026-11-03" for t in tx_i),
+                      [t for t in tx_i if t["c"] == "Emy"][:2])
+                check("page : la vente Infloww sans chatteur porte le nom de la ligne « non attribue »",
+                      any(t["c"] == "Emy" and t["h"] == rc.SANS_CHATTEUR and t["a"] == 9.0 for t in tx_i))
+                check("page : la note dit ce qui vient d'Infloww", "Lues chez Infloww" in page_i and "Emy, LunaW" in page_i)
+                check("page : la photo d'Emy se cherche par son ancien compte MyPuls",
+                      '"Emy": "/mypuls/avatar/3352' in page_i)
+                if node:
+                    rates_i = []
+                    for i, bloc in enumerate(b for b in _scripts(page_i) if "mp" in b or "fx" in b):
+                        f = pathlib.Path(tmp) / ("bloc_i%d.js" % i)
+                        f.write_text(bloc, encoding="utf-8")
+                        pr = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+                        if pr.returncode:
+                            rates_i.append((i, pr.stderr.strip().splitlines()[:4]))
+                    check("page : avec Infloww, les scripts rendus passent toujours node --check", not rates_i, rates_i[:2])
+            w._render_mypuls_section_html.invalidate()
+
             sortie = os.environ.get("MAQUETTE_SORTIE")
             if sortie:
                 # Le complement est servi sur place : la page se regarde sans serveur.
@@ -1914,8 +1982,225 @@ def test_site(tmp):
         os.chdir(str(ICI))
 
 
+def test_infloww():
+    """Les models lues chez Infloww (proprietaire, 19/12/2026 : « branche
+    inflow stp », « a part pour Lia ou il y a deja MyPuls »)."""
+    print("\n--- Infloww : les models que MyPuls ne voit pas ---")
+    import datetime as dt
+    import infloww
+    import revenus_infloww as ri
+
+    def ms(iso):
+        return int(dt.datetime.fromisoformat(iso).timestamp() * 1000)
+
+    def ligne(cle, iso, genre="Messages", employe="E1", brut=1000, statut="done", source="", devise="USD", attribue=None):
+        return {"id": cle, "tx": cle, "t": ms(iso), "type": genre, "source": source, "statut": statut,
+                "brut": brut, "frais": brut // 5, "net": brut - brut // 5, "devise": devise,
+                "fan": "1", "fan_nom": "gary", "regle": "", "employe": employe,
+                "attribue": brut if attribue is None else attribue}
+
+    LIGNES = {
+        "emy": [
+            ligne("a", "2026-11-03T14:00:00+00:00"),                              # 15 h a Paris, Francis
+            ligne("a", "2026-11-03T14:00:00+00:00"),                              # rendue deux fois
+            ligne("b", "2026-11-04T20:30:00+00:00", "Tips", source="Chat", brut=2000),
+            ligne("c", "2026-11-05T03:00:00+00:00", employe=""),                  # message que personne n'a signe
+            ligne("d", "2026-11-05T10:00:00+00:00", "Posts", employe=""),         # hors conversation
+            ligne("e", "2026-11-05T11:00:00+00:00", "Tips", employe="", source="Profile", brut=2500),
+            ligne("f", "2026-11-06T10:00:00+00:00", statut="undo"),               # remboursee
+            ligne("g", "2026-11-06T11:00:00+00:00", devise="EUR"),                # autre devise
+            ligne("h", "2026-11-15T23:30:00+00:00"),                              # 16/11 a 0 h 30 a Paris : hors periode
+            ligne("i", "2026-11-07T10:00:00+00:00", employe="E9", brut=700),      # employe absent de l'annuaire
+            ligne("j", "2026-11-08T10:00:00+00:00", "Posts", employe="E1", brut=1500),  # un post CREDITE a un chatteur
+        ],
+        "luna": [ligne("k", "2026-11-06T08:00:00+00:00", employe="E2", brut=5000)],
+        "khloe": [],
+    }
+    CONNECTEES = [
+        {"id": "emy", "name": "Emy", "nickName": "Emy ♡", "userName": "emy.brw"},
+        {"id": "lia", "name": "Lia", "nickName": "Lia ᢉ𐭩", "userName": "aileney"},
+        {"id": "luna", "name": "LunaW", "nickName": "Luna", "userName": "lunawdiference"},
+        {"id": "khloe", "name": "Khloe", "nickName": "Khloe", "userName": "khloecute"},
+        {"id": "jess", "name": "Jessye", "nickName": "Jessye", "userName": "jessyewdiference"},
+    ]
+    sauve = (infloww.configure, infloww.creatrices, infloww.employes, infloww._aujourdhui, ri._tranche_perf)
+    lus = []
+
+    def tranche(cid, a, b):
+        lus.append(cid)
+        if cid == "khloe":
+            raise infloww.ErreurInfloww("HTTP 500")
+        return {"l": LIGNES.get(cid, []) if a.day == 1 else [], "tronque": False}
+    try:
+        infloww.configure = lambda: True
+        infloww.creatrices = lambda: CONNECTEES
+        infloww.employes = lambda: {"liste": [{"id": "E1", "nom": "Francis"}, {"id": "E2", "nom": "Kei"}], "tronque": False}
+        infloww._aujourdhui = lambda: dt.date(2026, 12, 19)
+        ri._tranche_perf = tranche
+        # MyPuls voit Lia (3992) et Jessye (3107) ; pas Emy, Khloe ni Luna.
+        r = ri.ventes_chatteurs([3992, 3107], dt.date(2026, 11, 1), dt.date(2026, 11, 15), (),
+                                [(3992, "Lia ᢉ𐭩"), (3107, "Jessye")])
+        tx = r["transactions"]
+        par = {t["payment_id"]: t for t in tx}
+        check("Lia, visible chez MyPuls, n'est JAMAIS lue chez Infloww (son pseudo y differe : c'est son NOM qui la garde)",
+              "lia" not in lus and r["a_rattacher"] == ["Lia"], (lus, r["a_rattacher"]))
+        check("Jessye, que MyPuls revoit, reste a MyPuls", "jess" not in lus, lus)
+        check("Emy et Luna, que MyPuls ne voit pas, sont lues", {"emy", "luna"} <= set(lus), lus)
+        check("une vente a la forme de MyPuls : model, chatteur, brut en dollars, libelle de MyPuls, heure de Paris",
+              par["infloww:a"] == {"creator": "Emy", "chatter": "Francis", "fan": "gary", "amount": 10.0,
+                                   "net_apres_frais": 8.0, "currency": "USD", "type": "Média privé",
+                                   "date": "2026-11-03T15:00:00+01:00", "context": "",
+                                   "payment_id": "infloww:a", "attributed_user_id": None, "source": "infloww"},
+              par.get("infloww:a"))
+        check("une vente rendue deux fois ne compte qu'une fois", sum(1 for t in tx if t["payment_id"] == "infloww:a") == 1)
+        check("un pourboire de conversation est un pourboire du chatteur",
+              par["infloww:b"]["type"] == "Pourboires" and par["infloww:b"]["chatter"] == "Francis" and par["infloww:b"]["amount"] == 20.0)
+        check("un message que personne n'a signe reste visible, sans chatteur (« non attribue », jamais paye)",
+              par["infloww:c"]["chatter"] == "" and par["infloww:c"]["amount"] == 10.0)
+        check("un post et un pourboire de profil sans chatteur ne sont pas des ventes de conversation : comptes A PART",
+              "infloww:d" not in par and "infloww:e" not in par
+              and r["hors_messagerie"] == {"nb": 2, "montant": 35.0}, r["hors_messagerie"])
+        check("... mais un post CREDITE a un chatteur lui reste (meme regle que Paie equipes)",
+              par.get("infloww:j", {}).get("chatter") == "Francis" and par["infloww:j"]["type"] == "Posts")
+        check("une vente remboursee est exclue, et comptee", "infloww:f" not in par and r["exclues"] == 1, r["exclues"])
+        check("une autre devise est ecartee, et comptee", "infloww:g" not in par and r["ecartees"] == 1, r["ecartees"])
+        check("une vente du 16 a 0 h 30 (Paris) est hors d'une periode qui finit le 15", "infloww:h" not in par)
+        check("un employe absent de l'annuaire garde ses ventes, sous le libelle de Paie equipes",
+              par["infloww:i"]["chatter"] == "employé Infloww E9", par["infloww:i"]["chatter"])
+        check("Khloe en erreur : NOMMEE, et aucune vente partielle sous son nom",
+              any("Khlo" in e and "500" in e for e in r["erreurs"]) and not any(t["creator"].startswith("Khlo") for t in tx),
+              r["erreurs"])
+        check("chaque model lue porte son segment (Luna n'a aucun compte MyPuls : sans lui « OF US » la cacherait)",
+              {c["nom"]: (c["segment"], c["id_mypuls"], c["nb"]) for c in r["creatrices"]}
+              == {"Emy": ("of_us", 3352, 5), "LunaW": ("of_us", None, 1)},
+              r["creatrices"])
+        vieux = ri.ventes_chatteurs([], dt.date(2020, 1, 1), dt.date(2026, 11, 15), (), [(3992, "Lia")])
+        check("Infloww ne garde qu'un an : la lecture part de la, et le DIT",
+              vieux["depuis"] == "2025-12-19", vieux["depuis"])
+        infloww.configure = lambda: False
+        sans = ri.ventes_chatteurs([], dt.date(2026, 11, 1), dt.date(2026, 11, 15))
+        check("sans cle Infloww : rien n'est lu, et c'est ecrit", sans["transactions"] == [] and sans["erreurs"] == ["clé Infloww absente"], sans["erreurs"])
+    finally:
+        infloww.configure, infloww.creatrices, infloww.employes, infloww._aujourdhui, ri._tranche_perf = sauve
+
+    # ---- la fusion (pure)
+    with Bouchon():
+        avant = mypuls.fetch_team_stats("2026-11-01", "2026-11-15")
+        gele = json.dumps(avant, sort_keys=True, default=str)
+        f = rc.fusionner(avant, RELEVE_INFLOWW)
+        check("fusionner ne modifie pas les stats MyPuls (elles sont gardees en memoire pour d'autres pages)",
+              json.dumps(avant, sort_keys=True, default=str) == gele)
+        T0, T1 = avant["totals"], f["totals"]
+        check("les ventes Infloww s'AJOUTENT : 5 ventes, 189 $ de plus, les euros ne bougent pas",
+              T1["nb_transactions"] == T0["nb_transactions"] + 5 and round(T1["ca_usd"] - T0["ca_usd"], 2) == 189.0
+              and T1["ca_eur"] == T0["ca_eur"], (T0["ca_usd"], T1["ca_usd"]))
+        ch = {c["name"]: c for c in f["chatters"]}
+        check("un chatteur Infloww a sa ligne : ventes, PPV, pourboires",
+              (ch["Francis"]["ca_total"], ch["Francis"]["ca_ppv"], ch["Francis"]["ca_tips"], ch["Francis"]["nb_ventes"])
+              == (120.0, 100.0, 20.0, 2), ch.get("Francis"))
+        check("... et sa paie se calcule sur le NET, comme tout OnlyFans depuis le 01/11",
+              ch["Francis"]["ca_usd"] == 120.0 and round(ch["Francis"]["ca_usd_paie"], 2) == 96.0
+              and round(mypuls.base_paie_usd(ch["Francis"], 1.1), 2) == 96.0, ch["Francis"])
+        na0 = next(c for c in avant["chatters"] if c.get("non_attribue"))
+        na1 = [c for c in f["chatters"] if c.get("non_attribue")]
+        check("la vente Infloww sans chatteur rejoint la ligne « non attribue », sans en creer une seconde",
+              len(na1) == 1 and round(na1[0]["ca_total"] - na0["ca_total"], 2) == 9.0, [c["name"] for c in na1])
+        check("meme nom chez MyPuls et chez Infloww (mazid) : la ligne est commune, et c'est DIT",
+              f["infloww"]["homonymes"] == ["mazid"]
+              and round(ch["mazid"]["ca_total"] - next(c for c in avant["chatters"] if c["name"] == "mazid")["ca_total"], 2) == 10.0,
+              f["infloww"].get("homonymes"))
+        check("le graphique a une courbe par model Infloww",
+              {"Emy": 129.0, "LunaW": 60.0}.items() <= {d["label"]: d["total"] for d in f["chart"]["datasets"]}.items(),
+              [(d["label"], d["total"]) for d in f["chart"]["datasets"]])
+        dates = [t["date"] for t in f["transactions"]]
+        check("les ventes restent rangees de la plus recente a la plus ancienne", dates == sorted(dates, reverse=True), dates[:4])
+        check("un releve vide ne change rien, et le dit (aucune model lue)",
+              rc.fusionner(avant, RELEVE_INFLOWW_VIDE)["totals"] == T0
+              and rc.fusionner(avant, RELEVE_INFLOWW_VIDE)["infloww"]["nb"] == 0)
+
+    # ---- la porte de la page
+    with Bouchon(infloww=RELEVE_INFLOWW):
+        r = rc.stats_equipe("2026-11-01", "2026-11-15")
+        check("stats_equipe : MyPuls + Infloww", r["totals"]["nb_transactions"] == 17 and r["infloww"]["nb"] == 5,
+              r["totals"]["nb_transactions"])
+        check("... segments et anciens comptes des models Infloww, pour le filtre et les photos",
+              rc.segments_infloww(r) == {"Emy": "of_us", "LunaW": "of_us"} and rc.comptes_infloww(r) == {"Emy": 3352})
+        note = rc.note_infloww_html(r)
+        check("la note de la page nomme les models lues, ce qui n'est pas compte, et les homonymes",
+              "Emy" in note and "LunaW" in note and "5 ventes" in note and "2 ventes, 35,00 $" in note
+              and "1 remboursée exclue." in note and "mazid" in note, note)
+        os.environ["VABOT_BANC_ESSAI"] = "1"
+        try:
+            b = rc.stats_equipe("2026-11-01", "2026-11-15")
+        finally:
+            del os.environ["VABOT_BANC_ESSAI"]
+        check("au banc d'essai, Infloww n'est jamais lu", "infloww" not in b and b["totals"]["nb_transactions"] == 12)
+        comp = rc.complement("2026-11-01", "2026-11-15", rc.comptes(), r["transactions"])
+    with Bouchon(infloww=dict(RELEVE_INFLOWW_VIDE, transactions=[
+            _vi("Emy", "Francis", 40.0, "ppv", "2026-10-20T15:00:00+02:00", "z")],
+            creatrices=[{"nom": "Emy", "id_mypuls": 3352, "segment": "of_us", "nb": 1, "brut": 40.0}])):
+        comp = rc.complement("2026-11-01", "2026-11-15", rc.comptes(), r["transactions"])
+        check("la periode d'avant passe par la meme porte : le % d'un chatteur Infloww compare a ses ventes d'avant, pas a zero",
+              any(l[0] == "francis" and l[1] == "Emy" and l[4] == 40.0 for l in comp.get("ventes_avant") or []),
+              [l for l in comp.get("ventes_avant") or [] if l[0] == "francis"])
+
+    # ---- Infloww en panne, ou trop long
+    sauve_ok = mypuls.fetch_team_stats
+    try:
+        mypuls.fetch_team_stats = lambda *a, **k: {"ok": False, "error": "MyPuls en panne"}
+        check("MyPuls en panne : sa reponse est rendue telle quelle, Infloww n'est pas lu",
+              rc.stats_equipe("2026-11-01", "2026-11-15") == {"ok": False, "error": "MyPuls en panne"})
+    finally:
+        mypuls.fetch_team_stats = sauve_ok
+    with Bouchon():
+        def casse(debut, fin, noms):
+            raise RuntimeError("reseau coupe")
+        rc._lire_infloww = casse
+        r = rc.stats_equipe("2026-11-01", "2026-11-15")
+        check("Infloww en panne : les chiffres MyPuls restent, et la panne est ECRITE sur la page",
+              r["totals"]["nb_transactions"] == 12 and "reseau coupe" in " ".join(r["infloww"]["erreurs"])
+              and "reseau coupe" in rc.note_infloww_html(r), r.get("infloww"))
+        rc.vider_cache()
+        feu = threading.Event()
+        rappels = []
+
+        def lent(debut, fin, noms):
+            feu.wait(5)
+            return dict(RELEVE_INFLOWW)
+        rc._lire_infloww = lent
+        rc.APRES_INFLOWW.append(lambda: rappels.append(1))
+        try:
+            r = rc.stats_equipe("2026-11-01", "2026-11-15", attente=0.05)
+            check("Infloww trop long : la page part sans lui, avec les chiffres MyPuls, et le DIT",
+                  r["totals"]["nb_transactions"] == 12 and r["infloww"]["en_cours"] is True
+                  and "encore en lecture" in rc.note_infloww_html(r), r.get("infloww"))
+            feu.set()
+            for _ in range(100):
+                if rappels:
+                    break
+                time.sleep(0.02)
+            check("... la lecture finit en tache de fond et previent le site (il oublie sa page gardee en memoire)", rappels == [1], rappels)
+            r = rc.stats_equipe("2026-11-01", "2026-11-15", attente=0.05)
+            check("... et le rechargement suivant montre Infloww", r["totals"]["nb_transactions"] == 17 and not r["infloww"].get("en_cours"))
+        finally:
+            feu.set()
+            rc.APRES_INFLOWW.pop()
+
+    # ---- ce qui ne lit PAS Infloww, volontairement
+    src_w = (ICI / "web_upload.py").read_text(encoding="utf-8")
+    matrice = src_w.split("def _managers_matrice(", 1)[1].split("\n    def ", 1)[0]
+    check("la paie des managers et mini-boss ne lit pas Infloww (un perimetre « OnlyFans » changerait de paie sans decision)",
+          "mypuls.fetch_team_stats(" in matrice and "stats_equipe" not in matrice
+          and "stats_equipe" not in (ICI / "revenus_managers.py").read_text(encoding="utf-8"))
+    check("la page, le complement et la periode d'avant passent par UNE porte (stats_equipe)",
+          src_w.count("stats_equipe(") == 2
+          and (ICI / "revenus_chatteurs.py").read_text(encoding="utf-8").count("prec = stats_equipe(") == 1,
+          src_w.count("stats_equipe("))
+
+
 if __name__ == "__main__":
     test_periode()
+    test_infloww()
     test_agregat()
     test_messages()
     test_cles_et_repli()

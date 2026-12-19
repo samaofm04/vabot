@@ -27398,17 +27398,22 @@ try:
         if _reI.search(r"^\s*(import revenus_infloww\b|from revenus_infloww import)",
                        open(_f, encoding="utf-8", errors="replace").read(), _reI.M):
             _impRI.append(_f)
-    check("… et le complement n est lu que par l agregat du dashboard (mypuls)",
-          _impRI == ["mypuls.py"], str(_impRI))
+    # le 19/12/2026, il a voulu les models chattees dans Infloww sur la page
+    # Revenus chatteurs (« branche inflow stp », puis « a part pour Lia ou il y
+    # a deja MyPuls ») : revenus_chatteurs le lit, par stats_equipe seulement.
+    check("… et revenus_infloww n est lu que par le dashboard (mypuls) et la page Revenus chatteurs",
+          sorted(_impRI) == ["mypuls.py", "revenus_chatteurs.py"], str(_impRI))
     _srcP = open("podium_discord.py", encoding="utf-8").read()
     _defs = [m.group(1) for m in _reI.finditer(r"^def (\w+)", _srcP, _reI.M)]
     _ou = [n for n in _defs
            if _reI.search(r"import infloww\b", _srcP.split(f"\ndef {n}(", 1)[1].split("\ndef ", 1)[0])]
     check("… dans le podium, Infloww n est lu que par subs_infloww (bonus du jour, Jessye des comptes internes)",
           _ou == ["subs_infloww"], str(_ou))
-    # La paie des CHATTEURS de la page Revenus (et celle des managers) ne lit
-    # toujours pas Infloww ; seule la page Paie equipes le fait (16/12/2026).
-    check("la paie de la page Revenus ne lit pas Infloww (seule Paie equipes le fait)",
+    # Depuis le 19/12/2026 la page Revenus chatteurs lit Infloww, mais par UNE
+    # porte (revenus_infloww) : aucun autre module de paie ou de revenus
+    # n importe infloww en direct. La paie des MANAGERS, elle, ne le lit
+    # toujours pas (tests_revenus_chatteurs.py le verrouille).
+    check("aucun module de paie ou de revenus n importe infloww en direct, hors revenus_infloww et Paie equipes",
           not any(("paie" in _f or "revenus" in _f) for _f in _importeurs
                   if _f not in ("revenus_infloww.py", "paie_equipe_web.py")), str(_importeurs))
 except Exception as _eI:

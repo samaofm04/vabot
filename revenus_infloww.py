@@ -33,6 +33,7 @@ from revenus_segments import ATTENDUES_INFLOWW, COMPTES_OF, RETIREES, creator_se
 
 PARIS = ZoneInfo("Europe/Paris")
 CHEMIN = "/v1/transactions"
+CHEMIN_PERF = "/v1/transaction-perf/details"
 
 
 def _norm(s: Any) -> str:
@@ -84,7 +85,8 @@ def _ms_paris(jour: dt.date) -> dt.datetime:
     return dt.datetime.combine(jour, dt.time(0, 0), PARIS).astimezone(dt.timezone.utc)
 
 
-def _tranche(creator_id: str, a: dt.date, b: dt.date) -> Dict[str, Any]:
+def _lire_tranche(chemin: str, prefixe: str, forme, creator_id: str,
+                  a: dt.date, b: dt.date) -> Dict[str, Any]:
     """Les ventes de [a 00:00, b 23:59:59.999] heure de Paris, en cache.
 
     endTime jamais dans le futur (Infloww le refuse) : la tranche en cours
@@ -99,14 +101,26 @@ def _tranche(creator_id: str, a: dt.date, b: dt.date) -> Dict[str, Any]:
         return {"l": [], "tronque": False}
 
     def fab():
-        lot, tronque = infloww._pages(CHEMIN, {
+        lot, tronque = infloww._pages(chemin, {
             "creatorId": creator_id, "platformCode": infloww.PLATEFORME, "limit": 100,
             "startTime": infloww._ms(debut), "endTime": infloww._ms(fin)})
-        return {"l": [infloww._vente(x) for x in lot], "tronque": tronque}
+        return {"l": [forme(x) for x in lot], "tronque": tronque}
     # dix minutes pour ce qui bouge encore (retenue OnlyFans d'environ 7 jours,
     # remboursements), une heure pour le reste
     duree = infloww._duree_pour(b, recent_jours=8)
-    return infloww._avec_cache(f"paris:ventes:{creator_id}:{a}:{b}", fab, duree)[0] or {}
+    return infloww._avec_cache(f"{prefixe}:{creator_id}:{a}:{b}", fab, duree)[0] or {}
+
+
+def _tranche(creator_id: str, a: dt.date, b: dt.date) -> Dict[str, Any]:
+    """Le registre des ventes (/v1/transactions) : ce que lit le dashboard."""
+    return _lire_tranche(CHEMIN, "paris:ventes", infloww._vente, creator_id, a, b)
+
+
+def _tranche_perf(creator_id: str, a: dt.date, b: dt.date) -> Dict[str, Any]:
+    """Les memes ventes AVEC le chatteur credite (/v1/transaction-perf/details) :
+    ce que lit la page Revenus chatteurs. Meme decoupe en demi-mois de Paris,
+    donc memes tranches en cache d'une periode a l'autre."""
+    return _lire_tranche(CHEMIN_PERF, "paris:perf", infloww._vente_perf, creator_id, a, b)
 
 
 def ventes_paris(creator_id: str, debut: dt.date, fin: dt.date) -> Dict[str, Any]:
@@ -198,6 +212,43 @@ def _attendue(c: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _trier(c: Dict[str, Any], vus, excl, noms_mp
+           ) -> Tuple[str, str, Optional[int], str, str, bool]:
+    """Ce qu'Infloww doit apporter pour UNE créatrice connectée.
+
+    Rend (sort, nom, id MyPuls, pseudo, segment, à classer). sort vide = à lire
+    ici ; sinon « mypuls » (MyPuls la voit : elle reste à MyPuls),
+    « a_rattacher » (MyPuls a un compte OnlyFans du même nom : la compter ici
+    la doublerait) ou « ecartee » (modèle écartée des revenus).
+
+    UNE SEULE règle pour le dashboard (complement) et pour la page Revenus
+    chatteurs (ventes_chatteurs). Deux tris de la même liste finiraient par
+    diverger : une créatrice comptée d'un côté et pas de l'autre, ou comptée
+    deux fois.
+    """
+    pseudo = str(c.get("userName") or "").strip().lower()
+    cid = _id_mypuls(pseudo)
+    if cid is not None and cid in vus:
+        return "mypuls", COMPTES_OF[cid][0], cid, pseudo, "", False
+    nom = COMPTES_OF[cid][0] if cid is not None else str(
+        c.get("name") or c.get("nickName") or pseudo).strip()
+    if cid is None:
+        # Une créatrice que la table ne connaît pas, mais dont MyPuls a un
+        # compte OnlyFans du même nom : la compter ici la doublerait.
+        n = _norm(c.get("name") or c.get("nickName"))
+        if n and any(m == n or m.startswith(n) or n.startswith(m) for m, _ in noms_mp):
+            return "a_rattacher", nom, cid, pseudo, "", False
+    if excl and any(_norm(x).startswith(e) for e in excl for x in (nom, pseudo)):
+        return "ecartee", nom, cid, pseudo, "", False
+    if cid is not None:
+        return "", nom, cid, pseudo, creator_segment(cid, "onlyfans"), False
+    seg = ATTENDUES_INFLOWW.get(_attendue(c) or "") or None
+    if seg is None:
+        # marché inconnu : comptée en OF FR en attendant, et DIT (a_classer)
+        return "", nom, cid, pseudo, "of_fr", True
+    return "", nom, cid, pseudo, seg, False
+
+
 def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = "all",
                exclure: Iterable[str] = (), of_mypuls: Iterable[Tuple[Any, str]] = (),
                recentes: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
@@ -234,29 +285,15 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
     noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p)]
     couvertes = set()          # ids MyPuls que l'une ou l'autre source compte
     for c in connectees or []:
-        pseudo = str(c.get("userName") or "").strip().lower()
-        cid = _id_mypuls(pseudo)
-        if cid is not None and cid in vus:
-            continue                       # MyPuls la voit : elle reste à MyPuls
-        nom = COMPTES_OF[cid][0] if cid is not None else str(
-            c.get("name") or c.get("nickName") or pseudo).strip()
-        if cid is None:
-            # Une créatrice que la table ne connaît pas, mais dont MyPuls a un
-            # compte OnlyFans du même nom : la compter ici la doublerait.
-            n = _norm(c.get("name") or c.get("nickName"))
-            if n and any(m == n or m.startswith(n) or n.startswith(m) for m, _ in noms_mp):
-                out["a_rattacher"].append(nom)
-                continue
-        if excl and any(_norm(x).startswith(e) for e in excl for x in (nom, pseudo)):
+        sort, nom, cid, pseudo, seg, a_classer = _trier(c, vus, excl, noms_mp)
+        if sort == "a_rattacher":
+            out["a_rattacher"].append(nom)
+        if sort:
             continue
         if cid is not None:
-            seg = creator_segment(cid, "onlyfans")
             couvertes.add(cid)
-        else:
-            seg = ATTENDUES_INFLOWW.get(_attendue(c) or "") or None
-            if seg is None:
-                seg = "of_fr"
-                out["a_classer"].append(nom)
+        if a_classer:
+            out["a_classer"].append(nom)
         if segment != "all" and seg != segment:
             continue
         try:
@@ -303,4 +340,181 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
             manque(nom, seg_a or "of_fr", panne, passagere=True)
         else:
             manque(nom, seg_a or "of_fr", "pas encore visible par la clé Infloww du site")
+    return out
+
+
+# ───────────── la page Revenus chatteurs : les ventes, chatteur par chatteur ─────────────
+# Décision du propriétaire, 19/12/2026 (« branche inflow stp », puis « à part
+# pour Lia où il y a déjà MyPuls ») : la page Revenus chatteurs ne montrait que
+# Lia en OF US. Emy, Khloé, Jessye, Luna et Lexie sont chattées dans Infloww,
+# MyPuls ne les voit pas : 1 442 ventes, 38 418 $ bruts du 20/11 au 19/12,
+# absentes de la page sans un mot.
+#
+# Les ventes sont rendues À LA FORME DE MYPULS (creator / chatter / fan /
+# amount / currency / type / date) : la page, son graphique, ses filtres et la
+# paie les lisent alors sans une seule règle de plus.
+
+#: Les libellés que la page attend : ceux de MyPuls. mypuls.categorie_transaction
+#: et revenus_chatteurs.famille les classent, sans table de classement de plus.
+LIBELLES_CHATTEURS = {"Messages": "Média privé", "Tips": "Pourboires"}
+
+
+def _nom_employe(eid: str, annuaire: Dict[str, str]) -> str:
+    """Le nom du chatteur. Un employé absent de l'annuaire garde ses ventes,
+    sous le même libellé que la page Paie équipes."""
+    return annuaire.get(eid) or ("employé Infloww %s" % eid)
+
+
+def _date_paris(ms: Any) -> str:
+    """L'instant d'une vente, en ISO à l'heure de Paris (lu par revenus_dates)."""
+    try:
+        v = int(float(ms or 0))
+    except (TypeError, ValueError):
+        return ""
+    if not v:
+        return ""
+    return (dt.datetime.fromtimestamp(v / 1000, dt.timezone.utc)
+            .astimezone(PARIS).isoformat(timespec="seconds"))
+
+
+def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
+                     exclure: Iterable[str] = (),
+                     of_mypuls: Iterable[Tuple[Any, str]] = ()) -> Dict[str, Any]:
+    """Les ventes de messagerie des créatrices que MyPuls ne voit pas, vente
+    par vente, avec le chatteur qu'Infloww crédite. Jours de Paris.
+
+    Mêmes arguments et MÊME tri que complement (_trier) : une créatrice visible
+    chez MyPuls reste à MyPuls (Lia), et rien n'est compté deux fois.
+
+    CE QUI COMPTE COMME VENTE DE CHATTEUR : toute vente créditée à un employé
+    (c'est aussi ce que paie la page Paie équipes), plus les messages et
+    pourboires de conversation que personne n'a signés — ils restent visibles
+    en « non attribué », comme chez MyPuls. Un post ou un pourboire de profil
+    sans chatteur n'est pas une vente de conversation : compté À PART
+    (hors_messagerie), jamais jeté en silence.
+
+    Rend {transactions, creatrices: [{nom, id_mypuls, pseudo_of, segment, nb,
+    brut}], erreurs: [texte], a_rattacher, a_classer, exclues, ecartees,
+    hors_messagerie: {nb, montant}, depuis: jour à partir duquel Infloww a
+    été lu quand la période remonte plus loin que son historique}.
+    """
+    import mypuls
+    vus = {int(v) for v in vus if str(v).lstrip("-").isdigit()}
+    excl = {e for e in exclure if e}
+    out: Dict[str, Any] = {"transactions": [], "creatrices": [], "erreurs": [],
+                           "a_rattacher": [], "a_classer": [], "exclues": 0, "ecartees": 0,
+                           "hors_messagerie": {"nb": 0, "montant": 0.0}, "depuis": ""}
+    if not infloww.configure():
+        out["erreurs"].append("clé Infloww absente")
+        return out
+    try:
+        connectees = infloww.creatrices()
+    except infloww.ErreurInfloww as e:
+        out["erreurs"].append(f"Infloww injoignable ({str(e)[:60]})")
+        return out
+    # Infloww ne garde qu'un an : au-delà, ses listes reviennent VIDES sans
+    # erreur. On ne lit que ce qu'il a, et on dit depuis quand.
+    plancher = infloww._aujourdhui() - dt.timedelta(days=infloww.HISTORIQUE_JOURS)
+    if debut < plancher:
+        debut = plancher
+        out["depuis"] = plancher.isoformat()
+    if fin < debut:
+        return out
+    noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p)]
+    a_lire = []
+    for c in connectees or []:
+        sort, nom, cid, pseudo, seg, a_classer = _trier(c, vus, excl, noms_mp)
+        if sort == "a_rattacher":
+            out["a_rattacher"].append(nom)
+        if sort:
+            continue
+        if a_classer:
+            out["a_classer"].append(nom)
+        a_lire.append((c, nom, cid, pseudo, seg))
+    if not a_lire:
+        return out
+
+    # L'annuaire donne le nom des chatteurs. S'il ne répond pas, les ventes
+    # restent, sous « employé Infloww <id> » : un nom manquant ne doit pas
+    # faire disparaître une paie.
+    try:
+        annuaire = {str(e.get("id")): str(e.get("nom") or "").strip()
+                    for e in (infloww.employes().get("liste") or []) if e.get("id")}
+    except Exception as e:                       # noqa: BLE001
+        annuaire = {}
+        out["erreurs"].append(f"annuaire Infloww illisible ({str(e)[:60]}) : chatteurs sans nom")
+
+    tranches = list(_demi_mois(debut, fin))
+    taches, a_qui = [], []
+    for i, (c, _nom, _cid, _ps, _seg) in enumerate(a_lire):
+        for a, b in tranches:
+            taches.append(lambda c=c, a=a, b=b: _tranche_perf(str(c.get("id")), a, b))
+            a_qui.append(i)
+    lignes: Dict[int, List[Dict[str, Any]]] = {}
+    ratees: Dict[int, str] = {}
+    for i, (v, err) in zip(a_qui, infloww._parallele(taches)):
+        if err is not None:
+            ratees.setdefault(i, str(err)[:60])
+        elif (v or {}).get("tronque"):
+            # un total tronqué ne doit pas passer pour complet
+            ratees.setdefault(i, "liste de ventes coupée par le garde-fou de pagination")
+        else:
+            lignes.setdefault(i, []).extend((v or {}).get("l") or [])
+
+    d0, d1 = debut.isoformat(), fin.isoformat()
+    for i, (c, nom, cid, pseudo, seg) in enumerate(a_lire):
+        if i in ratees:
+            # TOUT ou RIEN par créatrice : la moitié de ses ventes sous son nom
+            # passerait pour son chiffre.
+            out["erreurs"].append(f"{nom} (Infloww): {ratees[i]}")
+            continue
+        vues, nb, brut_total = set(), 0, 0.0
+        for x in lignes.get(i) or []:
+            j = jour_paris(x.get("t"))
+            if not (d0 <= j <= d1):
+                continue
+            cle = x.get("id") or x.get("tx")
+            if cle:
+                if cle in vues:
+                    continue
+                vues.add(cle)
+            if x.get("statut") in infloww.STATUTS_EXCLUS:
+                out["exclues"] += 1
+                continue
+            if (x.get("devise") or infloww.DEVISE) != infloww.DEVISE:
+                out["ecartees"] += 1
+                continue
+            brut_tx = float(x.get("brut") or 0)
+            # la part créditée, comme la page Paie équipes : le net suit la même proportion
+            attr = float(x.get("attribue") if x.get("attribue") is not None else brut_tx)
+            net = float(x.get("net") or 0) * (attr / brut_tx if brut_tx else 0.0)
+            eid = str(x.get("employe") or "")
+            carte = mypuls.famille_api(x.get("type"))
+            conversation = carte == "Messages" or (
+                carte == "Tips" and str(x.get("source") or "").strip().lower() == "chat")
+            if not eid and not conversation:
+                out["hors_messagerie"]["nb"] += 1
+                out["hors_messagerie"]["montant"] = round(
+                    out["hors_messagerie"]["montant"] + attr / 100.0, 2)
+                continue
+            nb += 1
+            brut_total += attr / 100.0
+            out["transactions"].append({
+                "creator": nom,
+                "chatter": _nom_employe(eid, annuaire) if eid else "",
+                "fan": str(x.get("fan_nom") or x.get("fan") or ""),
+                "amount": round(attr / 100.0, 2),
+                "net_apres_frais": round(net / 100.0, 2),
+                "currency": infloww.DEVISE,
+                "type": LIBELLES_CHATTEURS.get(carte) or str(x.get("type") or ""),
+                "date": _date_paris(x.get("t")),
+                "context": "",
+                "payment_id": "infloww:%s" % (cle or ""),
+                "attributed_user_id": None,
+                # d'où vient la vente : la page le dit, et rien ne la confond
+                # avec une vente MyPuls
+                "source": "infloww",
+            })
+        out["creatrices"].append({"nom": nom, "id_mypuls": cid, "pseudo_of": pseudo,
+                                  "segment": seg, "nb": nb, "brut": round(brut_total, 2)})
     return out

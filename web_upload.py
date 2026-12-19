@@ -36739,7 +36739,15 @@ body.light .mypuls-bar{background:#e5e7eb}
     start_str = flask_request.args.get("mp_start", default_start) if hasattr(flask_request, "args") else default_start
     end_str = flask_request.args.get("mp_end", default_end) if hasattr(flask_request, "args") else default_end
 
-    res = mypuls.fetch_team_stats(start_str, end_str, use_cache=True)
+    # MyPuls + les models lues chez Infloww (demande du proprietaire, le
+    # 19/12/2026 : en OF US la page ne montrait que Lia). UNE porte pour la
+    # page, la periode d'avant et le complement : revenus_chatteurs.stats_equipe.
+    # La lecture Infloww finie apres le depart de la page fait oublier la page
+    # gardee en memoire : le rechargement suivant la montre.
+    import revenus_chatteurs as _rc_equipe
+    if _render_mypuls_section_html.invalidate not in _rc_equipe.APRES_INFLOWW:
+        _rc_equipe.APRES_INFLOWW.append(_render_mypuls_section_html.invalidate)
+    res = _rc_equipe.stats_equipe(start_str, end_str, use_cache=True)
     if not res.get("ok"):
         err_html = (
             "<div class='mypuls-section'>"
@@ -36789,6 +36797,7 @@ body.light .mypuls-bar{background:#e5e7eb}
             "Recharge la page dans une minute. "
             f"<span style='opacity:.75'>Détail : {html_escape(str(_perime.get('erreur') or ''))[:220]}</span></div>"
         )
+    _perime_html += _rc_equipe.note_infloww_html(res)
 
     # The rounded shortcuts are limited to Chatter earnings.
     period_html = (
@@ -36984,6 +36993,12 @@ body.light .mypuls-bar{background:#e5e7eb}
             creators_map = _comptes_par_api()
         except Exception:
             pass
+    # Les models lues chez Infloww qui ont garde un compte MyPuls (Emy, Jessye,
+    # Khloe) : leur photo deposee sur le site se retrouve par cet id. Une
+    # copie : la liste de MyPuls est gardee en memoire pour d'autres pages.
+    creators_map = dict(creators_map or {})
+    for _nom_ifw, _cid_ifw in _rc_equipe.comptes_infloww(res).items():
+        creators_map.setdefault(_nom_ifw, _cid_ifw)
 
     # Construire les datasets pour Chart.js
     import json as _json
@@ -38064,7 +38079,12 @@ document.addEventListener('DOMContentLoaded', function(){
     except Exception:
         _segment_accounts = []
     from revenus_names import chatter_display_names
-    return css + section + js + render_revenus_ui(creators_map, creator_segments(creators_map, _segment_accounts), chatter_display_names(creators_map)) + chart_init_js
+    # Les models venues d'Infloww portent leur segment avec elles : aucun
+    # compte MyPuls ne range Luna ni Lexie, le filtre « OF US » les cacherait.
+    _segments_page = dict(creator_segments(creators_map, _segment_accounts))
+    for _nom_ifw, _seg_ifw in _rc_equipe.segments_infloww(res).items():
+        _segments_page.setdefault(_nom_ifw, _seg_ifw)
+    return css + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map)) + chart_init_js
 
 
 def _render_revenus_html() -> str:
@@ -75972,7 +75992,7 @@ def create_app():
             import mypuls
             import revenus_chatteurs
             comptes = revenus_chatteurs.comptes()
-            cur = mypuls.fetch_team_stats(debut, fin, use_cache=True)
+            cur = revenus_chatteurs.stats_equipe(debut, fin, use_cache=True)
             ventes = (cur.get("transactions") or []) if cur.get("ok") else []
             rep = revenus_chatteurs.complement(debut, fin, comptes, ventes)
             # Les Discord relies par identifiant, reverifies ici (une fois

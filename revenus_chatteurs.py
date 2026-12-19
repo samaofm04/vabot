@@ -10,9 +10,12 @@ paie ne doit jamais attendre ni tomber parce qu'un chiffre de confort manque :
 si un appel echoue ici, la colonne affiche « — », l'erreur est NOMMEE dans la
 reponse, et les ventes comme la paie restent exactes.
 
-Aucune ecriture : ce module ne fait que lire MyPuls.
+Aucune ecriture : ce module ne fait que lire MyPuls -- et, depuis le
+19/12/2026, Infloww pour les models que MyPuls ne voit pas (stats_equipe).
 """
 import calendar
+import html
+import os
 import threading
 import time
 from datetime import date, timedelta
@@ -326,7 +329,9 @@ def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict
     rep = {"ok": True, "avant": list(avant), "frais": {"of": FRAIS_OF, "mym": FRAIS_MYM},
            "creneaux": [list(c) for c in CRENEAUX]}
 
-    prec = mypuls.fetch_team_stats(avant[0], avant[1], use_cache=True)
+    # MEME PORTE que la page (stats_equipe) : sans les ventes Infloww de la
+    # periode d'avant, le % d'un chatteur Infloww comparerait ses ventes a zero.
+    prec = stats_equipe(avant[0], avant[1], use_cache=True)
     if prec.get("ok"):
         ventes_avant = prec.get("transactions") or []
         rep["ventes_avant"] = agreger_ventes(ventes_avant)
@@ -419,7 +424,281 @@ def posts(debut: str, fin: str, taux: float, exclure=()) -> dict:
     return {"lignes": lignes, "erreurs": erreurs, "partiel": partiel}
 
 
+# ───────────── MyPuls + Infloww : les ventes de la page ─────────────
+#
+# DECISION DU PROPRIETAIRE, 19/12/2026 (« branche inflow stp », puis « a part
+# pour Lia ou il y a deja MyPuls »). En OF US la page ne montrait que Lia :
+# Emy, Khloe, Jessye, Luna et Lexie sont chattees dans Infloww, que MyPuls ne
+# voit pas -- 1 442 ventes, 38 418 $ bruts du 20/11 au 19/12, absentes sans un
+# mot. Leurs ventes sont lues chez Infloww (revenus_infloww.ventes_chatteurs)
+# et AJOUTEES a celles de MyPuls, a la meme forme : le graphique, les filtres,
+# la liste des chatteurs et la paie les lisent sans une regle de plus.
+#
+# Une model visible chez MyPuls reste a MyPuls (Lia) : rien n'est compte deux
+# fois. C'est le tri du dashboard (revenus_infloww._trier), pas un second.
+#
+# NE LISENT PAS INFLOWW, volontairement : la paie des managers et mini-boss
+# (un mini-boss au perimetre « OnlyFans » verrait sa paie changer sans l'avoir
+# decide), le registre Excel et le Google Sheet. A faire sur demande, chiffree.
+
+#: Ce que la page attend d'Infloww avant de s'afficher sans lui. Une longue
+#: periode (« Tout » = un an chez Infloww) demande des centaines d'appels : la
+#: lecture continue en tache de fond et la page le DIT, au lieu de tomber sur
+#: le delai du serveur.
+ATTENTE_INFLOWW_S = 20
+_INFLOWW = {}             # (debut, fin) -> (heure, releve)
+_INFLOWW_EN_COURS = {}    # (debut, fin) -> fil de lecture
+_INFLOWW_ATTENDUS = set()  # periodes dont la page est partie sans Infloww
+_INFLOWW_TTL = 300        # un releve complet
+_INFLOWW_TTL_ERREUR = 30  # un releve en erreur : la page suivante reessaie
+#: Rappels lances quand une lecture finit APRES le depart de la page : le site
+#: y accroche l'oubli de sa page gardee en memoire, pour que le rechargement
+#: suivant montre Infloww au lieu de la note « encore en lecture ».
+APRES_INFLOWW = []
+
+
+def _lire_infloww(debut: str, fin: str, noms_vus: tuple) -> dict:
+    import mypuls
+    import revenus_infloww
+    comptes_mp = mypuls.api_creators_cached() or []
+    if not comptes_mp:
+        # Sans la liste des comptes MyPuls, plus rien ne dit qu'une model est
+        # deja lue chez lui : la lire aussi chez Infloww la compterait deux fois.
+        return {"transactions": [], "creatrices": [],
+                "erreurs": ["liste des comptes MyPuls indisponible : Infloww n'est pas lu"]}
+    # Les models OnlyFans de MyPuls, PLUS celles dont la periode porte des
+    # ventes : le pseudo de Lia chez Infloww (« aileney ») n'est pas celui de
+    # la table, seul son NOM empeche de la lire des deux cotes.
+    of_mypuls = [(c.get("id"), c.get("pseudo")) for c in comptes_mp if c.get("platform") == "onlyfans"]
+    of_mypuls += [(None, n) for n in noms_vus]
+    return revenus_infloww.ventes_chatteurs(
+        [c.get("id") for c in comptes_mp if c.get("active")],
+        date.fromisoformat(debut), date.fromisoformat(fin), (), of_mypuls)
+
+
+def _releve_infloww(debut: str, fin: str, noms_vus: tuple, attente: float):
+    """(releve ou None, encore en lecture). Un seul lecteur par periode."""
+    cle = (debut, fin)
+
+    def frais():
+        vu = _INFLOWW.get(cle)
+        if not vu:
+            return None
+        duree = _INFLOWW_TTL_ERREUR if vu[1].get("erreurs") else _INFLOWW_TTL
+        return vu[1] if time.time() - vu[0] < duree else None
+
+    def lire():
+        try:
+            rel = _lire_infloww(debut, fin, noms_vus)
+        except Exception as e:                   # noqa: BLE001
+            # Une panne ici ne doit pas emporter MyPuls : on la DIT.
+            rel = {"transactions": [], "creatrices": [],
+                   "erreurs": ["Infloww : %s %s" % (type(e).__name__, str(e)[:80])]}
+        with _VERROU:
+            _INFLOWW[cle] = (time.time(), rel)
+            _INFLOWW_EN_COURS.pop(cle, None)
+            parti = cle in _INFLOWW_ATTENDUS
+            _INFLOWW_ATTENDUS.discard(cle)
+        if parti:
+            for rappel in list(APRES_INFLOWW):
+                try:
+                    rappel()
+                except Exception:
+                    pass
+
+    with _VERROU:
+        rel = frais()
+        if rel is not None:
+            return rel, False
+        fil = _INFLOWW_EN_COURS.get(cle)
+        if fil is None or not fil.is_alive():
+            fil = threading.Thread(target=lire, name="infloww-chatteurs", daemon=True)
+            _INFLOWW_EN_COURS[cle] = fil
+            fil.start()
+    fil.join(attente)
+    with _VERROU:
+        rel = frais()
+        if rel is None:
+            _INFLOWW_ATTENDUS.add(cle)
+    return rel, rel is None
+
+
+def fusionner(res: dict, releve: dict) -> dict:
+    """Les stats MyPuls (fetch_team_stats) + un releve Infloww -> la meme forme.
+
+    Pur : `res` n'est PAS modifie (il est garde en memoire par mypuls et servi a
+    d'autres pages). Les totaux, la ventilation par devise et le graphique sont
+    refaits par mypuls._assembler_stats, le SEUL endroit qui les calcule.
+    """
+    import mypuls
+    try:
+        from ventes_export import est_non_attribue
+    except Exception:
+        def est_non_attribue(_n):
+            return False
+    ajout = list(releve.get("transactions") or [])
+    resume = {k: releve.get(k) for k in ("creatrices", "erreurs", "a_rattacher", "a_classer",
+                                         "exclues", "ecartees", "hors_messagerie", "depuis")}
+    resume["nb"] = len(ajout)
+    if not ajout:
+        return dict(res, infloww=resume)
+
+    chatters = [dict(c) for c in res.get("chatters") or []]
+    par_nom = {str(c.get("name") or "").strip().lower(): c for c in chatters}
+    noms_mypuls = {k for k, c in par_nom.items() if not c.get("non_attribue")}
+    homonymes = []
+    for t in ajout:
+        nom = (t.get("chatter") or "").strip()
+        cle = (nom or SANS_CHATTEUR).lower()
+        c = par_nom.get(cle)
+        if c is None:
+            c = {"non_attribue": (not nom) or est_non_attribue(nom),
+                 "name": nom or SANS_CHATTEUR,
+                 "presence": "", "reactivity": "", "proposed": 0, "sold": 0,
+                 "conv_rate": "", "ca_ppv": 0.0, "ca_tips": 0.0,
+                 "ca_total": 0.0, "nb_ventes": 0,
+                 "nb_medias_prives": 0, "nb_pourboires": 0}
+            par_nom[cle] = c
+            chatters.append(c)
+        elif nom and cle in noms_mypuls and nom not in homonymes:
+            # Meme nom des deux cotes : la ligne est commune, donc la paie
+            # aussi. Deux personnes differentes ? La page le DIT.
+            homonymes.append(nom)
+        montant = float(t.get("amount") or 0)
+        c["ca_total"] = float(c.get("ca_total") or 0) + montant
+        c["nb_ventes"] = int(c.get("nb_ventes") or 0) + 1
+        fam = mypuls.categorie_transaction(t.get("type"))
+        if fam == "Messages":
+            c["ca_ppv"] = float(c.get("ca_ppv") or 0) + montant
+            c["nb_medias_prives"] = int(c.get("nb_medias_prives") or 0) + 1
+        elif fam == "Tips":
+            c["ca_tips"] = float(c.get("ca_tips") or 0) + montant
+            c["nb_pourboires"] = int(c.get("nb_pourboires") or 0) + 1
+    for c in chatters:
+        for champ in ("ca_total", "ca_ppv", "ca_tips"):
+            c[champ] = round(float(c.get(champ) or 0), 2)
+    resume["homonymes"] = homonymes
+
+    # Les plus recentes d'abord, comme MyPuls : l'onglet « Transactions »
+    # montre les 50 premieres.
+    from revenus_dates import transaction_datetime
+
+    def quand(t):
+        d = transaction_datetime(t.get("date"))
+        return d.replace(tzinfo=None).isoformat() if d else ""
+    transactions = sorted(list(res.get("transactions") or []) + ajout, key=quand, reverse=True)
+
+    totaux = res.get("totals") or {}
+    refait = mypuls._assembler_stats(transactions, chatters, totaux.get("period_start"),
+                                     totaux.get("period_end"), res.get("diagnostic"))
+    return dict(res, infloww=resume, **{k: v for k, v in refait.items() if k != "diagnostic"})
+
+
+def stats_equipe(debut: str = "", fin: str = "", use_cache: bool = True,
+                 attente: float = ATTENTE_INFLOWW_S) -> dict:
+    """mypuls.fetch_team_stats, PLUS les ventes des models lues chez Infloww.
+
+    LA porte de la page Revenus chatteurs (page, periode d'avant, complement) :
+    trois lectures qui ne passeraient pas par la meme porte compareraient des
+    totaux avec Infloww a des totaux sans.
+
+    Rend la forme de fetch_team_stats, avec en plus `infloww` : ce qui a ete
+    ajoute, ce qui manque et pourquoi (note_infloww_html l'ecrit sur la page).
+    MyPuls en panne : sa reponse est rendue telle quelle. Infloww en panne ou
+    trop long : les chiffres MyPuls seuls, et la raison DITE.
+    """
+    import mypuls
+    res = mypuls.fetch_team_stats(debut, fin, use_cache=use_cache)
+    # Le banc d'essai ne lit jamais Infloww (meme regle que
+    # mypuls._complement_infloww) : la cle du poste est reelle, et un test qui
+    # bouche MyPuls verrait sinon s'ajouter les vraies ventes du jour.
+    if not res.get("ok") or os.environ.get("VABOT_BANC_ESSAI"):
+        return res
+    totaux = res.get("totals") or {}
+    d0, d1 = str(totaux.get("period_start") or debut), str(totaux.get("period_end") or fin)
+    try:
+        date.fromisoformat(d0), date.fromisoformat(d1)
+    except ValueError:
+        return res
+    noms_vus = tuple(sorted({str(t.get("creator") or "") for t in res.get("transactions") or []
+                             if est_usd(t.get("currency")) and t.get("creator")}))
+    releve, en_cours = _releve_infloww(d0, d1, noms_vus, attente)
+    if releve is None:
+        return dict(res, infloww={"en_cours": en_cours, "creatrices": [], "erreurs": [], "nb": 0})
+    return fusionner(res, releve)
+
+
+def segments_infloww(res: dict) -> dict:
+    """{nom de la model: segment} pour les models venues d'Infloww : sans lui,
+    le filtre « OF US » de la page les cacherait (aucun compte MyPuls ne les
+    range)."""
+    return {str(c.get("nom")): str(c.get("segment") or "of_fr")
+            for c in ((res or {}).get("infloww") or {}).get("creatrices") or [] if c.get("nom")}
+
+
+def comptes_infloww(res: dict) -> dict:
+    """{nom: id MyPuls} des models Infloww que la table du site rattache a un
+    ancien compte MyPuls (Emy, Jessye, Khloe) : leur photo deposee sur le site
+    se retrouve par cet id."""
+    return {str(c.get("nom")): c.get("id_mypuls")
+            for c in ((res or {}).get("infloww") or {}).get("creatrices") or []
+            if c.get("nom") and c.get("id_mypuls") is not None}
+
+
+def _usd(v) -> str:
+    return ("%.2f" % float(v or 0)).replace(".", ",") + " $"
+
+
+def note_infloww_html(res: dict) -> str:
+    """La note de la page sur ce qu'Infloww a apporte, ou pas. Jamais muet :
+    une model absente sans raison ecrite, c'est la panne qu'on a mis des
+    semaines a voir."""
+    i = (res or {}).get("infloww")
+    if not isinstance(i, dict):
+        return ""
+    gris = "<div style='margin:12px 0 0;font-size:12px;color:#888;line-height:1.45'>%s</div>"
+    ambre = ("<div style='margin:12px 0 0;padding:10px 14px;border-radius:8px;font-size:12.5px;"
+             "line-height:1.45;background:#3a2a08;border:1px solid #8a6a1a;color:#f0c24a'>%s</div>")
+    e = html.escape
+    out = []
+    if i.get("en_cours"):
+        out.append(ambre % ("Infloww est encore en lecture pour cette période : ses models "
+                            "(Emy, Khloé, Jessye…) ne sont pas encore dans ces chiffres. "
+                            "Recharge la page dans une minute."))
+    if i.get("erreurs"):
+        out.append(ambre % ("Infloww n’a pas tout rendu, des models manquent à ces chiffres : "
+                            + e(" ; ".join(str(x) for x in i["erreurs"])[:400]) + "."))
+    lues = [c for c in i.get("creatrices") or []]
+    if lues:
+        noms = ", ".join(e(str(c.get("nom"))) for c in sorted(lues, key=lambda c: -float(c.get("brut") or 0)))
+        phrase = ("Lues chez Infloww (MyPuls ne les voit pas) : %s — %d vente%s. "
+                  "Messages et PPV envoyés : Infloww ne les donne pas."
+                  % (noms, int(i.get("nb") or 0), "s" if int(i.get("nb") or 0) > 1 else ""))
+        hors = i.get("hors_messagerie") or {}
+        if hors.get("nb"):
+            phrase += (" Hors conversation, non comptés ici : %d vente%s, %s (posts, pourboires de profil)."
+                       % (int(hors["nb"]), "s" if int(hors["nb"]) > 1 else "", _usd(hors.get("montant"))))
+        if i.get("exclues"):
+            phrase += " %d remboursée%s exclue%s." % ((int(i["exclues"]),) + (("s", "s") if int(i["exclues"]) > 1 else ("", "")))
+        if i.get("ecartees"):
+            phrase += " %d vente(s) dans une autre devise, non comptée(s)." % int(i["ecartees"])
+        if i.get("depuis"):
+            try:
+                phrase += " Infloww ne garde qu’un an : lu depuis le %s." % date.fromisoformat(i["depuis"]).strftime("%d/%m/%Y")
+            except ValueError:
+                pass
+        out.append(gris % phrase)
+    if i.get("homonymes"):
+        out.append(ambre % ("Même nom chez MyPuls et chez Infloww, lignes fusionnées : "
+                            + e(", ".join(i["homonymes"])) + ". Si ce sont deux personnes, renomme l’une des deux."))
+    if i.get("a_classer"):
+        out.append(ambre % ("Marché inconnu pour " + e(", ".join(i["a_classer"]))
+                            + " : rangée en OF FR en attendant."))
+    return "".join(out)
+
+
 def vider_cache():
     with _VERROU:
         _CACHE.clear()
         _CACHE_MESSAGES.clear()
+        _INFLOWW.clear()
