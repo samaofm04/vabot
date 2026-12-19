@@ -11,7 +11,7 @@
 // vient du réseau n'est interprété comme du HTML.
 
 // La version de background.js que ce popup sait piloter (celle du manifest).
-const ATTENDUE = "2.1";
+const ATTENDUE = "2.2";
 const SERVICES = [["gms", "GetMySocial"], ["mypuls", "MyPuls"]];
 const SIGNES = { ok: "✓", alerte: "⚠", ko: "✗" };
 

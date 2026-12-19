@@ -29,7 +29,7 @@ const SITE = "https://youl4b.com";
 // sur le disque à chaque ouverture, mais garde l'ancien service worker tant
 // que l'extension n'est pas rechargée : le popup compare, et recharge si le
 // fond est resté en arrière (sinon il parlerait à un fond qui ne le comprend pas).
-const VERSION = "2.1";
+const VERSION = "2.2";
 const RENVOI_S = 24 * 3600; // un même cookie : au plus un essai automatique par jour
 
 const SERVICES = {
@@ -340,6 +340,15 @@ function armerAlarme() {
 function controler(raison) {
   enFile(() => verifier(raison)).catch(() => {});
 }
+
+// A CHAQUE REVEIL du fond, pas seulement a l'installation et au demarrage de
+// Chrome. Le 19/12/2026 l'extension avait ete DESACTIVEE dans Chrome : le site
+// n'a recu aucun controle en 15 jours, et le cookie MyPuls du serveur etait
+// mort depuis le 25/11. La rallumer ne declenche ni onInstalled ni onStartup :
+// sans cette ligne, rien ne repartait avant le prochain redemarrage de Chrome.
+// armerAlarme ne cree l'alarme que si elle manque ; son premier coup (1 min)
+// fait le controle.
+armerAlarme();
 
 chrome.runtime.onInstalled.addListener(() => { armerAlarme(); controler("installation"); });
 chrome.runtime.onStartup.addListener(() => { armerAlarme(); controler("démarrage de Chrome"); });
