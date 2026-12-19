@@ -8585,6 +8585,19 @@ try:
               _cLex["a_classer"] == []
               and [x["segment"] for x in _cLex["creatrices"] if x["nom"] == "Lex"] == ["of_us"],
               str(_cLex))
+        # Seren (retiree le 03/11) et le compte 4126 (plus rien apres le 14/11) :
+        # plus reclames sur une periode d apres leur depart, encore nommes sur
+        # une periode qui contient leurs ventes.
+        _mqApres = [m["nom"] for m in _riRI.complement(
+            [3992], _dtRI.date(2026, 12, 1), _dtRI.date(2026, 12, 19),
+            recentes={4126: "créatrice MyPuls n°4126"})["manquantes"]]
+        check("infloww : une model retiree expres n est plus reclamee apres son depart",
+              "Seren" not in _mqApres and "créatrice MyPuls n°4126" not in _mqApres, str(_mqApres))
+        _mqAvant = [m["nom"] for m in _riRI.complement(
+            [3992], _dtRI.date(2026, 11, 1), _dtRI.date(2026, 11, 30),
+            recentes={4126: "créatrice MyPuls n°4126"})["manquantes"]]
+        check("infloww : ... mais reste nommee sur une periode qui contient ses ventes",
+              "Seren" in _mqAvant and "créatrice MyPuls n°4126" in _mqAvant, str(_mqAvant))
     finally:
         _ifRI.configure, _ifRI.creatrices, _riRI.ventes_paris = _savLexRI
 
@@ -15237,9 +15250,11 @@ try:
     finally:
         _caT.toutes = _vraiT
 
-    # La carte vit sur l accueil, et son style doit suivre le theme clair.
-    check("clics VA : la carte est bien posee sur le tableau de bord",
-          "+ _clicrank_carte_html()" in _srcW)
+    # La carte a QUITTE l accueil a la demande du proprietaire (20/12/2026 :
+    # « tu peux remove le click rating aussi »). Elle existe toujours pour le
+    # report Discord et la page /clics ; son style doit suivre le theme clair.
+    check("clics VA : la carte n est plus posee sur le tableau de bord",
+          "+ _clicrank_carte_html()" not in _srcW and "def _clicrank_carte_html" in _srcW)
     _sansClair = [c for c in ("cr-clics", "cr-sous", "cr-note", "cr-vide", "cr-emo")
                   if ("body.light .%s" % c) not in _srcW]
     check("clics VA : chaque classe de la carte a sa regle en theme clair",

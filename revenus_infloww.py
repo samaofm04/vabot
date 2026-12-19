@@ -29,7 +29,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import infloww
-from revenus_segments import ATTENDUES_INFLOWW, COMPTES_OF, creator_segment
+from revenus_segments import ATTENDUES_INFLOWW, COMPTES_OF, RETIREES, creator_segment
 
 PARIS = ZoneInfo("Europe/Paris")
 CHEMIN = "/v1/transactions"
@@ -281,6 +281,9 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
         if cid in vus or cid in couvertes:
             continue
         if any(_norm(nom).startswith(e) for e in excl):
+            continue
+        # retiree expres : plus attendue des que la periode commence apres son depart
+        if cid in RETIREES and debut.isoformat() >= RETIREES[cid]:
             continue
         seg = creator_segment(cid, "onlyfans" if cid in COMPTES_OF else "")
         ps = COMPTES_OF.get(cid, ("", ""))[1]

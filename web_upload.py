@@ -36484,10 +36484,10 @@ def _render_home_dashboard_html() -> str:
             f"<div class='home-row'>{top_creators_html}{top_chatters_html}</div>"
             if top_creators_html or top_chatters_html else ""
         )
-        # Le classement des clics tient sa propre ligne, pleine largeur : les
-        # sous-titres y nomment les liens reunis sous chaque pseudo, et une
-        # demi-colonne les aurait tous coupes.
-        + _clicrank_carte_html()
+        # PLUS DE CLASSEMENT DES CLICS ICI, a la demande du proprietaire
+        # (20/12/2026 : « tu peux remove le click rating aussi »). La carte
+        # (_clicrank_carte_html) reste : le report Discord et la page /clics
+        # affichent toujours ce classement.
     )
 
 

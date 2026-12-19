@@ -29,6 +29,21 @@ COMPTES_OF = {
 # d'ici, elle etait comptee en OF FR et l'ecran demandait « FR ou US ».
 # Proprietaire, 19/12/2026 : « c'est du US ».
 ATTENDUES_INFLOWW = {"luna": "of_us", "lex": "of_us"}
+# RETIREES EXPRES PAR LE PROPRIETAIRE : id MyPuls -> premier jour SANS elle.
+# Le bandeau « Total PARTIEL » nomme toute creatrice qui disparait de MyPuls :
+# c'est ce qui a fait voir la perte de Jessye et Khloe le 11/10/2026. Mais une
+# model qu'il a retiree lui-meme n'est pas une perte, et le bandeau restait
+# affiche sur TOUTES les periodes (vu le 20/12/2026 : « Seren », retiree le
+# 03/11, et « creatrice MyPuls n°4126 », un compte OnlyFans lu du 08 au 14/11
+# seulement). Proprietaire, 20/12/2026 : « j'ai remove cette model, tu peux
+# l'effacer ».
+# Une DATE et pas un simple oubli : une periode qui commence avant ce jour
+# contient encore ses ventes, que MyPuls ne rend plus -- la, le total reste
+# partiel et le bandeau continue de le dire.
+RETIREES = {
+    3867: "2026-11-04",   # Seren : « j'ai deja remove Emy et Seren de MyPuls » (03/11 au soir)
+    4126: "2026-11-15",   # sans nom connu ; dernier releve avec du chiffre le 14/11
+}
 # Last verified MYM accounts; API metadata also covers newly added accounts.
 KNOWN_MYM_IDS = frozenset({679, 769, 1116, 1121, 1141, 1317, 1469, 1733, 2896})
 
