@@ -510,6 +510,31 @@
       }).join('') + '</div>';
   }
 
+  /* Formes « paie au sub » : le serveur TRUST dont la ligne additionne les VA. */
+  var TRUST_SUBS = {trust_tw: 'TRUST TWITTER', trust_ig: 'TRUST INSTAGRAM'};
+
+  /* Paie au sub d'un serveur TRUST : une rangée par quinzaine (elles sont
+     payées le 16 et le 1er), puis ce qui manque au total — un VA illisible ou
+     un total gardé d'une lecture d'avant ne doit pas passer pour un chiffre
+     sûr au moment de faire les comptes. */
+  function trustDetail(l) {
+    if (!TRUST_SUBS[l.form]) return '';
+    var ts = l.trust_subs || {};
+    var h = (ts.quinzaines || []).map(function (q) {
+      return '<div style="display:flex;align-items:center;gap:10px;font-size:12px;padding:3px 0">' +
+        '<span style="color:#c0c0d5;flex:1">' + frDate(q.du) + ' → ' + frDate(q.au) + '</span>' +
+        '<span style="color:#77778a;flex-shrink:0">' + (q.subs || 0).toLocaleString('en-US') + ' sub' + ((q.subs || 0) > 1 ? 's' : '') + '</span>' +
+        '<b style="width:90px;text-align:right;flex-shrink:0">' + money(q.usd || 0) + '</b></div>';
+    }).join('');
+    var al = [];
+    if (ts.erreur) al.push((ts.ancien ? 'Total gardé de la dernière lecture réussie' : 'Total pas lu') + ' : ' + esc(ts.erreur));
+    if (ts.illisibles) al.push(ts.illisibles + ' VA illisible' + (ts.illisibles > 1 ? 's' : '') + ' : pas dans le total');
+    (ts.remarques || []).forEach(function (r) { al.push(esc(r)); });
+    if (al.length) h += '<div style="font-size:11.5px;color:#fcd34d;padding:3px 0">⚠ ' + al.join(' · ') + '</div>';
+    if (!h) return '';
+    return '<div class="fx-inner" style="background:#0e0e16;border:1px solid #26263a;border-radius:10px;padding:8px 12px;margin-top:8px">' + h + '</div>';
+  }
+
   function renderLine(l) {
     var d = S.data;
     var isRev = l.type === 'rev';
@@ -570,6 +595,10 @@
       }
     } else if (l.form === 'va_clicks') {
       origin = '<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V6.4a1.8 1.8 0 1 1 3.6 0V13"/><path d="M12.6 9.6a1.7 1.7 0 0 1 3.4 0v1.2"/><path d="M16 10.6a1.7 1.7 0 0 1 3.4 0v3.6a5.6 5.6 0 0 1-5.6 5.6h-1.6a5 5 0 0 1-3.6-1.6L5 14.4a1.8 1.8 0 0 1 2.6-2.4L9 13.4"/></svg> ' + (l.va_clicks || 0).toLocaleString('en-US') + ' clics éligibles × $0.07 <span style="color:#4ade80">(auto)</span>';
+    } else if (TRUST_SUBS[l.form]) {
+      var ts = l.trust_subs || {};
+      origin = esc(TRUST_SUBS[l.form]) + ' · ' + (ts.subs || 0).toLocaleString('en-US') + ' sub' + ((ts.subs || 0) > 1 ? 's' : '') +
+        ' · ' + (ts.va || 0) + ' VA à payer <span style="color:#4ade80">(auto)</span>';
     } else {
       origin = (l.currency === 'EUR' ? '€' : '$') + (l.amount || 0).toFixed(2);
     }
@@ -631,6 +660,7 @@
       '<div style="font-size:11.5px;color:#77778a;margin-top:3px">' + origin + ' <span style="color:#55556a">/ mois</span></div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + badges + '</div>' +
       crmDetail(l) +
+      trustDetail(l) +
       phasesHtml +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:9px;margin-left:auto">' +
@@ -936,7 +966,9 @@
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.4" width="18" height="12.4" rx="2.4"/><path d="M8.6 7.4V5.6a1.8 1.8 0 0 1 1.8-1.8h3.2a1.8 1.8 0 0 1 1.8 1.8v1.8"/></svg> Type', '<select id="fxm-type" style="' + INP + '"><option value="exp"' + (line.type !== 'rev' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.4V8.8"/><path d="M7.4 13.4L12 8.8l4.6 4.6"/><path d="M4.4 4.6h15.2"/></svg> Dépense (sortie)</option><option value="rev"' + (line.type === 'rev' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v10.6"/><path d="M7.4 10.6L12 15.2l4.6-4.6"/><path d="M4.4 19.4h15.2"/></svg> Revenu (entrée)</option></select>') +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 7.4a2.4 2.4 0 0 1 2.4-2.4h3.2l2 2.4h7.6a2.4 2.4 0 0 1 2.4 2.4v7a2.4 2.4 0 0 1-2.4 2.4H5.8a2.4 2.4 0 0 1-2.4-2.4z"/></svg> Catégorie', '<select id="fxm-cat" style="' + INP + '">' + catOpts + '</select>') +
-      fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v14.8M15.4 8a3 3 0 0 0-3-1.6c-1.9 0-3 1.1-3 2.4 0 3 6 1.7 6 4.7 0 1.3-1.1 2.5-3 2.5a3.2 3.2 0 0 1-3.1-1.7"/></svg> Forme', '<select id="fxm-form" style="' + INP + '"><option value="fixed"' + (line.form !== 'pct' && line.form !== 'mypuls' ? ' selected' : '') + '>▤ Montant fixe</option><option value="pct"' + (line.form === 'pct' ? ' selected' : '') + '>％ Pourcentage d&#39;un revenu</option><option value="mypuls"' + (line.form === 'mypuls' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.6a8 8 0 1 1-2.4-5.4"/><path d="M20 4v4.6h-4.6"/></svg> CA MyPuls (auto)</option><option value="mypuls_crm"' + (line.form === 'mypuls_crm' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Frais CRM MyPuls (auto)</option><option value="va_clicks"' + (line.form === 'va_clicks' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V6.4a1.8 1.8 0 1 1 3.6 0V13"/><path d="M12.6 9.6a1.7 1.7 0 0 1 3.4 0v1.2"/><path d="M16 10.6a1.7 1.7 0 0 1 3.4 0v3.6a5.6 5.6 0 0 1-5.6 5.6h-1.6a5 5 0 0 1-3.6-1.6L5 14.4a1.8 1.8 0 0 1 2.6-2.4L9 13.4"/></svg> Clics VA × 0.07$ (auto)</option></select>') +
+      fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v14.8M15.4 8a3 3 0 0 0-3-1.6c-1.9 0-3 1.1-3 2.4 0 3 6 1.7 6 4.7 0 1.3-1.1 2.5-3 2.5a3.2 3.2 0 0 1-3.1-1.7"/></svg> Forme', '<select id="fxm-form" style="' + INP + '"><option value="fixed"' + (line.form !== 'pct' && line.form !== 'mypuls' ? ' selected' : '') + '>▤ Montant fixe</option><option value="pct"' + (line.form === 'pct' ? ' selected' : '') + '>％ Pourcentage d&#39;un revenu</option><option value="mypuls"' + (line.form === 'mypuls' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.6a8 8 0 1 1-2.4-5.4"/><path d="M20 4v4.6h-4.6"/></svg> CA MyPuls (auto)</option><option value="mypuls_crm"' + (line.form === 'mypuls_crm' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.4"/><path d="M8.6 8h6.8M8.6 12h6.8M8.6 16h4"/></svg> Frais CRM MyPuls (auto)</option><option value="va_clicks"' + (line.form === 'va_clicks' ? ' selected' : '') + '><svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V6.4a1.8 1.8 0 1 1 3.6 0V13"/><path d="M12.6 9.6a1.7 1.7 0 0 1 3.4 0v1.2"/><path d="M16 10.6a1.7 1.7 0 0 1 3.4 0v3.6a5.6 5.6 0 0 1-5.6 5.6h-1.6a5 5 0 0 1-3.6-1.6L5 14.4a1.8 1.8 0 0 1 2.6-2.4L9 13.4"/></svg> Clics VA × 0.07$ (auto)</option>' +
+        '<option value="trust_tw"' + (line.form === 'trust_tw' ? ' selected' : '') + '>TRUST TWITTER · paie au sub (auto)</option>' +
+        '<option value="trust_ig"' + (line.form === 'trust_ig' ? ' selected' : '') + '>TRUST INSTAGRAM · paie au sub (auto)</option></select>') +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.6a8 8 0 0 1 13.6-5.6"/><path d="M17.6 2.6V7h-4.4"/><path d="M20 12.4a8 8 0 0 1-13.6 5.6"/><path d="M6.4 21.4V17h4.4"/></svg> Fréquence', '<select id="fxm-freq" style="' + INP + '"><option value="monthly"' + (line.freq === 'monthly' ? ' selected' : '') + '>Mensuel</option><option value="biweekly"' + (line.freq === 'biweekly' ? ' selected' : '') + '>Quinzaine (×2)</option><option value="weekly"' + (line.freq === 'weekly' ? ' selected' : '') + '>Hebdo (×4)</option><option value="once"' + (line.freq === 'once' ? ' selected' : '') + '>Une seule fois</option></select>') +
       fld('<svg class="fic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2"/><path d="M12 3.4a13 13 0 0 1 0 17.2a13 13 0 0 1 0-17.2z"/></svg> Marché', '<select id="fxm-market" style="' + INP + '"><option value="fr"' + (line.market === 'fr' ? ' selected' : '') + '>🇫🇷 France</option><option value="us"' + (line.market !== 'fr' ? ' selected' : '') + '>🇺🇸 US</option></select>') +
       '<div id="fxm-role-wrap" style="display:none">' + fld('Rôle dans le marketing', '<div style="display:flex;gap:6px">' + roleBtns + '</div>') + '</div>' +
@@ -993,7 +1025,11 @@
       document.getElementById('fxm-multibox').style.display =
         (this.value === 'pct' && document.getElementById('fxm-pctof').value === 'multi') ? 'block' : 'none';
       if (this.value === 'mypuls') document.getElementById('fxm-type').value = 'rev';
-      if (this.value === 'mypuls_crm' || this.value === 'va_clicks') document.getElementById('fxm-type').value = 'exp';
+      if (this.value === 'mypuls_crm' || this.value === 'va_clicks' || TRUST_SUBS[this.value]) document.getElementById('fxm-type').value = 'exp';
+      /* paie au sub d'un serveur TRUST : le libellé se remplit seul s'il est
+         vide (sinon la ligne s'enregistrait « Sans nom ») */
+      var lb = document.getElementById('fxm-label');
+      if (TRUST_SUBS[this.value] && lb && !lb.value.trim()) lb.value = 'VA ' + TRUST_SUBS[this.value];
     });
     document.getElementById('fxm-pctof').addEventListener('change', function () {
       document.getElementById('fxm-multibox').style.display = this.value === 'multi' ? 'block' : 'none';

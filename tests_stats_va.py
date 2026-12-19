@@ -255,6 +255,31 @@ MP.update(_sauve_mp)
 check("palier atteint : 510 subs sur la quinzaine → les 510 à 0,80 $ (408 $)", dpal["gagne"] == 408.0, dpal["gagne"])
 check("une période dans cette quinzaine paie au palier de la quinzaine entière (6 × 0,80)", dpal_l["gagne"] == 4.8,
       dpal_l["gagne"])
+# 19/12/2026, la page des comptes (facture_web, formes « TRUST TWITTER » et
+# « TRUST INSTAGRAM ») : la paie au sub sans relire clics ni Infloww. Elle doit
+# rendre le chiffre de la page du VA, sinon les comptes et la paie divergent.
+_avant_clics = APPELS["clics"]
+_pa = {k: sv.paie_au_sub(GID, U108, *P[k]) for k in ("periode", "precedente", "libre")}
+check("paie_au_sub : les subs et le Gagné de la page du VA, sur les mêmes périodes",
+      [(_pa[k]["subs"], _pa[k]["gagne"]) for k in _pa] == [(D[k]["subs"], D[k]["gagne"]) for k in _pa]
+      and _pa["precedente"]["gagne"] == 11.9, _pa)
+check("paie_au_sub ne lit pas les clics GetMySocial", APPELS["clics"] == _avant_clics, APPELS)
+MYPULS["muet"] = True
+_pa_muet = sv.paie_au_sub(GID, U108, *P["precedente"])
+MYPULS["muet"] = False
+check("paie_au_sub, MyPuls muet : None, jamais 0 $", _pa_muet["gagne"] is None and not _pa_muet["sans_tracking"],
+      _pa_muet)
+FICHES[(GID, "111111111111111999")] = {"numero": 999, "pseudo": "sans_lien"}
+_pa_sans = sv.paie_au_sub(GID, "111111111111111999", *P["precedente"])
+del FICHES[(GID, "111111111111111999")]
+check("paie_au_sub, VA sans tracking : rien à payer, dit comme tel", _pa_sans == {"subs": None, "gagne": None,
+                                                                                 "sans_tracking": True}, _pa_sans)
+try:
+    sv.paie_au_sub(TW, U108, *P["precedente"])
+    _refus = False
+except ValueError:
+    _refus = True
+check("paie_au_sub refuse Threads (payé aux clics)", _refus)
 # Le prix unique d'une quinzaine (propriétaire, 16/11/2026 : « sur Twitter et sur
 # Instagram, durant cette quinzaine, je vais payer chaque sub $1 [...] tu gardes
 # bien le truc. Si je te dis vas-y remets, tu remets »).

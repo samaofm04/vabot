@@ -715,6 +715,121 @@ def _va_clicks_month(month: str) -> int:
     return clicks
 
 
+# Paie au sub des VA TRUST (propriétaire, 19/12/2026, en faisant les comptes :
+# « c'est possible que le paiement des VA je puisse le mettre ici, c'est un
+# paiement au sub », puis devant la liste « Forme » : « ici tu rajoutes un
+# trust twitter et trust instagram »).
+# forme de la ligne -> (nom de l'identifiant du serveur dans stats_va, libellé)
+TRUST_SUBS = {
+    "trust_tw": ("TWITTER_ID", "TRUST TWITTER"),
+    "trust_ig": ("AGENCY_IG_ID", "TRUST INSTAGRAM"),
+}
+_TRUST_SUBS_CACHE: dict = {}  # (forme, mois) -> (ts, résultat)
+_TRUST_SUBS_S = 600
+
+
+def _trust_subs_month(form: str, month: str) -> dict:
+    """Ce que les VA d'un serveur TRUST ont gagné au sub sur le mois, en USD.
+
+    Le « Gagné » de leur page et de la page de la direction (/trust/liens),
+    VA par VA et quinzaine par quinzaine (1-15, 16-fin) : stats_va.paie_au_sub,
+    sur les VA de stats_trust.personnes (les partis n'y sont plus). Un seul
+    calcul de la paie pour les trois écrans — une règle recopiée ici aurait
+    fini par donner un autre total que celui qui est versé.
+
+    Rend {usd, subs, va, sans_tracking, illisibles, quinzaines[{du, au, subs,
+    usd}], remarques, ancien, erreur, fige}. Un VA illisible n'est pas compté
+    à 0 en silence : il est dénombré et l'écran le dit. Si TOUT est illisible
+    (MyPuls muet), on GARDE le dernier total connu (`ancien`) au lieu
+    d'afficher un faux 0. Mois clos et entièrement lu : figé sur disque. Les
+    primes du jour, de la semaine et de la quinzaine n'y sont pas.
+    """
+    cur = _cur_month()
+    key = f"{month}|__{form}__"
+    if month < cur:
+        v = _pcache_get(key)
+        if isinstance(v, dict):
+            return dict(v, fige=True)
+    c = _TRUST_SUBS_CACHE.get((form, month))
+    if c and (time.time() - c[0]) < _TRUST_SUBS_S:
+        return c[1]
+    vide = {"usd": 0.0, "subs": 0, "va": 0, "sans_tracking": 0, "illisibles": 0,
+            "quinzaines": [], "remarques": [], "ancien": False, "erreur": "", "fige": False}
+
+    def repli(pourquoi: str) -> dict:
+        print(f"[facture] paie au sub {form} {month} : {pourquoi}", flush=True)
+        r = dict(c[1], ancien=True, erreur=pourquoi) if c else dict(vide, erreur=pourquoi)
+        # gardé une minute : sans ça, chaque ouverture de la page pendant une
+        # panne MyPuls rejouait la lecture et son délai d'attente
+        _TRUST_SUBS_CACHE[(form, month)] = (time.time() - _TRUST_SUBS_S + 60, r)
+        return r
+
+    try:
+        import podium_discord as pod
+        import stats_trust
+        import stats_va as sv
+        gid = getattr(sv, TRUST_SUBS[form][0])
+        auj = pod._aujourdhui()
+        first, last = _month_bounds(month)
+        if first > auj:
+            return vide
+        quinz = [(a, min(b, auj)) for a, b in ((first, first.replace(day=15)),
+                                               (first.replace(day=16), last)) if a <= auj]
+        # MyPuls est interrogé UNE fois par période avant la boucle des VA : en
+        # panne, chaque VA aurait relancé la lecture et attendu son délai
+        # (une quarantaine de VA, la page des comptes restait bloquée).
+        for a, b in quinz + [(auj, auj)]:
+            _vus, _raison = pod._lire_mypuls(a.isoformat(), b.isoformat())
+            if _vus is None:
+                return repli(f"MyPuls ne répond pas ({str(_raison)[:120]})")
+        gens, remarques = stats_trust.personnes()
+        gens = [p for p in gens if p["gid"] == gid]
+        out = dict(vide, remarques=[str(r)[:200] for r in remarques][:4])
+        # uid -> True (lu partout), False (illisible), None (sans tracking)
+        etat: dict = {}
+        avec_subs = set()
+        for a, b in quinz:
+            q = {"du": a.isoformat(), "au": b.isoformat(), "subs": 0, "usd": 0.0}
+            for p in gens:
+                uid = p["uid"]
+                try:
+                    d = sv.paie_au_sub(gid, uid, q["du"], q["au"])
+                except LookupError:
+                    continue                      # fiche retirée entre-temps
+                except Exception as e:
+                    print(f"[facture] paie au sub {form} VA {uid} : "
+                          f"{type(e).__name__}: {e}", flush=True)
+                    d = {"subs": None, "gagne": None, "sans_tracking": False}
+                if d.get("sans_tracking"):
+                    etat.setdefault(uid, None)
+                    continue
+                if d.get("gagne") is None:
+                    etat[uid] = False
+                    continue
+                if etat.get(uid) is not False:
+                    etat[uid] = True
+                q["usd"] += float(d["gagne"])
+                q["subs"] += int(d.get("subs") or 0)
+                if d["gagne"] > 0:
+                    avec_subs.add(uid)
+            q["usd"] = round(q["usd"], 2)
+            out["quinzaines"].append(q)
+        lus = [u for u, v in etat.items() if v is True]
+        out["illisibles"] = sum(1 for v in etat.values() if v is False)
+        out["sans_tracking"] = sum(1 for v in etat.values() if v is None)
+        if out["illisibles"] and not lus:
+            return repli("aucun VA lisible")
+        out["usd"] = round(sum(q["usd"] for q in out["quinzaines"]), 2)
+        out["subs"] = sum(q["subs"] for q in out["quinzaines"])
+        out["va"] = len(avec_subs)
+    except Exception as e:
+        return repli(f"{type(e).__name__}: {str(e)[:160]}")
+    _TRUST_SUBS_CACHE[(form, month)] = (time.time(), out)
+    if month < cur and not out["illisibles"] and not out["remarques"]:
+        _pcache_set(key, out)
+    return out
+
+
 def _line_usd(line: dict, rev_bases: dict, settings: dict) -> float:
     """Montant mensuel en USD d'une ligne : fixe converti, ou % d'une base revenus
     (globale 'rev_total'/'rev_of'/'rev_mym', UNE ligne 'line:<id>' ou PLUSIEURS
@@ -1090,6 +1205,11 @@ def compute_state(month: str) -> dict:
             clicks = _va_clicks_month(month)
             usd = round(clicks * VA_CLICK_RATE, 2)
             extra["va_clicks"] = clicks
+        elif (l.get("form") or "") in TRUST_SUBS:
+            # dépense AUTO : la paie au sub des VA d'un serveur TRUST (déjà en USD)
+            _ts = _trust_subs_month(l["form"], month)
+            usd = _ts["usd"]
+            extra["trust_subs"] = dict(_ts, serveur=TRUST_SUBS[l["form"]][1])
         else:
             usd = _line_usd(l, rev_bases, settings)
         if (l.get("form") or "") == "pct" and _actif:
@@ -1307,7 +1427,8 @@ def _sanitize_line(raw: dict) -> dict:
         # un vieux formulaire resté ouvert peut encore envoyer « manager »
         "cat": ("va" if raw.get("cat") == "manager"
                 else raw.get("cat") if raw.get("cat") in CATS else "other"),
-        "form": raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks") else "fixed",
+        "form": (raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks")
+                 or raw.get("form") in TRUST_SUBS else "fixed"),
         "mypuls_model": s("mypuls_model", 80),
         # le compte MyPuls d'une ligne de frais CRM (posé par _eclater_frais_crm)
         "crm_compte": s("crm_compte", 120),
@@ -1355,7 +1476,7 @@ def _sanitize_line(raw: dict) -> dict:
     ) else "rev_total"
     if line["form"] == "mypuls":
         line["type"] = "rev"  # un CA MyPuls est forcément un revenu
-    elif line["form"] in ("mypuls_crm", "va_clicks"):
+    elif line["form"] in ("mypuls_crm", "va_clicks") or line["form"] in TRUST_SUBS:
         line["type"] = "exp"  # factures CRM et paie VA = forcément des dépenses
     phases = []
     for p in (raw.get("phases") or [])[:8]:

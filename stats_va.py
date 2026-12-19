@@ -572,6 +572,46 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "") -> Dict[str, Any]:
             "gagne": gagne, "communs": communs, "lu_a": time.time(), "gid": str(gid)}
 
 
+def paie_au_sub(gid: str, uid: str, d0: str, d1: str) -> Dict[str, Any]:
+    """{subs, gagne, sans_tracking} sur [d0, d1] : les « subs » et le « Gagné »
+    de chiffres(), et rien d'autre — pour la page des comptes (facture_web,
+    formes « TRUST TWITTER » et « TRUST INSTAGRAM », 19/12/2026).
+
+    chiffres() lit aussi les clics GetMySocial, les clics Infloww et la
+    conversion de chaque VA : plusieurs minutes pour 80 VA et le quota du
+    podium, pour un total dont les comptes n'ont pas besoin. Ici, seulement la
+    lecture MyPuls de la période, gardée MP_CACHE_S pour tous les VA.
+    Les mêmes règles, dans le même ordre (trackings « à son nom », quinzaine
+    figée en repli) : tests_stats_va vérifie que les deux rendent le même
+    chiffre. Une valeur illisible vaut None ; sans tracking, rien à payer
+    (sans_tracking) et non une panne. Lève LookupError sans fiche."""
+    import liens_va
+    import podium_discord as pod
+    import subs_va
+    if str(gid) in GRILLE_CLICS_ICI or str(gid) == POLE_TWITTER_FR_ID:
+        raise ValueError("ce serveur n'est pas payé au sub")
+    f = liens_va.lien_de(gid, uid)
+    if not f:
+        raise LookupError("pas de fiche")
+    ts = subs_va.trackings_du_va(gid, uid)
+    if not ts:
+        return {"subs": None, "gagne": None, "sans_tracking": True}
+    subs, communs = _subs(gid, uid, ts, d0, d1, False)
+
+    def fige(saison: str) -> Optional[int]:
+        try:
+            return pod.subs_fige_du_va(gid, saison, f.get("numero"))
+        except Exception as e:                               # noqa: BLE001
+            print(f"[stats-va] quinzaine figée illisible : {type(e).__name__}: {e}", flush=True)
+            return None
+    a, b = dt.date.fromisoformat(d0), dt.date.fromisoformat(d1)
+    if subs is None and pod.saison_en_cours(a) == (a, b) and b < pod._aujourdhui():
+        subs = fige(d0)
+    of = [u for p, u in ts if p == "of" and u not in communs]
+    mym = [u for p, u in ts if p == "mym" and u not in communs]
+    return {"subs": subs, "gagne": _gagne(of, mym, d0, d1, fige, gid=str(gid)), "sans_tracking": False}
+
+
 _CACHE_MAX = 300
 #: Périodes choisies à la main (hors raccourcis) qu'un VA peut faire lire par
 #: jour. Relecture du 03/11 : chaque date nouvelle coûte des appels
