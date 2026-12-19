@@ -8460,7 +8460,13 @@ try:
          "statut": "done", "brut": 3000, "frais": 600, "net": 2400, "devise": "USD"},
     ]
     _savRI = (_riRI._tranche, _ifRI.configure, _ifRI.creatrices, _riRI.ventes_paris)
+    # Ce banc rejoue le 25/10 : seule Luna etait attendue. Sans figer la table,
+    # chaque creatrice ajoutee depuis (Lex, 19/12) y passait pour « manquante »
+    # et cassait trois verifications qui ne parlent pas d'elle.
+    _svAttRI = dict(_riRI.ATTENDUES_INFLOWW)
     try:
+        _riRI.ATTENDUES_INFLOWW.clear()
+        _riRI.ATTENDUES_INFLOWW["luna"] = "of_us"
         _riRI._tranche = lambda cid, a, b: ({"l": _LIGNES_RI, "tronque": False}
                                            if a.day == 16 else {"l": [], "tronque": False})
         _vRI = _riRI.ventes_paris("x", _dtRI.date(2026, 10, 25), _dtRI.date(2026, 10, 25))
@@ -8557,6 +8563,30 @@ try:
               _riRI.complement(_VUS, _J, _J, exclure={"khloe"})["creatrices"][0]["nom"] == "Jessye")
     finally:
         _riRI._tranche, _ifRI.configure, _ifRI.creatrices, _riRI.ventes_paris = _savRI
+        _riRI.ATTENDUES_INFLOWW.clear()
+        _riRI.ATTENDUES_INFLOWW.update(_svAttRI)
+
+    # Lex, telle qu'Infloww la rend (nom « Lex », surnom « Roxy », pseudo
+    # numerique) : avec la VRAIE table, elle est en OF US et l'ecran ne demande
+    # plus « FR ou US » (proprietaire, 19/12/2026 : « c'est du US »).
+    _savLexRI = (_ifRI.configure, _ifRI.creatrices, _riRI.ventes_paris)
+    try:
+        _ifRI.configure = lambda: True
+        _ifRI.creatrices = lambda: [
+            {"id": "x1", "userName": "u608336519", "name": "Lex", "nickName": "Roxy"},
+            {"id": "l1", "userName": "lunawdiference", "name": "LunaW", "nickName": "Luna"}]
+        _riRI.ventes_paris = lambda cid, d1, d2: {
+            "net": 7.0, "brut": 8.75, "types": {"Messages": 7.0},
+            "hors": {"montant": 0.0, "libelles": []}, "jours": {"2026-12-19": 7.0},
+            "nb": 1, "exclues": 0, "ecartees": 0}
+        _cLex = _riRI.complement([3107, 3108, 3352, 3867, 3992],
+                                 _dtRI.date(2026, 12, 19), _dtRI.date(2026, 12, 19))
+        check("infloww : Lex en OF US (proprietaire, 19/12), sans avertissement de marche",
+              _cLex["a_classer"] == []
+              and [x["segment"] for x in _cLex["creatrices"] if x["nom"] == "Lex"] == ["of_us"],
+              str(_cLex))
+    finally:
+        _ifRI.configure, _ifRI.creatrices, _riRI.ventes_paris = _savLexRI
 
     # L agregat : une creatrice Infloww entre dans le total, son segment, ses
     # cartes, le Top modeles -- et le banc d essai ne lit jamais Infloww.

@@ -25,7 +25,10 @@ COMPTES_OF = {
 # (elles sont alors comptees en OF FR, comme toute OnlyFans non classee, et
 # l'ecran le signale). Proprietaire, 26/10/2026 : « maintenant il y a aussi Luna »,
 # puis « OF US ».
-ATTENDUES_INFLOWW = {"luna": "of_us"}
+# Lex (Infloww « Lex », pseudo u608336519) : absente
+# d'ici, elle etait comptee en OF FR et l'ecran demandait « FR ou US ».
+# Proprietaire, 19/12/2026 : « c'est du US ».
+ATTENDUES_INFLOWW = {"luna": "of_us", "lex": "of_us"}
 # Last verified MYM accounts; API metadata also covers newly added accounts.
 KNOWN_MYM_IDS = frozenset({679, 769, 1116, 1121, 1141, 1317, 1469, 1733, 2896})
 
