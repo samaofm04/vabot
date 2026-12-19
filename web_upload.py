@@ -54059,7 +54059,13 @@ def _render_chatplanning_html() -> str:
     # === Construction du tableau ===
     # Group rows by creneau (et conserve l ordre des creneaux)
     rows_by_cre = {c: [] for c in chatting.CRENEAUX}
-    for r in active_edt.get("rows", []):
+    # SEULES LES PERSONNES QUI ONT LE ROLE DE LEUR SHIFT (planning_roles.visibles,
+    # demande du 20/12/2026). Les autres lignes sont masquees, jamais effacees ;
+    # « ?sans_role=1 » les montre toutes.
+    import planning_roles as _pr_vue
+    _voir_sans_role = (_req.args.get("sans_role") or "") == "1"
+    _lignes_vues, _lignes_sans_role = _pr_vue.visibles(active_edt, tout=_voir_sans_role)
+    for r in _lignes_vues:
         c = r.get("creneau", "02h-08h")
         if c not in rows_by_cre:
             c = "02h-08h"
@@ -54187,6 +54193,22 @@ def _render_chatplanning_html() -> str:
         )
 
     body_rows = []
+    if _lignes_sans_role:
+        # Ce qui est masque est DIT, avec le moyen de le revoir : un planning
+        # qui cacherait 31 lignes sans un mot ferait croire qu'elles sont perdues.
+        _n_sr = len(_lignes_sans_role)
+        _lien_sr = (f"?tab=chatplanning&edt_id={active_edt['id']}&week_start={active_week}"
+                    + ("" if _voir_sans_role else "&sans_role=1"))
+        _texte_sr = ((f"Toutes les lignes sont affichées, dont <b>{_n_sr}</b> sans rôle de shift sur Discord"
+                      if _voir_sans_role else
+                      f"Seules les personnes qui ont le rôle Discord de leur shift sont affichées · "
+                      f"<b>{_n_sr}</b> ligne{'s' if _n_sr > 1 else ''} sans rôle masquée{'s' if _n_sr > 1 else ''}, rien n’est effacé")
+                     + f" — <a href='{_lien_sr}' onclick='return chatSwitchTo(this.href)' data-no-loader='1' "
+                       f"style='color:#3b82f6;font-weight:600;text-decoration:none'>"
+                     + ("n’afficher que les rôles" if _voir_sans_role else "les afficher") + "</a>")
+        body_rows.append(
+            f"<tr id='chat-sans-role'><td colspan='{NB_COLONNES}' style='padding:8px 12px;background:#0d0d0d;"
+            f"color:#888;font-size:12px;border-bottom:1px solid #1a1a1a'>{_texte_sr}</td></tr>")
     # Ordre de tri par statut : Ancien (N1) -> Nouveau (N2) -> Support (N3)
     _STATUT_ORDER = {"Ancien": 0, "Nouveau": 1, "Support": 2}
 

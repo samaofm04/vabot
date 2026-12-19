@@ -550,6 +550,34 @@ def ranger_le_planning(membres, roles_serveur, connus=None) -> Dict[str, Any]:
     return rapport
 
 
+def visibles(edt: Dict[str, Any], tout: bool = False):
+    """(lignes a montrer, lignes sans role) d'un planning.
+
+    DEMANDE DU PROPRIETAIRE, 20/12/2026 : « retire les trucs automatiquement,
+    tu mets que les personnes avec le role 2-8, etc. ». Le planning comptait
+    alors 68 lignes MYM dont 37 rangees par un role : les 31 autres (lignes
+    vides, noms saisis a la main sans Discord, roles retires) noyaient les
+    blocs de shift.
+
+    On ne montre donc que les lignes qu'un role de shift a rangees (ETAT_OK).
+    MASQUER, PAS EFFACER : la regle 1 tient toujours. Une ligne masquee garde
+    ses presences et revient d'elle-meme quand le role revient ; `tout=True`
+    (le lien « les afficher ») les montre toutes.
+
+    Rien n'est masque dans un planning sans plateforme (managers, nom libre)
+    ni dans un planning ou AUCUN role n'a encore range personne : sinon le
+    jour ou Discord ne repond pas, ou avant que les managers aient donne les
+    roles, l'ecran serait vide.
+    """
+    lignes = list((edt or {}).get("rows") or [])
+    sans = [r for r in lignes if r.get("roles_etat") != ETAT_OK]
+    if not _plateforme_edt(edt or {}) or len(sans) == len(lignes):
+        return lignes, []
+    if tout:
+        return lignes, sans
+    return [r for r in lignes if r.get("roles_etat") == ETAT_OK], sans
+
+
 def journal_des_reprises() -> List[Dict[str, Any]]:
     """Les Discord repris de la paie, du plus ancien au plus recent :
     [{le, planning, ligne, creneau, de, a}] (`de` vide : la case etait vide)."""

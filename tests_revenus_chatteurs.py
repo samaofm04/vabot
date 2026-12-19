@@ -1414,6 +1414,19 @@ def test_site(tmp):
                     check("... la ligne d'un pseudo sans role n'a pas bouge",
                           lignes_r["inconnu_du_serveur"]["creneau"] == "08h-14h" and not lignes_r["inconnu_du_serveur"].get("roles_etat"))
                     plan2 = admin.get("/?lazy=chatplanning", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+                    # 20/12/2026 : seules les lignes qu'un role de shift a rangees s'affichent
+                    check("planning : une ligne sans role de shift est masquee, celles des roles restent",
+                          "value='inconnu_du_serveur'" not in plan2 and "value='ba_doo'" in plan2
+                          and "value='tout_neuf'" in plan2 and "id='chat-sans-role'" in plan2
+                          and "sans_role=1" in plan2 and "les afficher" in plan2,
+                          plan2[plan2.find("id='chat-sans-role'"):][:400] if "id='chat-sans-role'" in plan2 else "note absente")
+                    plan2_tout = admin.get("/?lazy=chatplanning&sans_role=1", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+                    check("... rien n'est efface : « les afficher » la remontre, et propose de revenir aux roles",
+                          "value='inconnu_du_serveur'" in plan2_tout and "value='ba_doo'" in plan2_tout
+                          and "n’afficher que les rôles" in plan2_tout
+                          and len(chatting.get_edt(edt["id"])["rows"]) == len(lignes_r) + sum(
+                              1 for x in chatting.get_edt(edt["id"])["rows"] if not x.get("discord_username")),
+                          plan2_tout[plan2_tout.find("id='chat-sans-role'"):][:400])
                     check("la barre « Rôles Discord » dit ce qui a ete range, sans role a creer, avec le bouton",
                           "id='chat-roles'" in plan2 and "<b>2</b> lignes rangées" in plan2 and "rôles à créer" not in plan2
                           and "Ranger maintenant" in plan2 and "rangé d&#x27;après ses rôles Discord" in plan2,
@@ -1435,7 +1448,11 @@ def test_site(tmp):
                     membres_r[:] = membres_r[:2]
                     membres_r[0]["roles"] = []
                     admin.post("/chatting/roles/ranger")
-                    plan3 = admin.get("/?lazy=chatplanning", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+                    plan3_roles = admin.get("/?lazy=chatplanning", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+                    check("role retire : la ligne quitte l'ecran toute seule (masquee, pas effacee)",
+                          plan3_roles.count("chat-role-perdu") == 0 and len(chatting.get_edt(edt["id"])["rows"]) == 5,
+                          plan3_roles.count("chat-role-perdu"))
+                    plan3 = admin.get("/?lazy=chatplanning&sans_role=1", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
                     check("role retire : les lignes restent et portent « rôle retiré », la barre nomme les chatteurs",
                           len(chatting.get_edt(edt["id"])["rows"]) == 5 and plan3.count("chat-role-perdu") == 2
                           and "Rôle retiré, ligne gardée : " in plan3 and "Baadooo (20h-02h)" in plan3
@@ -1451,7 +1468,7 @@ def test_site(tmp):
                     chatting.update_cell(edt["id"], ligne_d["id"], "discord_username", "yedia0439")
                     nb_d = len(chatting.get_edt(edt["id"])["rows"])
                     jd = admin.post("/chatting/roles/ranger").get_json() or {}
-                    plan_d = admin.get("/?lazy=chatplanning", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+                    plan_d = admin.get("/?lazy=chatplanning&sans_role=1", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
                     ronel_d = [x for x in chatting.get_edt(edt["id"])["rows"] if x["id"] == ligne_d["id"]][0]
                     check("nom et Discord de deux personnes : la ligne reste a sa place, porte « autre Discord ? », la barre dit quel pseudo mettre",
                           ronel_d["creneau"] == "20h-02h" and ronel_d["roles_etat"] == "discordant"
