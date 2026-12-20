@@ -104,8 +104,15 @@ def _ecrire(d: dict) -> bool:
 
 
 def seuil() -> int:
-    """Le nombre de vues à partir duquel un reel est un banger."""
-    return _borner(charger().get("seuil"))
+    """Le nombre de vues à partir duquel un reel est un banger.
+
+    Lu sur la copie partagée (safe_json.load_cached), jamais par charger() :
+    favoris_auto._a_traiter appelle pour_les_favoris — donc seuil() — pour
+    CHAQUE reel du registre, et charger() redécodait les 3,9 Mo de
+    bangers.json à chaque fois. Ce fil tenait à lui seul le verrou de
+    l'interpréteur un quart du temps (mesuré le 20/12/2026)."""
+    d = safe_json.load_cached(FICHIER, None)
+    return _borner((d.get("seuil") or SEUIL_DEFAUT) if isinstance(d, dict) else SEUIL_DEFAUT)
 
 
 def seuil_de(identite) -> int:

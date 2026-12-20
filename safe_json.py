@@ -238,6 +238,52 @@ def load(path, default: Any = None) -> Any:
         return default
 
 
+_LUS: dict = {}
+_LUS_GUARD = threading.Lock()
+
+
+def _signature(p: Path):
+    st = p.stat()
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def load_cached(path, default: Any = None) -> Any:
+    """Comme load(), mais l'objet décodé est GARDÉ tant que le fichier n'a pas
+    changé (date, taille, inode). Tous les lecteurs reçoivent le MÊME objet :
+    ne jamais le modifier — pour écrire, passer par load().
+
+    Pourquoi : le 20/12/2026 la page d'accueil mettait 30 s à sortir. Trois
+    tâches de fond tenaient le verrou de l'interpréteur 67 % du temps, toutes à
+    redécoder un fichier entier à chaque appel d'une boucle (bangers.json,
+    3,9 Mo, une fois PAR REEL pour n'y lire que le seuil ; tickets.json,
+    865 Ko, une fois par fiche de menu). Le décodage JSON ne rend pas le
+    verrou : les requêtes du site attendaient leur tour.
+
+    La signature est relue APRÈS la lecture : un fichier remplacé pendant
+    qu'on le lisait n'est pas rangé sous l'ancienne."""
+    p = Path(path)
+    cle = str(p)
+    try:
+        sig = _signature(p)
+    except OSError:
+        with _LUS_GUARD:
+            _LUS.pop(cle, None)
+        return load(p, default)
+    with _LUS_GUARD:
+        vu = _LUS.get(cle)
+    if vu is not None and vu[0] == sig:
+        return vu[1]
+    data = load(p, default)
+    try:
+        stable = _signature(p) == sig
+    except OSError:
+        stable = False
+    if stable:
+        with _LUS_GUARD:
+            _LUS[cle] = (sig, data)
+    return data
+
+
 def load_or_prev(path):
     """Comme json.loads(path.read_text()) mais avec le filet .prev.
 

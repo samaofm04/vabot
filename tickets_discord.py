@@ -140,6 +140,24 @@ def _etat() -> Dict[str, Any]:
         return {}
 
 
+_ETAT_D_ORIGINE = _etat
+
+
+def _etat_lu() -> Dict[str, Any]:
+    """L'état pour LECTURE SEULE : l'objet est partagé entre tous les lecteurs
+    (safe_json.load_cached), ne rien y modifier — pour écrire, _etat().
+
+    Les tests remplacent _etat par une fonction à eux : on les suit, sinon
+    _fiche lirait le vrai fichier dans leur dos."""
+    if _etat is not _ETAT_D_ORIGINE:
+        return _etat()
+    try:
+        d = safe_json.load_cached(ETAT_FICHIER, default={}) or {}
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
 def _ecrire_etat(d: Dict[str, Any]) -> None:
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -3821,7 +3839,13 @@ def role_debutant(gid: str) -> str:
 
 
 def _fiche(gid: str, uid: str) -> Dict[str, Any]:
-    return (_etat().get("tickets") or {}).get(f"{gid}:{uid}") or {}
+    # Une COPIE de la fiche, prise sur l'état partagé : redessiner un menu
+    # appelle _fiche une dizaine de fois, et chacune redécodait tickets.json
+    # en entier (865 Ko). Deux fils y passaient un tiers du temps processeur
+    # du bot (20/12/2026). La copie garde l'ancien contrat : l'appelant peut
+    # modifier ce qu'il reçoit sans toucher à ce que lisent les autres.
+    import copy
+    return copy.deepcopy((_etat_lu().get("tickets") or {}).get(f"{gid}:{uid}") or {})
 
 
 def passer_debutant(gid: str, uid: str, par: str = "") -> Dict[str, Any]:

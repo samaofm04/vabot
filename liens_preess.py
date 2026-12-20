@@ -87,12 +87,25 @@ def _etat() -> Dict[str, Any]:
     return d if isinstance(d, dict) else {}
 
 
+def _etat_lu() -> Dict[str, Any]:
+    """L'état pour LECTURE SEULE : l'objet est partagé entre tous les lecteurs
+    (safe_json.load_cached), ne rien y modifier. Chaque menu redessiné relisait
+    le fichier entier pour un seul lien ; c'était la première dépense du fil
+    qui redessine les menus (20/12/2026)."""
+    import safe_json
+    try:
+        d = safe_json.load_cached(_fichier(), {})
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
 def liens(gid: Any, uid: Any) -> List[str]:
     """Les adresses preess.me de ce VA, dans l'ordre (la 1re = son lien). Vide
     hors de SERVEURS, ou si le service ne lui en a pas encore donné."""
     if str(gid) not in SERVEURS:
         return []
-    v = (_etat().get("liens") or {}).get(f"{gid}:{uid}")
+    v = (_etat_lu().get("liens") or {}).get(f"{gid}:{uid}")
     return [str(u) for u in v if isinstance(u, str) and u.startswith("https://")][:MAX] \
         if isinstance(v, list) else []
 
@@ -188,7 +201,7 @@ def details(gid: Any, uid: Any) -> List[Dict[str, str]]:
     bouton} tels que le service les a lus sur la page ({} s'il ne l'a pas
     encore publié)."""
     n = len(liens(gid, uid))
-    v = (_etat().get("details") or {}).get(f"{gid}:{uid}")
+    v = (_etat_lu().get("details") or {}).get(f"{gid}:{uid}")
     v = v if isinstance(v, list) else []
     return [{k: str(x) for k, x in v[i].items()} if i < len(v) and isinstance(v[i], dict) else {}
             for i in range(n)]
