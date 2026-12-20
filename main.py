@@ -10,6 +10,15 @@ from process_health import watch_health
 
 load_dotenv()
 
+# Le bot, le site et une centaine de taches de fond partagent UN verrou
+# d'interpreteur. Un fil qui lit un fichier le lache, puis attend qu'un fil en
+# plein calcul le rende : par defaut 5 ms, a chaque lecture. La page d'accueil
+# en fait des milliers : le 20/12/2026 elle mettait 20 s a sortir pour 0,6 s de
+# calcul reel (py-spy), et un simple /version 7 s. A 1 ms, les fils qui
+# calculent cedent cinq fois plus vite ; le cout est quelques bascules en plus.
+import sys
+sys.setswitchinterval(0.001)
+
 TOKEN = os.getenv("DISCORD_TOKEN")
 ADMIN_TOKEN = os.getenv("DISCORD_ADMIN_TOKEN")
 PREFIX = os.getenv("PREFIX", "!")
