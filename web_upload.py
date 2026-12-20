@@ -31313,8 +31313,13 @@ def _render_insta_auth_status() -> str:
         return "✕ Module pas chargé"
 
 
+@ttl_cache(seconds=30)
 def _render_insta_accounts_html() -> str:
-    """Render la page Accounts (watchlist + add/remove/scrape)."""
+    """Render la page Accounts (watchlist + add/remove/scrape).
+
+    Garde 30 s : elle relit un fichier de cache par compte suivi, et la page
+    entiere l'attendait 5 s a chaque chargement (py-spy, 20/12/2026). Rien n'y
+    depend de qui regarde ; toute ecriture reussie vide le cache."""
     try:
         from insta_scraper import watchlist_status, is_auth_configured
     except Exception as e:
@@ -59750,6 +59755,19 @@ def _numgen_pastille(ok) -> str:
                else ("#dc2626", "AUCUNE CL\u00c9")))
 
 
+@ttl_cache(seconds=120)
+def _numgen_soldes() -> dict:
+    """Les soldes des fournisseurs de numeros, gardes deux minutes.
+
+    numgen.balances() interroge cinq fournisseurs par HTTPS, et la section
+    Reglages est fabriquee a CHAQUE chargement de la page : 4,5 s d'attente
+    reseau sur les 20 s de la page d'accueil (py-spy, 20/12/2026), pour un
+    onglet qu'on n'ouvre presque jamais. ttl_cache sert l'ancien solde et le
+    rafraichit a cote ; une erreur n'est pas gardee."""
+    import numgen
+    return numgen.balances()
+
+
 def _render_numgen_settings() -> str:
     """Section Réglages : générateurs de numéros et de mails.
 
@@ -59771,7 +59789,7 @@ def _render_numgen_settings() -> str:
         sms_ok, mail_ok = bool(s.get("sms_ok")), bool(s.get("mail_ok"))
         pool_ok = bool(s.get("smspool_ok"))
         try:
-            soldes = numgen.balances()
+            soldes = dict(_numgen_soldes())
         except Exception:
             pass
     except Exception as e:
