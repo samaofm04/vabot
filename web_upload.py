@@ -5085,10 +5085,16 @@ function setTheme(theme){
   // vient de cliquer. Une pastille par-dessus pour le lui annoncer n'apprend
   // rien et recouvre un coin de l'ecran pendant deux secondes.
 }
-// Appliquer le thème au plus tôt (avant render) - défaut : clair
+// Appliquer le thème au plus tôt (avant render) - défaut : Infloww dark
 (function(){
   try{
-    var saved = localStorage.getItem('vabot_theme') || 'inflowwlight';
+    // Defaut Infloww dark depuis le 20/12/2026 (demande du proprietaire).
+    // Celui qui a CHOISI un theme l'a dans localStorage (setTheme l'y range) :
+    // il le garde. Les autres avaient seulement le cookie seme ci-dessous a
+    // la premiere visite, au defaut d'alors (Infloww light) : sans le
+    // reecrire, le serveur continuait de rendre la page en clair.
+    var choisi = localStorage.getItem('vabot_theme');
+    var saved = localStorage.getItem('vabot_theme') || 'infloww';
     /* Les themes retires du selecteur (obsidian, violet, gold) restent
        dans la feuille de style, mis de cote. Celui qui en avait un
        bascule sur SOMBRE -- le renvoyer au defaut « clair » lui
@@ -5100,7 +5106,7 @@ function setTheme(theme){
     var darkVariants = ['infloww'];
     // premiere visite depuis cette version : on sème le cookie tout de suite
     try{
-      if(document.cookie.indexOf('va_theme=') === -1){
+      if(!choisi || document.cookie.indexOf('va_theme=') === -1){
         document.cookie = 'va_theme=' + encodeURIComponent(saved)
           + ';path=/;max-age=31536000;samesite=lax';
       }
@@ -13904,7 +13910,7 @@ window.upClearPrefill = function(utab){
 // === Theme sync (AVANT le premier paint pour éviter le flash sombre) ===
 (function(){
   try{
-    var theme = localStorage.getItem('vabot_theme') || 'inflowwlight';
+    var theme = localStorage.getItem('vabot_theme') || 'infloww';   // meme defaut que le script du body
     if(theme === 'light'){
       // Ajouter la classe sur <html> tout de suite + CSS critique
       document.documentElement.classList.add('light-pre');
@@ -61912,7 +61918,7 @@ def _render_upload_inner(msg=None, error=None):
         # comme defaut donnait la seule apparence que personne ne peut plus
         # choisir. Il doit valoir celui des deux scripts du navigateur, sinon
         # le serveur peint une page et le JavaScript une autre.
-        _th = "inflowwlight"   # defaut du site
+        _th = "infloww"   # defaut du site (Infloww dark depuis le 20/12/2026)
     _pre = {"light": "light-pre pre-light", "apple": "light-pre pre-apple",
             "claude": "light-pre pre-claude",
             "inflowwlight": "light-pre pre-inflowwlight",
