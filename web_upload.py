@@ -4171,6 +4171,10 @@ body.light .toast.warning,body.light .toast.info{
 .toast.warning .toast-icon{background:rgba(255,149,0,.18)}
 .toast.info .toast-icon{background:rgba(120,120,128,.16)}   /* neutre : une info n'est ni un succes ni une alerte */
 
+/* « spin » n'etait defini que dans la page de connexion : ici l'anneau de
+   .va-loading (et trois autres indicateurs) demandait une animation qui
+   n'existait pas et restait fige, comme si rien ne chargeait. */
+@keyframes spin{to{transform:rotate(360deg)}}
 .va-loading{font-size:13.5px;color:#8b8b95;letter-spacing:-.006em;
   display:inline-flex;align-items:center;gap:9px}
 .va-loading::before{content:'';width:15px;height:15px;border-radius:50%;
@@ -38211,6 +38215,71 @@ _PAY_DAYCACHE_LOCK = threading.Lock()
 _PAY_REPORT_CACHE: dict = {}   # period_key -> (ts, payload)
 
 
+
+_REVENUS_GARDE = {"html": None, "quand": 0.0, "epoch": -1, "en_cours": False}
+_REVENUS_GARDE_VERROU = threading.Lock()
+#: Age au-dela duquel la copie gardee est refaite en fond (celui du cache de
+#: _render_mypuls_section_html).
+_REVENUS_GARDE_SEC = 180
+
+
+def _revenus_html_pour_la_page() -> str:
+    """L'onglet Revenus tel que la page le porte, sans la faire attendre.
+
+    La page fabrique TOUS ses onglets, visibles ou non. Celui-ci interroge
+    MyPuls et Infloww : des que son cache de 180 s expirait — ou qu'une
+    ecriture n'importe ou sur le site le vidait — le chargement suivant de
+    n'importe quelle page attendait ces appels. Le 20/12/2026 il pesait 71 %
+    du temps de la page d'accueil (py-spy).
+
+    Quand on REGARDE les revenus (?tab=revenus, une periode choisie), rien ne
+    change : calcul direct, a jour. Sinon l'onglet est cache : on rend la
+    derniere copie et on la refait en fond si elle est vieille ou si une
+    ecriture a eu lieu depuis. Seul le tout premier rendu apres un demarrage
+    attend."""
+    from flask import request as _rq_rev, copy_current_request_context as _copie_rev
+    try:
+        _a = _rq_rev.args
+        regarde = (_a.get("tab") == "revenus" or _a.get("lazy") == "revenus"
+                   or any(_a.get(k) for k in ("mp_start", "mp_end", "mp_period")))
+    except Exception:
+        regarde = True
+    if regarde:
+        return _render_revenus_html()
+
+    def _calculer() -> str:
+        # L'epoque est relevee AVANT le calcul : une ecriture survenue pendant
+        # qu'on calcule doit laisser la copie « a refaire ».
+        epoque = _TTL_EPOCH
+        html = _render_revenus_html()
+        with _REVENUS_GARDE_VERROU:
+            _REVENUS_GARDE.update(html=html, quand=time.time(), epoch=epoque)
+        return html
+
+    with _REVENUS_GARDE_VERROU:
+        garde = _REVENUS_GARDE["html"]
+        vieux = (time.time() - _REVENUS_GARDE["quand"] > _REVENUS_GARDE_SEC
+                 or _REVENUS_GARDE["epoch"] != _TTL_EPOCH)
+        lancer = garde is not None and vieux and not _REVENUS_GARDE["en_cours"]
+        if lancer:
+            _REVENUS_GARDE["en_cours"] = True
+    if garde is None:
+        return _calculer()
+    if lancer:
+        # Le rendu lit request.args et la session : il lui faut une copie du
+        # contexte de cette requete, qui sera finie quand il tournera.
+        @_copie_rev
+        def _refaire():
+            try:
+                _calculer()
+            except Exception as e:                            # noqa: BLE001
+                log.warning(f"[revenus] copie de fond non refaite : {e}")
+            finally:
+                with _REVENUS_GARDE_VERROU:
+                    _REVENUS_GARDE["en_cours"] = False
+        threading.Thread(target=_refaire, daemon=True, name="revenus-fond").start()
+    return garde
+
 def _pay_rate_for_clicks(clicks: int) -> float:
     if clicks <= 50:
         return 0.05
@@ -61916,7 +61985,7 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{v2_brutes_html}", _lazy("v2brutes"))
         .replace("{v2_drive_html}", _lazy("v2drive"))
         .replace("{sfs_html}", _g("sfs", _render_sfs_html))
-        .replace("{revenus_html}", _g("revenus", _render_revenus_html))
+        .replace("{revenus_html}", _g("revenus", _revenus_html_pour_la_page))
         .replace("{gmsdash_html}", _g("gmsdash", _render_gmsdash_html))
         .replace("{facture_html}", _g("facture", _render_facture_html))
         .replace("{paieequipe_html}", _g("paieequipe", _render_paieequipe_html))
