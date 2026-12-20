@@ -69844,6 +69844,21 @@ def create_app():
         out.sort(key=lambda r: -r["ts"])
         return out
 
+    @ttl_cache(seconds=20)
+    def _comptes_a_revoir():
+        """(a relire, a verifier, desactives masques) pour la cloche.
+
+        Ces trois nombres balaient tous les dossiers de medias. Chaque onglet
+        ouvert les redemandait toutes les 5 s, et un balayage dure plus que
+        ca : le 20/12/2026, 12 des 16 fils du serveur web y etaient occupes en
+        permanence, et la page d'accueil attendait 30 s qu'un fil se libere.
+        ttl_cache n'en laisse tourner qu'UN a la fois et sert l'ancien compte
+        aux autres ; toute ecriture reussie (_invalidate_all_ttl_cache) le
+        remet a zero, la cloche suit donc un geste sans attendre."""
+        _ec = []
+        return (len(_a_relire_liste(_ec)), len(_montages_a_verifier(_ec)),
+                len(set(_ec)))
+
     @app.route("/analyses/etat")
     def analyses_etat_json():
         """Ou en sont les analyses de montage lancees a l'import."""
@@ -69853,12 +69868,10 @@ def create_app():
         etat = analyses_etat()
         # Seulement les medias en service : la cloche ne s'allume plus pour un
         # template ou une brute mis de cote (⊘). Les masques sont comptes a part.
-        _ec = []
-        etat["a_relire"] = len(_a_relire_liste(_ec))
-        etat["a_verifier"] = len(_montages_a_verifier(_ec))
         # Un template peut etre a la fois « a relire » et « a verifier » : on
         # compte des FICHIERS, pas des lignes.
-        etat["desactives_masques"] = len(set(_ec))
+        (etat["a_relire"], etat["a_verifier"],
+         etat["desactives_masques"]) = _comptes_a_revoir()
         # Les favoris des bangers A VERIFIER (demande du proprietaire du
         # 27/09 : plus d'etoile automatique, une notification a la place).
         # Acces complet seulement : la liste vit sous /jailbreak/, fermee aux
