@@ -73666,6 +73666,14 @@ def create_app():
                 caches[(marche, shift)] = _rp.liste_chatteurs(ch, _rp.charger(jour, marche, shift))
             return caches[(marche, shift)]
         cartes, sans_shift = [], []
+        _filtre = request.args.get("marche") if request.args.get("marche") in ("OF", "MYM") else ""
+        # Memes reperes que la page des earnings : MYM en violet « M », OF en bleu.
+        _COUL_MARCHE = {"MYM": "#a78bfa", "OF": "#38bdf8"}
+
+        def _pastille(m):
+            fond = "#7c3aed" if m == "MYM" else "#0ea5e9"
+            return (f"<span style='display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;"
+                    f"border-radius:999px;background:{fond};color:#fff;font-size:11px;font-weight:800'>{'M' if m == 'MYM' else 'OF'}</span>")
         # Les managers d'apres leurs ROLES (MANAGER OF / MANAGER MYM + shifts),
         # puis ceux qui n'ont qu'une fiche manager (comptes x plages d'heures).
         gens = []
@@ -73725,6 +73733,12 @@ def create_app():
             if not tenus:
                 sans_shift.append(nom)
                 continue
+            # Filtre OF / MYM (proprietaire, 21/12/2026 : « bien differencier
+            # OF et MYM, comme au niveau des earnings »).
+            if _filtre:
+                tenus = {t for t in tenus if t[0] == _filtre}
+                if not tenus:
+                    continue
             lignes, faites_m, total_m = [], 0, 0
             for m, sh in sorted(tenus, key=lambda x: (x[0], _rp.SHIFTS.index(x[1]))):
                 liste = du_shift(m, sh)
@@ -73738,9 +73752,11 @@ def create_app():
                     + f"'>{_h.escape(c['nom'])} {n}/{_rp.NB_FICHES}</span>"
                     for c in liste for n in [sum(1 for f in c["fiches"] if _rp.fiche_complete(f))])
                 lien = f"/rapport-managers?jour={_h.escape(jour, quote=True)}&marche={m}&shift={sh}"
-                lignes.append(f"<div style='padding:10px 0;border-top:1px solid #2a2a2f'>"
-                              f"<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
-                              f"<b>{'OnlyFans' if m == 'OF' else 'MYM'} · {sh.replace('-', 'h – ')}h</b>"
+                _coul = _COUL_MARCHE[m]
+                lignes.append(f"<div style='padding:10px 0 10px 12px;margin-top:8px;border-top:1px solid #2a2a2f;border-left:3px solid {_coul};border-radius:2px'>"
+                              f"<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center'>"
+                              f"<b style='display:flex;align-items:center;gap:8px'>{_pastille(m)}"
+                              f"<span style='color:{_coul}'>{'OnlyFans' if m == 'OF' else 'MYM'}</span> · {sh.replace('-', 'h – ')}h</b>"
                               f"<span><b>{faites}</b> / {total} fiches · <a class='orange' href='{lien}'>ouvrir</a></span></div>"
                               + (f"<div>{puces}</div>" if puces else "<div class='faible'>Aucun chatteur sur ce shift dans le planning.</div>")
                               + "</div>")
@@ -73756,6 +73772,16 @@ def create_app():
                           + _h.escape(", ".join(sans_shift)) + ".</p></div>")
         j = _h.escape(jour, quote=True)
         _dans_site = request.args.get("dans_site") == "1"
+
+        def _bouton(val, texte):
+            url = f"/rapport-managers/bilan?jour={j}" + ("&dans_site=1" if _dans_site else "") + (f"&marche={val}" if val else "")
+            actif = val == _filtre
+            fond = ("#7c3aed" if val == "MYM" else "#0ea5e9" if val == "OF" else "#3f3f46") if actif else "#1f1f23"
+            return (f"<a href='{url}' style='display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;"
+                    f"text-decoration:none;font-weight:700;font-size:13px;color:#fff;background:{fond};border:1px solid #2a2a2f'>"
+                    + (_pastille(val) if val else "") + texte + "</a>")
+        _filtres_html = ("<div style='display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px'>"
+                         + _bouton("", "Tous") + _bouton("MYM", "MYM") + _bouton("OF", "OnlyFans") + "</div>")
         corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
                  "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
                  f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style>"
@@ -73764,7 +73790,9 @@ def create_app():
                  + ("<div class='mr-titre'><div>" + ("" if _dans_site else "<h1>📊 Bilan des managers</h1>")
                     + f"<p class='sous'>Rapports du {_h.escape(jour)} · une fiche est complète avec sa capture et ses trois lignes</p></div>"
                     + f"<form method='GET' action='/rapport-managers/bilan'><input type='date' name='jour' value='{j}' onchange='this.form.submit()'>"
-                    + ("<input type='hidden' name='dans_site' value='1'>" if _dans_site else "") + "</form></div>")
+                    + ("<input type='hidden' name='dans_site' value='1'>" if _dans_site else "")
+                    + (f"<input type='hidden' name='marche' value='{_filtre}'>" if _filtre else "") + "</form></div>")
+                 + _filtres_html
                  + ("" if _dans_site else _rm_onglets("bilan", jour)) + "".join(cartes) + "</div></body></html>")
         resp = _outlook_entetes(_R(corps, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
