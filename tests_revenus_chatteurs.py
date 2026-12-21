@@ -427,6 +427,67 @@ def test_complement():
           rc.complement("hier", "demain", COMPTES).get("ok") is False)
 
 
+def test_messages_models():
+    """Messages et PPV envoyes par model chez Infloww (21/12/2026 : l'Unlock
+    ratio restait vide alors qu'Infloww les donne, par model)."""
+    print("\n--- Infloww : messages et PPV envoyes par model ---")
+    import datetime as dt
+    import infloww
+    import revenus_infloww as ri
+    sauve = (infloww.configure, infloww.creatrices, infloww._aujourdhui, infloww._avec_cache, infloww._get)
+    appels = []
+
+    def get(chemin, p):
+        appels.append((chemin, p["creatorIds"], p["startTime"], p["endTime"]))
+        if "panne" in p["creatorIds"]:
+            raise infloww.ErreurInfloww("HTTP 403")
+        # rendu par platformPid, compteurs en TEXTE comme chez Infloww
+        return {"data": {"list": [{"platformPid": "P-emy", "messagesSent": "100", "ppvsSent": "10"},
+                                  {"platformPid": "P-luna", "messagesSent": "50", "ppvsSent": "4"},
+                                  {"platformPid": "P-autre", "messagesSent": "999", "ppvsSent": "99"}]}}
+    try:
+        infloww.configure = lambda: True
+        infloww.creatrices = lambda: [{"id": "emy", "platformPid": "P-emy"}, {"id": "luna", "platformPid": "P-luna"},
+                                      {"id": "panne", "platformPid": "P-panne"}]
+        infloww._aujourdhui = lambda: dt.date(2026, 12, 21)
+        infloww._avec_cache = lambda cle, fab, duree=0: (fab(), 0.0)
+        infloww._get = get
+        lues = [{"nom": "Emy", "id_infloww": "emy"}, {"nom": "LunaW", "id_infloww": "luna"}]
+        r = ri.messages_models(lues, dt.date(2026, 11, 1), dt.date(2026, 12, 31))
+        check("par model, relie par platformPid ; une model non demandee n'est pas comptee",
+              r["erreurs"] == [] and [x[0] for x in r["lignes"]] == ["Emy", "LunaW"], r)
+        check("... decoupe en tranches de 31 jours, la fin bornee a aujourd'hui",
+              [(a[2], a[3]) for a in appels] == [("2026-11-01", "2026-12-01"), ("2026-12-02", "2026-12-21")]
+              and all(a[0] == "/v1/creator-report/chat-summary" for a in appels), appels)
+        check("... les tranches s'additionnent (2 x 100 messages, 2 x 10 PPV)",
+              r["lignes"][0] == ["Emy", 200, 20] and r["lignes"][1] == ["LunaW", 100, 8], r["lignes"])
+        p = ri.messages_models(lues + [{"nom": "X", "id_infloww": "panne"}], dt.date(2026, 12, 1), dt.date(2026, 12, 10))
+        check("une requete refusee : rien du tout, et l'erreur est dite (un taux sur la moitie serait faux)",
+              p["lignes"] == [] and p["erreurs"] and "403" in p["erreurs"][0], p)
+        check("aucune model Infloww lue : aucun appel", ri.messages_models([], dt.date(2026, 12, 1), dt.date(2026, 12, 10))
+              == {"lignes": [], "erreurs": []})
+    finally:
+        infloww.configure, infloww.creatrices, infloww._aujourdhui, infloww._avec_cache, infloww._get = sauve
+
+    # le complement les porte, pour la periode et pour celle d'avant
+    vrai_stats, vrai_mm = rc.stats_equipe, ri.messages_models
+    try:
+        with Bouchon():
+            base = rc.stats_equipe
+            rc.stats_equipe = lambda d, f, use_cache=True: dict(
+                base(d, f, use_cache=use_cache), infloww={"creatrices": [{"nom": "Emy", "id_infloww": "emy"}]})
+            vus = []
+            ri.messages_models = lambda lues, a, b: (vus.append((tuple(c["nom"] for c in lues), a.isoformat())),
+                                                     {"lignes": [["Emy", 300, 30]], "erreurs": []})[1]
+            ventes = mypuls.fetch_team_stats("2026-12-01", "2026-12-15")["transactions"]
+            c = rc.complement("2026-12-01", "2026-12-15", COMPTES, ventes)
+            check("complement : messages_models et messages_models_avant, lus pour les models Infloww",
+                  c.get("messages_models") == [["Emy", 300, 30]] and c.get("messages_models_avant") == [["Emy", 300, 30]]
+                  and sorted(vus) == [(("Emy",), "2026-11-16"), (("Emy",), "2026-12-01")], (c.get("messages_models"), vus))
+    finally:
+        rc.stats_equipe, ri.messages_models = vrai_stats, vrai_mm
+
+
 # ================================================================ le site
 def _scripts(html):
     """Les <script> rendus, sans ceux qui ne sont pas du JavaScript."""
@@ -2237,6 +2298,7 @@ if __name__ == "__main__":
     test_longues_periodes()
     test_comptes()
     test_complement()
+    test_messages_models()
     test_deux_bots()
     test_paie_nette()
     test_planning_roles()

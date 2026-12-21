@@ -349,6 +349,22 @@ def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict
         notes.extend(n for n in m["notes"] if n not in notes)
     rep["notes"] = notes
 
+    # Les models lues chez Infloww : leurs messages et PPV envoyes PAR MODEL
+    # (Infloww refuse le detail par chatteur a la cle). Sans eux, l'« Unlock
+    # ratio » divisait les PPV debloques d'Emy, Khloe… par les seuls PPV
+    # envoyes chez MyPuls (21/12/2026 : « je n'arrive pas a le voir »).
+    import revenus_infloww
+    cur = stats_equipe(debut, fin, use_cache=True)
+    for nom, res_periode, (d0, d1) in (("messages_models", cur, (debut, fin)),
+                                        ("messages_models_avant", prec, avant)):
+        lues = ((res_periode or {}).get("infloww") or {}).get("creatrices") or []
+        try:
+            m = revenus_infloww.messages_models(lues, date.fromisoformat(d0), date.fromisoformat(d1))
+        except Exception as e:                       # noqa: BLE001
+            m = {"lignes": [], "erreurs": ["Messages Infloww : %s" % str(e)[:60]]}
+        rep[nom] = m["lignes"]
+        erreurs.extend(x for x in m["erreurs"] if x not in erreurs)
+
     p = presence(list(ventes or []) + list(ventes_avant))
     rep["presence"] = p["lignes"]
     erreurs.extend(p["erreurs"])
@@ -721,7 +737,7 @@ def note_infloww_html(res: dict) -> str:
     if lues:
         noms = ", ".join(e(str(c.get("nom"))) for c in sorted(lues, key=lambda c: -float(c.get("brut") or 0)))
         phrase = ("Lues chez Infloww (MyPuls ne les voit pas) : %s — %d vente%s. "
-                  "Messages et PPV envoyés : Infloww ne les donne pas."
+                  "Messages et PPV envoyés : Infloww ne les donne que par model, pas par chatteur — ils comptent dans le Total et l’Unlock ratio."
                   % (noms, int(i.get("nb") or 0), "s" if int(i.get("nb") or 0) > 1 else ""))
         hors = i.get("hors_messagerie") or {}
         if hors.get("nb"):

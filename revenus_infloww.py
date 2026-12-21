@@ -521,3 +521,72 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
                                   "id_infloww": str(c.get("id") or ""),
                                   "segment": seg, "nb": nb, "brut": round(brut_total, 2)})
     return out
+
+
+CHEMIN_CHAT = "/v1/creator-report/chat-summary"
+
+
+def messages_models(creatrices: Iterable[Dict[str, Any]], debut: dt.date, fin: dt.date
+                    ) -> Dict[str, Any]:
+    """Messages et PPV envoyés PAR MODEL, chez Infloww (/v1/creator-report/chat-summary).
+
+    Pourquoi par model et pas par chatteur : le rapport par employé
+    (/v1/employee-report/employee-chat-summary) répond 403 « Scope validation
+    failure » à la clé (portée « Employee access → All employees » non cochée,
+    revérifié le 21/12/2026). Le rapport par créatrice, lui, répond. Sans lui,
+    l'« Unlock ratio » et la ligne Total de la page Revenus chatteurs ne
+    comptaient que les PPV envoyés chez MyPuls, alors que les PPV débloqués
+    d'Emy, Khloé, Jessye, Luna et Lexie y étaient : un taux faux, ou des
+    points de suspension sous un filtre où seules ces models vendent.
+
+    `creatrices` : [{nom, id_infloww}] telles que ventes_chatteurs les a lues
+    (même tri : Lia reste à MyPuls, rien n'est compté deux fois).
+    Rend {lignes: [[nom, messages, ppv_envoyes]], erreurs: [texte]}.
+    Jours tels qu'Infloww les agrège ; 31 jours par requête, un an d'historique.
+    """
+    out: Dict[str, Any] = {"lignes": [], "erreurs": []}
+    par_id = {str(c.get("id_infloww") or ""): str(c.get("nom") or "")
+              for c in creatrices or [] if c.get("id_infloww") and c.get("nom")}
+    if not par_id or not infloww.configure():
+        return out
+    aujourdhui = infloww._aujourdhui()
+    fin = min(fin, aujourdhui)
+    debut = max(debut, aujourdhui - dt.timedelta(days=infloww.HISTORIQUE_JOURS - 1))
+    if fin < debut:
+        return out
+    # le rapport rend platformPid (l'id OnlyFans), pas l'id Infloww : /v1/creators relie les deux
+    try:
+        pid_vers_id = {str(c.get("platformPid") or ""): str(c.get("id") or "")
+                       for c in infloww.creatrices() or []}
+    except infloww.ErreurInfloww as e:
+        out["erreurs"].append("Messages Infloww : %s" % str(e)[:60])
+        return out
+    ids = sorted(par_id)
+    somme: Dict[str, List[int]] = {}
+    a = debut
+    while a <= fin:
+        b = min(fin, a + dt.timedelta(days=infloww.FENETRE_MAX_JOURS - 1))
+        for i in range(0, len(ids), 10):          # 10 créatrices au plus par requête
+            lot = ids[i:i + 10]
+
+            def fab(lot=lot, a=a, b=b):
+                d = infloww._get(CHEMIN_CHAT, {"platformCode": infloww.PLATEFORME,
+                                               "creatorIds": ",".join(lot),
+                                               "startTime": a.isoformat(), "endTime": b.isoformat()})
+                return [[str(x.get("platformPid") or ""), infloww._n(x.get("messagesSent")),
+                         infloww._n(x.get("ppvsSent"))] for x in infloww._liste(d)]
+            try:
+                lignes = infloww._avec_cache("chat:%s:%s:%s" % ("-".join(lot), a, b), fab,
+                                             infloww._duree_pour(b))[0] or []
+            except infloww.ErreurInfloww as e:
+                # tout ou rien : un taux calculé sur la moitié des PPV envoyés serait faux
+                return {"lignes": [], "erreurs": ["Messages Infloww : %s" % str(e)[:60]]}
+            for pid, m, e in lignes:
+                nom = par_id.get(pid_vers_id.get(pid, ""))
+                if nom:
+                    s = somme.setdefault(nom, [0, 0])
+                    s[0] += m
+                    s[1] += e
+        a = b + dt.timedelta(days=1)
+    out["lignes"] = [[nom, m, e] for nom, (m, e) in sorted(somme.items()) if m or e]
+    return out

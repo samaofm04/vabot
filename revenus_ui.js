@@ -315,6 +315,26 @@
     });
     return s;
   }
+  // Les models lues chez Infloww : messages et PPV envoyes PAR MODEL (Infloww
+  // refuse le detail par chatteur). Ils n'entrent que dans la ligne Total et
+  // l'« Unlock ratio » : sans eux, les PPV debloques d'Emy, Khloe… etaient
+  // divises par les seuls PPV envoyes chez MyPuls.
+  function sommerModels(lignes) {
+    if (!lignes || window.__mpShift) return null;
+    var excluded = window.__mpExcluded || new Set(), s = {m:0, e:0, connu:false};
+    lignes.forEach(function (l) {
+      if (excluded.has(l[0])) return;
+      s.connu = true; s.m += l[1]; s.e += l[2];
+    });
+    return s.connu ? s : null;
+  }
+  function modelsInfloww() {
+    var noms = new Set();
+    [complement && complement.messages_models, complement && complement.messages_models_avant].forEach(function (l) {
+      (l || []).forEach(function (x) { noms.add(x[0]); });
+    });
+    return noms;
+  }
   // Le petit % : hausse ou baisse par rapport a la periode d'avant.
   function evolution(maintenant, avant, nouveau) {
     var span = el('span', 'mp-ev');
@@ -942,6 +962,11 @@
       if (entry.orphan) {
         [entry.cMsg, entry.cEnv, entry.cGold, entry.cDeb, entry.cTaux].forEach(function (c) { c.textContent = '—'; });
       } else {
+        // Un chatteur qui ne vend QUE sur des models Infloww : ses messages ne
+        // sont pas connus (Infloww ne les donne pas par chatteur). Un tiret,
+        // pas « 0 », qui dirait « il n'a rien envoye ».
+        var infl = modelsInfloww();
+        if (msg && !msg.connu && txs.length && infl.size && txs.every(function (t) { return infl.has(t.c); })) msg = null;
         if (msg) {
           poser(entry.cMsg, nombre(msg.m), msg.m, msgAvant && msgAvant.m, nouveau);
           poser(entry.cEnv, nombre(msg.e), msg.e, msgAvant && msgAvant.e, nouveau);
@@ -966,6 +991,12 @@
       if (entry.row.style.display === 'none') closeEntry(entry);
       else if (openEntry === entry) renderDetail(entry);
     });
+    var mod = sommerModels(complement && complement.messages_models);
+    if (mod) {
+      var modAvant = sommerModels(complement && complement.messages_models_avant);
+      aDesMessages = true; totMsg.m += mod.m; totMsg.e += mod.e;
+      if (modAvant) { totMsgAvant.m += modAvant.m; totMsgAvant.e += modAvant.e; }
+    }
     if (total) {
       total.nom.replaceChildren(el('b', '', 'Total'), el('span', 'mp-t-det', visibles + ' chatteur' + (visibles > 1 ? 's' : '')));
       poser(total.cV, argentDe(tous, 'v'), tous.v, tousAvant && tousAvant.v, false);
