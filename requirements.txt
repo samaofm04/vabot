@@ -17,3 +17,5 @@ opencv-python-headless>=4.8,<5
 pillow-heif>=0.18
 # Photos de profil (/pfp) : le modele d'images CLIP qui apprend les OK / Non
 onnxruntime>=1.20
+# Assistant vocal (/assistant) : les reponses de Claude
+anthropic>=2.0,<3

@@ -65111,6 +65111,11 @@ def create_app():
         # décide, pas le rôle de qui serait connecté dans le même navigateur.
         if path.startswith("/trust/recrutement"):
             return None
+        # Assistant vocal : le lien personnel (/assistant/v/<jeton>) decide,
+        # comme le portail VA. Sans ca, quelqu'un connecte au site avec un role
+        # restreint prenait un 403 sur son propre lien.
+        if path.startswith("/assistant/v/"):
+            return None
         is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
         if not is_write:
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
@@ -72922,6 +72927,75 @@ def create_app():
             return _BOT_REF.get_guild(_lyf.GUILD_YOU_FR) if _BOT_REF is not None else None
         except Exception:
             return None
+
+    # ─── Assistant vocal (21/12/2026) ───
+    # « Prépare-moi un espèce d'assistant vocal sur un site, avec un accès
+    # limité. » Le detail est dans assistant_vocal.py : un lien par personne,
+    # des minutes de parole par jour, la voix faite par le navigateur.
+    def _origine_ok():
+        return (request.headers.get("Sec-Fetch-Site") or "same-origin") in ("same-origin", "none")
+
+    @app.route("/assistant")
+    def assistant_admin_page():
+        from flask import Response as _R
+        if not is_auth():
+            return redirect("/")
+        if not _is_admin():
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        import assistant_vocal as _av
+        import studio_ia as _si
+        return _outlook_entetes(_R(_av.page_admin(_si.site_public(request.url_root)), mimetype="text/html"))
+
+    @app.route("/assistant/acces", methods=["POST"])
+    def assistant_acces():
+        from flask import Response as _R
+        if not (is_auth() and _is_admin()) or not _origine_ok():
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        import assistant_vocal as _av
+        action = request.form.get("action") or ""
+        jeton = request.form.get("jeton") or ""
+        if action == "creer":
+            ok = _av.creer_acces(request.form.get("nom"), request.form.get("minutes")) is not None
+        elif action in ("couper", "rouvrir"):
+            ok = _av.modifier_acces(jeton, actif=(action == "rouvrir"))
+        elif action == "minutes":
+            ok = _av.modifier_acces(jeton, minutes=request.form.get("minutes"))
+        else:
+            ok = False
+        if not ok:
+            return _outlook_entetes(_R("Rien n'a changé : nom vide, lien inconnu ou fichier non écrit.",
+                                       status=400, mimetype="text/plain"))
+        return redirect("/assistant")
+
+    @app.route("/assistant/connaissances", methods=["POST"])
+    def assistant_connaissances():
+        from flask import Response as _R
+        if not (is_auth() and _is_admin()) or not _origine_ok():
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        import assistant_vocal as _av
+        if not _av.enregistrer_connaissances(request.form.get("connaissances") or ""):
+            return _outlook_entetes(_R("Fichier non écrit.", status=500, mimetype="text/plain"))
+        return redirect("/assistant")
+
+    @app.route("/assistant/v/<jeton>")
+    def assistant_vocal_page(jeton):
+        from flask import Response as _R
+        import assistant_vocal as _av
+        if not _av.acces(jeton):
+            return _outlook_entetes(_R("Ce lien n'est pas (ou plus) actif.", status=404, mimetype="text/plain"))
+        return _outlook_entetes(_R(_av.page_vocale(jeton), mimetype="text/html"))
+
+    @app.route("/assistant/v/<jeton>/message", methods=["POST"])
+    def assistant_vocal_message(jeton):
+        from flask import jsonify
+        import assistant_vocal as _av
+        if not _origine_ok():
+            return jsonify({"ok": False, "erreur": "Envoi refusé : il ne vient pas de la page."}), 403
+        corps = request.get_json(silent=True) or {}
+        r = _av.repondre(jeton, corps.get("question"), corps.get("historique"), _anthropic_key())
+        resp = jsonify(r)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp                 # la page lit « ok » / « erreur », pas le code HTTP
 
     @app.route("/organigramme")
     def organigramme_page():
