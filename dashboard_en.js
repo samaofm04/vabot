@@ -55,7 +55,25 @@
     if (u !== t && HAS.call(EXACT, u)) return EXACT[u];
     var v = motif(u);
     if (v === null) v = morceaux(u, 0);
+    if (v === null) v = dansLeTexte(u);
     return v === null ? null : poser(s, t, v);
+  }
+
+  // Les listes d'alertes SFS : « — @julierdt (31/12 programmé, 21/01) · @x
+  // (…) ». Le nombre de dates varie : aucun motif ancre ne les couvre. Le
+  // mot est remplace a l'interieur, mais SEULEMENT dans un texte qui n'est
+  // fait que de ces listes (pseudos et dates) — jamais dans une phrase.
+  var DANS = [
+    [/^(— )?@\S+ \([\d/, a-zé]*\)( · @\S+ \([\d/, a-zé]*\))*$/, [[/ programmé/g, ' scheduled']]]
+  ];
+  function dansLeTexte(u) {
+    for (var i = 0; i < DANS.length; i++) {
+      if (!DANS[i][0].test(u)) continue;
+      var x = u;
+      DANS[i][1].forEach(function (r) { x = x.replace(r[0], r[1]); });
+      return x !== u ? x : null;
+    }
+    return null;
   }
 
   function motif(u) {

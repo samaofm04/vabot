@@ -34718,7 +34718,10 @@ def _render_sfs_html() -> str:
 
     # Header des jours de la semaine (juste lettres comme L M M J V S D)
     rows.append("<div style='display:grid;grid-template-columns:repeat(7,1fr)'>")
-    for dn in ["L", "M", "M", "J", "V", "S", "D"]:
+    # Initiales anglaises en anglais : une lettre seule ne se traduit pas a
+    # l affichage (« M » = mardi ET mercredi).
+    for dn in (["M", "T", "W", "T", "F", "S", "S"] if _langue_courante() == "en"
+               else ["L", "M", "M", "J", "V", "S", "D"]):
         rows.append(f"<div style='font-size:11px;color:#888;font-weight:600;padding:8px 12px;text-transform:uppercase'>{dn}</div>")
     rows.append("</div>")
 

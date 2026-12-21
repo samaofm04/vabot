@@ -976,6 +976,8 @@ OUTILS_INSTAGRAM = {
     "1×/jour": "1×/day",
     "(05h00, heure des sessions) — les comptes bannis seulement le 1er et le 15. Le point vert = compte déjà scrapé, gris = en attente.": "(5:00 am, sessions time) — banned accounts only on the 1st and the 15th. Green dot = account already scraped, grey = pending.",
     "Gérer": "Manage",
+    "Suivi Instagram": "Instagram tracking",
+    "Seuil de vues": "Views threshold",
     "En pause : les comptes sont conservés, leurs statistiques ne sont plus actualisées.": "Paused: the accounts are kept, their stats are no longer updated.",
     "Tout suivre": "Track all",
     "Tout mettre en pause": "Pause all",
