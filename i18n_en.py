@@ -1530,6 +1530,7 @@ MOTIFS_JS += [
     ('^⚠ Alertes SFS · 1 model sans SFS depuis (\\d+) j$', '⚠ SFS alerts · 1 model without SFS for $1 days'),
     ('^⚠ Alertes SFS · (\\d+) models sans SFS depuis (\\d+) j$', '⚠ SFS alerts · $1 models without SFS for $2 days'),
     ('^⚠ Alertes SFS · (\\d+) SFS en double$', '⚠ SFS alerts · $1 duplicate SFS'),
+    ('^⚠ (.+) \\(@([^)]+)\\) doit avoir un rôle de shift$', '⚠ $1 (@$2) needs a shift role'),
     ('^— pas de SFS depuis (\\d+) jours? \\(dernier le ([^)]+)\\), rien de programmé aujourd’hui$', '— no SFS for $1 day(s) (last on $2), nothing scheduled today'),
     ('^— pas de SFS depuis (\\d+) jours? \\(dernier le ([^)]+)\\), rien de programmé aujourd’hui · prochain le (.+)$', '— no SFS for $1 day(s) (last on $2), nothing scheduled today · next on $3'),
     ('^— aucun SFS sur (\\d+) jours, rien de programmé aujourd’hui$', '— no SFS in $1 days, nothing scheduled today'),

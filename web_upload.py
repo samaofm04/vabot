@@ -561,6 +561,70 @@ def _ranger_planning_par_roles(force: bool = False):
     return planning_roles.ranger_le_planning(membres, roles, _discords_de_la_paie(membres))
 
 
+def _lancer_rangement_planning_en_fond():
+    """Lance le rangement par roles dans un fil a part s'il est l'heure (10 min).
+
+    Discord peut mettre vingt secondes a repondre : ni la page du planning ni la
+    cloche n'ont a les attendre. Le resultat se voit a l'affichage suivant.
+    """
+    try:
+        with _VERROU_CHATTING:
+            _a_ranger = time.time() - _CHATTING_REST["rangement_ts"] >= 600
+        if not _a_ranger:
+            return
+
+        def _ranger_en_fond():
+            try:
+                r = _ranger_planning_par_roles()
+                if r and r.get("erreur"):
+                    print(f"[planning-roles] rangement impossible : {r['erreur']}", flush=True)
+            except Exception as e:                      # noqa: BLE001
+                print(f"[planning-roles] rangement en erreur : {type(e).__name__} {e}", flush=True)
+        threading.Thread(target=_ranger_en_fond, daemon=True, name="planning-roles").start()
+    except Exception as e:                              # noqa: BLE001
+        print(f"[planning-roles] rangement non lance : {e}", flush=True)
+
+
+_SANS_SHIFT_CACHE: dict = {}
+
+
+def _chatteurs_sans_shift() -> list:
+    """[{nom, pseudo}] des membres qui ont CHETTER MYM / CHATTER OF mais aucun
+    role de shift, d'apres le dernier rangement. Pour la cloche.
+
+    Demande du 21/12/2026 : « tu me dis : attention, ce mec il doit avoir le
+    role ». Depuis le 20/12 ces chatteurs sont MASQUES du planning, et sans
+    alerte on ne le voyait qu'en ouvrant la barre « Rôles Discord » : Ashley,
+    Horacio, Sarobidy... (18 ce jour-la) etaient dans l'agence mais nulle part.
+    Ceux a qui manque la plateforme (managers : Ghost, Esdras, Enzo) n'y sont
+    PAS : ils vivent dans le Planning Managers, qui ne suit pas les roles.
+    La cloche sonde toutes les 5 s par onglet : le fichier n'est relu que
+    quand il change.
+    """
+    import chatting
+    try:
+        mt = chatting.PLANNING_FILE.stat().st_mtime
+    except OSError:
+        return []
+    if _SANS_SHIFT_CACHE.get("mt") == mt:
+        return _SANS_SHIFT_CACHE["val"]
+    import planning_roles
+    rapport = planning_roles.dernier_rapport() or {}
+    val = []
+    for x in rapport.get("incomplets") or []:
+        if x.get("manque") != "shift":
+            continue
+        pseudo = str(x.get("pseudo") or "")
+        try:
+            nom = planning_roles.nom_propre(x.get("affiche") or pseudo)
+        except Exception:                               # noqa: BLE001
+            nom = str(x.get("affiche") or pseudo)
+        val.append({"nom": nom or pseudo, "pseudo": pseudo})
+    val.sort(key=lambda v: v["nom"].lower())
+    _SANS_SHIFT_CACHE.update(mt=mt, val=val)
+    return val
+
+
 def _discords_de_la_paie(membres) -> dict:
     """{pseudo Discord: [noms]} des chatteurs relies dans l'ecran de la paie.
 
@@ -14170,13 +14234,28 @@ body.light #va-notif-panel a.va-notif-ligne.encours{color:#1d4ed8!important}
    ls.appendChild(ts); ls.appendChild(gs);
    box.appendChild(ls);
   }
+  // Chatteurs MYM / OF sans role de shift : masques du planning tant qu un
+  // manager ne leur donne pas leur shift sur Discord. Une ligne par personne
+  // (demande du 21/12/2026 : « ce mec il doit avoir le role »).
+  var ss = a.planning_sans_shift || [];
+  for(var i = 0; i < ss.length; i++){
+   var lp = document.createElement('a');
+   lp.href = '/?tab=chatplanning';
+   lp.className = 'va-notif-ligne';
+   lp.setAttribute('data-notif', 'sans-shift');
+   var tp = document.createElement('span');
+   tp.textContent = '⚠ ' + (ss[i].nom || ss[i].pseudo) + ' (@' + ss[i].pseudo + ') doit avoir un rôle de shift';
+   var gp = document.createElement('span'); gp.className = 'va-notif-go'; gp.textContent = 'Ouvrir';
+   lp.appendChild(tp); lp.appendChild(gp);
+   box.appendChild(lp);
+  }
  }
  function maj(){
   var b = el('va-notif-btn'), n = el('va-notif-n'), ico = el('va-notif-ico');
   if(!b || !n || !ico) return;
   var a = analyse || {};
   var aVoir = (a.a_verifier || 0) + (a.a_relire || 0) + (a.favoris_a_verifier || 0)
-   + (a.sfs_doublons || 0) + (a.sfs_retards || 0);
+   + (a.sfs_doublons || 0) + (a.sfs_retards || 0) + ((a.planning_sans_shift || []).length);
   var enCours = (a.en_cours || 0);
   var vide = el('va-notif-vide');
   if(vide) vide.style.display = (aVoir + enCours) ? 'none' : '';
@@ -54031,24 +54110,9 @@ def _render_chatplanning_html() -> str:
 
     from flask import request as _req
     # LE PLANNING SE RANGE D'APRES LES ROLES DISCORD (planning_roles.py), au
-    # plus une fois toutes les dix minutes. Dans un fil a part : Discord peut
-    # mettre vingt secondes a repondre, et la page n'a pas a les attendre. Le
-    # resultat se voit a l'affichage suivant ; le bouton « Ranger maintenant »
-    # le fait tout de suite.
-    try:
-        with _VERROU_CHATTING:
-            _a_ranger = time.time() - _CHATTING_REST["rangement_ts"] >= 600
-        if _a_ranger:
-            def _ranger_en_fond():
-                try:
-                    r = _ranger_planning_par_roles()
-                    if r and r.get("erreur"):
-                        print(f"[planning-roles] rangement impossible : {r['erreur']}", flush=True)
-                except Exception as e:                  # noqa: BLE001
-                    print(f"[planning-roles] rangement en erreur : {type(e).__name__} {e}", flush=True)
-            threading.Thread(target=_ranger_en_fond, daemon=True, name="planning-roles").start()
-    except Exception as e:                              # noqa: BLE001
-        print(f"[planning-roles] rangement non lance : {e}", flush=True)
+    # plus une fois toutes les dix minutes, en fond ; le bouton « Ranger
+    # maintenant » le fait tout de suite.
+    _lancer_rangement_planning_en_fond()
     edts = chatting.list_edts()
 
     # Week navigation : ?week_start=YYYY-MM-DD
@@ -70104,6 +70168,18 @@ def create_app():
                 etat["sfs_retards"] = len(_al.get("retards") or [])
             except Exception as _e_sfs:                       # noqa: BLE001
                 log.warning(f"[alertes-sfs] illisibles : {_e_sfs}")
+        # Chatteurs MYM / OF sans role de shift (donc masques du planning) :
+        # acces complets seulement, comme la barre « Rôles Discord » — un
+        # chatteur a l'onglet planning, il n'a pas a lire qui manque de role.
+        # Le rangement est relance ici aussi : sinon la liste ne bougeait que
+        # quand quelqu'un ouvrait le planning.
+        etat["planning_sans_shift"] = []
+        if _at_s is None:
+            try:
+                _lancer_rangement_planning_en_fond()
+                etat["planning_sans_shift"] = _chatteurs_sans_shift()
+            except Exception as _e_ss:                        # noqa: BLE001
+                log.warning(f"[planning-roles] sans shift illisibles : {_e_ss}")
         return jsonify({"ok": True, **etat})
 
     @app.route("/a-relire/valider_montage", methods=["POST"])
