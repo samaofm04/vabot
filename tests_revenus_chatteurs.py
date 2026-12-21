@@ -1728,12 +1728,14 @@ def test_site(tmp):
             check("la page s'ouvre en Net : « Brut » tient le temps de l'onglet, plus dans la memoire du navigateur",
                   "sessionStorage" in corps_brut and "localStorage" not in corps_brut
                   and "setItem('vabot_dash_mode'" not in ui_js and "sessionStorage.setItem(CLE_BRUT" in ui_js, corps_brut)
-            # 16/12/2026 : tout converti en dollars, la page donnait « tout autres
-            # chiffres » que l'ecran de MyPuls (907,08 EUR lus 973,57 $).
+            # 21/12/2026 : « 16 916,81 € + 48 176,23 $ » (MYM en euros, OnlyFans
+            # en dollars) — « soit euro soit dollar, je veux pas les deux ».
             corps_devise = ui_js.split("function devise()", 1)[1].split("\n", 1)[0]
-            check("la page affiche comme MyPuls par defaut : chaque vente dans sa devise, sauf choix USD ou EUR",
-                  "'ORIG'" in corps_devise and "vabot_dash_cur" not in ui_js.split("function devise()", 1)[1][:4000]
-                  and "function ecrireOrigine(" in ui_js and "argentDe(tous, 'v')" in ui_js, corps_devise)
+            check("une seule devise a la fois : dollars par defaut, euros au clic, jamais « € + $ »",
+                  "'ORIG'" not in corps_devise and "'USD'" in corps_devise and "'EUR'" in corps_devise
+                  and "vabot_dash_cur" not in ui_js.split("function devise()", 1)[1][:4000]
+                  and "'€ + $'" not in ui_js and "ecrireOrigine" not in ui_js
+                  and "argentDe(tous, 'v')" in ui_js, corps_devise)
             check("... le net OnlyFans est arrondi vente par vente, comme MyPuls (10 489,75 $, pas 10 489,77 $)",
                   "centimes(a * (1 - FRAIS.of))" in ui_js.split("function base(", 1)[1].split("}", 1)[0])
             m = re.search(r"window\.__mpChatterExtra = (\{.*?\});</script>", page, re.S)

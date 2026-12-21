@@ -346,4 +346,3 @@ body .mp-revenue-section .mp-revenue-chart-avatars button[hidden]{display:none!i
 #mp-tab-chatters .mp-t-decoches{margin:0 0 12px;padding:9px 13px;border:1px solid var(--mpt-ambre);border-radius:9px;color:var(--mpt-ambre);font-size:12.5px;line-height:1.5}
 #mp-tab-chatters .mp-t-compter .mp-t-equipes{display:contents}
 /* Affichage « comme MyPuls » : deux devises cote a cote dans le gros chiffre. */
-.mp-apercu-gros.mp-deux-devises{font-size:24px;line-height:1.25}
