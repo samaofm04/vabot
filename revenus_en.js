@@ -171,7 +171,11 @@
     [/^dont (.+) non attribué — non payé$/, 'incl. $1 unassigned — not paid'],
     [/^● Cookies auto-renouvelés il y a (.+)$/, '● Cookies auto-renewed $1 ago'],
     [/^Taux EUR→USD : (.+?) \(BCE (.+?)\)$/, 'EUR→USD rate: $1 (ECB $2)'],
-    [/^(\d+) payés? · (\d+) adresses? à renseigner$/, '$1 paid · $2 addresses to fill in'],
+    [/^(\d+) \/ (\d+) payés?(?: · (\d+) adresses? à renseigner)?$/, function (m, a, b, c) {
+      return a + ' / ' + b + ' paid' + (c ? ' · ' + c + (c === '1' ? ' address' : ' addresses') + ' to fill in' : ''); }],
+    [/^(\d+) ventes? dans le journal ·$/, '$1 sales in the log ·'],
+    [/^(\S*\d[\d.,\s]*\S*) brut$/, '$1 gross'],
+    [/^Afficher les (\d+) ventes suivantes \((\d+) \/ (\d+)\)$/, 'Show the next $1 sales ($2 / $3)'],
     [/^Payé pour cette période : (.+)$/, 'Paid for this period: $1'],
     [/^Relié à (.+?)( · photo à jour\.)?$/, function (m, qui, photo) { return 'Linked to ' + qui + (photo ? ' · photo up to date.' : ''); }],
     [/^Compter les ventes de (.+)$/, 'Count sales of $1'],
