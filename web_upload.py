@@ -73651,18 +73651,34 @@ def create_app():
         except Exception as e:                          # noqa: BLE001
             print(f"[rapport] roles des managers illisibles : {type(e).__name__}: {e}", flush=True)
             par_role = {}
-        for _ps, _r in sorted(par_role.items(), key=lambda x: x[1]["affiche"].lower()):
-            try:
-                import planning_roles as _pr
-                _lib = _pr.nom_propre(_r["affiche"]) or _r["affiche"]
-            except Exception:                           # noqa: BLE001
-                _lib = _r["affiche"]
-            gens.append({"nom": f"{_lib} (@{_ps})", "tenus": {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}})
-        _vus = {g["nom"].lower() for g in gens}
+        import re as _re
+        import difflib as _dl
+
+        def _propre(affiche):
+            """« ✅ MANAGER / Ghost 14 - 02h MYM » -> « Ghost » ; « M|ESDRAS 6.5% » -> « Esdras »."""
+            t = _re.sub(r"[^\w\s/|:.-]", " ", str(affiche or ""))
+            t = _re.sub(r"\b(manager|managew|m)\b", " ", t, flags=_re.I)
+            for mot in _re.split(r"[\s/|:]+", t):
+                if _re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]+", mot or "") and mot.upper() not in ("OF", "MYM", "H", "HF"):
+                    return mot.capitalize()
+            return str(affiche or "?").strip()
+        # Une meme personne sur deux comptes Discord (Ghost) : un seul bilan.
+        par_nom = {}
+        for _ps, _r in par_role.items():
+            nom = _propre(_r["affiche"])
+            g = par_nom.setdefault(nom.lower(), {"nom": nom, "comptes": [], "tenus": set()})
+            g["comptes"].append("@" + _ps)
+            g["tenus"] |= {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}
+        for g in sorted(par_nom.values(), key=lambda x: x["nom"].lower()):
+            gens.append({"nom": g["nom"] + " (" + ", ".join(sorted(g["comptes"])) + ")", "tenus": g["tenus"]})
+        # Les fiches manager sans role (pas encore de MANAGER OF / MYM) : leurs
+        # comptes x plages ; une fiche qui ressemble a un nom deja vu (« Esras »
+        # pour Esdras) n'est pas comptee deux fois.
         for p in _rmg.personnes():
-            if any(str(p.get("nom") or "").lower() in v for v in _vus):
+            n = str(p.get("nom") or "?")
+            if any(_dl.SequenceMatcher(None, n.lower(), k).ratio() >= 0.75 for k in par_nom):
                 continue
-            gens.append({"nom": str(p.get("nom") or "?"), "fiche": p})
+            gens.append({"nom": n, "fiche": p})
         for g in gens:
             nom = g["nom"]
             tenus, inconnus = set(g.get("tenus") or ()), 0
