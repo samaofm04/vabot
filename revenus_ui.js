@@ -858,7 +858,11 @@
     });
     detailHead.appendChild(tabs); detailHead.appendChild(el('span', 'mp-revenue-note', 'Ventes de la période sélectionnée'));
     detailCell.appendChild(detailHead); entry.panel = el('div'); entry.panel.id = 'mp-revenue-panel-' + index; entry.panel.setAttribute('role', 'tabpanel'); detailCell.appendChild(entry.panel);
-    row.after(detail);
+    // Le formulaire « Modifier » (ligne d'edition du serveur) reste JUSTE sous
+    // le chatteur, le detail vient apres. Il etait sous le detail : ouvert,
+    // il tombait sous toute la liste des ventes, hors de l'ecran, et
+    // « Modifier » semblait ne rien faire (21/12/2026).
+    (edit || row).after(detail);
     function basculer() { if (openEntry === entry) closeEntry(entry); else ouvrir(entry); }
     button.onclick = basculer;
     // TOUTE la ligne ouvre et referme, pas seulement le nom : sans fleche ni
@@ -976,8 +980,9 @@
     var rang = 0;
     ordre.forEach(function (entry) {
       if (bouge) {
-        corps.appendChild(entry.row); corps.appendChild(entry.detail);
+        corps.appendChild(entry.row);
         if (entry.edit) corps.appendChild(entry.edit);
+        corps.appendChild(entry.detail);
       }
       entry.rang.textContent = entry.orphan || entry.row.style.display === 'none' ? '' : String(++rang);
     });
@@ -1184,7 +1189,15 @@
   var originalToggleEdit = window.mpToggleEdit;
   if (typeof originalToggleEdit === 'function') window.mpToggleEdit = function () {
     var result = originalToggleEdit.apply(this, arguments);
-    entries.forEach(function (entry) { if (entry.edit && entry.edit.style.display === 'table-row') entry.edit.style.display = 'block'; });
+    entries.forEach(function (entry) {
+      if (entry.edit && entry.edit.style.display === 'table-row') {
+        entry.edit.style.display = 'block';
+        // On amene le formulaire a l'ecran et on se place dans l'adresse.
+        if (entry.edit.scrollIntoView) entry.edit.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+        var champ = entry.edit.querySelector('input[name="crypto_address"], input[type="text"]');
+        if (champ) setTimeout(function () { try { champ.focus({preventScroll: true}); } catch (e) {} }, 350);
+      }
+    });
     return result;
   };
   // Existing image upload and editing keep their original routes and data.
