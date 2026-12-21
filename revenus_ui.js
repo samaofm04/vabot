@@ -340,12 +340,37 @@
     (complement.messages_models || []).forEach(function (l) { noms.add(l[0]); });
     return noms;
   }
+  /* LES PPV DEBLOQUES PAR UN CHATTEUR (21/12/2026). « 95,1 % — 369 sur
+     388 PPV » : « litteralement impossible ». Les PPV envoyes sont ceux des
+     conversations (134 en six jours pour Emy, pas des messages de masse),
+     mais les debloques comptaient TOUT achat de PPV, y compris ceux des
+     messages de masse et des automatismes, que personne n'a signes :
+     LexieW 70 debloques pour 72 envoyes, dont 42 sans chatteur. Le taux ne
+     compte donc que les PPV debloques par un chatteur (meme regle que la
+     ligne « non attribue »). Lia : MyPuls ne rattache aucune de ses ventes a
+     un chatteur, ses debloques par chatteur viennent d'Infloww
+     (debloques_models), qui sait qui a vendu.
+     Rend {np, sans} — sans : les debloques laisses hors du taux — ou null
+     (envois « tous comptes » : on ne sait pas a qui les rapporter). */
+  function sansChatteur(t) { return !!((window.__mpCryptoData || {})[t.h] || {}).non_attribue; }
   function debloquesConnus() {
     var connus = modelsAvecEnvois();
     if (connus === null) return null;
-    var txs = transactions(null).filter(function (t) { return connus.has(t.c); });
-    var np = 0; txs.forEach(function (t) { if (t.k === 'p') np++; });
-    return np;
+    var excluded = window.__mpExcluded || new Set(), parInfloww = {};
+    ((complement && complement.debloques_models) || []).forEach(function (l) { parInfloww[l[0]] = l[1]; });
+    var r = {np:0, sans:0};
+    transactions(null).forEach(function (t) {
+      if (t.k !== 'p') return;
+      if (!connus.has(t.c) || sansChatteur(t) || parInfloww.hasOwnProperty(t.c)) r.sans++;
+      else r.np++;
+    });
+    // Lu chez Infloww par model : sans detail par chatteur, il ne suit pas
+    // les chatteurs decoches.
+    Object.keys(parInfloww).forEach(function (nom) {
+      if (!excluded.has(nom) && connus.has(nom)) { r.np += parInfloww[nom]; r.sans -= parInfloww[nom]; }
+    });
+    if (r.sans < 0) r.sans = 0;
+    return r;
   }
   function modelsInfloww() {
     var noms = new Set();
@@ -1016,7 +1041,7 @@
       aDesMessages = true; totMsg.m += mod.m; totMsg.e += mod.e;
       if (modAvant) { totMsgAvant.m += modAvant.m; totMsgAvant.e += modAvant.e; }
     }
-    var npConnus = debloquesConnus(), npTaux = npConnus === null ? tous.np : npConnus;
+    var npConnus = debloquesConnus(), npTaux = npConnus === null ? tous.np : npConnus.np;
     if (total) {
       total.nom.replaceChildren(el('b', '', 'Total'), el('span', 'mp-t-det', visibles + ' chatteur' + (visibles > 1 ? 's' : '')));
       poser(total.cV, argentDe(tous, 'v'), tous.v, tousAvant && tousAvant.v, false);
@@ -1027,6 +1052,8 @@
         poser(total.cEnv, nombre(totMsg.e), totMsg.e, totMsgAvant.e, false);
         total.cGold.textContent = pourcent(totMsg.e, totMsg.m, 2);
         total.cTaux.textContent = pourcent(npTaux, totMsg.e, 1);
+        // la colonne « PPV débloqués » garde TOUS les achats : le taux le dit
+        total.cTaux.title = npConnus ? nombre(npTaux) + ' PPV débloqués par un chatteur ÷ ' + nombre(totMsg.e) + ' PPV envoyés' : '';
       } else {
         [total.cMsg, total.cEnv, total.cGold, total.cTaux].forEach(function (c) { c.textContent = !complement && !complementErreur ? '…' : '—'; });
       }
@@ -1063,8 +1090,10 @@
     if (hDeb) hDeb.textContent = nombre(aDesMessages ? npTaux : tous.np);
     if (hEnv) hEnv.textContent = aDesMessages && totMsg.e ? ' sur ' + nombre(totMsg.e) + ' PPV' : ' PPV débloqués';
     if (hTaux) hTaux.textContent = aDesMessages ? pourcent(npTaux, totMsg.e, 1) : enAttente;
-    if (hTaux) hTaux.title = aDesMessages && npTaux !== tous.np
-      ? 'Sur les ' + nombre(npTaux) + ' PPV débloqués des models dont les PPV envoyés sont connus (' + nombre(tous.np - npTaux) + ' autres sans envois connus)' : '';
+    if (hTaux) hTaux.title = aDesMessages && npConnus && npConnus.sans
+      ? 'PPV débloqués par un chatteur ÷ PPV envoyés. ' + nombre(npConnus.sans)
+        + ' autres PPV débloqués laissés hors du taux : sans chatteur (messages de masse, automatismes) ou sur une model aux envois inconnus.'
+      : aDesMessages ? 'PPV débloqués par un chatteur ÷ PPV envoyés.' : '';
     // « Posts » : le revenu des posts du segment affiche, dans la base et la
     // devise choisies. Sous un shift, un tiret : ce revenu n'est pas decoupe
     // par heure, l'afficher entier a cote de ventes filtrees tromperait.

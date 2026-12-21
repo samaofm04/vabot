@@ -398,13 +398,24 @@ def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict
     for nom, res_periode, (d0, d1), cle_mp in (("messages_models", cur, (debut, fin), "messages"),
                                                 ("messages_models_avant", prec, avant, "messages_avant")):
         lues = list(((res_periode or {}).get("infloww") or {}).get("creatrices") or [])
-        lues += models_a_completer(comptes, rep.get(cle_mp), lues)
+        completees = models_a_completer(comptes, rep.get(cle_mp), lues)
+        lues += completees
         try:
             m = revenus_infloww.messages_models(lues, date.fromisoformat(d0), date.fromisoformat(d1))
         except Exception as e:                       # noqa: BLE001
             m = {"lignes": [], "erreurs": ["Messages Infloww : %s" % str(e)[:60]]}
         rep[nom] = m["lignes"]
         erreurs.extend(x for x in m["erreurs"] if x not in erreurs)
+        if nom == "messages_models":
+            # Leurs ventes MyPuls n'ont pas de chatteur : les PPV debloques
+            # PAR UN CHATTEUR de l'« Unlock ratio » viennent d'Infloww.
+            try:
+                d = revenus_infloww.debloques_attribues(completees, date.fromisoformat(d0),
+                                                        date.fromisoformat(d1))
+            except Exception as e:                   # noqa: BLE001
+                d = {"lignes": [], "erreurs": ["PPV débloqués Infloww : %s" % str(e)[:60]]}
+            rep["debloques_models"] = d["lignes"]
+            erreurs.extend(x for x in d["erreurs"] if x not in erreurs)
 
     p = presence(list(ventes or []) + list(ventes_avant))
     rep["presence"] = p["lignes"]

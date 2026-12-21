@@ -377,6 +377,74 @@ def _date_paris(ms: Any) -> str:
             .astimezone(PARIS).isoformat(timespec="seconds"))
 
 
+def _ventes_retenues(lignes: Iterable[Dict[str, Any]], d0: str, d1: str,
+                     compte: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
+    """Les ventes de transaction-perf qui comptent : dans les jours de Paris
+    [d0, d1], une seule fois, ni annulées ni dans une devise inattendue.
+
+    UNE règle pour la liste des ventes ET pour les PPV débloqués de l'« Unlock
+    ratio » : deux tris des mêmes lignes finiraient par ne plus compter la
+    même chose. Ce qui est écarté est compté dans `compte` (exclues,
+    ecartees), jamais jeté en silence."""
+    vues = set()
+    for x in lignes:
+        if not (d0 <= jour_paris(x.get("t")) <= d1):
+            continue
+        cle = x.get("id") or x.get("tx")
+        if cle:
+            if cle in vues:
+                continue
+            vues.add(cle)
+        if x.get("statut") in infloww.STATUTS_EXCLUS:
+            compte["exclues"] = compte.get("exclues", 0) + 1
+            continue
+        if (x.get("devise") or infloww.DEVISE) != infloww.DEVISE:
+            compte["ecartees"] = compte.get("ecartees", 0) + 1
+            continue
+        yield x
+
+
+def debloques_attribues(creatrices: Iterable[Dict[str, Any]], debut: dt.date, fin: dt.date
+                        ) -> Dict[str, Any]:
+    """PPV débloqués PAR UN CHATTEUR, par model, chez Infloww.
+
+    Pour les models dont MyPuls rend les ventes SANS chatteur (Lia, 21/12/2026 :
+    ses 154 PPV de la quinzaine, tous « non attribué »). L'« Unlock ratio »
+    ne compte que les PPV débloqués par un chatteur — les autres viennent de
+    messages de masse ou d'automatismes, que les « PPV envoyés » ne comptent
+    pas. Sans ce relevé, Lia n'aurait eu aucun débloqué face à 157 envoyés.
+    Infloww, lui, sait qui a vendu : 71 de ces 154.
+
+    `creatrices` : [{nom, id_infloww}]. Rend {lignes: [[nom, debloques]], erreurs}.
+    Tout ou rien : un taux calculé sur la moitié des ventes d'une model serait faux.
+    """
+    import mypuls
+    out: Dict[str, Any] = {"lignes": [], "erreurs": []}
+    a_lire = [(str(c.get("nom") or ""), str(c.get("id_infloww") or ""))
+              for c in creatrices or [] if c.get("nom") and c.get("id_infloww")]
+    if not a_lire or not infloww.configure():
+        return out
+    plancher = infloww._aujourdhui() - dt.timedelta(days=infloww.HISTORIQUE_JOURS)
+    debut, fin = max(debut, plancher), min(fin, infloww._aujourdhui())
+    if fin < debut:
+        return out
+    d0, d1, compte = debut.isoformat(), fin.isoformat(), {}
+    for nom, cid in a_lire:
+        lignes: List[Dict[str, Any]] = []
+        for a, b in _demi_mois(debut, fin):
+            try:
+                v = _tranche_perf(cid, a, b)
+            except infloww.ErreurInfloww as e:
+                return {"lignes": [], "erreurs": ["PPV débloqués Infloww : %s" % str(e)[:60]]}
+            if (v or {}).get("tronque"):
+                return {"lignes": [], "erreurs": ["PPV débloqués Infloww : liste de ventes coupée"]}
+            lignes += (v or {}).get("l") or []
+        n = sum(1 for x in _ventes_retenues(lignes, d0, d1, compte)
+                if x.get("employe") and mypuls.famille_api(x.get("type")) == "Messages")
+        out["lignes"].append([nom, n])
+    return out
+
+
 def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
                      exclure: Iterable[str] = (),
                      of_mypuls: Iterable[Tuple[Any, str]] = ()) -> Dict[str, Any]:
@@ -468,22 +536,9 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
             # passerait pour son chiffre.
             out["erreurs"].append(f"{nom} (Infloww): {ratees[i]}")
             continue
-        vues, nb, brut_total = set(), 0, 0.0
-        for x in lignes.get(i) or []:
-            j = jour_paris(x.get("t"))
-            if not (d0 <= j <= d1):
-                continue
+        nb, brut_total = 0, 0.0
+        for x in _ventes_retenues(lignes.get(i) or [], d0, d1, out):
             cle = x.get("id") or x.get("tx")
-            if cle:
-                if cle in vues:
-                    continue
-                vues.add(cle)
-            if x.get("statut") in infloww.STATUTS_EXCLUS:
-                out["exclues"] += 1
-                continue
-            if (x.get("devise") or infloww.DEVISE) != infloww.DEVISE:
-                out["ecartees"] += 1
-                continue
             brut_tx = float(x.get("brut") or 0)
             # la part créditée, comme la page Paie équipes : le net suit la même proportion
             attr = float(x.get("attribue") if x.get("attribue") is not None else brut_tx)

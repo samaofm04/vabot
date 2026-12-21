@@ -538,6 +538,75 @@ class _Serveur:
         self.id, self.name, self.members = gid, name, membres
 
 
+def test_debloques_par_chatteur():
+    """21/12/2026 : « 95,1 % — 369 sur 388 PPV », « litteralement impossible ».
+    Les achats de PPV sans chatteur (messages de masse, automatismes) comptaient
+    face aux seuls PPV envoyes en conversation : LexieW 70 pour 72."""
+    print("\n== Unlock ratio : PPV debloques par un chatteur seulement")
+    import datetime as dt
+    import infloww
+    import revenus_infloww as ri
+    t = lambda jour, h=12: int(dt.datetime(2026, 12, jour, h, tzinfo=dt.timezone.utc).timestamp() * 1000)
+    lignes = [
+        {"id": "1", "t": t(17), "type": "Messages", "statut": "done", "devise": "USD", "employe": "e1"},
+        {"id": "1", "t": t(17), "type": "Messages", "statut": "done", "devise": "USD", "employe": "e1"},   # doublon
+        {"id": "2", "t": t(18), "type": "Messages", "statut": "done", "devise": "USD", "employe": ""},     # masse
+        {"id": "3", "t": t(18), "type": "Messages", "statut": "undo", "devise": "USD", "employe": "e1"},   # annule
+        {"id": "4", "t": t(18), "type": "Tips", "statut": "done", "devise": "USD", "employe": "e1"},       # pourboire
+        {"id": "5", "t": t(25), "type": "Messages", "statut": "done", "devise": "USD", "employe": "e2"},   # hors periode
+        {"id": "6", "t": t(19), "type": "Messages", "statut": "done", "devise": "USD", "employe": "e2"},
+    ]
+    sauve = (infloww.configure, infloww._aujourdhui, ri._tranche_perf)
+    try:
+        infloww.configure = lambda: True
+        infloww._aujourdhui = lambda: dt.date(2026, 12, 21)
+        ri._tranche_perf = lambda cid, a, b: {"l": lignes if cid == "lia" else []}
+        r = ri.debloques_attribues([{"nom": "Lia ᢉ𐭩", "id_infloww": "lia"}],
+                                   dt.date(2026, 12, 16), dt.date(2026, 12, 21))
+        check("Infloww : 2 PPV debloques par un chatteur (doublon, masse, annule, pourboire, hors periode ecartes)",
+              r == {"lignes": [["Lia ᢉ𐭩", 2]], "erreurs": []}, r)
+        ri._tranche_perf = lambda cid, a, b: (_ for _ in ()).throw(infloww.ErreurInfloww("429"))
+        r = ri.debloques_attribues([{"nom": "Lia ᢉ𐭩", "id_infloww": "lia"}],
+                                   dt.date(2026, 12, 16), dt.date(2026, 12, 21))
+        check("... une tranche illisible : rien, et une erreur dite (pas un taux sur la moitie)",
+              r["lignes"] == [] and r["erreurs"], r)
+    finally:
+        infloww.configure, infloww._aujourdhui, ri._tranche_perf = sauve
+
+    # le navigateur : le meme calcul que la page, sur des ventes donnees
+    noeud = shutil.which("node")
+    ui_js = (ICI / "revenus_ui.js").read_text(encoding="utf-8")
+    m = re.search(r"  function modelsAvecEnvois\(\) \{.*?\n  function debloquesConnus\(\) \{.*?\n  \}\n", ui_js, re.S)
+    check("navigateur : debloquesConnus est dans revenus_ui.js", bool(m))
+    if not (m and noeud):
+        return
+    essai = """
+var window = {__mpExcluded: new Set(), __mpCryptoData: {'(non attribué)': {non_attribue: true}}};
+var complement = {messages: [['moyle', 'Lola', 100, 20]],
+                  messages_models: [['LexieW', 900, 72], ['Lia', 3000, 157]],
+                  debloques_models: [['Lia', 71]]};
+var ventes = [];
+function vend(c, h, n) { for (var i = 0; i < n; i++) ventes.push({c: c, h: h, k: 'p'}); }
+vend('LexieW', 'chatteurA', 28); vend('LexieW', '(non attribué)', 42);
+vend('Lia', '(non attribué)', 154); vend('Lola', 'moyle', 5); vend('Inconnue', 'chatteurB', 9);
+ventes.push({c: 'LexieW', h: 'chatteurA', k: 't'});
+function transactions() { return ventes.filter(function (t) { return !window.__mpExcluded.has(t.c); }); }
+""" + m.group(0) + """
+var a = debloquesConnus();
+window.__mpExcluded = new Set(['Lia']);
+var b = debloquesConnus();
+console.log(JSON.stringify([a, b]));
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = pathlib.Path(tmp) / "taux.js"
+        f.write_text(essai, encoding="utf-8")
+        sortie = subprocess.run([noeud, str(f)], capture_output=True, text=True)
+    check("navigateur : 28 (LexieW) + 71 (Lia, par Infloww) + 5 (Lola) = 104 par un chatteur ; "
+          "42 + 83 sans chatteur et 9 sur une model aux envois inconnus restent hors du taux ; "
+          "Lia filtree : ni ses 71 ni ses ventes",
+          sortie.stdout.strip() == '[{"np":104,"sans":134},{"np":33,"sans":51}]', sortie.stdout + sortie.stderr)
+
+
 class _Bot:
     def __init__(self, serveurs, pret=True):
         self.guilds, self._pret = serveurs, pret
@@ -2333,6 +2402,7 @@ if __name__ == "__main__":
     test_comptes()
     test_complement()
     test_messages_models()
+    test_debloques_par_chatteur()
     test_deux_bots()
     test_paie_nette()
     test_planning_roles()
