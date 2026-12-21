@@ -73765,11 +73765,18 @@ def create_app():
                 faites = sum(1 for c in liste for f in c["fiches"] if _rp.fiche_complete(f))
                 total = _rp.NB_FICHES * len(liste)
                 faites_m += faites; total_m += total
+                _st_lib = dict(_rp.ETATS + _rp.PARTAGES)
+
+                def _survol(c):
+                    st = c.get("statut") or {}
+                    morceaux = [_st_lib.get(st.get("etat"), ""), _st_lib.get(st.get("partage"), ""),
+                                st.get("pourquoi") or "", st.get("commentaire") or ""]
+                    return _h.escape(" · ".join(x for x in morceaux if x), quote=True)
                 puces = "".join(
-                    "<span style='display:inline-block;margin:3px 4px 0 0;padding:3px 9px;border-radius:999px;font-size:12px;"
+                    f"<span title='{_survol(c)}' style='display:inline-block;margin:3px 4px 0 0;padding:3px 9px;border-radius:999px;font-size:12px;"
                     + ("background:rgba(74,222,128,.14);color:#4ade80" if n == _rp.NB_FICHES else
                        "background:rgba(249,115,65,.14);color:#f97341" if n else "background:#2a2a2f;color:#a1a1aa")
-                    + f"'>{_h.escape(c['nom'])} {n}/{_rp.NB_FICHES}</span>"
+                    + f"'>{_h.escape(c['nom'])} {n}/{_rp.NB_FICHES}" + (" 💬" if (c.get("statut") or {}).get("commentaire") else "") + "</span>"
                     for c in liste for n in [sum(1 for f in c["fiches"] if _rp.fiche_complete(f))])
                 lien = f"/rapport-managers?jour={_h.escape(jour, quote=True)}&marche={m}&shift={sh}"
                 # Presence, partage d'ecran et rapport general du shift, en un coup d'oeil.
@@ -73866,7 +73873,7 @@ def create_app():
         f = request.form
         try:
             v = _rp.enregistrer_statut(jour, marche, shift, f.get("chatteur"), f.get("etat"), f.get("partage"),
-                                       f.get("pourquoi"), qui)
+                                       f.get("pourquoi"), qui, commentaire=f.get("commentaire"))
         except ValueError as e:
             return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
         print(f"[rapport] {qui} : {f.get('chatteur')} {v.get('etat') or '-'} / {v.get('partage') or '-'} ({jour} {marche} {shift})", flush=True)

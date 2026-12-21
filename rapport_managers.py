@@ -57,6 +57,10 @@ ETATS: Tuple[Tuple[str, str], ...] = (("present", "✅ Présent"), ("absent", "�
 PARTAGES: Tuple[Tuple[str, str], ...] = (("ecran", "🖥️ Partage écran"), ("partiel", "◐ Partage partiel"),
                                          ("aucun", "🚫 Pas de partage"))
 GENERAL_MAX = 3000
+#: Le commentaire du manager sur le chatteur pendant le shift (proprietaire,
+#: 21/12/2026 : « est-ce qu'il a bien travaille, s'il vient en retard, s'il
+#: sort, s'il ne fait pas de partage d'ecran »).
+COMMENTAIRE_MAX = 1500
 CHAMPS: Tuple[Tuple[str, str, str], ...] = (
     ("erreur", "L'erreur", "Ce qui n'allait pas dans la vente"),
     ("ameliorer", "Comment s'améliorer", "Ce qu'il aurait fallu faire"),
@@ -228,7 +232,7 @@ def _normaliser(d: Any, jour: str, marche: str, shift: str) -> Dict[str, Any]:
                 entree["etat"] = c["etat"]
             if c.get("partage") in dict(PARTAGES):
                 entree["partage"] = c["partage"]
-            for k in ("pourquoi", "statut_auteur", "statut_maj"):
+            for k in ("pourquoi", "commentaire", "statut_auteur", "statut_maj"):
                 if c.get(k):
                     entree[k] = str(c[k])
         chatteurs[str(nom)] = entree
@@ -294,7 +298,7 @@ def enregistrer_fiche(jour, marche, shift, chatteur, index, erreur, ameliorer, a
 
 
 def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, auteur,
-                       *, racine=None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+                       *, commentaire=None, racine=None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
     """Presence (ETATS) et partage d'ecran (PARTAGES) d'un chatteur sur le
     shift, avec le « pourquoi ». Une valeur vide efface le choix."""
     _verifier_cles(jour, marche, shift)
@@ -313,7 +317,10 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
         c = d["chatteurs"].setdefault(cle, {"fiches": [fiche_vide() for _ in range(NB_FICHES)]})
         if nouveau:
             c["ajoute_par"] = str(auteur or "")[:NOM_MAX]
-        for k, v in (("etat", etat), ("partage", partage), ("pourquoi", _texte(pourquoi))):
+        champs = [("etat", etat), ("partage", partage), ("pourquoi", _texte(pourquoi))]
+        if commentaire is not None:         # absent du formulaire : on n'y touche pas
+            champs.append(("commentaire", re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", str(commentaire).replace("\r\n", "\n").replace("\r", "\n")).strip()[:COMMENTAIRE_MAX]))
+        for k, v in champs:
             if v:
                 c[k] = v
             else:
@@ -321,7 +328,7 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
         c["statut_auteur"] = str(auteur or "")[:NOM_MAX]
         c["statut_maj"] = _horodatage(maintenant)
         _ecrire(p, d, maintenant)
-        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "statut_auteur", "statut_maj")}
+        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "statut_maj")}
 
 
 def enregistrer_general(jour, marche, shift, texte, auteur,
@@ -466,13 +473,13 @@ def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[s
         entree = rangees.get(cle) or {}
         pris.add(cle)
         res.append({"nom": c["nom"], "photo": c["photo"], "a_la_main": False,
-                    "statut": {k: entree.get(k, "") for k in ("etat", "partage", "pourquoi")},
+                    "statut": {k: entree.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur")},
                     "fiches": [_normaliser_fiche(f) for f in (entree.get("fiches") or [])][:NB_FICHES]})
     for cle, entree in rangees.items():
         if cle in pris:
             continue
         res.append({"nom": cle, "photo": "", "a_la_main": True,
-                    "statut": {k: (entree or {}).get(k, "") for k in ("etat", "partage", "pourquoi")},
+                    "statut": {k: (entree or {}).get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur")},
                     "fiches": [_normaliser_fiche(f) for f in ((entree or {}).get("fiches") or [])][:NB_FICHES]})
     for c in res:
         c["fiches"] += [fiche_vide() for _ in range(NB_FICHES - len(c["fiches"]))]
@@ -1007,8 +1014,15 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                 "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
                 "<div class='rm-ligne-choix'><span class='lib'>Pourquoi ?</span>"
                 f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Explique (retard, panne, pas de partage…)'>"
-                "<noscript><button class='btn' type='submit'>Enregistrer</button></noscript>"
-                "<span class='rm-msg faible'></span></div></form>")
+                "</div>"
+                "<div class='rm-ligne-choix' style='align-items:flex-start'><span class='lib' style='padding-top:7px'>Commentaire</span>"
+                f"<textarea class='rm-pourquoi' name='commentaire' maxlength='{COMMENTAIRE_MAX}' rows='2' "
+                "placeholder='Comment s’est passé son shift : bon travail ou non, retards, coupures, sorties, partage d’écran…'>"
+                f"{_e(st.get('commentaire') or '')}</textarea></div>"
+                "<div class='rm-pied'><span class='faible'>"
+                + (f"Par {_e(st.get('statut_auteur'))}" if st.get("statut_auteur") else "")
+                + "</span><span><noscript><button class='btn' type='submit'>Enregistrer</button></noscript>"
+                "<span class='rm-msg faible'></span></span></div></form>")
 
     cartes = []
     for n, c in enumerate(liste):
