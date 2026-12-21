@@ -1967,7 +1967,7 @@ def test_site(tmp):
             # ---- le bloc des chiffres facon Dashboard, la legende, les courbes
             cases = re.findall(r"<div class='mp-apercu-case[^>]*>.*?<div class='mp-apercu-nom'>(.*?)</div></div>", page, re.S)
             # l'interface se traduit : « Pourboires » sort « Tips » en anglais
-            noms = ["Pourboires" if n == "Tips" else n
+            noms = ["Pourboires" if n == "Tips" else "Panier moyen PPV" if n == "Average PPV price" else n
                     for n in (re.sub(r"<[^>]+>", "", c).split("≈")[0].strip() for c in cases)]
             check("le bloc des chiffres est celui du Dashboard : le total a gauche, six cases",
                   "class='mp-apercu-total" in page and len(cases) == 6 and "mypuls-stats-grid'" not in page, noms)
