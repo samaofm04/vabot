@@ -387,7 +387,10 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
          reseaux: Optional[Dict[str, List[str]]] = None, libelles: Optional[Dict[str, str]] = None,
          a_capture: bool = False, erreur_donnees: str = "", qr_svg: str = "",
          css_paie: str = "", eur_usd: float = 1.0, photos_autres: Optional[List[str]] = None,
-         ma_photo: str = "") -> str:
+         ma_photo: str = "", apercu: str = "", choix_apercu: Optional[List[Tuple[str, str]]] = None,
+         apercu_id: str = "") -> str:
+    """`apercu` : nom du chatteur que l'ADMIN regarde (lecture seule, rien a
+    enregistrer) ; `choix_apercu` : [(identifiant opaque, nom)] de la liste."""
     aujourdhui = aujourdhui or date.today()
     photos_autres = list(photos_autres if photos_autres is not None else [""] * autres)
     msg = f"<div class='msg {'ok' if message_ok else 'ko'}'>{_e(message)}</div>" if message else ""
@@ -401,13 +404,16 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
     liens = []
     for cle, lib, a, b in periodes(aujourdhui):
         cur = " aria-current='date'" if cle == cle_periode else ""
-        liens.append(f"<a href='/mes-revenus?p={cle}'{cur}>{_e(lib)}</a>")
+        _v = f"&voir={_e(apercu_id)}" if apercu_id else ""
+        liens.append(f"<a href='/mes-revenus?p={cle}{_v}'{cur}>{_e(lib)}</a>")
     du_s = (du or aujourdhui).isoformat()
     au_s = (au or aujourdhui).isoformat()
     periode_html = ("<div class='periodes'>" + "".join(liens)
                     + "<form method='GET' action='/mes-revenus' style='display:inline-flex;gap:6px;align-items:center;margin-left:6px'>"
                     f"<input type='date' name='du' value='{du_s}'><span class='faible'>→</span>"
-                    f"<input type='date' name='au' value='{au_s}'><button class='btn' type='submit'>Filtrer</button></form></div>")
+                    f"<input type='date' name='au' value='{au_s}'>"
+                    + (f"<input type='hidden' name='voir' value='{_e(apercu_id)}'>" if apercu_id else "")
+                    + "<button class='btn' type='submit'>Filtrer</button></form></div>")
     # La liste des chatteurs : SA ligne (si connecte), les autres cachees
     pm = d.get("par_model") or []
     lignes_moi = ""
@@ -441,6 +447,13 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
                   "<button class='btn btn-p' type='submit'>Recevoir le lien</button></form></div></div></div>" + pied)
 
     corps = []
+    if choix_apercu is not None:
+        opts = "".join(f"<option value='{_e(i)}'{' selected' if i == apercu_id else ''}>{_e(n)}</option>" for i, n in choix_apercu)
+        corps.append("<div class='msg ok' style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
+                     "<b>Aperçu admin</b> — tu vois la page comme le chatteur choisi, en lecture seule."
+                     "<form method='GET' action='/mes-revenus' style='display:flex;gap:6px;margin:0'>"
+                     f"<select name='voir' onchange='this.form.submit()'><option value=''>— choisir un chatteur —</option>{opts}</select>"
+                     "</form></div>")
     if erreur_donnees:
         corps.append(f"<div class='msg ko'>{_e(erreur_donnees)}</div>")
     corps.append("<div class='mypuls-section'>" + periode_html + _apercu(d, eur_usd)
@@ -469,6 +482,14 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
     libelles = libelles or {}
     types = "".join(f"<option value='{_e(t)}'{' selected' if t == c.get('crypto_type') else ''}>{_e(libelles.get(t, t))}</option>"
                     for t in reseaux)
+    if apercu:
+        corps.append("<div class='mypuls-section' id='paiement'><h3 style='margin:0 0 4px'>Ton adresse de paiement</h3>"
+                     "<p class='faible' style='margin:0'>Ici, le chatteur voit son formulaire d'adresse et sa capture. "
+                     "Masqué dans l'aperçu : rien ne s'enregistre depuis cette vue.</p>"
+                     + (f"<div style='width:150px;margin-top:10px'>{qr_svg}</div>" if qr_svg else "") + "</div>")
+        entete = ("<div class='mr-titre'><div><h1>💬 Mes revenus</h1>"
+                  f"<p class='sous'>Vu comme : <b>{_e(apercu)}</b> · du {du_s} au {au_s}</p></div></div>")
+        return tete + entete + msg + "".join(corps) + pied
     corps.append(
         "<div class='mypuls-section' id='paiement'><h3 style='margin:0 0 4px'>Ton adresse de paiement</h3>"
         "<p class='faible' style='margin:0 0 12px'>C'est là que l'agence t'envoie ta paie. Vérifie-la deux fois : "

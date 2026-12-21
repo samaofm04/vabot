@@ -73066,6 +73066,15 @@ def create_app():
         except Exception:
             return []
 
+    def _mr_choix_html(choix):
+        import html as _h
+        opts = "".join(f"<option value='{_h.escape(i, quote=True)}'>{_h.escape(n)}</option>" for i, n in choix)
+        return ("<div class='msg ok' style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
+                "<b>Aperçu admin</b> — choisis un chatteur pour voir sa page, en lecture seule."
+                "<form method='GET' action='/mes-revenus' style='display:flex;gap:6px;margin:0'>"
+                f"<select name='voir' onchange='this.form.submit()'><option value=''>— choisir —</option>{opts}</select>"
+                "</form></div>")
+
     def _mr_rendu(message="", ok=True, code=200):
         from flask import Response as _R
         import datetime as _dt
@@ -73073,7 +73082,29 @@ def create_app():
         import mes_revenus as _mr
         cles, fiches = _mr_fiches_session()
         aujourdhui = _dt.datetime.now(ZoneInfo("Europe/Paris")).date()
-        if not cles:
+        # APERCU ADMIN (« juste pour faire le test », 21/12/2026) : un admin a
+        # acces complet choisit un chatteur et voit SA page, en lecture seule.
+        # La session du chatteur n'est pas touchee ; les routes d'ecriture ne
+        # lisent que cette session, l'apercu ne peut donc rien enregistrer.
+        # L'identifiant de la liste est opaque : jamais la cle (l'e-mail).
+        apercu, choix_apercu, apercu_id = "", None, ""
+        if is_auth() and _role_allowed_tabs(_live_role()) is None:
+            import hashlib as _hl
+            _ids = {_hl.sha256(k.encode()).hexdigest()[:12]: k for k, f in fiches.items()
+                    if isinstance(f, dict) and f.get("discord")}
+            choix_apercu = sorted(((i, _mr_nom([k], fiches)) for i, k in _ids.items()), key=lambda x: x[1].lower())
+            apercu_id = str(request.args.get("voir") or "")
+            if apercu_id in _ids:
+                cles = [_ids[apercu_id]]
+                apercu = _mr_nom(cles, fiches)
+            else:
+                apercu_id = ""
+        if not cles and choix_apercu is not None:
+            corps = _mr.page(connecte=False, message=message or "Aperçu admin : choisis un chatteur dans la liste.",
+                             message_ok=ok, aujourdhui=aujourdhui, css_paie=_mr_css_paie(),
+                             photos_autres=_mr_photos_anonymes())
+            corps = corps.replace("<div class='voile'>", _mr_choix_html(choix_apercu) + "<div class='voile'>", 1)
+        elif not cles:
             for k in ("mr_fiches", "mr_discord", "mr_uid"):
                 session.pop(k, None)
             corps = _mr.page(connecte=False, message=message, message_ok=ok, aujourdhui=aujourdhui,
@@ -73124,7 +73155,8 @@ def create_app():
                              autres=autres, message=message, message_ok=ok, cle_periode=cle_p, du=du, au=au,
                              aujourdhui=aujourdhui, reseaux=_mp.CRYPTO_NETWORKS, libelles=_mp.PAIEMENT_LIBELLES,
                              a_capture=bool(_mp.crypto_path_for(cles[0])), erreur_donnees=erreur, qr_svg=_qr,
-                             css_paie=_mr_css_paie(), eur_usd=taux, photos_autres=photos, ma_photo=ma_photo)
+                             css_paie=_mr_css_paie(), eur_usd=taux, photos_autres=photos, ma_photo=ma_photo,
+                             apercu=apercu, choix_apercu=choix_apercu if apercu else None, apercu_id=apercu_id)
         resp = _outlook_entetes(_R(corps, status=code, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Referrer-Policy"] = "no-referrer"
