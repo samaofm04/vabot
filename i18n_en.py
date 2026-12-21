@@ -966,6 +966,45 @@ ECRANS = {
     'cours du jour de clôture (BCE)': 'closing-day rate (ECB)',
 }
 
+# --- Outils Instagram : report des comptes, bangers decortiques. Les lignes
+# de diagnostic sont faites de morceaux (separes par « · » ou « ; ») que
+# dashboard_en.js traduit un par un : ici, les morceaux fixes ; les autres
+# (nombres, fichiers) sont dans MOTIFS_JS.
+OUTILS_INSTAGRAM = {
+    "📊 Report des comptes": "📊 Accounts report",
+    "Stats Insta rafraîchies automatiquement": "Insta stats refreshed automatically",
+    "1×/jour": "1×/day",
+    "(05h00, heure des sessions) — les comptes bannis seulement le 1er et le 15. Le point vert = compte déjà scrapé, gris = en attente.": "(5:00 am, sessions time) — banned accounts only on the 1st and the 15th. Green dot = account already scraped, grey = pending.",
+    "Gérer": "Manage",
+    "En pause : les comptes sont conservés, leurs statistiques ne sont plus actualisées.": "Paused: the accounts are kept, their stats are no longer updated.",
+    "Tout suivre": "Track all",
+    "Tout mettre en pause": "Pause all",
+    "Aucun reel au-dessus du seuil": "No reel above the threshold",
+    "Chaque matin à 9 h (Paris)": "Every morning at 9 am (Paris)",
+    "reels publiés la veille": "reels posted the day before",
+    "Réglages et archive": "Settings and archive",
+    "Tous les reels qui atteignent le seuil, sans limite de nombre. Les copies vidéo identiques sont regroupées quand le fichier est disponible.": "Every reel that reaches the threshold, with no limit. Identical video copies are grouped when the file is available.",
+    "Connexion Instagram à renouveler pour récupérer certaines vidéos. Les liens restent conservés.": "Instagram login to renew to fetch some videos. The links are kept.",
+    "Vérifier l’envoi du jour": "Check today's send",
+    "Vérifier la connexion Instagram": "Check the Instagram connection",
+    "En attente du prochain banger": "Waiting for the next banger",
+    "Brute": "Raw",
+    "indéterminé": "undetermined",
+    "identité inconnue (à confirmer)": "unknown identity (to confirm)",
+    "brute + caption": "raw + caption",
+    "brute + texte inconnu": "raw + unknown text",
+    "Voir le reel": "View the reel",
+    "Comparer avec le reel": "Compare with the reel",
+    "Reste une modele : source du menu US": "Still a model: source of the US menu",
+    "Lance un scrape immédiat de TOUS les comptes, bannis compris (auto : 2x/jour, 00h/12h)": "Starts an immediate scrape of ALL accounts, banned ones included (auto: 2x/day, 00:00/12:00)",
+    "Publie tout de suite le report des comptes dans les salons dont le nom commence par « report-compte ». Il part de toute façon seul après minuit.": "Posts the accounts report right now in the channels whose name starts with “report-compte”. It goes out on its own after midnight anyway.",
+    "Reels des dernieres 24h": "Reels from the last 24h",
+    "Reels des 7 derniers jours": "Reels from the last 7 days",
+    "Relever maintenant les reels de tous les comptes suivis": "Fetch the reels of all followed accounts now",
+    "📱 Outils": "📱 Tools",
+    "tous": "all",
+}
+
 # --- Titre et sous-titre de chaque onglet, et titres de section du menu.
 # showTab(group, name, titre, sous-titre) les pose dans #page-title et
 # #page-subtitle : ils vivent dans l'attribut onclick, que _traduire_html ne
@@ -1240,6 +1279,47 @@ REGLAGES = {
 # une expression JavaScript ANCREE (^...$) et son remplacement ($1, $2...).
 # Jamais un motif qui pourrait attraper une caption ou un nom.
 MOTIFS_JS = [
+    (r"^(\d+) ont le rôle MYM ou OF mais pas de rôle de shift : (.+) et (\d+) autres$", "$1 have the MYM or OF role but no shift role: $2 and $3 others"),
+    (r"^Rangés sans rôle de model \(leur case « model » reste comme elle est\) : (.+) et (\d+) autres$", "Sorted without a model role (their “model” cell stays as is): $1 and $2 others"),
+    (r"^([\d  ]+) numéros dispo \(🇺🇸 États-Unis\)$", "$1 numbers available (🇺🇸 United States)"),
+    (r"^([\d  ]+) numéros dispo \(🇬🇧 Royaume-Uni\)$", "$1 numbers available (🇬🇧 United Kingdom)"),
+    (r"^(\d+) identités suivies$", "$1 identities tracked"),
+    (r"^Publications du ([\d/]+)$", "Posts from $1"),
+    (r"^Archive complète : (\d+) reels, dont (\d+) avec vidéo\.$", "Full archive: $1 reels, $2 with video."),
+    (r"^(\d+) à vérifier$", "$1 to check"),
+    (r"^(\d+) étoile\(s\)$", "$1 star(s)"),
+    (r"^(\d+) étoile\(s\) validée\(s\)$", "$1 star(s) approved"),
+    (r"^(\d+) banger\(s\) décortiqué\(s\)$", "$1 banger(s) broken down"),
+    (r"^(\d+) déjà en place$", "$1 already in place"),
+    (r"^À vérifier \((\d+)\)$", "To check ($1)"),
+    (r"^Étoiles posées \((\d+)\)$", "Stars set ($1)"),
+    (r"^Bangers décortiqués \((\d+)\)$", "Bangers broken down ($1)"),
+    (r"^Non analysés : (\d+) comptes? hors équipe$", "Not analysed: $1 account(s) outside the team"),
+    (r"^(\d+) absents? du registre des bangers$", "$1 missing from the banger register"),
+    (r"^(\d+) erreurs? d'analyse : (.+)$", "$1 analysis error(s): $2"),
+    (r"^\+ réserves : (.+)$", "+ reserves: $1"),
+    (r"^(\S+) \+ réserves : (.+)$", "$1 + reserves: $2"),
+    (r"^\+ (\d+) autre\(s\) reel\(s\) : (\d+) sans proposition sûre \(le plus vu : ([\d  ]+) vues\), (\d+) avec une sûre, moins vu\(s\) que ceux affichés$", "+ $1 other reel(s): $2 without a sure proposal (most viewed: $3 views), $4 with a sure one, less viewed than those shown"),
+    (r"^(\d+) proposition\(s\) n'apparaissent que là$", "$1 proposal(s) only appear there"),
+    (r"^· ([\d  ]+) vues$", "· $1 views"),
+    (r"^(\S+) \(à confirmer\)$", "$1 (to confirm)"),
+    (r"^brute introuvable \(meilleure : médiane (\d+)\)$", "raw not found (best: median $1)"),
+    (r"^(\d+) vidéo\(s\) du vault illisibles$", "$1 vault video(s) unreadable"),
+    (r"^texte lu mais absent des bibliothèques : (« .* »?)$", "text read but missing from the libraries: $1"),
+    (r"^identité proposée d'après les (\d+) autre\(s\) banger\(s\) sûr\(s\) de (\S+)$", "identity proposed from the $1 other sure banger(s) of $2"),
+    (r"^une livraison ressemble \(médiane (\d+), écart (\d+)\) sans être sûre : analyse à l'image$", "a delivery looks similar (median $1, gap $2) without being sure: image analysis"),
+    (r"^jumelle\(s\) : (.+)$", "twin(s): $1"),
+    (r"^brute (.+) de la recette pas confirmée à l'image : brute pas reconnue à l'image \(médiane (\d+) sur (\d+) images\)$", "raw $1 from the recipe not confirmed by image: raw not recognised by image (median $2 over $3 images)"),
+    (r"^template (.+) : déjà ⭐, rien à vérifier$", "template $1: already ⭐, nothing to check"),
+    (r"^\+ (\d+) plus ancien\(s\)$", "+ $1 older"),
+    (r"^(\d+) VA, (\d+) compte\(s\)$", "$1 VA, $2 account(s)"),
+    (r"^brute reconnue \(médiane (\d+), écart (\d+) au 2e\)$", "raw recognised (median $1, gap $2 to the 2nd)"),
+    (r"^brute probable \(médiane (\d+), écart (\d+) au 2e\)$", "likely raw (median $1, gap $2 to the 2nd)"),
+    (r"^livraison du ([\d/]+ [\d:]+) à (.+) \(brute reconnue à l'image, médiane (\d+)\)$", "delivered on $1 to $2 (raw recognised by image, median $3)"),
+    (r"^livraison du ([\d/]+ [\d:]+) à (.+) \(template reconnu à l'image\)$", "delivered on $1 to $2 (template recognised by image)"),
+    (r"^livraison du ([\d/]+ [\d:]+) à (.+) ; brute pas confirmée à l'image \(brute pas reconnue à l'image \(médiane (\d+) sur (\d+) images\)\)$", "delivered on $1 to $2; raw not confirmed by image (raw not recognised by image (median $3 over $4 images))"),
+    (r"^partie (\d+) du template reconnue \(médiane (\d+)\)$", "part $1 of the template recognised (median $2)"),
+    (r"^texte lu \(rappel ([\d.]+), précision ([\d.]+)\)$", "text read (recall $1, precision $2)"),
     (r"^Relevé enregistré il y a (\d+) min · actualisation en cours…$", "Snapshot saved $1 min ago · refreshing…"),
     (r"^Relevé enregistré il y a (\d+) min$", "Snapshot saved $1 min ago"),
     (r"^Relevé enregistré il y a (\d+) h$", "Snapshot saved $1 h ago"),
@@ -1790,7 +1870,7 @@ FAVORIS = {
 # (sinon « Posts » remplacerait le debut de « Posts programmes »).
 TRADUCTIONS = {}
 for _bloc in (MENU, PAGES, ACTIONS, FORMS, ETATS, AIDES, MARQUES_MONTAGE, EQUIPE, FAVORIS,
-              VA_DISCORD, ECRANS, ONGLETS, REGLAGES):
+              VA_DISCORD, ECRANS, OUTILS_INSTAGRAM, ONGLETS, REGLAGES):
     TRADUCTIONS.update(_bloc)
 
 

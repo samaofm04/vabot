@@ -53,11 +53,39 @@
     // Espaces multiples (HTML indente) : « Tous  les reels » -> la cle connue
     var u = t.replace(/\s+/g, ' ');
     if (u !== t && HAS.call(EXACT, u)) return EXACT[u];
+    var v = motif(u);
+    if (v === null) v = morceaux(u, 0);
+    return v === null ? null : poser(s, t, v);
+  }
+
+  function motif(u) {
+    if (HAS.call(EXACT, u)) return EXACT[u];
     if (u.length > 1500 || (GARDE && !GARDE.test(u))) return null;
     for (var i = 0; i < MOTIFS.length; i++) {
-      if (MOTIFS[i][0].test(u)) return poser(s, t, u.replace(MOTIFS[i][0], MOTIFS[i][1]));
+      if (MOTIFS[i][0].test(u)) return u.replace(MOTIFS[i][0], MOTIFS[i][1]);
     }
     return null;
+  }
+
+  // Les diagnostics (analyse des bangers, infobulles des vignettes) sont des
+  // morceaux recolles : « · 12 412 vues · indéterminé · identité inconnue »,
+  // « brute introuvable (...); 2 vidéo(s) du vault illisibles ». Aucun texte
+  // entier n'y est connu ; chaque morceau, si. Un morceau inconnu (un nom, un
+  // fichier) reste tel quel.
+  var SEPARATEURS = ['; ', ' · '];
+  function morceaux(u, niveau) {
+    if (niveau >= SEPARATEURS.length || u.length > 4000) return null;
+    var sep = SEPARATEURS[niveau];
+    if (u.indexOf(sep) === -1) return morceaux(u, niveau + 1);
+    var bouts = u.split(sep), change = false;
+    for (var i = 0; i < bouts.length; i++) {
+      var b = bouts[i].trim();
+      if (!b) continue;
+      var x = motif(b);
+      if (x === null) x = morceaux(b, niveau + 1);
+      if (x !== null && x !== b) { bouts[i] = bouts[i].replace(b, function () { return x; }); change = true; }
+    }
+    return change ? bouts.join(sep) : null;
   }
 
   function horsChamp(e) {
@@ -66,11 +94,19 @@
     return !!(e.closest && e.closest('#form-revenus, #form-telegramvault, [contenteditable=""], [contenteditable="true"], [data-no-en]'));
   }
 
+  // Un meme mot, deux sens : « Brut » est la video brute (« Raw ») partout,
+  // sauf sur la bascule Net / Brut du Dashboard, ou c'est le montant brut.
+  // fxApplyCur reecrit ce bouton a chaque clic ; il est refait par un patch
+  // du serveur, d'ou la correction ici, par l'identifiant.
+  var PAR_ID = {'fx-mode-toggle': {'Brut': 'Gross'}, 'fx-mode-lbl': {'brut': 'gross'}};
+
   var ATTRS = ['title', 'placeholder', 'aria-label'];
   function noeud(n) {
     if (n.nodeType === 3) {
       var p = n.parentNode;
       if (!p || p.nodeName === 'SCRIPT' || p.nodeName === 'STYLE' || p.nodeName === 'TEXTAREA') return;
+      var propre = p.id && PAR_ID[p.id], brut = n.nodeValue.trim();
+      if (propre && HAS.call(propre, brut)) { n.nodeValue = propre[brut]; return; }
       var v = traduire(n.nodeValue);
       if (v !== null && v !== n.nodeValue && !horsChamp(p)) n.nodeValue = v;
       return;
