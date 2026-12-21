@@ -360,3 +360,4 @@ body .mp-revenue-section .mp-revenue-chart-avatars button[hidden]{display:none!i
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-recoit-autre { color: var(--mpt-acc, #f97341); padding: 6px 12px; border: 1px solid rgba(255,107,53,.45); border-radius: 10px; background: rgba(255,107,53,.10); }
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-recoit-qui { font-size: 16px; font-weight: 800; }
 #mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-recoit-avec { font-size: 11.5px; opacity: .85; }
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-proprio { background: var(--mpt-champ); color: var(--mpt-texte); border: 1px solid var(--mpt-bord); border-radius: 8px; padding: 5px 8px; font-size: 12px; }

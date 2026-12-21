@@ -767,12 +767,18 @@ def _url_capture_defaut(jour: str, fichier: str) -> str:
 def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dict[str, Any]],
          css_site: str = "", css_page: str = "", message: str = "", message_ok: bool = True,
          auteur: str = "",
-         url_capture: Callable[[str, str], str] = _url_capture_defaut) -> str:
+         url_capture: Callable[[str, str], str] = _url_capture_defaut,
+         marches: Optional[Tuple[str, ...]] = None, shifts: Optional[Tuple[str, ...]] = None,
+         bandeau: str = "") -> str:
     """La page complete. `chatteurs` : [{"nom", "photo"}] du planning pour ce
     shift ; `donnees` : charger(jour, marche, shift). `css_site` puis
     `css_page` sont poses avant la feuille de la page (le theme du site
     l'emporte sur rien : la page reste sombre). `url_capture(jour, fichier)`
-    rend l'adresse GET d'une capture."""
+    rend l'adresse GET d'une capture. `marches` / `shifts` : les onglets
+    montres (la page d'UN manager : ceux que disent ses roles Discord) ;
+    `bandeau` : HTML deja echappe pose sous le titre."""
+    marches = tuple(marches or MARCHES)
+    shifts = tuple(shifts or SHIFTS)
     donnees = donnees or {}
     liste = liste_chatteurs(chatteurs, donnees)
     av = avancement(donnees, chatteurs)
@@ -809,9 +815,9 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
         return f"<a href='{_e(href)}'{courant}>{_e(lib)}</a>"
 
     onglets = ("<div class='periodes'><span class='lib'>Marché</span>"
-               + "".join(_onglet(LIBELLES_MARCHES[m], _url_page(jour, m, shift), m == marche) for m in MARCHES)
+               + "".join(_onglet(LIBELLES_MARCHES[m], _url_page(jour, m, shift), m == marche) for m in marches)
                + "</div><div class='periodes'><span class='lib'>Shift</span>"
-               + "".join(_onglet(s.replace("-", "h – ") + "h", _url_page(jour, marche, s), s == shift) for s in SHIFTS)
+               + "".join(_onglet(s.replace("-", "h – ") + "h", _url_page(jour, marche, s), s == shift) for s in shifts)
                + "</div>")
     barre = ("<div class='rm-avance'>"
              f"<div class='rm-barre{' fini' if av['total'] and av['faites'] == av['total'] else ''}' id='rm-barre'>"

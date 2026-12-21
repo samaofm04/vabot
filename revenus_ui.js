@@ -712,7 +712,27 @@
     var q = adr ? (window.__mpAdresseQui || {})[adr] : null, moi = String(entry.label || '').trim().toLowerCase();
     var autres = q ? (q.personnes || []).filter(function (n) { return String(n).trim().toLowerCase() !== moi; }) : [];
     entry.receveur.replaceChildren();
+    if (entry.choixProprio) entry.choixProprio.remove();
     if (!adr) { entry.receveur.className = 'mp-t-recoit'; return; }
+    // Le choix fait à la main passe avant tout le reste.
+    var choisi = ((window.__mpAdresseProprio || {})[adr] || {}).nom || '';
+    var sel = el('select', 'mp-t-proprio'); sel.setAttribute('aria-label', 'À qui est l’adresse de ' + entry.label);
+    var vus = {};
+    function option(valeur, texte) { var k = valeur.toLowerCase(); if (vus[k]) return; vus[k] = 1; var o = el('option', '', texte); o.value = valeur; if (valeur && valeur.toLowerCase() === choisi.toLowerCase()) o.selected = true; sel.appendChild(o); }
+    option('', 'À qui est l’adresse ? (automatique)');
+    option(String(entry.label || ''), 'Lui-même (' + entry.label + ')');
+    autres.forEach(function (n) { option(String(n), n); });
+    (window.__mpManagersNoms || []).forEach(function (n) { option(String(n), n + ' (manager)'); });
+    if (choisi && !vus[choisi.toLowerCase()]) option(choisi, choisi);
+    sel.onchange = function () { poserProprio(entry, adr, sel.value); };
+    entry.choixProprio = sel; entry.receveur.parentNode && entry.receveur.parentNode.appendChild(sel);
+    if (choisi) {
+      if (choisi.trim().toLowerCase() === moi) { entry.receveur.className = 'mp-t-recoit'; entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit lui-même')); return; }
+      entry.receveur.className = 'mp-t-recoit mp-t-recoit-autre';
+      entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit par'));
+      entry.receveur.appendChild(el('b', 'mp-t-recoit-qui', choisi));
+      return;
+    }
     if (q && q.manager && String(q.manager).trim().toLowerCase() !== moi) {
       entry.receveur.className = 'mp-t-recoit mp-t-recoit-autre';
       entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit par'));
@@ -726,6 +746,19 @@
       entry.receveur.className = 'mp-t-recoit';
       entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit lui-même'));
     }
+  }
+  function poserProprio(entry, adr, nom) {
+    var donnees = new FormData(); donnees.set('name', entry.name); donnees.set('address', adr); donnees.set('proprio', nom);
+    fetch('/mypuls/chatter/proprietaire_adresse', {method: 'POST', body: donnees, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var carte = (window.__mpAdresseProprio = window.__mpAdresseProprio || {});
+        if (j && j.ok) { if (j.proprio) carte[adr] = j.proprio; else delete carte[adr]; if (typeof window.showToast === 'function') window.showToast('✓ Enregistré', 'success'); }
+        else if (typeof window.showToast === 'function') window.showToast('✕ ' + ((j && j.error) || 'Refusé'), 'error');
+        // toutes les lignes qui portent cette adresse suivent
+        entries.forEach(function (e) { if (e.receveur) peindreValidation(e); });
+      })
+      .catch(function (e) { if (typeof window.showToast === 'function') window.showToast('✕ ' + e, 'error'); });
   }
   function confirmerAdresse(entry, oui) {
     var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim();

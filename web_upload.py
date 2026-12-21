@@ -73257,6 +73257,14 @@ def create_app():
         # chatteur : la liste ne suffit pas, il faut en avoir le compte.
         uid_staff = _mr.uid_du_pseudo(pseudo, membres)
         niveau = _mr.niveau_staff(pseudo, uid_staff)
+        # Un manager (role MANAGER OF / MANAGER MYM) entre aussi : il voit, et
+        # remplit le rapport journalier de ses shifts.
+        if not niveau:
+            try:
+                if pseudo.lower() in _rm_managers():
+                    niveau = "voir"
+            except Exception as e:                      # noqa: BLE001
+                print(f"[mes-revenus] roles des managers illisibles : {type(e).__name__}: {e}", flush=True)
         if niveau:
             if not uid_staff:
                 return _mr_rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY.", False, 404)
@@ -73456,6 +73464,58 @@ def create_app():
             return "@" + str(session.get("mr_discord") or "")
         return ""
 
+    def _rm_managers():
+        """Les managers d'apres leurs roles Discord sur YouLab AGENCY :
+        {pseudo: {"affiche", "marches": ["OF", "MYM"], "shifts": ["8-14", ...]}}.
+        Proprietaire, 21/12/2026 : « sa page part du moment ou il a le role
+        manager ; on sait si c'est un manager OF ou un manager MYM, et sur quel
+        shift il est ». Les deux roles = les deux marches. Sans role de shift :
+        tous les shifts de son marche."""
+        import unicodedata as _u
+        roles = _roles_chatting_par_rest() or []
+        membres = _membres_chatting_par_rest() or []
+        def n(t):
+            return " ".join(_u.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower().split())
+        sens = {}
+        for r in roles:
+            nom = n(r.get("name"))
+            if nom in ("manager of", "manager onlyfans"):
+                sens[str(r.get("id"))] = ("marche", "OF")
+            elif nom in ("manager mym", "manager mime"):
+                sens[str(r.get("id"))] = ("marche", "MYM")
+            else:
+                for cr in ("02h-08h", "08h-14h", "14h-20h", "20h-02h"):
+                    if nom == cr:
+                        a, b = cr.replace("h", "").split("-")
+                        sens[str(r.get("id"))] = ("shift", f"{int(a)}-{int(b)}")
+        sortie = {}
+        for m in membres:
+            marches, shifts = set(), set()
+            for rid in m.get("roles") or []:
+                q = sens.get(str(rid))
+                if q:
+                    (marches if q[0] == "marche" else shifts).add(q[1])
+            if marches:
+                pseudo = str(m.get("username") or "").lower()
+                sortie[pseudo] = {"affiche": str(m.get("affiche") or m.get("username") or pseudo),
+                                  "marches": [x for x in ("OF", "MYM") if x in marches],
+                                  "shifts": [x for x in ("2-8", "8-14", "14-20", "20-2") if x in shifts] or ["2-8", "8-14", "14-20", "20-2"]}
+        return sortie
+
+    def _rm_moi_manager():
+        """La fiche de role du manager connecte par son Discord ; None pour un
+        admin du site ou la direction (eux voient tout)."""
+        if is_auth() and _role_allowed_tabs(_live_role()) is None:
+            return None
+        import mes_revenus as _mr
+        pseudo = str(session.get("mr_discord") or "").lower()
+        if not pseudo or _mr.niveau_staff(pseudo, str(session.get("mr_uid") or "")) == "modifier":
+            return None
+        try:
+            return _rm_managers().get(pseudo)
+        except Exception:                               # noqa: BLE001
+            return None
+
     def _rm_chatteurs(jour, marche, shift):
         """Les chatteurs du planning sur ce shift, ce jour-la : [{nom, photo}].
         Une ligne dont le role est perdu (planning_roles) ou OFF ce jour n'y est pas."""
@@ -73502,6 +73562,12 @@ def create_app():
         shift = str(request.values.get("shift") or shift_def)
         if not _rp.cles_valides(jour, marche, shift):
             jour, marche, shift = jour_def, "OF", shift_def
+        moi = _rm_moi_manager()
+        if moi:
+            if marche not in moi["marches"]:
+                marche = moi["marches"][0]
+            if shift not in moi["shifts"]:
+                shift = shift_def if shift_def in moi["shifts"] else moi["shifts"][0]
         return jour, marche, shift
 
     @app.route("/rapport-managers")
@@ -73516,6 +73582,7 @@ def create_app():
             corps = corps.replace("Mes revenus</title>", "Rapport journalier</title>", 1)
             return _outlook_entetes(_R(corps, status=401, mimetype="text/html"))
         jour, marche, shift = _rm_cles()
+        _moi = _rm_moi_manager()
         try:
             chatteurs = _rm_chatteurs(jour, marche, shift)
         except Exception as e:                          # noqa: BLE001
@@ -73524,7 +73591,133 @@ def create_app():
         corps = _rp.page(jour=jour, marche=marche, shift=shift, chatteurs=chatteurs,
                          donnees=_rp.charger(jour, marche, shift), css_site=_mr_css_paie(), css_page=_mr._CSS,
                          message=str(request.args.get("message") or "")[:200],
-                         message_ok=request.args.get("ok", "1") == "1", auteur=qui)
+                         message_ok=request.args.get("ok", "1") == "1", auteur=qui,
+                         marches=tuple(_moi["marches"]) if _moi else None,
+                         shifts=tuple(_moi["shifts"]) if _moi else None)
+        _i = corps.find("<div class='mr-titre'>")
+        if _i >= 0:
+            corps = corps[:_i] + _rm_onglets("rapport", jour) + corps[_i:]
+        resp = _outlook_entetes(_R(corps, mimetype="text/html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def _rm_onglets(actif, jour):
+        """Les deux pages côte à côte : le rapport, et le bilan par manager."""
+        import html as _h
+        j = _h.escape(jour, quote=True)
+        def lien(cle, url, texte):
+            return (f"<a class='btn{' btn-p' if cle == actif else ''}' href='{url}'>{texte}</a>")
+        if _rm_moi_manager():
+            return ""
+        return ("<div style='display:flex;gap:8px;margin:0 0 14px'>"
+                + lien("rapport", f"/rapport-managers?jour={j}", "📝 Rapport journalier")
+                + lien("bilan", f"/rapport-managers/bilan?jour={j}", "📊 Bilan par manager") + "</div>")
+
+    @app.route("/rapport-managers/bilan")
+    def rapport_managers_bilan():
+        """« Bilan Ghost, bilan Enzo… » (proprietaire, 21/12/2026) : pour chaque
+        manager, les shifts qu'il tient (sa fiche manager : comptes x plages
+        d'heures), et chatteur par chatteur combien de fiches sont faites."""
+        from flask import Response as _R
+        import html as _h
+        import rapport_managers as _rp
+        import revenus_managers as _rmg
+        import mes_revenus as _mr
+        if not _rm_qui() or _rm_moi_manager():
+            return redirect("/rapport-managers")
+        jour, _m, _s = _rm_cles()
+        plateformes = {}
+        try:
+            import mypuls as _mp
+            for a in (_mp.api_creators_cached() if _mp.api_configured() else []):
+                plateformes[str(a.get("id"))] = "MYM" if str(a.get("platform")).lower() == "mym" else "OF"
+        except Exception as e:                          # noqa: BLE001
+            print(f"[rapport] comptes illisibles : {type(e).__name__}: {e}", flush=True)
+        caches = {}
+        def du_shift(marche, shift):
+            if (marche, shift) not in caches:
+                try:
+                    ch = _rm_chatteurs(jour, marche, shift)
+                except Exception:                       # noqa: BLE001
+                    ch = []
+                caches[(marche, shift)] = _rp.liste_chatteurs(ch, _rp.charger(jour, marche, shift))
+            return caches[(marche, shift)]
+        cartes, sans_shift = [], []
+        # Les managers d'apres leurs ROLES (MANAGER OF / MANAGER MYM + shifts),
+        # puis ceux qui n'ont qu'une fiche manager (comptes x plages d'heures).
+        gens = []
+        try:
+            par_role = _rm_managers()
+        except Exception as e:                          # noqa: BLE001
+            print(f"[rapport] roles des managers illisibles : {type(e).__name__}: {e}", flush=True)
+            par_role = {}
+        for _ps, _r in sorted(par_role.items(), key=lambda x: x[1]["affiche"].lower()):
+            try:
+                import planning_roles as _pr
+                _lib = _pr.nom_propre(_r["affiche"]) or _r["affiche"]
+            except Exception:                           # noqa: BLE001
+                _lib = _r["affiche"]
+            gens.append({"nom": f"{_lib} (@{_ps})", "tenus": {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}})
+        _vus = {g["nom"].lower() for g in gens}
+        for p in _rmg.personnes():
+            if any(str(p.get("nom") or "").lower() in v for v in _vus):
+                continue
+            gens.append({"nom": str(p.get("nom") or "?"), "fiche": p})
+        for g in gens:
+            nom = g["nom"]
+            tenus, inconnus = set(g.get("tenus") or ()), 0
+            for compte, plages in ((g.get("fiche") or {}).get("cases") or {}).items():
+                m = plateformes.get(str(compte))
+                if not m:
+                    inconnus += 1
+                    continue
+                for pl in plages or []:
+                    try:
+                        sh = f"{int(pl[0])}-{int(pl[1])}"
+                    except Exception:                   # noqa: BLE001
+                        continue
+                    if sh in _rp.SHIFTS:
+                        tenus.add((m, sh))
+            if not tenus:
+                sans_shift.append(nom)
+                continue
+            lignes, faites_m, total_m = [], 0, 0
+            for m, sh in sorted(tenus, key=lambda x: (x[0], _rp.SHIFTS.index(x[1]))):
+                liste = du_shift(m, sh)
+                faites = sum(1 for c in liste for f in c["fiches"] if _rp.fiche_complete(f))
+                total = _rp.NB_FICHES * len(liste)
+                faites_m += faites; total_m += total
+                puces = "".join(
+                    "<span style='display:inline-block;margin:3px 4px 0 0;padding:3px 9px;border-radius:999px;font-size:12px;"
+                    + ("background:rgba(74,222,128,.14);color:#4ade80" if n == _rp.NB_FICHES else
+                       "background:rgba(249,115,65,.14);color:#f97341" if n else "background:#2a2a2f;color:#a1a1aa")
+                    + f"'>{_h.escape(c['nom'])} {n}/{_rp.NB_FICHES}</span>"
+                    for c in liste for n in [sum(1 for f in c["fiches"] if _rp.fiche_complete(f))])
+                lien = f"/rapport-managers?jour={_h.escape(jour, quote=True)}&marche={m}&shift={sh}"
+                lignes.append(f"<div style='padding:10px 0;border-top:1px solid #2a2a2f'>"
+                              f"<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+                              f"<b>{'OnlyFans' if m == 'OF' else 'MYM'} · {sh.replace('-', 'h – ')}h</b>"
+                              f"<span><b>{faites}</b> / {total} fiches · <a class='orange' href='{lien}'>ouvrir</a></span></div>"
+                              + (f"<div>{puces}</div>" if puces else "<div class='faible'>Aucun chatteur sur ce shift dans le planning.</div>")
+                              + "</div>")
+            pct = int(round(100 * faites_m / total_m)) if total_m else 0
+            cartes.append(f"<div class='mypuls-section'><div style='display:flex;justify-content:space-between;align-items:baseline;gap:10px'>"
+                          f"<h3 style='margin:0'>Bilan {_h.escape(nom)}</h3>"
+                          f"<span class='{'vert' if pct == 100 else 'orange'}' style='font-size:20px;font-weight:800'>{pct} %</span></div>"
+                          f"<p class='faible' style='margin:4px 0 6px'>{faites_m} fiches complètes sur {total_m}"
+                          + (f" · {inconnus} compte(s) de sa fiche non reconnu(s)" if inconnus else "") + "</p>"
+                          + "".join(lignes) + "</div>")
+        if sans_shift:
+            cartes.append("<div class='mypuls-section'><p class='faible' style='margin:0'>Sans shift sur leur fiche manager : "
+                          + _h.escape(", ".join(sans_shift)) + ".</p></div>")
+        j = _h.escape(jour, quote=True)
+        corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                 "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
+                 f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style></head><body><div class='mr mp-revenue-section'>"
+                 "<div class='mr-titre'><div><h1>📊 Bilan des managers</h1>"
+                 f"<p class='sous'>Rapports du {_h.escape(jour)} · une fiche est complète avec sa capture et ses trois lignes</p></div>"
+                 f"<form method='GET' action='/rapport-managers/bilan'><input type='date' name='jour' value='{j}' onchange='this.form.submit()'></form></div>"
+                 + _rm_onglets("bilan", jour) + "".join(cartes) + "</div></body></html>")
         resp = _outlook_entetes(_R(corps, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -77325,6 +77518,27 @@ def create_app():
         _av.retirer(actuelle)
         print(f"[paie] confirmation retiree pour {name} (…{actuelle[-6:]})", flush=True)
         return jsonify({"ok": True, "validation": None})
+
+    @app.route("/mypuls/chatter/proprietaire_adresse", methods=["POST"])
+    def mypuls_chatter_proprietaire_adresse():
+        """« A qui est l'adresse » choisi a la main (adresses_validees.poser_proprietaire)."""
+        from flask import jsonify
+        if not is_auth():
+            return jsonify({"ok": False, "error": "Connexion requise"}), 401
+        import mypuls
+        import adresses_validees as _av
+        name = (request.form.get("name") or "").strip()
+        adresse = (request.form.get("address") or "").strip()
+        actuelle = str(mypuls.get_chatter_meta(name).get("crypto_address") or "").strip() if name else ""
+        if not actuelle or adresse != actuelle:
+            return jsonify({"ok": False, "error": "L'adresse a changé : recharge la page."})
+        v = _av.poser_proprietaire(actuelle, request.form.get("proprio") or "", session.get("username") or "")
+        print(f"[paie] adresse …{actuelle[-6:]} : a {(v or {}).get('nom') or '(automatique)'}, par {session.get('username')}", flush=True)
+        try:
+            _render_mypuls_section_html.invalidate()
+        except Exception:
+            pass
+        return jsonify({"ok": True, "proprio": v})
 
     @app.route("/mypuls/chatter/upload_crypto", methods=["POST"])
     def mypuls_chatter_upload_crypto():

@@ -42,6 +42,23 @@ def _adresses_validees():
         return {}
 
 
+def _proprietaires():
+    try:
+        import adresses_validees
+        return adresses_validees.proprietaires()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[revenus] proprietaires d'adresse illisibles : {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
+def _noms_managers():
+    try:
+        import revenus_managers
+        return sorted({str(p.get("nom")) for p in revenus_managers.personnes() if p.get("nom")}, key=str.lower)
+    except Exception:                                        # noqa: BLE001
+        return []
+
+
 def qui_recoit():
     """{adresse: {"personnes": [noms], "manager": nom ou ""}} pour les adresses
     portees par PLUSIEURS personnes. Proprietaire, 21/12/2026 : « par defaut,
@@ -180,6 +197,7 @@ def render_revenus_ui(creators, segments=None, chatter_names=None, photos=None):
             '<script>window.__mpAdresseLogos=' + _pour_script(logos_adresse()) + ';</script>'
             '<script>window.__mpAdressesValidees=' + _pour_script(_adresses_validees()) + ';</script>'
             + '<script>window.__mpAdresseQui=' + _pour_script(qui_recoit()) + ';</script>'
+            + '<script>window.__mpAdresseProprio=' + _pour_script(_proprietaires()) + ';window.__mpManagersNoms=' + _pour_script(_noms_managers()) + ';</script>'
             '<script>' + _JS + '</script>'
             '<script>' + _CHART_JS + '</script>'
             '<script>' + _MGR_JS + '</script>'

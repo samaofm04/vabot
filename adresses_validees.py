@@ -65,3 +65,34 @@ def retirer(adresse: str) -> None:
     if cle in d:
         del d[cle]
         safe_json.write(FICHIER, d)
+
+
+# ─── A qui est l'adresse ────────────────────────────────────────────────────
+# Proprietaire, 21/12/2026 : « est-ce que je peux mettre directement a qui
+# c'est l'adresse … il faut que je puisse le selectionner sans avoir a te
+# demander ». Le choix passe avant la fiche manager et avant le partage
+# detecte (revenus_ui.qui_recoit). Range par ADRESSE, comme la confirmation.
+FICHIER_PROPRIOS = Path(_DATA) / "adresses_proprietaires.json"
+
+
+def proprietaires() -> Dict[str, dict]:
+    try:
+        d = safe_json.load(FICHIER_PROPRIOS, {})
+    except Exception:                                        # noqa: BLE001
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def poser_proprietaire(adresse: str, nom: str, qui: str = "") -> Optional[dict]:
+    """`nom` vide : on revient au calcul automatique."""
+    cle = _cle(adresse)
+    if not cle:
+        raise ValueError("adresse vide")
+    d = proprietaires()
+    nom = str(nom or "").strip()[:60]
+    if nom:
+        d[cle] = {"nom": nom, "qui": str(qui or "")[:60], "date": time.strftime("%Y-%m-%d %H:%M")}
+    else:
+        d.pop(cle, None)
+    safe_json.write(FICHIER_PROPRIOS, d)
+    return d.get(cle)
