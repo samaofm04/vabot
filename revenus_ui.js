@@ -699,8 +699,33 @@
     entry.valideCase.checked = !!v;
     entry.valideEtat.className = 'mp-t-valide-etat' + (v ? ' mp-t-valide-ok' : '');
     entry.valideEtat.textContent = !adr ? 'pas encore d’adresse écrite'
-      : (v ? 'confirmée le ' + dateCourte(v.date) + (v.par === 'chatteur' ? ' par le chatteur' + (v.qui ? ' (@' + v.qui + ')' : '') : ' par toi')
+      : (v ? 'confirmée le ' + dateCourte(v.date) + (v.par === 'chatteur' ? ' par le chatteur' + (v.qui ? ' (@' + v.qui + ')' : '')
+              : v.par === 'direction' ? ' par la direction' + (v.qui ? ' (@' + v.qui + ')' : '') : ' par toi')
            : 'pas encore confirmée');
+    peindreReceveur(entry, adr);
+  }
+  /* « Reçoit lui-même » par défaut ; « Reçoit par X » quand la même adresse
+     est sur la fiche d'un manager, ou partagée avec d'autres chatteurs
+     (window.__mpAdresseQui, revenus_ui.qui_recoit). */
+  function peindreReceveur(entry, adr) {
+    if (!entry.receveur) return;
+    var q = adr ? (window.__mpAdresseQui || {})[adr] : null, moi = String(entry.label || '').trim().toLowerCase();
+    var autres = q ? (q.personnes || []).filter(function (n) { return String(n).trim().toLowerCase() !== moi; }) : [];
+    entry.receveur.replaceChildren();
+    if (!adr) { entry.receveur.className = 'mp-t-recoit'; return; }
+    if (q && q.manager && String(q.manager).trim().toLowerCase() !== moi) {
+      entry.receveur.className = 'mp-t-recoit mp-t-recoit-autre';
+      entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit par'));
+      entry.receveur.appendChild(el('b', 'mp-t-recoit-qui', q.manager + ' (manager)'));
+      if (autres.length) entry.receveur.appendChild(el('span', 'mp-t-recoit-avec', 'même adresse que ' + autres.join(', ')));
+    } else if (autres.length) {
+      entry.receveur.className = 'mp-t-recoit mp-t-recoit-autre';
+      entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit par quelqu’un'));
+      entry.receveur.appendChild(el('b', 'mp-t-recoit-qui', 'même adresse que ' + autres.join(', ')));
+    } else {
+      entry.receveur.className = 'mp-t-recoit';
+      entry.receveur.appendChild(el('span', 'mp-t-recoit-lib', 'Reçoit lui-même'));
+    }
   }
   function confirmerAdresse(entry, oui) {
     var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim();
@@ -901,7 +926,12 @@
       entry.valideEtat = el('span', 'mp-t-valide-etat');
       blocValide.appendChild(entry.valideCase); blocValide.appendChild(entry.valideEtat);
       entry.valideCase.onchange = function () { confirmerAdresse(entry, entry.valideCase.checked); };
-      detailCell.appendChild(blocValide);
+      // « Reçoit lui-même / par quelqu'un », juste à droite de la case : hors
+      // du <label>, pour qu'un clic dessus ne coche rien.
+      var rangValide = el('div', 'mp-t-valide-rang');
+      entry.receveur = el('div', 'mp-t-recoit');
+      rangValide.appendChild(blocValide); rangValide.appendChild(entry.receveur);
+      detailCell.appendChild(rangValide);
     }
     var detailHead = el('div', 'mp-revenue-detail-head'), tabs = el('div', 'mp-revenue-detail-tabs');
     tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Détail des revenus de ' + entry.label);

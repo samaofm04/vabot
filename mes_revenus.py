@@ -127,15 +127,69 @@ def noter_envoi(pseudo: str, maintenant: Optional[float] = None) -> None:
         _DERNIER_MP[norm(pseudo)] = time.time() if maintenant is None else maintenant
 
 
-def creer_lien(fiches: Dict[str, str], discord: str, uid: str, maintenant: Optional[float] = None) -> str:
-    """`fiches` : {cle: Discord que porte la fiche} (voir session_valide)."""
+def creer_lien(fiches: Dict[str, str], discord: str, uid: str, maintenant: Optional[float] = None,
+               staff: str = "", par_proprio: bool = False) -> str:
+    """`fiches` : {cle: Discord que porte la fiche} (voir session_valide).
+    `staff` : "voir" / "modifier" pour un lien de la direction (voir acces()).
+    `par_proprio` : la copie envoyee au proprietaire, qui entre a la place du
+    chatteur (« pour que je puisse me connecter a leur place et faire mes
+    propres tests », 21/12/2026)."""
     t = time.time() if maintenant is None else maintenant
     jeton = secrets.token_urlsafe(24)
     with _VERROU:
         for j in [j for j, v in _LIENS.items() if v["exp"] < t]:
             _LIENS.pop(j, None)
-        _LIENS[jeton] = {"fiches": dict(fiches), "discord": norm(discord), "uid": str(uid), "exp": t + DUREE_LIEN_S}
+        _LIENS[jeton] = {"fiches": dict(fiches), "discord": norm(discord), "uid": str(uid), "exp": t + DUREE_LIEN_S,
+                         "staff": staff, "par_proprio": bool(par_proprio)}
     return jeton
+
+
+# ─── La direction ───────────────────────────────────────────────────────────
+# Proprietaire, 21/12/2026 : « moi aussi, en tant que yous1m, je dois pouvoir
+# tout voir. Pareil pour Boya, pour Kia, pour Enzo. Pareil pour les managers
+# chatter, mais eux ne peuvent pas modifier. Il y a uniquement Boya, Kia,
+# Andy qui peuvent modifier. Avec moi. »
+# Pseudos Discord lus sur YouLab AGENCY le 21/12/2026 (roles BOSS / MINI BOSS
+# et organigramme). Modifiable sans toucher au code : data/mes_revenus_acces.json
+# avec les memes cles.
+ACCES_DEFAUT = {
+    "proprietaire": "479005370438778891",               # yous1m
+    "modifier": ["yous1m", "boya02_0", "kiah0569", "andeye7"],
+    "voir": ["ozen2.8", "ghost_45605", "ghost_me0436", "cdg__ghost", "skurt01577", "jes229", "im_esdras2.0"],
+}
+
+
+def acces() -> Dict[str, Any]:
+    try:
+        import safe_json
+        from mypuls import DATA_DIR
+        d = safe_json.load(DATA_DIR / "mes_revenus_acces.json", None)
+    except Exception:                                        # noqa: BLE001
+        d = None
+    if not isinstance(d, dict):
+        return dict(ACCES_DEFAUT)
+    return {k: d.get(k, v) for k, v in ACCES_DEFAUT.items()}
+
+
+def niveau_staff(pseudo: str, uid: str = "") -> str:
+    """"modifier", "voir" ou "" pour ce Discord (pseudo ou identifiant)."""
+    a = acces()
+    qui = {norm(pseudo), str(uid or "")} - {""}
+    if qui & {norm(x) for x in a.get("modifier") or []}:
+        return "modifier"
+    if qui & {norm(x) for x in a.get("voir") or []}:
+        return "voir"
+    return ""
+
+
+def uid_du_pseudo(pseudo: str, membres: List[Dict[str, Any]]) -> str:
+    p = norm(pseudo)
+    if est_identifiant(p):
+        return p
+    for m in membres or []:
+        if norm(m.get("username")) == p:
+            return str(m.get("id") or "")
+    return ""
 
 
 def utiliser_lien(jeton: str, maintenant: Optional[float] = None) -> Optional[Dict[str, Any]]:
@@ -388,9 +442,11 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
          a_capture: bool = False, erreur_donnees: str = "", qr_svg: str = "",
          css_paie: str = "", eur_usd: float = 1.0, photos_autres: Optional[List[str]] = None,
          ma_photo: str = "", apercu: str = "", choix_apercu: Optional[List[Tuple[str, str]]] = None,
-         apercu_id: str = "", confirmation: Optional[Dict[str, Any]] = None) -> str:
+         apercu_id: str = "", confirmation: Optional[Dict[str, Any]] = None, edition: bool = False) -> str:
     """`apercu` : nom du chatteur que l'ADMIN regarde (lecture seule, rien a
-    enregistrer) ; `choix_apercu` : [(identifiant opaque, nom)] de la liste."""
+    enregistrer) ; `choix_apercu` : [(identifiant opaque, nom)] de la liste ;
+    `edition` : la direction qui a le droit de modifier voit les formulaires
+    du chatteur choisi (chacun porte `voir`)."""
     aujourdhui = aujourdhui or date.today()
     photos_autres = list(photos_autres if photos_autres is not None else [""] * autres)
     msg = f"<div class='msg {'ok' if message_ok else 'ko'}'>{_e(message)}</div>" if message else ""
@@ -450,7 +506,10 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
     if choix_apercu is not None:
         opts = "".join(f"<option value='{_e(i)}'{' selected' if i == apercu_id else ''}>{_e(n)}</option>" for i, n in choix_apercu)
         corps.append("<div class='msg ok' style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
-                     "<b>Aperçu admin</b> — tu vois la page comme le chatteur choisi, en lecture seule."
+                     "<b>Direction</b> — tu vois la page du chatteur choisi"
+                     + (" et tu peux modifier son adresse." if edition else ", en lecture seule.")
+                     + " <a class='btn' href='/rapport-managers' style='margin-left:auto'>📝 Rapport journalier</a>"
+                     + 
                      "<form method='GET' action='/mes-revenus' style='display:flex;gap:6px;margin:0'>"
                      f"<select name='voir' onchange='this.form.submit()'><option value=''>— choisir un chatteur —</option>{opts}</select>"
                      "</form></div>")
@@ -482,7 +541,7 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
     libelles = libelles or {}
     types = "".join(f"<option value='{_e(t)}'{' selected' if t == c.get('crypto_type') else ''}>{_e(libelles.get(t, t))}</option>"
                     for t in reseaux)
-    if apercu:
+    if apercu and not edition:
         corps.append("<div class='mypuls-section' id='paiement'><h3 style='margin:0 0 4px'>Ton adresse de paiement</h3>"
                      "<p class='faible' style='margin:0'>Ici, le chatteur voit son formulaire d'adresse et sa capture. "
                      "Masqué dans l'aperçu : rien ne s'enregistre depuis cette vue.</p>"
@@ -490,6 +549,7 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         entete = ("<div class='mr-titre'><div><h1>💬 Mes revenus</h1>"
                   f"<p class='sous'>Vu comme : <b>{_e(apercu)}</b> · du {du_s} au {au_s}</p></div></div>")
         return tete + entete + msg + "".join(corps) + pied
+    _hv = f"<input type='hidden' name='voir' value='{_e(apercu_id)}'>" if (edition and apercu_id) else ""
     # « C'est bien mon adresse » : la case « Adresse confirmee » de la paie.
     _adr = str(c.get("crypto_address") or "")
     if _adr and confirmation:
@@ -500,7 +560,7 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         bloc_confirmer = ("<form method='POST' action='/mes-revenus/confirmer' class='msg ko' "
                           "style='margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
                           "<span>Vérifie l'adresse ci-dessous : c'est bien la tienne ?</span>"
-                          f"<input type='hidden' name='address' value='{_e(_adr)}'>"
+                          f"<input type='hidden' name='address' value='{_e(_adr)}'>" + _hv +
                           "<button class='btn btn-p' type='submit'>✓ C'est bien mon adresse</button></form>")
     else:
         bloc_confirmer = ""
@@ -509,13 +569,13 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         "<p class='faible' style='margin:0 0 12px'>C'est là que l'agence t'envoie ta paie. Vérifie-la deux fois : "
         "une adresse fausse, c'est un paiement perdu. Tu reçois un message privé à chaque changement.</p>"
         + bloc_confirmer +
-        "<form method='POST' action='/mes-revenus/paiement' class='crypto'>"
+        "<form method='POST' action='/mes-revenus/paiement' class='crypto'>" + _hv +
         f"<div><label>Moyen de paiement</label><select name='crypto_type' id='mr-type' required><option value=''>—</option>{types}</select></div>"
         f"<div><label>Réseau / opérateur</label><select name='crypto_network' id='mr-reseau' data-actuel='{_e(c.get('crypto_network') or '')}'></select></div>"
         f"<div style='grid-column:span 2'><label>Adresse ou numéro</label><input name='crypto_address' value='{_e(c.get('crypto_address') or '')}' "
         "maxlength='120' style='font-family:monospace' required></div>"
         "<div><button class='btn btn-p' type='submit'>Enregistrer</button></div></form>"
-        "<form method='POST' action='/mes-revenus/capture' enctype='multipart/form-data' style='margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap'>"
+        "<form method='POST' action='/mes-revenus/capture' enctype='multipart/form-data' style='margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap'>" + _hv +
         "<label class='faible' style='margin:0'>Capture de ton QR code :</label>"
         "<input type='file' name='file' accept='image/png,image/jpeg,image/webp' required>"
         "<button class='btn' type='submit'>Envoyer la capture</button></form>"
@@ -524,7 +584,7 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         # capture envoyee reste a cote, pour comparer.
         + ("<div style='display:flex;gap:16px;flex-wrap:wrap;margin-top:12px'>"
            + (f"<div><div class='faible'>QR de ton adresse</div><div style='width:150px;margin-top:6px'>{qr_svg}</div></div>" if qr_svg else "")
-           + ("<div><div class='faible'>Ta capture</div><img class='qr' src='/mes-revenus/capture' alt='Ta capture de paiement'></div>" if a_capture else "")
+           + ("<div><div class='faible'>Ta capture</div><img class='qr' src='/mes-revenus/capture" + (f"?voir={_e(apercu_id)}" if apercu_id else "") + "' alt='Ta capture de paiement'></div>" if a_capture else "")
            + "</div>")
         + "</div>"
         "<script>var MR_RESEAUX=" + json.dumps(reseaux, ensure_ascii=False).replace("<", "\\u003c") + ";"
@@ -533,9 +593,16 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         "l.forEach(function(n){var o=document.createElement('option');o.value=n;o.textContent=n;if(n===a)o.selected=true;r.appendChild(o);});}"
         "t.addEventListener('change',function(){r.setAttribute('data-actuel','');maj();});maj();})();</script>")
     entete = ("<div class='mr-titre'><div><h1>💬 Mes revenus</h1>"
-              f"<p class='sous'>Connecté : <b>{_e(nom)}</b> · du {du_s} au {au_s}</p></div>"
-              "<form method='POST' action='/mes-revenus/deconnexion'><button class='btn' type='submit'>Se déconnecter</button></form></div>")
+              + (f"<p class='sous'>Vu comme : <b>{_e(apercu)}</b> · tu peux modifier · du {du_s} au {au_s}</p></div>" if edition and apercu
+                 else f"<p class='sous'>Connecté : <b>{_e(nom)}</b> · du {du_s} au {au_s}</p></div>")
+              + "<form method='POST' action='/mes-revenus/deconnexion'><button class='btn' type='submit'>Se déconnecter</button></form></div>")
     return tete + entete + msg + "".join(corps) + pied
+
+
+def texte_mp_proprietaire(pseudo: str, nom: str, lien: str, recu: bool) -> str:
+    return ("📩 Demande de connexion à **Mes revenus**\n"
+            f"Chatteur : **{nom}** (@{pseudo})" + ("" if recu else " — **il n'a PAS reçu son lien** (pas de MP possible)") + "\n\n"
+            f"Te connecter à sa place (15 min, une seule fois) : {lien}")
 
 
 def texte_mp(lien: str) -> str:

@@ -42,6 +42,51 @@ def _adresses_validees():
         return {}
 
 
+def qui_recoit():
+    """{adresse: {"personnes": [noms], "manager": nom ou ""}} pour les adresses
+    portees par PLUSIEURS personnes. Proprietaire, 21/12/2026 : « par defaut,
+    c'est recoit lui-meme, mais si ca capte que plusieurs personnes ont la
+    meme adresse, ca dit que ca recoit par quelqu'un et ca me met en gros ce
+    quelqu'un c'est qui » — Erad, Roronoa, Romuald et Sandy partagent celle de
+    Ghost. Une meme personne a souvent deux fiches (nom et e-mail MyPuls) :
+    comptee une fois, par son nom affiche. Jamais l'e-mail."""
+    try:
+        import mypuls
+        from revenus_names import chatter_display_names
+        noms = chatter_display_names(mypuls.load_config().get("creators_cache") or {})
+        par, vus_discord = {}, {}
+        for cle, f in (mypuls._load_chatters() or {}).items():
+            if not isinstance(f, dict):
+                continue
+            adr = str(mypuls.get_chatter_meta(cle).get("crypto_address") or "").strip()
+            if not adr:
+                continue
+            nom = next((str(n) for n in (noms.get(cle), f.get("discord_nom"), f.get("original_name"), cle)
+                        if n and "@" not in str(n)), "")
+            if nom:
+                import unicodedata
+                cle_p = unicodedata.normalize("NFKD", nom.strip().lower()).encode("ascii", "ignore").decode()
+                dc = str(f.get("discord") or "").strip().lower()
+                # deux fiches du meme Discord = une seule personne
+                cle_p = vus_discord.setdefault(dc, cle_p) if dc else cle_p
+                par.setdefault(adr, {}).setdefault(cle_p, nom.strip())
+        managers = {}
+        try:
+            import revenus_managers
+            for p in revenus_managers.personnes():
+                adr = str(p.get("crypto_address") or "").strip()
+                if adr and p.get("nom"):
+                    managers[adr] = str(p["nom"])
+                    par.setdefault(adr, {})
+        except Exception as e:                               # noqa: BLE001
+            print(f"[revenus] adresses des managers illisibles : {type(e).__name__}: {e}", flush=True)
+        return {adr: {"personnes": sorted(d.values(), key=str.lower), "manager": managers.get(adr, "")}
+                for adr, d in par.items() if len(d) > 1 or (adr in managers and d)}
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[revenus] qui recoit illisible : {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
 def qr_des_adresses(fiches=None):
     """{adresse: QR en SVG} pour chaque adresse de paiement enregistree.
 
@@ -134,6 +179,7 @@ def render_revenus_ui(creators, segments=None, chatter_names=None, photos=None):
             '<script>window.__mpAdresseQr=' + _pour_script(qr_des_adresses()) + ';</script>'
             '<script>window.__mpAdresseLogos=' + _pour_script(logos_adresse()) + ';</script>'
             '<script>window.__mpAdressesValidees=' + _pour_script(_adresses_validees()) + ';</script>'
+            + '<script>window.__mpAdresseQui=' + _pour_script(qui_recoit()) + ';</script>'
             '<script>' + _JS + '</script>'
             '<script>' + _CHART_JS + '</script>'
             '<script>' + _MGR_JS + '</script>'

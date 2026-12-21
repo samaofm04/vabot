@@ -65135,6 +65135,10 @@ def create_app():
         # role de qui serait connecte au site dans le meme navigateur.
         if path.startswith("/mes-revenus"):
             return None
+        # Rapport journalier des managers : meme regle, la route decide
+        # (admin du site, ou la direction entree par son Discord).
+        if path.startswith("/rapport-managers"):
+            return None
         is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
         if not is_write:
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
@@ -73028,6 +73032,43 @@ def create_app():
         fiches = _mp._load_chatters()
         return _mr.session_valide(session.get("mr_fiches") or {}, fiches), fiches
 
+    def _mr_direction():
+        """"modifier", "voir" ou "" : un admin a acces complet du site, ou un
+        Discord de la direction entre par son lien (mes_revenus.niveau_staff)."""
+        if is_auth() and _role_allowed_tabs(_live_role()) is None:
+            return "modifier"
+        return str(session.get("mr_staff") or "")
+
+    def _mr_ids(fiches):
+        """{identifiant opaque: cle} : jamais la cle (l'e-mail) dans la page."""
+        import hashlib as _hl
+        return {_hl.sha256(k.encode()).hexdigest()[:12]: k for k, f in fiches.items()
+                if isinstance(f, dict) and f.get("discord")}
+
+    def _mr_cible(ecrire=True):
+        """Les fiches que la demande touche : (cles, fiches, par, qui, uid du chatteur).
+        La direction agit sur le chatteur choisi (`voir`) ; ecrire demande le
+        niveau « modifier ». Sinon : la session du chatteur, ou celle du
+        proprietaire entre a sa place."""
+        cles, fiches = _mr_fiches_session()
+        niveau = _mr_direction()
+        voir = str(request.values.get("voir") or "")
+        if niveau and voir:
+            k = _mr_ids(fiches).get(voir)
+            if not k or (ecrire and niveau != "modifier"):
+                return [], fiches, "", "", ""
+            qui = str((session.get("username") if is_auth() else session.get("mr_discord")) or "")
+            uid = ""
+            try:
+                import mes_revenus as _mr
+                _c, uid = _mr.fiches_du_discord(fiches[k].get("discord"), fiches, _membres_chatting_par_rest())
+            except Exception:                           # noqa: BLE001
+                uid = ""
+            return [k], fiches, "direction", qui, uid or ""
+        if session.get("mr_par_proprio"):
+            return cles, fiches, "admin", "propriétaire", ""
+        return cles, fiches, "chatteur", str(session.get("mr_discord") or ""), str(session.get("mr_uid") or "")
+
     def _mr_nom(cles, fiches):
         """Le nom affiche : jamais la cle (l'e-mail du compte MyPuls)."""
         try:
@@ -73091,9 +73132,12 @@ def create_app():
     def _mr_choix_html(choix):
         import html as _h
         opts = "".join(f"<option value='{_h.escape(i, quote=True)}'>{_h.escape(n)}</option>" for i, n in choix)
+        _edit = _mr_direction() == "modifier"
         return ("<div class='msg ok' style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
-                "<b>Aperçu admin</b> — choisis un chatteur pour voir sa page, en lecture seule."
-                "<form method='GET' action='/mes-revenus' style='display:flex;gap:6px;margin:0'>"
+                "<b>Direction</b> — choisis un chatteur pour voir sa page"
+                + (" et modifier son adresse." if _edit else ", en lecture seule.")
+                + " <a class='btn' href='/rapport-managers'>📝 Rapport journalier</a>"
+                + "<form method='GET' action='/mes-revenus' style='display:flex;gap:6px;margin:0'>"
                 f"<select name='voir' onchange='this.form.submit()'><option value=''>— choisir —</option>{opts}</select>"
                 "</form></div>")
 
@@ -73109,20 +73153,21 @@ def create_app():
         # La session du chatteur n'est pas touchee ; les routes d'ecriture ne
         # lisent que cette session, l'apercu ne peut donc rien enregistrer.
         # L'identifiant de la liste est opaque : jamais la cle (l'e-mail).
+        # 21/12/2026 : aussi la DIRECTION entree par son Discord (proprietaire,
+        # mini-boss, managers) ; « modifier » pour certains (mes_revenus.acces).
         apercu, choix_apercu, apercu_id = "", None, ""
-        if is_auth() and _role_allowed_tabs(_live_role()) is None:
-            import hashlib as _hl
-            _ids = {_hl.sha256(k.encode()).hexdigest()[:12]: k for k, f in fiches.items()
-                    if isinstance(f, dict) and f.get("discord")}
+        niveau = _mr_direction()
+        if niveau:
+            _ids = _mr_ids(fiches)
             choix_apercu = sorted(((i, _mr_nom([k], fiches)) for i, k in _ids.items()), key=lambda x: x[1].lower())
-            apercu_id = str(request.args.get("voir") or "")
+            apercu_id = str(request.values.get("voir") or "")
             if apercu_id in _ids:
                 cles = [_ids[apercu_id]]
                 apercu = _mr_nom(cles, fiches)
             else:
                 apercu_id = ""
         if not cles and choix_apercu is not None:
-            corps = _mr.page(connecte=False, message=message or "Aperçu admin : choisis un chatteur dans la liste.",
+            corps = _mr.page(connecte=False, message=message or "Direction : choisis un chatteur dans la liste.",
                              message_ok=ok, aujourdhui=aujourdhui, css_paie=_mr_css_paie(),
                              photos_autres=_mr_photos_anonymes())
             corps = corps.replace("<div class='voile'>", _mr_choix_html(choix_apercu) + "<div class='voile'>", 1)
@@ -73179,7 +73224,8 @@ def create_app():
                              a_capture=bool(_mp.crypto_path_for(cles[0])), erreur_donnees=erreur, qr_svg=_qr,
                              css_paie=_mr_css_paie(), eur_usd=taux, photos_autres=photos, ma_photo=ma_photo,
                              confirmation=_mr_confirmation(meta.get("crypto_address")),
-                             apercu=apercu, choix_apercu=choix_apercu if apercu else None, apercu_id=apercu_id)
+                             apercu=apercu, choix_apercu=choix_apercu if apercu else None, apercu_id=apercu_id,
+                             edition=bool(apercu) and niveau == "modifier")
         resp = _outlook_entetes(_R(corps, status=code, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Referrer-Policy"] = "no-referrer"
@@ -73203,26 +73249,62 @@ def create_app():
         refus = _mr.limite_atteinte(pseudo, ip or "?")
         if refus:
             return _mr_rendu(refus, False, 429)
-        cles, uid = _mr.fiches_du_discord(pseudo, _mp._load_chatters(), _membres_chatting_par_rest())
+        import studio_ia as _si
+        base = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/"
+        membres = _membres_chatting_par_rest()
+        # La direction (proprietaire, mini-boss, managers) : tout voir, et
+        # modifier pour certains. Le lien part a LEUR Discord, comme pour un
+        # chatteur : la liste ne suffit pas, il faut en avoir le compte.
+        uid_staff = _mr.uid_du_pseudo(pseudo, membres)
+        niveau = _mr.niveau_staff(pseudo, uid_staff)
+        if niveau:
+            if not uid_staff:
+                return _mr_rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY.", False, 404)
+            jeton = _mr.creer_lien({}, pseudo, uid_staff, staff=niveau)
+            echec = _mr_mp(uid_staff, _mr.texte_mp(base + jeton))
+            if echec:
+                _mr.utiliser_lien(jeton)
+                return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}).", False, 502)
+            _mr.noter_envoi(pseudo)
+            print(f"[mes-revenus] lien direction ({niveau}) envoye a @{pseudo}", flush=True)
+            return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+        _fiches_paie = _mp._load_chatters()
+        cles, uid = _mr.fiches_du_discord(pseudo, _fiches_paie, membres)
         if not cles:
             print(f"[mes-revenus] demande pour @{pseudo} : aucune fiche de paie reliee", flush=True)
             return _mr_rendu("Ce Discord n'est relié à aucun chatteur dans la paie. Vérifie ton pseudo, "
                              "ou demande à ton manager de le relier.", False, 404)
-        if not uid:
-            print(f"[mes-revenus] @{pseudo} relie mais introuvable sur le serveur de chatting", flush=True)
-            return _mr_rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY : rejoins-le, puis réessaie.", False, 404)
-        import studio_ia as _si
-        _fiches_paie = _mp._load_chatters()
-        jeton = _mr.creer_lien({c: _mr.norm((_fiches_paie.get(c) or {}).get("discord")) for c in cles}, pseudo, uid)
-        lien = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/" + jeton
-        echec = _mr_mp(uid, _mr.texte_mp(lien))
-        if echec:
-            _mr.utiliser_lien(jeton)                    # un lien jamais recu ne doit pas rester valable
-            print(f"[mes-revenus] MP a @{pseudo} impossible : {echec}", flush=True)
-            return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ouvre tes messages privés sur le serveur YouLab AGENCY, puis réessaie.", False, 502)
+        portes = {c: _mr.norm((_fiches_paie.get(c) or {}).get("discord")) for c in cles}
+        recu, echec = False, "introuvable sur le serveur YouLab AGENCY"
+        if uid:
+            jeton = _mr.creer_lien(portes, pseudo, uid)
+            echec = _mr_mp(uid, _mr.texte_mp(base + jeton))
+            if echec:
+                _mr.utiliser_lien(jeton)                # un lien jamais recu ne doit pas rester valable
+            else:
+                recu = True
+        # TOUTE demande passe aussi par le proprietaire (21/12/2026 : « des
+        # qu'il y a une demande de lien, je veux qu'elle passe par moi aussi …
+        # pour que je puisse me connecter a leur place et faire mes propres
+        # tests ») : un second lien, a lui, qui l'entre comme ce chatteur.
+        proprio = str(_mr.acces().get("proprietaire") or "")
+        copie = ""
+        if proprio:
+            j2 = _mr.creer_lien(portes, pseudo, uid or "", par_proprio=True)
+            copie = _mr_mp(proprio, _mr.texte_mp_proprietaire(pseudo, _mr_nom(cles, _fiches_paie), base + j2, recu))
+            if copie:
+                _mr.utiliser_lien(j2)
+                print(f"[mes-revenus] copie au proprietaire impossible : {copie}", flush=True)
         _mr.noter_envoi(pseudo)
-        print(f"[mes-revenus] lien envoye en MP a @{pseudo}", flush=True)
-        return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+        if recu:
+            print(f"[mes-revenus] lien envoye en MP a @{pseudo}", flush=True)
+            return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+        print(f"[mes-revenus] MP a @{pseudo} impossible : {echec}", flush=True)
+        if not copie:
+            return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ta demande est transmise à l'agence : "
+                             "elle peut t'ouvrir l'accès.", False, 502)
+        return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ouvre tes messages privés sur le serveur "
+                         "YouLab AGENCY, puis réessaie.", False, 502)
 
     @app.route("/mes-revenus/entrer/<jeton>")
     def mes_revenus_entrer(jeton):
@@ -73231,13 +73313,17 @@ def create_app():
         if not v:
             return _mr_rendu("Ce lien a déjà servi ou a expiré : redemande-en un.", False, 410)
         session["mr_fiches"], session["mr_discord"], session["mr_uid"] = v["fiches"], v["discord"], v["uid"]
+        session["mr_staff"] = v.get("staff") or ""
+        session["mr_par_proprio"] = bool(v.get("par_proprio"))
         session.permanent = True
-        print(f"[mes-revenus] @{v['discord']} connecte", flush=True)
+        print(f"[mes-revenus] @{v['discord']} connecte"
+              + (f" (direction : {v.get('staff')})" if v.get("staff") else "")
+              + (" (le proprietaire, a sa place)" if v.get("par_proprio") else ""), flush=True)
         return redirect("/mes-revenus")
 
     @app.route("/mes-revenus/deconnexion", methods=["POST"])
     def mes_revenus_deconnexion():
-        for k in ("mr_fiches", "mr_discord", "mr_uid"):
+        for k in ("mr_fiches", "mr_discord", "mr_uid", "mr_staff", "mr_par_proprio"):
             session.pop(k, None)
         return redirect("/mes-revenus")
 
@@ -73247,9 +73333,9 @@ def create_app():
         import mes_revenus as _mr
         if not _origine_ok():
             return _mr_rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
-        cles, _f = _mr_fiches_session()
+        cles, _f, par, qui, uid_c = _mr_cible()
         if not cles:
-            return _mr_rendu("Connecte-toi d'abord.", False, 401)
+            return _mr_rendu("Connecte-toi d'abord (ou : lecture seule pour ton accès).", False, 401)
         t = (request.form.get("crypto_type") or "").strip().upper()
         reseau = (request.form.get("crypto_network") or "").strip()[:40]
         adresse = (request.form.get("crypto_address") or "").strip()[:120]
@@ -73275,7 +73361,7 @@ def create_app():
         # confirmee par le chatteur (case « Adresse confirmee » de la paie).
         try:
             import adresses_validees as _av
-            _av.valider(adresse, "chatteur", session.get("mr_discord") or "")
+            _av.valider(adresse, par, qui)
         except Exception as e:
             print(f"[mes-revenus] confirmation non notee : {type(e).__name__}: {e}", flush=True)
         try:
@@ -73283,9 +73369,10 @@ def create_app():
         except Exception:
             pass
         quoi = f"{_mp.PAIEMENT_LIBELLES.get(t, t)} {reseau}, …{adresse[-6:]}"
-        print(f"[mes-revenus] @{session.get('mr_discord')} change son paiement : "
+        print(f"[mes-revenus] {par} @{qui} change le paiement de {_mr_nom(cles, _f)} : "
               f"{avant.get('crypto_type') or '-'} …{str(avant.get('crypto_address') or '')[-6:]} -> {t} …{adresse[-6:]}", flush=True)
-        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement(quoi))
+        if uid_c:
+            _mr_mp(uid_c, _mr.texte_mp_changement(quoi))
         return _mr_rendu("Adresse de paiement enregistrée ✓")
 
     @app.route("/mes-revenus/confirmer", methods=["POST"])
@@ -73297,7 +73384,7 @@ def create_app():
         import adresses_validees as _av
         if not _origine_ok():
             return _mr_rendu("Demande refusée.", False, 403)
-        cles, _f = _mr_fiches_session()
+        cles, _f, par, qui, uid_c = _mr_cible()
         if not cles:
             return _mr_rendu("Connecte-toi d'abord avec ton Discord.", False, 401)
         adresse = (request.form.get("address") or "").strip()
@@ -73305,9 +73392,10 @@ def create_app():
         actuelle = str(_mp.get_chatter_meta(nom).get("crypto_address") or "").strip()
         if not actuelle or adresse != actuelle:
             return _mr_rendu("Ton adresse a changé entre-temps : relis-la avant de confirmer.", False, 409)
-        _av.valider(actuelle, "chatteur", session.get("mr_discord") or "")
-        print(f"[mes-revenus] @{session.get('mr_discord')} confirme son adresse (…{actuelle[-6:]})", flush=True)
-        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement("adresse confirmée (…" + actuelle[-6:] + ")"))
+        _av.valider(actuelle, par, qui)
+        print(f"[mes-revenus] {par} @{qui} confirme l'adresse de {_mr_nom(cles, _f)} (…{actuelle[-6:]})", flush=True)
+        if uid_c:
+            _mr_mp(uid_c, _mr.texte_mp_changement("adresse confirmée (…" + actuelle[-6:] + ")"))
         return _mr_rendu("Adresse confirmée ✓ Merci !")
 
     @app.route("/mes-revenus/capture", methods=["GET", "POST"])
@@ -73315,7 +73403,7 @@ def create_app():
         from flask import send_file
         import mypuls as _mp
         import mes_revenus as _mr
-        cles, _f = _mr_fiches_session()
+        cles, _f, par, qui, uid_c = _mr_cible(ecrire=(request.method != "GET"))
         if request.method == "GET":
             p = _mp.crypto_path_for(cles[0]) if cles else None
             if not p:
@@ -73348,9 +73436,154 @@ def create_app():
             _render_mypuls_section_html.invalidate()
         except Exception:
             pass
-        print(f"[mes-revenus] @{session.get('mr_discord')} envoie une capture de paiement", flush=True)
-        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement("nouvelle capture de QR code"))
+        print(f"[mes-revenus] {par} @{qui} envoie une capture de paiement pour {_mr_nom(cles, _f)}", flush=True)
+        if uid_c:
+            _mr_mp(uid_c, _mr.texte_mp_changement("nouvelle capture de QR code"))
         return _mr_rendu("Capture enregistrée ✓")
+
+    # ─── Rapport journalier des managers de chatting (rapport_managers.py) ──
+    # Proprietaire, 21/12/2026 : « chaque manager doit faire un report : trois
+    # captures d'ecran par chatter durant son shift, avec trois ventes, et une
+    # ligne : l'erreur, comment s'ameliorer, des trucs a rajouter … pour chaque
+    # chatter, chaque jour, chaque shift, OF et MYM. Tout le monde a les memes
+    # acces. Meme design que le site. »
+    def _rm_qui():
+        """Le nom de qui ecrit, ou "" : un compte du site, ou la direction
+        (proprietaire, mini-boss, managers) entree par son lien Discord."""
+        if is_auth():
+            return str(session.get("username") or "admin")
+        if session.get("mr_staff"):
+            return "@" + str(session.get("mr_discord") or "")
+        return ""
+
+    def _rm_chatteurs(jour, marche, shift):
+        """Les chatteurs du planning sur ce shift, ce jour-la : [{nom, photo}].
+        Une ligne dont le role est perdu (planning_roles) ou OFF ce jour n'y est pas."""
+        import chatting
+        import datetime as _dt
+        d = _dt.date.fromisoformat(jour)
+        lundi = (d - _dt.timedelta(days=d.weekday())).isoformat()
+        jour_court = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][d.weekday()]
+        sortie = []
+        for edt in chatting.list_edts():
+            nom_edt = str(edt.get("name") or "").upper()
+            if edt.get("kind") == "manager" or "MANAGER" in nom_edt:
+                continue
+            m = "MYM" if "MYM" in nom_edt else ("OF" if "ONLYFANS" in nom_edt or nom_edt.endswith(" OF") else "")
+            if m != marche:
+                continue
+            for row in edt.get("rows") or []:
+                cr = str(row.get("creneau") or "").lower().replace("h", "")
+                debut_fin = [x.strip().lstrip("0") or "0" for x in cr.split("-")][:2]
+                if len(debut_fin) != 2 or "-".join(debut_fin) != shift:
+                    continue
+                if str(row.get("roles_etat") or "") == "perdu":
+                    continue
+                try:
+                    if str(chatting.row_presence(row, lundi).get(jour_court) or "").upper() == "OFF":
+                        continue
+                except Exception:                       # noqa: BLE001
+                    pass
+                photo = ""
+                dc = str(row.get("discord_username") or "").strip()
+                if dc:
+                    try:
+                        photo = _discord_du_chatteur(dc).get("avatar") or ""
+                    except Exception:                   # noqa: BLE001
+                        photo = ""
+                sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo})
+        return sortie
+
+    def _rm_cles():
+        import rapport_managers as _rp
+        jour_def, shift_def = _rp.shift_courant()
+        jour = str(request.values.get("jour") or jour_def)
+        marche = str(request.values.get("marche") or "OF").upper()
+        shift = str(request.values.get("shift") or shift_def)
+        if not _rp.cles_valides(jour, marche, shift):
+            jour, marche, shift = jour_def, "OF", shift_def
+        return jour, marche, shift
+
+    @app.route("/rapport-managers")
+    def rapport_managers_page():
+        from flask import Response as _R
+        import rapport_managers as _rp
+        import mes_revenus as _mr
+        qui = _rm_qui()
+        if not qui:
+            corps = _mr.page(connecte=False, message="Connecte ton Discord sur Mes revenus (accès direction), puis reviens ici.",
+                             message_ok=False, css_paie=_mr_css_paie())
+            corps = corps.replace("Mes revenus</title>", "Rapport journalier</title>", 1)
+            return _outlook_entetes(_R(corps, status=401, mimetype="text/html"))
+        jour, marche, shift = _rm_cles()
+        try:
+            chatteurs = _rm_chatteurs(jour, marche, shift)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[rapport] planning illisible : {type(e).__name__}: {e}", flush=True)
+            chatteurs = []
+        corps = _rp.page(jour=jour, marche=marche, shift=shift, chatteurs=chatteurs,
+                         donnees=_rp.charger(jour, marche, shift), css_site=_mr_css_paie(), css_page=_mr._CSS,
+                         message=str(request.args.get("message") or "")[:200],
+                         message_ok=request.args.get("ok", "1") == "1", auteur=qui)
+        resp = _outlook_entetes(_R(corps, mimetype="text/html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def _rm_retour(jour, marche, shift, message, ok=True):
+        from urllib.parse import urlencode
+        return redirect("/rapport-managers?" + urlencode({"jour": jour, "marche": marche, "shift": shift,
+                                                          "message": message, "ok": "1" if ok else "0"}))
+
+    @app.route("/rapport-managers/fiche", methods=["POST"])
+    def rapport_managers_fiche():
+        from flask import jsonify
+        import rapport_managers as _rp
+        ajax = request.form.get("ajax") == "1"
+        qui = _rm_qui()
+        if not qui or not _origine_ok():
+            return (jsonify({"ok": False, "error": "Connexion requise."}), 401) if ajax else redirect("/rapport-managers")
+        jour, marche, shift = _rm_cles()
+        f = request.form
+        try:
+            _rp.enregistrer_fiche(jour, marche, shift, f.get("chatteur"), f.get("index") or 0,
+                                  f.get("erreur"), f.get("ameliorer"), f.get("ajouter"), qui)
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
+        print(f"[rapport] {qui} : fiche de {f.get('chatteur')} ({jour} {marche} {shift})", flush=True)
+        return jsonify({"ok": True}) if ajax else _rm_retour(jour, marche, shift, "Enregistré ✓")
+
+    @app.route("/rapport-managers/capture", methods=["POST"])
+    def rapport_managers_capture_envoi():
+        from flask import jsonify
+        import rapport_managers as _rp
+        ajax = request.form.get("ajax") == "1"
+        qui = _rm_qui()
+        if not qui or not _origine_ok():
+            return (jsonify({"ok": False, "error": "Connexion requise."}), 401) if ajax else redirect("/rapport-managers")
+        jour, marche, shift = _rm_cles()
+        fichier = request.files.get("file")
+        try:
+            if not fichier:
+                raise ValueError("Choisis une image.")
+            nom = _rp.enregistrer_capture(jour, marche, shift, request.form.get("chatteur"),
+                                          request.form.get("index") or 0, fichier.read(8 * 1024 * 1024 + 1), qui)
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
+        print(f"[rapport] {qui} : capture pour {request.form.get('chatteur')} ({jour} {marche} {shift})", flush=True)
+        return jsonify({"ok": True, "fichier": nom}) if ajax else _rm_retour(jour, marche, shift, "Capture enregistrée ✓")
+
+    @app.route("/rapport-managers/capture/<jour>/<fichier>")
+    def rapport_managers_capture_voir(jour, fichier):
+        from flask import send_file
+        import rapport_managers as _rp
+        if not _rm_qui():
+            return ("", 401)
+        p = _rp.chemin_capture(jour, fichier)
+        if not p:
+            return ("", 404)
+        resp = send_file(str(p), mimetype=_rp.type_mime(fichier))
+        resp.headers["Cache-Control"] = "private, max-age=3600"
+        return resp
 
     @app.route("/organigramme")
     def organigramme_page():
