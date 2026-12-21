@@ -73537,9 +73537,17 @@ def create_app():
 
     def _rm_chatteurs(jour, marche, shift):
         """Les chatteurs du planning sur ce shift, ce jour-la : [{nom, photo}].
-        Une ligne dont le role est perdu (planning_roles) ou OFF ce jour n'y est pas."""
+        Une ligne dont le role n'est pas confirme (planning_roles) ou OFF ce
+        jour n'y est pas."""
         import chatting
         import datetime as _dt
+        # Les roles decident (proprietaire, 21/12/2026 : « fais automatique,
+        # que les roles ») : le rangement par roles est relance ici aussi
+        # (au plus toutes les 10 min, en fond).
+        try:
+            _lancer_rangement_planning_en_fond()
+        except Exception as e:                          # noqa: BLE001
+            print(f"[rapport] rangement par roles impossible : {type(e).__name__}: {e}", flush=True)
         d = _dt.date.fromisoformat(jour)
         lundi = (d - _dt.timedelta(days=d.weekday())).isoformat()
         jour_court = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][d.weekday()]
@@ -73551,7 +73559,15 @@ def create_app():
             m = "MYM" if "MYM" in nom_edt else ("OF" if "ONLYFANS" in nom_edt or nom_edt.endswith(" OF") else "")
             if m != marche:
                 continue
+            # Des que le planning est range par les roles Discord (une ligne
+            # « ok »), seules les lignes au role CONFIRME comptent. Sans ca, le
+            # bilan OF 20h-2h listait Sylvain, Diary, Andy, Jojo — restes du
+            # planning sans role — alors que le shift, c'est Yelian, Lamar,
+            # Mazid et Ivane (proprietaire, 21/12/2026).
+            par_roles = any(str(r.get("roles_etat") or "") == "ok" for r in (edt.get("rows") or []))
             for row in edt.get("rows") or []:
+                if par_roles and str(row.get("roles_etat") or "") != "ok":
+                    continue
                 cr = str(row.get("creneau") or "").lower().replace("h", "")
                 debut_fin = [x.strip().lstrip("0") or "0" for x in cr.split("-")][:2]
                 if len(debut_fin) != 2 or "-".join(debut_fin) != shift:
