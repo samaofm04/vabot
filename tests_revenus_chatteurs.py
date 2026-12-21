@@ -515,6 +515,45 @@ def test_messages_models():
         rc.stats_equipe, ri.messages_models = vrai_stats, vrai_mm
 
 
+def test_anglais(tmp):
+    """La page en anglais (21/12/2026 : « le site est en anglais, pas de
+    francais ») : revenus_en.js traduit ce que les scripts ecrivent."""
+    print("\n--- la page en anglais ---")
+    from pathlib import Path
+    import revenus_ui
+    page = revenus_ui.render_revenus_ui({})
+    check("le traducteur est pose apres les trois scripts de la page",
+          "mpTraduireEn" in page and page.index("mpTraduireEn") > page.index("mpRevenueBase"))
+    node = shutil.which("node")
+    if not node:
+        check("node absent : traduction non verifiee", False)
+        return
+    essai = r"""
+global.document = {cookie: process.argv[3] || '', getElementById: () => null};
+global.window = {};
+require(process.argv[2]);
+const t = window.mpTraduireEn;
+if (!t) { console.log(JSON.stringify({fr: true})); process.exit(0); }
+const e = ['Ventes des chatteurs', '4 modèles affichés', 'vu le 21/12 09:24', 'Moyle', 'Emy', '$434.52',
+           'Relié à Moyle 14-20 ( EMMA ) mym · photo à jour.', 'Le petit % compare au 07/12/2026 → 13/12/2026.'];
+const r = e.map(t);
+console.log(JSON.stringify({r, re: r.map(x => x === null ? null : t(x))}));
+"""
+    f = Path(tmp) / "essai_en.js"
+    f.write_text(essai, encoding="utf-8")
+    chemin = str(Path(revenus_ui.__file__).resolve().parent / "revenus_en.js")
+    out = json.loads(subprocess.run([node, str(f), chemin], capture_output=True, text=True).stdout)
+    r = out["r"]
+    check("libelles, nombres et dates traduits ; les noms et montants jamais touches",
+          r == ["Chatter sales", "4 models shown", "seen 12/21 09:24", None, None, None,
+                "Linked to Moyle 14-20 ( EMMA ) mym · photo up to date.",
+                "The small % compares with 07/12/2026 → 13/12/2026."], r)
+    check("... un texte traduit ne se retraduit pas (pas de boucle avec l'observateur)",
+          all(x is None or x == y for x, y in zip(out["re"], r)), out["re"])
+    fr = json.loads(subprocess.run([node, str(f), chemin, "va_lang=fr"], capture_output=True, text=True).stdout)
+    check("en francais (cookie va_lang=fr) : rien n'est traduit", fr == {"fr": True}, fr)
+
+
 # ================================================================ le site
 def _scripts(html):
     """Les <script> rendus, sans ceux qui ne sont pas du JavaScript."""
@@ -2413,6 +2452,7 @@ if __name__ == "__main__":
         test_chatting_par_rest(_tmp)
         test_managers(_tmp)
         test_site(_tmp)
+        test_anglais(_tmp)
     except Exception as e:                                   # noqa: BLE001
         import traceback
         traceback.print_exc()

@@ -17,6 +17,9 @@ _CHART_JS = (_HERE / 'revenus_chart.js').read_text(encoding='utf-8')
 # /mypuls/managers.json ne lui a pas repondu (acces complets seulement).
 _MGR_CSS = (_HERE / 'revenus_managers.css').read_text(encoding='utf-8')
 _MGR_JS = (_HERE / 'revenus_managers.js').read_text(encoding='utf-8')
+# La page en anglais (21/12/2026) : traduit ce que les trois scripts ci-dessus
+# ecrivent, a chaque changement. Pose EN DERNIER : il traduit leur premier rendu.
+_EN_JS = (_HERE / 'revenus_en.js').read_text(encoding='utf-8')
 
 
 def _pour_script(valeur):
@@ -120,4 +123,5 @@ def render_revenus_ui(creators, segments=None, chatter_names=None, photos=None):
             '<script>window.__mpAdresseLogos=' + _pour_script(logos_adresse()) + ';</script>'
             '<script>' + _JS + '</script>'
             '<script>' + _CHART_JS + '</script>'
-            '<script>' + _MGR_JS + '</script>')
+            '<script>' + _MGR_JS + '</script>'
+            '<script>' + _EN_JS + '</script>')
