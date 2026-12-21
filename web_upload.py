@@ -65116,6 +65116,10 @@ def create_app():
         # restreint prenait un 403 sur son propre lien.
         if path.startswith("/assistant/v/"):
             return None
+        # Mes revenus : la session du CHATTEUR (son Discord) decide, pas le
+        # role de qui serait connecte au site dans le meme navigateur.
+        if path.startswith("/mes-revenus"):
+            return None
         is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
         if not is_write:
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
@@ -72996,6 +73000,263 @@ def create_app():
         resp = jsonify(r)
         resp.headers["Cache-Control"] = "no-store"
         return resp                 # la page lit « ok » / « erreur », pas le code HTTP
+
+    # ─── Mes revenus : la page des chatteurs (mes_revenus.py) ────────────────
+    # Demande du proprietaire, 21/12/2026 : chaque chatteur voit SES revenus,
+    # connecte par son Discord, et ne modifie que SA propre adresse. La
+    # session ne porte que les cles de SES fiches de paie ; chaque route les
+    # relit contre la paie (mes_revenus.session_valide) : un Discord change par
+    # le proprietaire ferme aussitot la session ouverte avec l'ancien.
+    def _mr_fiches_session():
+        import mypuls as _mp
+        import mes_revenus as _mr
+        fiches = _mp._load_chatters()
+        return _mr.session_valide(session.get("mr_fiches") or {}, fiches), fiches
+
+    def _mr_nom(cles, fiches):
+        """Le nom affiche : jamais la cle (l'e-mail du compte MyPuls)."""
+        try:
+            import mypuls as _mp
+            from revenus_names import chatter_display_names
+            noms = chatter_display_names(_mp.load_config().get("creators_cache") or {})
+        except Exception:
+            noms = {}
+        for cle in cles:
+            for n in (noms.get(cle), (fiches.get(cle) or {}).get("discord_nom"), (fiches.get(cle) or {}).get("original_name")):
+                if n and "@" not in str(n):
+                    return str(n)
+        return "@" + str(session.get("mr_discord") or "chatteur")
+
+    def _mr_mp(uid, texte):
+        """Un message prive du bot du serveur de chatting. Rend "" ou la raison."""
+        serveur = _chatting_par_rest()
+        if not serveur:
+            return "le bot ne voit pas le serveur de chatting pour l'instant"
+        import verif_discord
+        code, canal = verif_discord._http(serveur["bot"], "POST", "/users/@me/channels", json={"recipient_id": str(uid)})
+        if code not in (200, 201) or not isinstance(canal, dict) or not canal.get("id"):
+            return f"ouverture du message privé refusée ({code})"
+        code, corps = verif_discord._http(serveur["bot"], "POST", f"/channels/{canal['id']}/messages", json={"content": texte})
+        if code in (200, 201):
+            return ""
+        if isinstance(corps, dict) and corps.get("code") == 50007:
+            return "tes messages privés sont fermés"
+        return f"envoi refusé par Discord ({code})"
+
+    def _mr_css_paie():
+        """La feuille de la page de paie (revenus_ui.css) : le meme theme."""
+        try:
+            import revenus_ui as _ru
+            return _ru._CSS
+        except Exception:
+            return ""
+
+    def _mr_photos_anonymes():
+        """Sans connexion : les photos des chatteurs relies, rien d'autre (pas
+        de lecture MyPuls pour un visiteur anonyme)."""
+        try:
+            import hashlib as _hl
+            import mypuls as _mp
+            out = []
+            for _n, _f in _mp._load_chatters().items():
+                if isinstance(_f, dict) and _f.get("discord"):
+                    _fd = _mp.get_chatter_discord_fiche(_n)
+                    out.append((_hl.sha256(_n.encode()).hexdigest(), _fd.get("avatar") or ""))
+            return [p for _h, p in sorted(out)][:60]
+        except Exception:
+            return []
+
+    def _mr_rendu(message="", ok=True, code=200):
+        from flask import Response as _R
+        import datetime as _dt
+        from zoneinfo import ZoneInfo
+        import mes_revenus as _mr
+        cles, fiches = _mr_fiches_session()
+        aujourdhui = _dt.datetime.now(ZoneInfo("Europe/Paris")).date()
+        if not cles:
+            for k in ("mr_fiches", "mr_discord", "mr_uid"):
+                session.pop(k, None)
+            corps = _mr.page(connecte=False, message=message, message_ok=ok, aujourdhui=aujourdhui,
+                             css_paie=_mr_css_paie(), photos_autres=_mr_photos_anonymes())
+        else:
+            import mypuls as _mp
+            import revenus_chatteurs as _rc
+            cle_p, du, au = _mr.lire_periode(request.args, aujourdhui)
+            donnees, erreur, autres, taux, photos, ma_photo = {}, "", 12, 1.0, None, ""
+            try:
+                res = _rc.stats_equipe(du.isoformat(), au.isoformat(), use_cache=True)
+                if res.get("ok"):
+                    taux = float(_mp.get_eur_usd_rate()["rate"])
+                    pid = f"{du.isoformat()}_{au.isoformat()}"
+                    donnees = _mr.chiffres(cles, res, taux,
+                                           {c: _mp.get_chatter_meta(c)["commission_pct"] for c in cles},
+                                           {c: _mp.is_chatter_paid(c, pid) for c in cles})
+                    # Les autres : leur photo seulement, dans un ordre qui ne
+                    # dit rien du classement (melange stable, pas par ventes).
+                    import hashlib as _hl
+                    photos = []
+                    for _c in res.get("chatters") or []:
+                        _n = str(_c.get("name") or "").strip().lower()
+                        if _c.get("non_attribue") or not _n:
+                            continue
+                        _fd = _mp.get_chatter_discord_fiche(_n)
+                        _av = (_discord_du_chatteur(_fd["discord"], _fd).get("avatar") or "") if _fd["discord"] else ""
+                        if _n in cles:
+                            ma_photo = ma_photo or _av
+                        else:
+                            photos.append((_hl.sha256(_n.encode()).hexdigest(), _av))
+                    photos = [p for _h, p in sorted(photos)]
+                    autres = len(photos)
+                else:
+                    erreur = "Les chiffres ne sont pas lisibles pour l'instant : recharge la page dans une minute."
+            except Exception as e:                      # noqa: BLE001
+                print(f"[mes-revenus] chiffres illisibles : {type(e).__name__} {e}", flush=True)
+                erreur = "Les chiffres ne sont pas lisibles pour l'instant : recharge la page dans une minute."
+            meta = _mp.get_chatter_meta(cles[0])
+            _qr = ""
+            if meta.get("crypto_address") and meta.get("crypto_type") != _mp.MOBILE_MONEY:
+                try:
+                    import qr_code as _qc
+                    _qr = _qc.svg(meta["crypto_address"])
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[mes-revenus] QR non dessine : {type(e).__name__} {e}", flush=True)
+            corps = _mr.page(connecte=True, nom=_mr_nom(cles, fiches), donnees=donnees, crypto=meta,
+                             autres=autres, message=message, message_ok=ok, cle_periode=cle_p, du=du, au=au,
+                             aujourdhui=aujourdhui, reseaux=_mp.CRYPTO_NETWORKS, libelles=_mp.PAIEMENT_LIBELLES,
+                             a_capture=bool(_mp.crypto_path_for(cles[0])), erreur_donnees=erreur, qr_svg=_qr,
+                             css_paie=_mr_css_paie(), eur_usd=taux, photos_autres=photos, ma_photo=ma_photo)
+        resp = _outlook_entetes(_R(corps, status=code, mimetype="text/html"))
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
+
+    @app.route("/mes-revenus")
+    def mes_revenus_page():
+        return _mr_rendu()
+
+    @app.route("/mes-revenus/connexion", methods=["POST"])
+    def mes_revenus_connexion():
+        import mypuls as _mp
+        import mes_revenus as _mr
+        import verif_discord as _vd
+        if not _origine_ok():
+            return _mr_rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
+        pseudo = _mr.norm(request.form.get("discord"))
+        if not pseudo:
+            return _mr_rendu("Écris ton pseudo Discord.", False, 400)
+        ip, _g = _vd.ip_du_visiteur(request.headers, request.remote_addr or "")
+        refus = _mr.limite_atteinte(pseudo, ip or "?")
+        if refus:
+            return _mr_rendu(refus, False, 429)
+        cles, uid = _mr.fiches_du_discord(pseudo, _mp._load_chatters(), _membres_chatting_par_rest())
+        if not cles:
+            print(f"[mes-revenus] demande pour @{pseudo} : aucune fiche de paie reliee", flush=True)
+            return _mr_rendu("Ce Discord n'est relié à aucun chatteur dans la paie. Vérifie ton pseudo, "
+                             "ou demande à ton manager de le relier.", False, 404)
+        if not uid:
+            print(f"[mes-revenus] @{pseudo} relie mais introuvable sur le serveur de chatting", flush=True)
+            return _mr_rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY : rejoins-le, puis réessaie.", False, 404)
+        import studio_ia as _si
+        _fiches_paie = _mp._load_chatters()
+        jeton = _mr.creer_lien({c: _mr.norm((_fiches_paie.get(c) or {}).get("discord")) for c in cles}, pseudo, uid)
+        lien = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/" + jeton
+        echec = _mr_mp(uid, _mr.texte_mp(lien))
+        if echec:
+            _mr.utiliser_lien(jeton)                    # un lien jamais recu ne doit pas rester valable
+            print(f"[mes-revenus] MP a @{pseudo} impossible : {echec}", flush=True)
+            return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ouvre tes messages privés sur le serveur YouLab AGENCY, puis réessaie.", False, 502)
+        _mr.noter_envoi(pseudo)
+        print(f"[mes-revenus] lien envoye en MP a @{pseudo}", flush=True)
+        return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+
+    @app.route("/mes-revenus/entrer/<jeton>")
+    def mes_revenus_entrer(jeton):
+        import mes_revenus as _mr
+        v = _mr.utiliser_lien(jeton)
+        if not v:
+            return _mr_rendu("Ce lien a déjà servi ou a expiré : redemande-en un.", False, 410)
+        session["mr_fiches"], session["mr_discord"], session["mr_uid"] = v["fiches"], v["discord"], v["uid"]
+        session.permanent = True
+        print(f"[mes-revenus] @{v['discord']} connecte", flush=True)
+        return redirect("/mes-revenus")
+
+    @app.route("/mes-revenus/deconnexion", methods=["POST"])
+    def mes_revenus_deconnexion():
+        for k in ("mr_fiches", "mr_discord", "mr_uid"):
+            session.pop(k, None)
+        return redirect("/mes-revenus")
+
+    @app.route("/mes-revenus/paiement", methods=["POST"])
+    def mes_revenus_paiement():
+        import mypuls as _mp
+        import mes_revenus as _mr
+        if not _origine_ok():
+            return _mr_rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
+        cles, _f = _mr_fiches_session()
+        if not cles:
+            return _mr_rendu("Connecte-toi d'abord.", False, 401)
+        t = (request.form.get("crypto_type") or "").strip().upper()
+        reseau = (request.form.get("crypto_network") or "").strip()[:40]
+        adresse = (request.form.get("crypto_address") or "").strip()[:120]
+        if t not in _mp.CRYPTO_TYPES:
+            return _mr_rendu("Choisis un moyen de paiement.", False, 400)
+        if reseau and reseau not in _mp.CRYPTO_NETWORKS.get(t, []):
+            return _mr_rendu("Réseau inconnu pour ce moyen de paiement.", False, 400)
+        if not adresse:
+            return _mr_rendu("Écris ton adresse ou ton numéro.", False, 400)
+        refus = _mp.erreur_paiement(t, adresse)
+        if refus:
+            return _mr_rendu(refus, False, 400)
+        avant = _mp.get_chatter_meta(cles[0])
+        for cle in cles:                                # ses fiches, et elles seules
+            nom = (_f.get(cle) or {}).get("original_name") or cle
+            _mp.set_crypto_address(nom, t, reseau, adresse)
+        try:
+            _render_mypuls_section_html.invalidate()
+        except Exception:
+            pass
+        quoi = f"{_mp.PAIEMENT_LIBELLES.get(t, t)} {reseau}, …{adresse[-6:]}"
+        print(f"[mes-revenus] @{session.get('mr_discord')} change son paiement : "
+              f"{avant.get('crypto_type') or '-'} …{str(avant.get('crypto_address') or '')[-6:]} -> {t} …{adresse[-6:]}", flush=True)
+        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement(quoi))
+        return _mr_rendu("Adresse de paiement enregistrée ✓")
+
+    @app.route("/mes-revenus/capture", methods=["GET", "POST"])
+    def mes_revenus_capture():
+        from flask import send_file
+        import mypuls as _mp
+        import mes_revenus as _mr
+        cles, _f = _mr_fiches_session()
+        if request.method == "GET":
+            p = _mp.crypto_path_for(cles[0]) if cles else None
+            if not p:
+                return ("", 404)
+            resp = send_file(str(p))
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        if not _origine_ok():
+            return _mr_rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
+        if not cles:
+            return _mr_rendu("Connecte-toi d'abord.", False, 401)
+        f = request.files.get("file")
+        if not f or not f.filename:
+            return _mr_rendu("Choisis une image.", False, 400)
+        data = f.read(5 * 1024 * 1024 + 1)
+        if len(data) > 5 * 1024 * 1024:
+            return _mr_rendu("Image trop lourde (5 Mo au plus).", False, 400)
+        # Une image, pas n'importe quel fichier : signature PNG / JPEG / WEBP.
+        if not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")):
+            return _mr_rendu("Ce fichier n'est pas une image PNG, JPEG ou WEBP.", False, 400)
+        for cle in cles:
+            nom = (_f.get(cle) or {}).get("original_name") or cle
+            _mp.save_crypto_screenshot(nom, data, f.filename)
+        try:
+            _render_mypuls_section_html.invalidate()
+        except Exception:
+            pass
+        print(f"[mes-revenus] @{session.get('mr_discord')} envoie une capture de paiement", flush=True)
+        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement("nouvelle capture de QR code"))
+        return _mr_rendu("Capture enregistrée ✓")
 
     @app.route("/organigramme")
     def organigramme_page():
