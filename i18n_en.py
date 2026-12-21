@@ -40,6 +40,7 @@ MENU = {
     "Chatteurs": "Chatters",
     "Emploi du temps": "Schedule",
     "Revenus chatteurs": "Chatter earnings",
+    "Bilan chatting": "Chatting report",
     "Trends": "Trends",
     "Accounts": "Accounts",
     "OUTILS": "TOOLS",

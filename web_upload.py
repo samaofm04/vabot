@@ -14623,6 +14623,10 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
       Revenus chatteurs
     </button>
+    <a class="item" id="tab-bilanchat" href="/rapport-managers/bilan" style="text-decoration:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+      Bilan chatting
+    </a>
   </div>
 </div>
 
@@ -73499,7 +73503,8 @@ def create_app():
                 pseudo = str(m.get("username") or "").lower()
                 sortie[pseudo] = {"affiche": str(m.get("affiche") or m.get("username") or pseudo),
                                   "marches": [x for x in ("OF", "MYM") if x in marches],
-                                  "shifts": [x for x in ("2-8", "8-14", "14-20", "20-2") if x in shifts] or ["2-8", "8-14", "14-20", "20-2"]}
+                                  "shifts": [x for x in ("2-8", "8-14", "14-20", "20-2") if x in shifts] or ["2-8", "8-14", "14-20", "20-2"],
+                                  "shifts_dits": bool(shifts)}
         return sortie
 
     def _rm_moi_manager():
@@ -73625,6 +73630,8 @@ def create_app():
         import mes_revenus as _mr
         if not _rm_qui() or _rm_moi_manager():
             return redirect("/rapport-managers")
+        if is_auth() and _role_allowed_tabs(_live_role()) is not None and not session.get("mr_staff"):
+            return redirect("/rapport-managers")
         jour, _m, _s = _rm_cles()
         plateformes = {}
         try:
@@ -73666,11 +73673,16 @@ def create_app():
         par_nom = {}
         for _ps, _r in par_role.items():
             nom = _propre(_r["affiche"])
-            g = par_nom.setdefault(nom.lower(), {"nom": nom, "comptes": [], "tenus": set()})
+            g = par_nom.setdefault(nom.lower(), {"nom": nom, "comptes": [], "dits": set(), "tous": set()})
             g["comptes"].append("@" + _ps)
-            g["tenus"] |= {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}
+            # Un compte sans role de shift vaut « tous les shifts » ; mais si un
+            # autre compte de la meme personne dit ses shifts, ceux-la priment
+            # (Ghost : un compte 14h-20h + 20h-02h, l'autre sans shift — sinon
+            # il prenait aussi le 2h-8h de Skurt).
+            cible = g["dits"] if _r.get("shifts_dits") else g["tous"]
+            cible |= {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}
         for g in sorted(par_nom.values(), key=lambda x: x["nom"].lower()):
-            gens.append({"nom": g["nom"] + " (" + ", ".join(sorted(g["comptes"])) + ")", "tenus": g["tenus"]})
+            gens.append({"nom": g["nom"] + " (" + ", ".join(sorted(g["comptes"])) + ")", "tenus": g["dits"] or g["tous"]})
         # Les fiches manager sans role (pas encore de MANAGER OF / MYM) : leurs
         # comptes x plages ; une fiche qui ressemble a un nom deja vu (« Esras »
         # pour Esdras) n'est pas comptee deux fois.
