@@ -38022,7 +38022,15 @@ async function mpUploadCryptoShot(input, rowIdx){
     if(!j.ok){ if(typeof showToast==='function') showToast('✕ '+(j.error||'Upload échoué'),'error'); else alert('✕ '+(j.error||'?')); return; }
     var box = document.getElementById('mp-shot-'+rowIdx);
     if(box){ box.innerHTML = '<div style="position:relative"><img src="/mypuls/chatter/crypto/'+encodeURIComponent(name)+'?t='+Date.now()+'" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid #2a2a2a;background:#000"></div>'; }
-    if(typeof showToast==='function') showToast('✓ Screenshot enregistré','success');
+    // Le serveur a lu le QR de la capture : l'adresse arrive ecrite, et
+    // l'enveloppe de revenus_ui.js redessine la case avec un QR propre.
+    window.__mpDernierEnvoiQr = j;
+    var champ = form ? form.closest('.mp-edit-row') : null;
+    champ = champ ? champ.querySelector('input[name=crypto_address]') : null;
+    if(j.lue && champ && !champ.value) champ.value = j.address || j.lue;
+    var msg = j.autre ? '⚠ Le QR de la capture ne donne PAS l’adresse écrite : vérifie' :
+              (j.lue ? '✓ Capture enregistrée, adresse lue sur le QR' : '✓ Screenshot enregistré (QR illisible : écris l’adresse)');
+    if(typeof showToast==='function') showToast(msg, j.autre ? 'error' : 'success');
   }catch(e){ if(typeof showToast==='function') showToast('✕ '+e,'error'); else alert('Erreur: '+e); }
   finally{ if(lbl) lbl.style.opacity='1'; input.value=''; }
 }
@@ -73232,6 +73240,11 @@ def create_app():
         adresse = (request.form.get("crypto_address") or "").strip()[:120]
         if t not in _mp.CRYPTO_TYPES:
             return _mr_rendu("Choisis un moyen de paiement.", False, 400)
+        try:
+            import qr_lecture as _ql
+            adresse = _ql.nettoyer_adresse(adresse, t == _mp.MOBILE_MONEY)
+        except Exception as e:
+            print(f"[mes-revenus] adresse non nettoyee : {type(e).__name__}: {e}", flush=True)
         if reseau and reseau not in _mp.CRYPTO_NETWORKS.get(t, []):
             return _mr_rendu("Réseau inconnu pour ce moyen de paiement.", False, 400)
         if not adresse:
@@ -73282,6 +73295,11 @@ def create_app():
         for cle in cles:
             nom = (_f.get(cle) or {}).get("original_name") or cle
             _mp.save_crypto_screenshot(nom, data, f.filename)
+            try:
+                import qr_lecture as _ql
+                _ql.remplir_depuis_capture(nom, data)
+            except Exception as e:
+                print(f"[mes-revenus] QR de la capture non lu : {type(e).__name__}: {e}", flush=True)
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -76930,24 +76948,50 @@ def create_app():
             import mypuls
         except Exception as e:
             return _error(f"✕ Module mypuls indispo : {e}")
+        from flask import jsonify
+        # ENREGISTRER SANS RECHARGER (proprietaire, 21/12/2026 : « quand je
+        # clique sur Save, ca reload la page … 5, 6 secondes ») : le
+        # formulaire envoie ajax=1 et la ligne se met a jour sur place.
+        # Le rechargement recalculait TOUTE la page de paie (caches vides).
+        ajax = (request.form.get("ajax") == "1")
+
+        def _ko(m):
+            return jsonify({"ok": False, "error": m}) if ajax else _error("✕ " + m)
+
         name = (request.form.get("name") or "").strip()
         crypto_type = (request.form.get("crypto_type") or "").strip().upper()
         network = (request.form.get("crypto_network") or "").strip()
         address = (request.form.get("crypto_address") or "").strip()
         if not name:
-            return _error("✕ Nom du chatteur manquant")
+            return _ko("Nom du chatteur manquant")
         if crypto_type and crypto_type not in mypuls.CRYPTO_TYPES:
-            return _error(f"✕ Moyen de paiement inconnu ({crypto_type})")
+            return _ko(f"Moyen de paiement inconnu ({crypto_type})")
+        # L'adresse ecrite proprement : sans espace ni caractere invisible
+        # colle avec (le QR dessine ensuite part de ce texte).
+        try:
+            import qr_lecture as _ql
+            address = _ql.nettoyer_adresse(address, crypto_type == mypuls.MOBILE_MONEY)
+        except Exception as e:
+            print(f"[paie] adresse non nettoyee : {type(e).__name__}: {e}", flush=True)
         # Un numero sous une crypto, ou une adresse crypto sous « Mobile
         # money » : refuse ici, pas decouvert le jour de la paie.
         refus = mypuls.erreur_paiement(crypto_type, address)
         if refus:
-            return _error(f"✕ {refus}")
+            return _ko(refus)
         mypuls.set_crypto_address(name, crypto_type, network, address)
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
             pass
+        if ajax:
+            qr = ""
+            if address and crypto_type != mypuls.MOBILE_MONEY:
+                try:
+                    import qr_code as _qc
+                    qr = _qc.svg(address)
+                except Exception as e:
+                    print(f"[paie] QR non dessine : {type(e).__name__}: {e}", flush=True)
+            return jsonify({"ok": True, "type": crypto_type, "network": network, "address": address, "qr": qr})
         if crypto_type:
             libelle = mypuls.PAIEMENT_LIBELLES.get(crypto_type, crypto_type)
             sans = "opérateur non précisé" if crypto_type == mypuls.MOBILE_MONEY else "pas de réseau"
@@ -76985,12 +77029,32 @@ def create_app():
             mypuls.save_crypto_screenshot(name, data, f.filename)
         except Exception as e:
             return _fail(f"Erreur upload : {e}")
+        # Le QR de la capture est LU : sans adresse ecrite, celle-ci est
+        # remplie, et la page dessine un QR propre a partir du texte.
+        lue = None
+        try:
+            import qr_lecture as _ql
+            lue = _ql.remplir_depuis_capture(name, data)
+        except Exception as e:
+            print(f"[paie] QR de la capture non lu : {type(e).__name__}: {e}", flush=True)
+        if ajax:
+            _m = mypuls.get_chatter_meta(name)
+            _adr = str(_m.get("crypto_address") or "")
+            _qr = ""
+            if _adr and _m.get("crypto_type") != mypuls.MOBILE_MONEY:
+                try:
+                    import qr_code as _qc
+                    _qr = _qc.svg(_adr)
+                except Exception:
+                    _qr = ""
+            request.environ["mp_qr_lu"] = {"lue": lue or "", "address": _adr, "qr": _qr,
+                                           "autre": bool(lue and _adr and lue != _adr)}
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
             pass
         if ajax:
-            return jsonify({"ok": True})
+            return jsonify(dict({"ok": True}, **(request.environ.get("mp_qr_lu") or {})))
         return _success(f"✓ Screenshot crypto enregistré pour <code>{name}</code>")
 
     @app.route("/mypuls/chatter/crypto/<path:name>")

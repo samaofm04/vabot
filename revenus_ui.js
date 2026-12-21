@@ -1212,8 +1212,48 @@
     // La case de la ligne suit : sans ca, elle restait « à renseigner » jusqu'au
     // rechargement alors que la capture venait d'etre enregistree.
     var fiche = (window.__mpCryptoData || {})[entry.name];
+    var lu = window.__mpDernierEnvoiQr || {};
+    window.__mpDernierEnvoiQr = null;
+    if (fiche && lu.address) {
+      // Adresse lue sur le QR de la capture (qr_lecture.py) : la case montre
+      // tout de suite le QR propre dessine a partir du texte.
+      fiche.address = lu.address;
+      if (lu.qr) (window.__mpAdresseQr = window.__mpAdresseQr || {})[lu.address] = lu.qr;
+    }
     if (fiche) { fiche.has_screenshot = true; entry.captureSrc = source.src; peindreAdresse(entry); }
   };
+  /* Enregistrer l'adresse SANS recharger la page (proprietaire, 21/12/2026 :
+     5 a 6 secondes a chaque Enregistrer) : le formulaire part en ajax=1, la
+     case de la ligne est redessinee sur place avec l'adresse nettoyee par le
+     serveur et son QR. */
+  (section || host).addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || !form.getAttribute || form.getAttribute('action') !== '/mypuls/chatter/set_crypto') return;
+    event.preventDefault();
+    var entry = entries.find(function (item) { return item.edit && item.edit.contains(form); });
+    var bouton = form.querySelector('.mp-save-btn');
+    function finir() { if (bouton) { bouton.classList.remove('loading'); bouton.disabled = false; } }
+    function signaler(texte, genre) { if (typeof window.showToast === 'function') window.showToast(texte, genre); else alert(texte); }
+    var donnees = new FormData(form); donnees.set('ajax', '1');
+    fetch('/mypuls/chatter/set_crypto', {method: 'POST', body: donnees, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        finir();
+        if (!j || !j.ok) { signaler('✕ ' + ((j && j.error) || 'Enregistrement refusé'), 'error'); return; }
+        var champ = form.querySelector('input[name="crypto_address"]');
+        if (champ) champ.value = j.address || '';
+        var reseau = form.querySelector('select[name="crypto_network"]');
+        if (reseau) reseau.setAttribute('data-saved', j.network || '');
+        if (entry) {
+          var fiche = (window.__mpCryptoData = window.__mpCryptoData || {})[entry.name] || (window.__mpCryptoData[entry.name] = {});
+          fiche.type = j.type || ''; fiche.network = j.network || ''; fiche.address = j.address || '';
+          if (j.qr && j.address) (window.__mpAdresseQr = window.__mpAdresseQr || {})[j.address] = j.qr;
+          peindreAdresse(entry);
+        }
+        signaler('✓ Adresse enregistrée', 'success');
+      })
+      .catch(function (e) { finir(); signaler('✕ ' + e, 'error'); });
+  }, true);
   // Cocher « Payé » met a jour le compte de la ligne Total.
   table.addEventListener('change', function (event) {
     if (event.target && event.target.classList && event.target.classList.contains('mp-paid-cb')) setTimeout(refresh, 0);
