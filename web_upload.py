@@ -14623,10 +14623,10 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
       Revenus chatteurs
     </button>
-    <a class="item" id="tab-bilanchat" href="/rapport-managers/bilan" style="text-decoration:none">
+    <button class="item" id="tab-bilanchat" onclick="showTab('chatteurs','bilanchat','📊 Bilan chatting','Rapports journaliers des managers, chatteur par chatteur')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
       Bilan chatting
-    </a>
+    </button>
   </div>
 </div>
 
@@ -17204,6 +17204,13 @@ document.addEventListener('keydown', function(e){
 <!-- CHATTING - EMPLOI DU TEMPS -->
 <div class="form-section" id="form-chatplanning" style="display:none">
 {chatplanning_html}
+</div>
+
+<!-- BILAN CHATTING : le bilan des rapports managers, DANS le site
+     (proprietaire, 21/12/2026 : « je veux l'ouvrir dans le site, pas un
+     truc externe »). Charge au premier clic. -->
+<div class="form-section" id="form-bilanchat" style="display:none">
+<div data-lazy-tab='bilanchat' style='padding:60px 20px;text-align:center'><div class='va-loading'>Chargement…</div></div>
 </div>
 
 <!-- CRÉATION DE VIDÉOS (pipeline Noctus) -->
@@ -65574,6 +65581,8 @@ def create_app():
                 "videocrea": _render_videocrea_html,
                 "srole": _render_role_settings_html,
                 "chatplanning": _render_chatplanning_html,
+                "bilanchat": lambda: ("<iframe src='/rapport-managers/bilan?dans_site=1' title='Bilan chatting' "
+                                      "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;border-radius:14px;background:transparent'></iframe>"),
                 "depenses": _render_depenses_html,
             }
             _prod = _prods.get(_name)
@@ -73742,13 +73751,17 @@ def create_app():
             cartes.append("<div class='mypuls-section'><p class='faible' style='margin:0'>Sans shift sur leur fiche manager : "
                           + _h.escape(", ".join(sans_shift)) + ".</p></div>")
         j = _h.escape(jour, quote=True)
+        _dans_site = request.args.get("dans_site") == "1"
         corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
                  "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
-                 f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style></head><body><div class='mr mp-revenue-section'>"
-                 "<div class='mr-titre'><div><h1>📊 Bilan des managers</h1>"
-                 f"<p class='sous'>Rapports du {_h.escape(jour)} · une fiche est complète avec sa capture et ses trois lignes</p></div>"
-                 f"<form method='GET' action='/rapport-managers/bilan'><input type='date' name='jour' value='{j}' onchange='this.form.submit()'></form></div>"
-                 + _rm_onglets("bilan", jour) + "".join(cartes) + "</div></body></html>")
+                 f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style>"
+                 + ("<style>body{background:transparent!important;padding:0!important}.mr{max-width:none!important;margin:0!important;padding:0 4px!important}</style>" if _dans_site else "")
+                 + "</head><body><div class='mr mp-revenue-section'>"
+                 + ("<div class='mr-titre'><div>" + ("" if _dans_site else "<h1>📊 Bilan des managers</h1>")
+                    + f"<p class='sous'>Rapports du {_h.escape(jour)} · une fiche est complète avec sa capture et ses trois lignes</p></div>"
+                    + f"<form method='GET' action='/rapport-managers/bilan'><input type='date' name='jour' value='{j}' onchange='this.form.submit()'>"
+                    + ("<input type='hidden' name='dans_site' value='1'>" if _dans_site else "") + "</form></div>")
+                 + ("" if _dans_site else _rm_onglets("bilan", jour)) + "".join(cartes) + "</div></body></html>")
         resp = _outlook_entetes(_R(corps, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         return resp

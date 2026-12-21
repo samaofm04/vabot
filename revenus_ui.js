@@ -513,6 +513,7 @@
     peindreSousLigne(entry);
   }
   function peindreSousLigne(entry) {
+    peindreRond(entry);
     var ligne = entry.sous; ligne.replaceChildren();
     var p = complement && complement.presence ? complement.presence[cle(entry.name)] : null;
     entry.point.hidden = !(p && p[0]);
@@ -692,7 +693,15 @@
   document.addEventListener('keydown', function (event) { if (event.key === 'Escape') fermerQr(); });
   function validationDe(adr) { return adr ? (window.__mpAdressesValidees || {})[String(adr).trim()] || null : null; }
   function dateCourte(d) { var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] : ''; }
+  function peindreRond(entry) {
+    if (!entry.rond) return;
+    var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim(), v = validationDe(adr);
+    entry.rond.className = 'mp-t-rond' + (v ? ' mp-t-rond-ok' : adr ? ' mp-t-rond-attente' : '');
+    var t = v ? 'Adresse confirmée' : adr ? 'Adresse pas encore confirmée' : 'Pas d’adresse';
+    entry.rond.title = t; entry.rond.setAttribute('aria-label', t);
+  }
   function peindreValidation(entry) {
+    peindreRond(entry);
     if (!entry.valideCase) return;
     var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim(), v = validationDe(adr);
     entry.valideCase.disabled = !adr;
@@ -872,6 +881,10 @@
     var button = el('button', 'mp-revenue-toggle'); button.type = 'button';
     button.setAttribute('aria-expanded', 'false'); button.setAttribute('aria-label', 'Détail de ' + entry.label);
     button.appendChild(el('span', 'mp-revenue-name', orphan ? 'Ventes non attribuées' : entry.label));
+    // Rond à côté du nom (propriétaire, 21/12/2026 : « un rond vert pour que
+    // je capte qui est validé ») : vert = adresse confirmée, gris = adresse
+    // écrite mais pas confirmée, cercle vide = pas d'adresse.
+    if (!orphan) { entry.rond = el('i', 'mp-t-rond'); button.appendChild(entry.rond); }
     var chevron = el('span', 'mp-revenue-chevron'); chevron.setAttribute('aria-hidden', 'true');
     button.appendChild(chevron);
     entry.button = button;
