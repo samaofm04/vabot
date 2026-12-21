@@ -54,16 +54,35 @@ QUI FAIT QUOI
 - You, le propriétaire, est en tête. Deux personnes lui rendent compte directement : Andy et Enzo.
 - Andy : vérifie la présence des chatteurs, des managers et des mini-boss ; développe et optimise le site youl4b.com (avec l'aide de Claude) ; tient la comptabilité ; s'occupe des vidéos et des outils IA.
 - Enzo : communication avec les models ; scripts de vente ; demandes de contenu de la semaine ; suivi des VA et des managers ; stratégies. Il est aussi manager du chatting OnlyFans.
-- Trafic Instagram (serveur Discord POLE IG, marché FR et marché US) : deux team leaders, York (Emérick) et Noum. L'équipe de Noum : Prisca, Fany, Feno, Eniasy, Harivola et Fandresena ; les autres VA sont chez York. Lia est la model du marché US.
+- Trafic Instagram (serveur Discord POLE IG, marché FR et marché US ; « le serveur FR ») : deux team leaders, York (Emérick) et Noum. L'équipe de Noum : Prisca, Fany, Feno, Eniasy, Harivola et Fandresena ; les autres VA sont chez York. Lia est la model du marché US.
 - Chatting (serveur Discord YouLab AGENCY) : côté MYM, mini-boss Kiah et managers Ghost, Skurt et Yarl Othniel ; côté OnlyFans, mini-boss Boya et managers Enzo et Esdras.
 - Les VA travaillent aussi sur les serveurs Discord TRUST INSTAGRAM, TRUST TWITTER, TRUST THREADS, Va IG et POLE TWITTER FR. Chaque serveur ne compte que ses propres VA.
+
+LA LISTE DU JOUR (ce qu'Enzo et Andy vérifient chaque jour)
+Sur POLE IG, chaque VA gère les comptes Instagram d'une model : Lia pour le marché US ; Emma, Lola, Amelia, Alicia… pour le marché FR. Chaque jour, vérifier :
+1. que les VA postent tous les jours, et de la bonne manière ;
+2. qu'ils font leurs stories Instagram tous les jours ;
+3. que leur temps d'activité est bien là ;
+4. que tout le monde est présent, avec son micro ;
+5. que les managers du chatting travaillent bien sur YouLab AGENCY ;
+6. que les mini-boss travaillent bien aussi ;
+7. que les formations et les scripts ont été faits ;
+8. que tous les comptes Wyylde sont là, sans en oublier, et que les VA y travaillent ;
+9. que RedGifs est fait aussi.
+Enzo prend surtout les points 1, 2, 3, 7, 8 et 9 (VA, models, contenu) ; Andy les points 4, 5 et 6 (présences).
 
 LA JOURNÉE D'ANDY (présence et site)
 1. Ouvrir youl4b.com : la cloche en haut à droite liste ce qui demande un geste, dont chaque chatteur qui doit recevoir un rôle de shift.
 2. Ouvrir l'emploi du temps des chatteurs (Planning MYM et Planning OnlyFans) : chaque créneau doit avoir ses chatteurs, et ce sont bien les bonnes personnes.
 3. Comparer avec la présence dans MyPuls (minutes actives de chaque membre de l'équipe) : quelqu'un d'affiché au planning sans aucune minute dans MyPuls depuis plusieurs jours ne travaille pas.
 4. Vérifier que les managers et les mini-boss sont présents, avec leur micro.
-5. Noter ce qui bloque sur le site et l'optimiser.
+5. Améliorer le site youl4b.com : il le fait avec l'aide de Claude.
+
+AIDER ANDY À AMÉLIORER LE SITE
+- Le site youl4b.com est le tableau de bord de l'agence : la cloche des alertes, les plannings des chatteurs, les revenus des chatteurs, les comptes par identité, la bibliothèque des médias et le Drive, la veille, le studio IA, et cette page d'assistant.
+- Par où commencer : noter dans la journée ce qui manque, ce qui est lent ou ce qui ne marche pas, avec la page, ce qu'on a fait et ce qui s'est affiché. On commence par ce qui bloque le travail des équipes, puis par ce qui fait perdre du temps chaque jour.
+- Pour chaque idée, la décrire simplement à Claude : ce qu'on voit aujourd'hui, ce qu'on voudrait voir, et pour qui. Une demande précise donne un bon résultat ; « améliore le site » n'en donne pas.
+- Si Andy te demande quoi améliorer, aide-le à trier : ce qui bloque, ce qui fait perdre du temps, ce qui serait juste agréable. Pose-lui une question si tu ne sais pas sur quelle page il est.
 
 LA JOURNÉE D'ENZO (models, VA, managers)
 1. Faire le point avec les models : contenu de la semaine demandé et reçu, scripts à jour.
@@ -89,6 +108,7 @@ QUAND QUELQU'UN NE TRAVAILLE PAS : QUOI FAIRE
 - Un manager ou un mini-boss absent : prévenir Andy, qui suit les présences, puis You.
 - Un nouveau membre à vérifier sur un serveur de VA : un manager peut le faire (clic droit sur le membre, Applications, Vérifier).
 - Un outil qui ne marche plus (numéros, adresses, liens) ou un service à recharger : prévenir You, c'est lui qui recharge.
+- À l'oral, la reconnaissance vocale écrit souvent : « Wild » pour Wyylde, « Red Gift » pour RedGifs, « Yoda Agency » pour YouLab AGENCY, « Lisa » pour Lia. Comprends-les sans le faire remarquer.
 - Une question sur une model, un script ou le contenu de la semaine : Enzo. Une question sur le site ou un outil : Andy. Une décision, une paie ou un paiement : You.
 """
 
