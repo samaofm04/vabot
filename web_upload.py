@@ -65581,7 +65581,11 @@ def create_app():
                 "videocrea": _render_videocrea_html,
                 "srole": _render_role_settings_html,
                 "chatplanning": _render_chatplanning_html,
+                # onload : l'iframe prend le color-scheme du site ; s'ils
+                # different, le navigateur peint un fond BLANC opaque autour
+                # du bilan (vu le 21/12/2026, theme sombre).
                 "bilanchat": lambda: ("<iframe src='/rapport-managers/bilan?dans_site=1' title='Bilan chatting' "
+                                      "onload=\"try{this.contentDocument.documentElement.style.colorScheme=getComputedStyle(document.documentElement).colorScheme}catch(e){}\" "
                                       "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;border-radius:14px;background:transparent'></iframe>"),
                 "depenses": _render_depenses_html,
             }
@@ -73755,7 +73759,7 @@ def create_app():
         corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
                  "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
                  f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style>"
-                 + ("<style>body{background:transparent!important;padding:0!important}.mr{max-width:none!important;margin:0!important;padding:0 4px!important}</style>" if _dans_site else "")
+                 + ("<style>html,body{background:transparent!important;padding:0!important;margin:0!important}.mr{max-width:none!important;margin:0!important;padding:0 4px!important}</style>" if _dans_site else "")
                  + "</head><body><div class='mr mp-revenue-section'>"
                  + ("<div class='mr-titre'><div>" + ("" if _dans_site else "<h1>📊 Bilan des managers</h1>")
                     + f"<p class='sous'>Rapports du {_h.escape(jour)} · une fiche est complète avec sa capture et ses trois lignes</p></div>"
