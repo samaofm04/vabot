@@ -30,6 +30,18 @@ def _pour_script(valeur):
             .replace('\u2029', '\\u2029'))
 
 
+def _adresses_validees():
+    """{adresse: {par, qui, date}} : les adresses que le chatteur a confirmees
+    (adresses_validees.py). Vide si le module manque : la case reste decochee,
+    rien ne casse."""
+    try:
+        import adresses_validees
+        return adresses_validees.toutes()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[revenus] adresses confirmees illisibles : {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
 def qr_des_adresses(fiches=None):
     """{adresse: QR en SVG} pour chaque adresse de paiement enregistree.
 
@@ -121,6 +133,7 @@ def render_revenus_ui(creators, segments=None, chatter_names=None, photos=None):
             '<script>window.__mpChatterNames=' + names_payload + ';</script>'
             '<script>window.__mpAdresseQr=' + _pour_script(qr_des_adresses()) + ';</script>'
             '<script>window.__mpAdresseLogos=' + _pour_script(logos_adresse()) + ';</script>'
+            '<script>window.__mpAdressesValidees=' + _pour_script(_adresses_validees()) + ';</script>'
             '<script>' + _JS + '</script>'
             '<script>' + _CHART_JS + '</script>'
             '<script>' + _MGR_JS + '</script>'

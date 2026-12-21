@@ -346,3 +346,10 @@ body .mp-revenue-section .mp-revenue-chart-avatars button[hidden]{display:none!i
 #mp-tab-chatters .mp-t-decoches{margin:0 0 12px;padding:9px 13px;border:1px solid var(--mpt-ambre);border-radius:9px;color:var(--mpt-ambre);font-size:12.5px;line-height:1.5}
 #mp-tab-chatters .mp-t-compter .mp-t-equipes{display:contents}
 /* Affichage « comme MyPuls » : deux devises cote a cote dans le gros chiffre. */
+/* « Adresse confirmée » : meme rangee que Discord et Crypto du detail. */
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-valide{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 16px;margin:0 0 16px;border-bottom:1px solid var(--mpt-bord);cursor:pointer}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-valide input{width:17px;height:17px;margin:0;accent-color:var(--mpt-vert);cursor:pointer}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-valide input:disabled{cursor:not-allowed;opacity:.5}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-valide-etat{font-size:12px;color:var(--mpt-faible)}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-valide-etat.mp-t-valide-ok{color:var(--mpt-vert);font-weight:600}
+#mp-tab-chatters .mp-revenue-table.mp-trust .mp-t-confirme{font-size:10.5px;font-weight:600;color:var(--mpt-vert);line-height:1.3}

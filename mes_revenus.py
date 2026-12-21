@@ -388,7 +388,7 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
          a_capture: bool = False, erreur_donnees: str = "", qr_svg: str = "",
          css_paie: str = "", eur_usd: float = 1.0, photos_autres: Optional[List[str]] = None,
          ma_photo: str = "", apercu: str = "", choix_apercu: Optional[List[Tuple[str, str]]] = None,
-         apercu_id: str = "") -> str:
+         apercu_id: str = "", confirmation: Optional[Dict[str, Any]] = None) -> str:
     """`apercu` : nom du chatteur que l'ADMIN regarde (lecture seule, rien a
     enregistrer) ; `choix_apercu` : [(identifiant opaque, nom)] de la liste."""
     aujourdhui = aujourdhui or date.today()
@@ -490,10 +490,25 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
         entete = ("<div class='mr-titre'><div><h1>💬 Mes revenus</h1>"
                   f"<p class='sous'>Vu comme : <b>{_e(apercu)}</b> · du {du_s} au {au_s}</p></div></div>")
         return tete + entete + msg + "".join(corps) + pied
+    # « C'est bien mon adresse » : la case « Adresse confirmee » de la paie.
+    _adr = str(c.get("crypto_address") or "")
+    if _adr and confirmation:
+        _jour = str(confirmation.get("date") or "")[:10].split("-")
+        _jour = f"{_jour[2]}/{_jour[1]}" if len(_jour) == 3 else ""
+        bloc_confirmer = f"<div class='msg ok' style='margin:0 0 12px'>✓ Adresse confirmée{(' le ' + _jour) if _jour else ''}.</div>"
+    elif _adr:
+        bloc_confirmer = ("<form method='POST' action='/mes-revenus/confirmer' class='msg ko' "
+                          "style='margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
+                          "<span>Vérifie l'adresse ci-dessous : c'est bien la tienne ?</span>"
+                          f"<input type='hidden' name='address' value='{_e(_adr)}'>"
+                          "<button class='btn btn-p' type='submit'>✓ C'est bien mon adresse</button></form>")
+    else:
+        bloc_confirmer = ""
     corps.append(
         "<div class='mypuls-section' id='paiement'><h3 style='margin:0 0 4px'>Ton adresse de paiement</h3>"
         "<p class='faible' style='margin:0 0 12px'>C'est là que l'agence t'envoie ta paie. Vérifie-la deux fois : "
         "une adresse fausse, c'est un paiement perdu. Tu reçois un message privé à chaque changement.</p>"
+        + bloc_confirmer +
         "<form method='POST' action='/mes-revenus/paiement' class='crypto'>"
         f"<div><label>Moyen de paiement</label><select name='crypto_type' id='mr-type' required><option value=''>—</option>{types}</select></div>"
         f"<div><label>Réseau / opérateur</label><select name='crypto_network' id='mr-reseau' data-actuel='{_e(c.get('crypto_network') or '')}'></select></div>"

@@ -690,7 +690,35 @@
     document.body.appendChild(zoom);
   }
   document.addEventListener('keydown', function (event) { if (event.key === 'Escape') fermerQr(); });
+  function validationDe(adr) { return adr ? (window.__mpAdressesValidees || {})[String(adr).trim()] || null : null; }
+  function dateCourte(d) { var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] : ''; }
+  function peindreValidation(entry) {
+    if (!entry.valideCase) return;
+    var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim(), v = validationDe(adr);
+    entry.valideCase.disabled = !adr;
+    entry.valideCase.checked = !!v;
+    entry.valideEtat.className = 'mp-t-valide-etat' + (v ? ' mp-t-valide-ok' : '');
+    entry.valideEtat.textContent = !adr ? 'pas encore d’adresse écrite'
+      : (v ? 'confirmée le ' + dateCourte(v.date) + (v.par === 'chatteur' ? ' par le chatteur' + (v.qui ? ' (@' + v.qui + ')' : '') : ' par toi')
+           : 'pas encore confirmée');
+  }
+  function confirmerAdresse(entry, oui) {
+    var c = (window.__mpCryptoData || {})[entry.name] || {}, adr = String(c.address || '').trim();
+    if (!adr) { peindreValidation(entry); return; }
+    var donnees = new FormData(); donnees.set('name', entry.name); donnees.set('address', adr); donnees.set('valide', oui ? '1' : '0');
+    entry.valideCase.disabled = true;
+    fetch('/mypuls/chatter/valider_adresse', {method: 'POST', body: donnees, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var carte = (window.__mpAdressesValidees = window.__mpAdressesValidees || {});
+        if (j && j.ok) { if (j.validation) carte[adr] = j.validation; else delete carte[adr]; }
+        else if (typeof window.showToast === 'function') window.showToast('✕ ' + ((j && j.error) || 'Refusé'), 'error');
+        peindreAdresse(entry);
+      })
+      .catch(function (e) { if (typeof window.showToast === 'function') window.showToast('✕ ' + e, 'error'); peindreAdresse(entry); });
+  }
   function peindreAdresse(entry) {
+    peindreValidation(entry);
     var c = (window.__mpCryptoData || {})[entry.name] || {}, cell = entry.adresse;
     cell.replaceChildren();
     function modifier() { ouvrir(entry); if (typeof window.mpToggleEdit === 'function' && (!entry.edit || entry.edit.style.display === 'none' || !entry.edit.style.display)) window.mpToggleEdit(entry.name); }
@@ -741,6 +769,12 @@
       if (adr) texte.lastChild.title = adr;
     }
     if (c.type || c.network) texte.appendChild(ligneReseau(c));
+    var conf = validationDe(adr);
+    if (conf) {
+      var marque = el('span', 'mp-t-confirme', '✓ confirmée');
+      marque.title = 'Confirmée le ' + dateCourte(conf.date) + (conf.par === 'chatteur' ? ' par le chatteur' : ' par toi');
+      texte.appendChild(marque);
+    }
     var bouton = el('button', 'mp-t-modif', adr ? 'Modifier' : (momo ? '+ numéro' : '+ adresse')); bouton.type = 'button';
     bouton.setAttribute('aria-label', (adr ? 'Modifier' : 'Renseigner') + ' l’adresse de paiement de ' + entry.label);
     bouton.onclick = modifier; texte.appendChild(bouton);
@@ -847,6 +881,20 @@
       detailCell.appendChild(blocDiscord);
     }
     detailCell.appendChild(crypto);
+    if (!orphan) {
+      // « Adresse confirmée » (proprietaire, 21/12/2026) : le chatteur a dit
+      // que c'est bien son adresse. Cochee par lui sur /mes-revenus, ou ici
+      // quand son accord est venu d'ailleurs. Elle vaut pour CETTE adresse :
+      // une autre adresse revient a decochee.
+      var blocValide = el('label', 'mp-t-valide');
+      blocValide.appendChild(el('span', 'mp-revenue-crypto-label', 'Adresse confirmée'));
+      entry.valideCase = el('input'); entry.valideCase.type = 'checkbox';
+      entry.valideCase.setAttribute('aria-label', 'Adresse de paiement de ' + entry.label + ' confirmée');
+      entry.valideEtat = el('span', 'mp-t-valide-etat');
+      blocValide.appendChild(entry.valideCase); blocValide.appendChild(entry.valideEtat);
+      entry.valideCase.onchange = function () { confirmerAdresse(entry, entry.valideCase.checked); };
+      detailCell.appendChild(blocValide);
+    }
     var detailHead = el('div', 'mp-revenue-detail-head'), tabs = el('div', 'mp-revenue-detail-tabs');
     tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Détail des revenus de ' + entry.label);
     ['sales', 'models'].forEach(function (mode) {

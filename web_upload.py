@@ -73051,6 +73051,13 @@ def create_app():
             return "tes messages privés sont fermés"
         return f"envoi refusé par Discord ({code})"
 
+    def _mr_confirmation(adresse):
+        try:
+            import adresses_validees as _av
+            return _av.de(adresse) if adresse else None
+        except Exception:
+            return None
+
     def _mr_css_paie():
         """La feuille de la page de paie (revenus_ui.css) : le meme theme."""
         try:
@@ -73164,6 +73171,7 @@ def create_app():
                              aujourdhui=aujourdhui, reseaux=_mp.CRYPTO_NETWORKS, libelles=_mp.PAIEMENT_LIBELLES,
                              a_capture=bool(_mp.crypto_path_for(cles[0])), erreur_donnees=erreur, qr_svg=_qr,
                              css_paie=_mr_css_paie(), eur_usd=taux, photos_autres=photos, ma_photo=ma_photo,
+                             confirmation=_mr_confirmation(meta.get("crypto_address")),
                              apercu=apercu, choix_apercu=choix_apercu if apercu else None, apercu_id=apercu_id)
         resp = _outlook_entetes(_R(corps, status=code, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
@@ -73256,6 +73264,13 @@ def create_app():
         for cle in cles:                                # ses fiches, et elles seules
             nom = (_f.get(cle) or {}).get("original_name") or cle
             _mp.set_crypto_address(nom, t, reseau, adresse)
+        # Il l'a ecrite lui-meme, connecte par son Discord : elle est
+        # confirmee par le chatteur (case « Adresse confirmee » de la paie).
+        try:
+            import adresses_validees as _av
+            _av.valider(adresse, "chatteur", session.get("mr_discord") or "")
+        except Exception as e:
+            print(f"[mes-revenus] confirmation non notee : {type(e).__name__}: {e}", flush=True)
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -73265,6 +73280,28 @@ def create_app():
               f"{avant.get('crypto_type') or '-'} …{str(avant.get('crypto_address') or '')[-6:]} -> {t} …{adresse[-6:]}", flush=True)
         _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement(quoi))
         return _mr_rendu("Adresse de paiement enregistrée ✓")
+
+    @app.route("/mes-revenus/confirmer", methods=["POST"])
+    def mes_revenus_confirmer():
+        """« C'est bien mon adresse » : le chatteur confirme l'adresse que
+        l'agence a ecrite pour lui (lue sur sa capture, ou recopiee)."""
+        import mypuls as _mp
+        import mes_revenus as _mr
+        import adresses_validees as _av
+        if not _origine_ok():
+            return _mr_rendu("Demande refusée.", False, 403)
+        cles, _f = _mr_fiches_session()
+        if not cles:
+            return _mr_rendu("Connecte-toi d'abord avec ton Discord.", False, 401)
+        adresse = (request.form.get("address") or "").strip()
+        nom = (_f.get(cles[0]) or {}).get("original_name") or cles[0]
+        actuelle = str(_mp.get_chatter_meta(nom).get("crypto_address") or "").strip()
+        if not actuelle or adresse != actuelle:
+            return _mr_rendu("Ton adresse a changé entre-temps : relis-la avant de confirmer.", False, 409)
+        _av.valider(actuelle, "chatteur", session.get("mr_discord") or "")
+        print(f"[mes-revenus] @{session.get('mr_discord')} confirme son adresse (…{actuelle[-6:]})", flush=True)
+        _mr_mp(session.get("mr_uid"), _mr.texte_mp_changement("adresse confirmée (…" + actuelle[-6:] + ")"))
+        return _mr_rendu("Adresse confirmée ✓ Merci !")
 
     @app.route("/mes-revenus/capture", methods=["GET", "POST"])
     def mes_revenus_capture():
@@ -76997,6 +77034,34 @@ def create_app():
             sans = "opérateur non précisé" if crypto_type == mypuls.MOBILE_MONEY else "pas de réseau"
             return _success(f"✓ {name} → {libelle} ({network or sans})")
         return _success(f"✓ Infos de paiement effacées pour {name}")
+
+    @app.route("/mypuls/chatter/valider_adresse", methods=["POST"])
+    def mypuls_chatter_valider_adresse():
+        """Coche ou decoche « Adresse confirmee » (adresses_validees.py).
+
+        L'adresse envoyee doit etre CELLE de la fiche a cet instant : une page
+        restee ouverte pendant qu'on changeait l'adresse ne confirme pas une
+        adresse que personne n'a vue."""
+        from flask import jsonify
+        if not is_auth():
+            return jsonify({"ok": False, "error": "Connexion requise"}), 401
+        try:
+            import mypuls
+            import adresses_validees as _av
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"Module indisponible : {e}"})
+        name = (request.form.get("name") or "").strip()
+        adresse = (request.form.get("address") or "").strip()
+        actuelle = str(mypuls.get_chatter_meta(name).get("crypto_address") or "").strip() if name else ""
+        if not actuelle or adresse != actuelle:
+            return jsonify({"ok": False, "error": "L'adresse a changé : recharge la page."})
+        if request.form.get("valide") == "1":
+            v = _av.valider(actuelle, "admin", session.get("username") or "")
+            print(f"[paie] adresse de {name} confirmee par {session.get('username')} (…{actuelle[-6:]})", flush=True)
+            return jsonify({"ok": True, "validation": v})
+        _av.retirer(actuelle)
+        print(f"[paie] confirmation retiree pour {name} (…{actuelle[-6:]})", flush=True)
+        return jsonify({"ok": True, "validation": None})
 
     @app.route("/mypuls/chatter/upload_crypto", methods=["POST"])
     def mypuls_chatter_upload_crypto():
