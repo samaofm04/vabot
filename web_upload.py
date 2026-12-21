@@ -73667,11 +73667,12 @@ def create_app():
             return caches[(marche, shift)]
         cartes, sans_shift = [], []
         _filtre = request.args.get("marche") if request.args.get("marche") in ("OF", "MYM") else ""
-        # Memes reperes que la page des earnings : MYM en violet « M », OF en bleu.
-        _COUL_MARCHE = {"MYM": "#a78bfa", "OF": "#38bdf8"}
+        # Les pastilles du selecteur de plateforme du Dashboard (.fx-plat) :
+        # « M » bleu MYM, « OF » bleu ciel OnlyFans.
+        _COUL_MARCHE = {"MYM": "#5b95ff", "OF": "#00afe8"}
 
         def _pastille(m):
-            fond = "#7c3aed" if m == "MYM" else "#0ea5e9"
+            fond = "#347dff" if m == "MYM" else "#00afe8"
             return (f"<span style='display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;"
                     f"border-radius:999px;background:{fond};color:#fff;font-size:11px;font-weight:800'>{'M' if m == 'MYM' else 'OF'}</span>")
         # Les managers d'apres leurs ROLES (MANAGER OF / MANAGER MYM + shifts),
@@ -73776,7 +73777,7 @@ def create_app():
         def _bouton(val, texte):
             url = f"/rapport-managers/bilan?jour={j}" + ("&dans_site=1" if _dans_site else "") + (f"&marche={val}" if val else "")
             actif = val == _filtre
-            fond = ("#7c3aed" if val == "MYM" else "#0ea5e9" if val == "OF" else "#3f3f46") if actif else "#1f1f23"
+            fond = ("#347dff" if val == "MYM" else "#00afe8" if val == "OF" else "#3f3f46") if actif else "#1f1f23"
             return (f"<a href='{url}' style='display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;"
                     f"text-decoration:none;font-weight:700;font-size:13px;color:#fff;background:{fond};border:1px solid #2a2a2f'>"
                     + (_pastille(val) if val else "") + texte + "</a>")
