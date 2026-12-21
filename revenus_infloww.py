@@ -581,6 +581,44 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
 CHEMIN_CHAT = "/v1/creator-report/chat-summary"
 
 
+def models_a_completer(comptes: dict, lignes_mypuls, deja: list) -> list:
+    """Les comptes MyPuls dont MyPuls ne rend AUCUN message, mais qu'Infloww
+    connait : [{nom, id_infloww}], nom = celui du compte MyPuls (celui des ventes).
+
+    Constate le 21/12/2026 : MyPuls rend les ventes de Lia mais aucune ligne de
+    messages pour elle. Ses PPV debloques entraient dans l'« Unlock ratio »
+    d'OF US, ses PPV envoyes non : 530 debloques pour 486 envoyes, 109 %.
+    Infloww la voit (pseudo « aileney ») : ses PPV envoyes viennent de lui.
+    Un compte qui a des messages MyPuls n'est JAMAIS complete : rien n'est
+    compte deux fois. Messages « tous comptes » (model « * ») : on ne
+    sait pas qui manque, on ne complete rien.
+    """
+    if not comptes or lignes_mypuls is None or not infloww.configure():
+        return []
+    vus = {str(l[1]) for l in lignes_mypuls or []}
+    if "*" in vus:
+        return []
+    pris = {str(c.get("id_infloww") or "") for c in deja or []}
+    noms_pris = {_norm(c.get("nom")) for c in deja or []}
+    try:
+        connectees = infloww.creatrices() or []
+    except Exception:                                # noqa: BLE001
+        return []
+    out = []
+    for compte in comptes:
+        n = _norm(compte)
+        if not n or compte in vus or n in noms_pris:
+            continue
+        for c in connectees:
+            cid = str(c.get("id") or "")
+            noms = {_norm(c.get(k)) for k in ("name", "nickName")} - {""}
+            if cid and cid not in pris and any(x == n or n.startswith(x) or x.startswith(n) for x in noms):
+                out.append({"nom": compte, "id_infloww": cid})
+                pris.add(cid)
+                break
+    return out
+
+
 def messages_models(creatrices: Iterable[Dict[str, Any]], debut: dt.date, fin: dt.date
                     ) -> Dict[str, Any]:
     """Messages et PPV envoyés PAR MODEL, chez Infloww (/v1/creator-report/chat-summary).
