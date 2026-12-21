@@ -37298,7 +37298,7 @@ body.light .mypuls-bar{background:#e5e7eb}
                 # non paresseux sous display:none est charge quand meme.
                 f"<div style='position:relative;min-height:120px'><img src='/mypuls/chatter/crypto/{name_url_safe}' loading='lazy' decoding='async' style='width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid #2a2a2a;background:#000'></div>"
                 if has_screenshot else
-                "<div style='border:2px dashed #2a2a2a;border-radius:8px;padding:40px 20px;text-align:center;color:#666;font-size:12px'>Pas de screenshot</div>"
+                "<div style='border:2px dashed #2a2a2a;border-radius:8px;padding:40px 20px;text-align:center;color:#666;font-size:12px'>Pas de screenshot<div style='font-size:11px;color:#555;margin-top:6px'>Colle une image ici (⌘V / Ctrl+V) ou dépose-la</div></div>"
             )
             + "</div>"
             + f"<form method='POST' action='/mypuls/chatter/upload_crypto' enctype='multipart/form-data' style='margin:0'>"
@@ -37934,6 +37934,70 @@ async function mpUploadCryptoShot(input, rowIdx){
   }catch(e){ if(typeof showToast==='function') showToast('✕ '+e,'error'); else alert('Erreur: '+e); }
   finally{ if(lbl) lbl.style.opacity='1'; input.value=''; }
 }
+// Coller (Cmd+V) ou deposer une capture du QR code au lieu de passer par
+// « Upload un screenshot » : le fichier est pose dans le champ du formulaire
+// puis envoye par window.mpUploadCryptoShot, pour que l'enveloppe de la page
+// Revenus mette aussi a jour la vignette.
+var __mpShotRow = null;
+function mpShotRowIdx(row){
+  var m = row && row.id ? row.id.match(/^mp-edit-row-(.+)$/) : null;
+  return m ? m[1] : null;
+}
+function mpOpenShotRows(){
+  return Array.prototype.filter.call(document.querySelectorAll('.mp-edit-row'), function(r){
+    return r.style.display && r.style.display !== 'none';
+  });
+}
+function mpSendShotFile(file, rowIdx){
+  var box = document.getElementById('mp-shot-'+rowIdx);
+  var row = box ? box.closest('.mp-edit-row') : null;
+  var input = row ? row.querySelector('form[action="/mypuls/chatter/upload_crypto"] input[type=file]') : null;
+  if(!input){ if(typeof showToast==='function') showToast('✕ Zone screenshot introuvable','error'); return; }
+  try{ var dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; }
+  catch(e){ if(typeof showToast==='function') showToast('✕ Navigateur trop ancien pour coller une image','error'); return; }
+  (window.mpUploadCryptoShot || mpUploadCryptoShot)(input, rowIdx);
+}
+function mpClipboardImage(dt){
+  if(!dt) return null;
+  var items = dt.items || [];
+  for(var k=0;k<items.length;k++){
+    if(items[k].kind==='file' && /^image[/]/.test(items[k].type)){ var f = items[k].getAsFile(); if(f) return f; }
+  }
+  var files = dt.files || [];
+  for(var n=0;n<files.length;n++){ if(/^image[/]/.test(files[n].type)) return files[n]; }
+  return null;
+}
+document.addEventListener('mouseover', function(e){
+  var row = e.target && e.target.closest ? e.target.closest('.mp-edit-row') : null;
+  if(row) __mpShotRow = row;
+}, true);
+document.addEventListener('paste', function(e){
+  var file = mpClipboardImage(e.clipboardData);
+  if(!file) return;
+  var open = mpOpenShotRows();
+  if(!open.length) return;
+  var row = null;
+  var act = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.mp-edit-row') : null;
+  if(act && open.indexOf(act) >= 0) row = act;
+  else if(__mpShotRow && open.indexOf(__mpShotRow) >= 0) row = __mpShotRow;
+  else if(open.length === 1) row = open[0];
+  if(!row){ if(typeof showToast==='function') showToast('Plusieurs fiches ouvertes : survole celle du chatteur puis recolle','error'); return; }
+  var idx = mpShotRowIdx(row);
+  if(idx === null) return;
+  e.preventDefault();
+  mpSendShotFile(file, idx);
+});
+document.addEventListener('dragover', function(e){
+  if(e.target && e.target.closest && e.target.closest('[id^="mp-shot-"]')) e.preventDefault();
+});
+document.addEventListener('drop', function(e){
+  var box = e.target && e.target.closest ? e.target.closest('[id^="mp-shot-"]') : null;
+  if(!box) return;
+  var file = mpClipboardImage(e.dataTransfer);
+  if(!file) return;
+  e.preventDefault();
+  mpSendShotFile(file, box.id.slice('mp-shot-'.length));
+});
 function mpCopyAddr(addr, btn){
   if(!navigator.clipboard){
     // Fallback
