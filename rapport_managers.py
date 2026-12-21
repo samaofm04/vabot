@@ -235,6 +235,15 @@ def _normaliser(d: Any, jour: str, marche: str, shift: str) -> Dict[str, Any]:
             for k in ("pourquoi", "commentaire", "statut_auteur", "statut_maj"):
                 if c.get(k):
                     entree[k] = str(c[k])
+            # Le pointage automatique (presence_mypuls) : A PART du choix du
+            # manager, qui passe toujours devant.
+            if c.get("etat_auto") in dict(ETATS):
+                entree["etat_auto"] = c["etat_auto"]
+            for k in ("auto_motif", "auto_maj"):
+                if c.get(k):
+                    entree[k] = str(c[k])
+            if c.get("auto_final"):
+                entree["auto_final"] = True
         chatteurs[str(nom)] = entree
     g = d.get("general") if isinstance(d.get("general"), dict) else {}
     general = {"texte": str(g.get("texte") or ""), "auteur": str(g.get("auteur") or ""), "maj": str(g.get("maj") or "")}
@@ -345,6 +354,56 @@ def enregistrer_general(jour, marche, shift, texte, auteur,
         return dict(d["general"])
 
 
+def etat_effectif(entree: Optional[Dict[str, Any]]) -> str:
+    """Le choix du manager s'il y en a un, sinon le pointage automatique."""
+    e = entree or {}
+    return str(e.get("etat") or e.get("etat_auto") or "")
+
+
+def poser_auto(jour, marche, shift, verdicts: Dict[str, Dict[str, Any]],
+               *, racine=None, maintenant: Optional[datetime] = None) -> int:
+    """Range les verdicts {nom: {etat, motif, final}} du pointage automatique.
+    Ne touche JAMAIS a « etat » (le choix du manager). Rend le nombre de
+    chatteurs changes ; n'ecrit rien si rien ne change."""
+    _verifier_cles(jour, marche, shift)
+    if not verdicts:
+        return 0
+    p = chemin_json(jour, marche, shift, racine)
+    with _VERROU:
+        d = _normaliser(safe_json.load(p, {}), jour, marche, shift)
+        changes = 0
+        for nom, v in verdicts.items():
+            nom = nettoyer_nom(nom)
+            if not nom:
+                continue
+            etat = str((v or {}).get("etat") or "")
+            if etat and etat not in dict(ETATS):
+                continue
+            motif = _texte((v or {}).get("motif"))
+            cle = _cle_chatteur(d["chatteurs"], nom)
+            c = d["chatteurs"].get(cle)
+            if c is None:
+                c = d["chatteurs"][cle] = {"fiches": [fiche_vide() for _ in range(NB_FICHES)]}
+            avant = (c.get("etat_auto", ""), c.get("auto_motif", ""), bool(c.get("auto_final")))
+            apres = (etat, motif, bool((v or {}).get("final")))
+            if avant == apres:
+                continue
+            for k, val in (("etat_auto", etat), ("auto_motif", motif)):
+                if val:
+                    c[k] = val
+                else:
+                    c.pop(k, None)
+            if apres[2]:
+                c["auto_final"] = True
+            else:
+                c.pop("auto_final", None)
+            c["auto_maj"] = _horodatage(maintenant)
+            changes += 1
+        if changes:
+            _ecrire(p, d, maintenant)
+        return changes
+
+
 def resume_statuts(donnees: Optional[Dict[str, Any]], chatteurs) -> Dict[str, List[str]]:
     """{etat ou partage: [noms]} pour les chatteurs du shift, plus "non_renseigne"."""
     res: Dict[str, List[str]] = {k: [] for k, _ in ETATS + PARTAGES}
@@ -352,8 +411,8 @@ def resume_statuts(donnees: Optional[Dict[str, Any]], chatteurs) -> Dict[str, Li
     rangees = (donnees or {}).get("chatteurs") or {}
     for c in liste_chatteurs(chatteurs, donnees):
         e = rangees.get(_cle_chatteur(rangees, c["nom"])) or {}
-        if e.get("etat") in res:
-            res[e["etat"]].append(c["nom"])
+        if etat_effectif(e) in res:
+            res[etat_effectif(e)].append(c["nom"])
         else:
             res["non_renseigne"].append(c["nom"])
         if e.get("partage") in res:
@@ -463,6 +522,9 @@ def _noms_planning(chatteurs) -> Tuple[List[Dict[str, str]], int]:
     return res, ecartes
 
 
+_CLES_STATUT = ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "etat_auto", "auto_motif")
+
+
 def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Ceux du planning, puis ceux ajoutes a la main (presents dans les donnees
     seulement). Chacun : {"nom", "photo", "fiches", "a_la_main"}."""
@@ -473,13 +535,13 @@ def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[s
         entree = rangees.get(cle) or {}
         pris.add(cle)
         res.append({"nom": c["nom"], "photo": c["photo"], "a_la_main": False,
-                    "statut": {k: entree.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur")},
+                    "statut": {k: entree.get(k, "") for k in _CLES_STATUT},
                     "fiches": [_normaliser_fiche(f) for f in (entree.get("fiches") or [])][:NB_FICHES]})
     for cle, entree in rangees.items():
         if cle in pris:
             continue
         res.append({"nom": cle, "photo": "", "a_la_main": True,
-                    "statut": {k: (entree or {}).get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur")},
+                    "statut": {k: (entree or {}).get(k, "") for k in _CLES_STATUT},
                     "fiches": [_normaliser_fiche(f) for f in ((entree or {}).get("fiches") or [])][:NB_FICHES]})
     for c in res:
         c["fiches"] += [fiche_vide() for _ in range(NB_FICHES - len(c["fiches"]))]
@@ -589,6 +651,8 @@ body{margin:0;background:#0f0f11;color:#f4f4f5;font:14px/1.5 -apple-system,syste
 .mr .rm-choix.c-repos input:checked+span{background:#93c5fd}
 .mr .rm-pourquoi{flex:1;min-width:220px}
 .mr .rm-general textarea{min-height:90px}
+.mr .rm-choix.auto span{outline:1px dashed currentColor;outline-offset:1px}
+.mr .rm-auto>span:last-child{font-size:12.5px}
 .mr .rm-resume{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
 .mr .rm-resume span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--mpt-champ);border:1px solid var(--mpt-bord)}
 @media (max-width:980px){.mr .rm-fiches{grid-template-columns:1fr}}
@@ -628,7 +692,10 @@ _JS = r"""
         noms[choisis[k].value] = (noms[choisis[k].value] || 0) + 1;
         if (choisis[k].name === 'etat') { aEtat = true; }
       }
-      if (!aEtat) { noms.non_renseigne = (noms.non_renseigne || 0) + 1; }
+      // sans choix du manager, le pointage automatique compte (data-auto)
+      var auto = cartes[i].getAttribute('data-auto') || '';
+      if (!aEtat && auto) { noms[auto] = (noms[auto] || 0) + 1; }
+      else if (!aEtat) { noms.non_renseigne = (noms.non_renseigne || 0) + 1; }
     }
     var puces = bloc.querySelectorAll('[data-cle]');
     for (var p = 0; p < puces.length; p++) {
@@ -1001,17 +1068,30 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                + "</span><button class='btn btn-p' type='submit'>Enregistrer le rapport</button></div>"
                + resume + "</form>")
 
+    def _auto_html(st) -> str:
+        """Ce que le pointage automatique a vu (MyPuls), sous la presence."""
+        if not st.get("etat_auto") and not st.get("auto_motif"):
+            return ""
+        lib = dict(ETATS).get(st.get("etat_auto") or "", "")
+        prime = (" <span class='faible'>— ton choix passe devant</span>"
+                 if st.get("etat") and st.get("etat") != st.get("etat_auto") and lib else "")
+        return ("<div class='rm-ligne-choix rm-auto'><span class='lib'>Automatique</span><span>🤖 "
+                + (f"<b>{_e(lib)}</b> · " if lib else "")
+                + f"{_e(st.get('auto_motif') or '')}{prime}</span></div>")
+
     def _statuts_html(c) -> str:
         st = c.get("statut") or {}
-        def groupe(nom_champ, choix, actuel):
+        def groupe(nom_champ, choix, actuel, auto=""):
             return "".join(
-                f"<label class='rm-choix c-{k}'><input type='radio' name='{nom_champ}' value='{k}'"
+                f"<label class='rm-choix c-{k}" + (" auto" if auto == k and not actuel else "") + f"'><input type='radio' name='{nom_champ}' value='{k}'"
                 + (" checked" if actuel == k else "") + f"><span>{_e(lib)}</span></label>"
                 for k, lib in choix)
-        return ("<form class='rm-statuts rm-simple' method='POST' action='/rapport-managers/statut'>"
+        auto_k = _e(st.get("etat_auto") or "")
+        return (f"<form class='rm-statuts rm-simple' method='POST' action='/rapport-managers/statut' data-auto='{auto_k}'>"
                 + caches + f"<input type='hidden' name='chatteur' value='{_e(c['nom'])}'>"
-                "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS, st.get("etat")) + "</div>"
-                "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
+                "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS, st.get("etat"), st.get("etat_auto") or "") + "</div>"
+                + _auto_html(st)
+                + "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
                 "<div class='rm-ligne-choix'><span class='lib'>Pourquoi ?</span>"
                 f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Explique (retard, panne, pas de partage…)'>"
                 "</div>"

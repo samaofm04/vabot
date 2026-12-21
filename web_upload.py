@@ -73586,8 +73586,78 @@ def create_app():
                         photo = _discord_du_chatteur(dc).get("avatar") or ""
                     except Exception:                   # noqa: BLE001
                         photo = ""
-                sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo})
+                sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo, "discord": dc})
         return sortie
+
+    # ─── Pointage automatique par MyPuls (proprietaire, 22/12/2026) ───────────
+    # « Quand un chatteur ne commence pas a chatter apres 10 minutes [...] tu le
+    # mets en retard ; si la moitie de son shift il n'est pas present, tu le
+    # mets absent. » Le verdict va dans etat_auto : le choix du manager passe
+    # toujours devant (rapport_managers.etat_effectif).
+    _RM_AUTO = {"ts": 0.0, "en_cours": False, "dernier": {}}
+
+    def _rm_pointer_auto(jour, marche, shift):
+        import rapport_managers as _rp
+        import presence_mypuls as _pm
+        don = _rp.charger(jour, marche, shift)
+        deja = {k: {"final": True} for k, v in (don.get("chatteurs") or {}).items() if v.get("auto_final")}
+        lignes = [{"nom": c["nom"], "discord": c.get("discord") or ""} for c in _rm_chatteurs(jour, marche, shift)]
+        v = _pm.verdicts(jour, shift, lignes, deja=deja)
+        return _rp.poser_auto(jour, marche, shift, v)
+
+    def _rm_pointer_tout():
+        """Le shift en cours et le precedent, OF et MYM. Une erreur MyPuls ne
+        produit aucun verdict : elle se dit dans le journal."""
+        import rapport_managers as _rp
+        import datetime as _dt
+        jour, shift = _rp.shift_courant()
+        i = _rp.SHIFTS.index(shift)
+        prec_jour = jour if i else (_dt.date.fromisoformat(jour) - _dt.timedelta(days=1)).isoformat()
+        cibles = [(jour, shift), (prec_jour, _rp.SHIFTS[i - 1])]
+        bilan = {}
+        for j, sh in cibles:
+            for m in ("OF", "MYM"):
+                try:
+                    bilan[f"{m} {sh} {j}"] = _rm_pointer_auto(j, m, sh)
+                except Exception as e:                  # noqa: BLE001
+                    bilan[f"{m} {sh} {j}"] = f"erreur {type(e).__name__}: {e}"
+                    print(f"[pointage] {m} {sh} {j} : {type(e).__name__}: {e}", flush=True)
+        _RM_AUTO["dernier"] = bilan
+        return bilan
+
+    def _rm_pointer_en_fond(age_min=120):
+        """Lance un passage dans un fil a part s'il est l'heure."""
+        import threading as _th
+        if _RM_AUTO["en_cours"] or time.time() - _RM_AUTO["ts"] < age_min:
+            return
+        _RM_AUTO["en_cours"], _RM_AUTO["ts"] = True, time.time()
+
+        def _f():
+            try:
+                _rm_pointer_tout()
+            except Exception as e:                      # noqa: BLE001
+                print(f"[pointage] passage en erreur : {type(e).__name__}: {e}", flush=True)
+            finally:
+                _RM_AUTO["en_cours"] = False
+        _th.Thread(target=_f, daemon=True, name="pointage-mypuls").start()
+
+    def _rm_demarrer_pointage():
+        """Toutes les 5 minutes, sur la seule machine de production."""
+        import threading as _th
+        if not _machine_proprietaire("pointage-mypuls") or getattr(_machine_proprietaire, "_pointage_on", False):
+            return
+        _machine_proprietaire._pointage_on = True
+
+        def _boucle():
+            time.sleep(90)                              # laisser le site se lever
+            while True:
+                try:
+                    _rm_pointer_en_fond(age_min=240)
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[pointage] boucle : {e}", flush=True)
+                time.sleep(300)
+        _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
+    _rm_demarrer_pointage()
 
     def _rm_cles():
         import rapport_managers as _rp
@@ -73618,6 +73688,10 @@ def create_app():
             return _outlook_entetes(_R(corps, status=401, mimetype="text/html"))
         jour, marche, shift = _rm_cles()
         _moi = _rm_moi_manager()
+        try:
+            _rm_pointer_en_fond()
+        except Exception as e:                          # noqa: BLE001
+            print(f"[pointage] non lance : {e}", flush=True)
         try:
             chatteurs = _rm_chatteurs(jour, marche, shift)
         except Exception as e:                          # noqa: BLE001
@@ -73769,7 +73843,9 @@ def create_app():
 
                 def _survol(c):
                     st = c.get("statut") or {}
-                    morceaux = [_st_lib.get(st.get("etat"), ""), _st_lib.get(st.get("partage"), ""),
+                    _auto = ("🤖 " + _st_lib.get(st.get("etat_auto"), "") + " (" + (st.get("auto_motif") or "") + ")"
+                             if st.get("etat_auto") and not st.get("etat") else "")
+                    morceaux = [_st_lib.get(st.get("etat"), "") or _auto, _st_lib.get(st.get("partage"), ""),
                                 st.get("pourquoi") or "", st.get("commentaire") or ""]
                     return _h.escape(" · ".join(x for x in morceaux if x), quote=True)
                 puces = "".join(
