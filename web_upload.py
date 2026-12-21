@@ -13897,7 +13897,9 @@ window.upClearPrefill = function(utab){
   form.querySelectorAll('.isel').forEach(function(w){ w.style.display = ''; });
   var vb = form.querySelector('.up-vault-badge'); if(vb) vb.remove();
   form.querySelectorAll('label').forEach(function(l){
-    if(l.textContent.trim() === 'Identité'){
+    // « Identity » : le meme libelle une fois traduit (anglais par defaut).
+    var _lib = l.textContent.trim();
+    if(_lib === 'Identité' || _lib === 'Identity'){
       l.style.display = '';
       if(l.nextElementSibling) l.nextElementSibling.style.display = '';
     }
@@ -61822,11 +61824,51 @@ def _langue_courante() -> str:
     except Exception:
         return "en"
 
+_DASH_EN_JS = None
+
+
+def _script_traduction_page() -> str:
+    """dashboard_en.js et sa table, a poser en fin de page (anglais seulement).
+
+    _traduire_html ne voit que le HTML du serveur. Le titre et le sous-titre
+    de chaque onglet (poses par showTab depuis l'attribut onclick) et tout ce
+    que le JS ecrit ensuite restaient en francais (21/12/2026). La table est
+    LA MEME que celle du serveur (i18n_en.TRADUCTIONS) : une seule traduction.
+    """
+    global _DASH_EN_JS
+    if _DASH_EN_JS is None:
+        try:
+            _DASH_EN_JS = (Path(__file__).resolve().parent / "dashboard_en.js").read_text(encoding="utf-8")
+        except Exception:
+            _DASH_EN_JS = ""
+    if not _DASH_EN_JS:
+        return ""
+    try:
+        from i18n_en import MOTIFS_JS as _motifs
+    except Exception:
+        _motifs = []
+
+    def _js(v):
+        # JSON dans un <script> : « </ » fermerait la balise ; U+2028/2029
+        # couperaient la ligne. Accents gardes tels quels : la table pese
+        # un tiers de moins qu'en \\u00e9.
+        return (json.dumps(v, ensure_ascii=False).replace("\u2028", "\\u2028")
+                .replace("\u2029", "\\u2029").replace("<", "\\u003c")
+                .replace(">", "\\u003e").replace("&", "\\u0026"))
+    return ("<script>window.__I18N_EN=" + _js(_TRAD_EN) + ";window.__I18N_EN_MOTIFS="
+            + _js([list(m) for m in _motifs]) + ";</script><script>" + _DASH_EN_JS + "</script>")
+
+
 def _render_upload(msg=None, error=None):
     try:
         _page = _render_upload_inner(msg=msg, error=error)
         # Anglais par defaut ; « fr » dans le cookie ramene le francais.
-        return _traduire_html(_page) if _langue_courante() == "en" else _page
+        if _langue_courante() != "en":
+            return _page
+        _page = _traduire_html(_page)
+        _fin = _page.rfind("</body>")
+        _js_en = _script_traduction_page()
+        return (_page[:_fin] + _js_en + _page[_fin:]) if _fin >= 0 else _page + _js_en
     except Exception as e:
         import traceback as _tb
         tb_text = _tb.format_exc()
