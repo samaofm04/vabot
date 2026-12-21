@@ -60876,6 +60876,7 @@ ROLE_MENU_STRUCTURE = [
     {"section": "Chatteurs", "items": [
         {"key": "chatplanning", "name": "Emploi du temps chatteurs", "perms": ["view", "edit"]},
         {"key": "revenus", "name": "Revenus chatteurs", "perms": ["view", "create", "edit"]},
+        {"key": "bilanchat", "name": "Bilan chatting (par manager)", "perms": ["view"]},
     ]},
     {"section": "Trends", "items": [
         {"key": "igaccounts", "name": "Instagram — Accounts (watchlist)", "perms": ["view", "edit"]},
@@ -73630,8 +73631,10 @@ def create_app():
         import mes_revenus as _mr
         if not _rm_qui() or _rm_moi_manager():
             return redirect("/rapport-managers")
-        if is_auth() and _role_allowed_tabs(_live_role()) is not None and not session.get("mr_staff"):
-            return redirect("/rapport-managers")
+        if is_auth() and not session.get("mr_staff"):
+            _ok = _role_allowed_tabs(_live_role())
+            if _ok is not None and "bilanchat" not in _ok:
+                return redirect("/rapport-managers")
         jour, _m, _s = _rm_cles()
         plateformes = {}
         try:
