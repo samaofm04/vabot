@@ -164,6 +164,12 @@ class Bouchon:
         self._sauve_infloww = rc._lire_infloww
         rc._lire_infloww = lambda debut, fin, noms_vus: dict(
             self.infloww if self.infloww is not None else RELEVE_INFLOWW_VIDE)
+        # ... ni sa liste de creatrices, ni ses messages par model (complement)
+        import infloww as _inf
+        import revenus_infloww as _ri
+        self._sauve_inf = (_inf.creatrices, _ri.messages_models)
+        _inf.creatrices = lambda: []
+        _ri.messages_models = lambda lues, a, b: {"lignes": [], "erreurs": []}
         mypuls.is_configured = lambda: True
         mypuls.api_team_money = lambda start, end, *a, **k: {
             "ok": True, "ventes": VENTES.get(str(start)[:10], []), "pages": 1,
@@ -187,6 +193,9 @@ class Bouchon:
         for n, f in self._sauve.items():
             setattr(mypuls, n, f)
         rc._lire_infloww = self._sauve_infloww
+        import infloww as _inf
+        import revenus_infloww as _ri
+        _inf.creatrices, _ri.messages_models = self._sauve_inf
         rc.vider_cache()
         return False
 
@@ -468,6 +477,24 @@ def test_messages_models():
               == {"lignes": [], "erreurs": []})
     finally:
         infloww.configure, infloww.creatrices, infloww._aujourdhui, infloww._avec_cache, infloww._get = sauve
+
+    # un compte MyPuls SANS messages MyPuls (Lia, 21/12/2026) : complete par Infloww
+    sauve2 = (infloww.configure, infloww.creatrices)
+    try:
+        infloww.configure = lambda: True
+        infloww.creatrices = lambda: [{"id": "lia", "name": "Lia", "nickName": "Lia ᢉ𐭩"},
+                                      {"id": "emy", "name": "Emy", "nickName": "Emy ♡"}]
+        comptes = {"Lia ᢉ𐭩": 3992, "Lola ღ": 3673, "Emy": 1}
+        a = rc.models_a_completer(comptes, [["moyle", "Lola ღ", 10, 2]], [{"nom": "Emy", "id_infloww": "emy"}])
+        check("Lia sans messages MyPuls : reprise chez Infloww sous son nom MyPuls ; Emy deja lue, Lola sans match",
+              a == [{"nom": "Lia ᢉ𐭩", "id_infloww": "lia"}], a)
+        b = rc.models_a_completer(comptes, [["x", "Lia ᢉ𐭩", 5, 1]], [])
+        check("... Lia AVEC des messages MyPuls : jamais deux fois (Emy, sans messages ni lecture Infloww, l'est)",
+              b == [{"nom": "Emy", "id_infloww": "emy"}], b)
+        check("... messages « tous comptes » ou absents : rien",
+              rc.models_a_completer(comptes, [["x", "*", 5, 1]], []) == [] and rc.models_a_completer(comptes, None, []) == [])
+    finally:
+        infloww.configure, infloww.creatrices = sauve2
 
     # le complement les porte, pour la periode et pour celle d'avant
     vrai_stats, vrai_mm = rc.stats_equipe, ri.messages_models

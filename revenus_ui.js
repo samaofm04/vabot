@@ -328,6 +328,25 @@
     });
     return s.connu ? s : null;
   }
+  // Les models dont on connait les PPV ENVOYES (messages MyPuls de son compte,
+  // ou Infloww). null = toutes (messages MyPuls « tous comptes »). Le taux de
+  // deblocage ne compte QUE leurs PPV debloques : sinon une model vendue sans
+  // messages connus (Lia, 21/12/2026) faisait monter le taux a 109 %.
+  function modelsAvecEnvois() {
+    if (!complement || !complement.messages) return new Set();
+    var noms = new Set();
+    complement.messages.forEach(function (l) { noms.add(l[1]); });
+    if (noms.has('*')) return null;
+    (complement.messages_models || []).forEach(function (l) { noms.add(l[0]); });
+    return noms;
+  }
+  function debloquesConnus() {
+    var connus = modelsAvecEnvois();
+    if (connus === null) return null;
+    var txs = transactions(null).filter(function (t) { return connus.has(t.c); });
+    var np = 0; txs.forEach(function (t) { if (t.k === 'p') np++; });
+    return np;
+  }
   function modelsInfloww() {
     var noms = new Set();
     [complement && complement.messages_models, complement && complement.messages_models_avant].forEach(function (l) {
@@ -997,6 +1016,7 @@
       aDesMessages = true; totMsg.m += mod.m; totMsg.e += mod.e;
       if (modAvant) { totMsgAvant.m += modAvant.m; totMsgAvant.e += modAvant.e; }
     }
+    var npConnus = debloquesConnus(), npTaux = npConnus === null ? tous.np : npConnus;
     if (total) {
       total.nom.replaceChildren(el('b', '', 'Total'), el('span', 'mp-t-det', visibles + ' chatteur' + (visibles > 1 ? 's' : '')));
       poser(total.cV, argentDe(tous, 'v'), tous.v, tousAvant && tousAvant.v, false);
@@ -1006,7 +1026,7 @@
         poser(total.cMsg, nombre(totMsg.m), totMsg.m, totMsgAvant.m, false);
         poser(total.cEnv, nombre(totMsg.e), totMsg.e, totMsgAvant.e, false);
         total.cGold.textContent = pourcent(totMsg.e, totMsg.m, 2);
-        total.cTaux.textContent = pourcent(tous.np, totMsg.e, 1);
+        total.cTaux.textContent = pourcent(npTaux, totMsg.e, 1);
       } else {
         [total.cMsg, total.cEnv, total.cGold, total.cTaux].forEach(function (c) { c.textContent = !complement && !complementErreur ? '…' : '—'; });
       }
@@ -1035,9 +1055,11 @@
     });
     var enAttente = !complement && !complementErreur ? '…' : '—';
     var hDeb = haut('nb_ppv'), hEnv = haut('ppv_envoyes'), hTaux = haut('unlock_ratio');
-    if (hDeb) hDeb.textContent = nombre(tous.np);
+    if (hDeb) hDeb.textContent = nombre(aDesMessages ? npTaux : tous.np);
     if (hEnv) hEnv.textContent = aDesMessages && totMsg.e ? ' sur ' + nombre(totMsg.e) + ' PPV' : ' PPV débloqués';
-    if (hTaux) hTaux.textContent = aDesMessages ? pourcent(tous.np, totMsg.e, 1) : enAttente;
+    if (hTaux) hTaux.textContent = aDesMessages ? pourcent(npTaux, totMsg.e, 1) : enAttente;
+    if (hTaux) hTaux.title = aDesMessages && npTaux !== tous.np
+      ? 'Sur les ' + nombre(npTaux) + ' PPV débloqués des models dont les PPV envoyés sont connus (' + nombre(tous.np - npTaux) + ' autres sans envois connus)' : '';
     // « Posts » : le revenu des posts du segment affiche, dans la base et la
     // devise choisies. Sous un shift, un tiret : ce revenu n'est pas decoupe
     // par heure, l'afficher entier a cote de ventes filtrees tromperait.
