@@ -55,6 +55,58 @@ def adresse_plausible(adresse: str) -> bool:
     return bool(_ADRESSE.fullmatch(adresse or ""))
 
 
+# ─── La blockchain, d'apres la forme de l'adresse ──────────────────────────
+# Proprietaire, 21/12/2026 : « quand tu scannes une adresse, tu n'es pas cense
+# comprendre directement si c'est du Solana ou du ETH ? ». Seulement quand la
+# forme ne laisse AUCUN doute : une adresse 0x… sert aussi bien sur Ethereum
+# que BSC, Polygon, Base… — la forme ne dit pas laquelle, on ne choisit pas.
+EVM = ("Ethereum", "BSC", "Polygon", "Arbitrum", "Optimism", "Base")
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def famille(adresse: str) -> str:
+    """"evm", "tron", "solana", "bitcoin" ou "" (inconnue)."""
+    a = (adresse or "").strip()
+    if re.fullmatch(r"0x[0-9a-fA-F]{40}", a):
+        return "evm"
+    if not a or any(c not in _B58 for c in a):
+        return "bitcoin" if re.fullmatch(r"bc1[0-9a-z]{25,62}", a) else ""
+    if a.startswith("T") and len(a) == 34:
+        return "tron"
+    if a[0] in "13" and 26 <= len(a) <= 35:
+        return "bitcoin"
+    if 32 <= len(a) <= 44:
+        return "solana"
+    return ""
+
+
+def reseau_certain(adresse: str) -> str:
+    """Le reseau d'apres la forme : Solana et Tron sans doute possible ; une
+    adresse 0x… va sur Ethereum, la chaine de l'agence (proprietaire,
+    21/12/2026 : « dans tous les cas, c'est toujours ETH »). Sinon ""."""
+    return {"solana": "Solana", "tron": "Tron", "evm": "Ethereum"}.get(famille(adresse), "")
+
+
+# « J'envoie quasiment tout le temps mes paiements uniquement en USDC »
+# (proprietaire, 21/12/2026) : le moyen de paiement quand rien n'est choisi.
+TYPE_PAR_DEFAUT = "USDC"
+
+
+def type_par_defaut(crypto_type: str, adresse: str) -> str:
+    return crypto_type or (TYPE_PAR_DEFAUT if famille(adresse) in ("evm", "solana", "tron") else "")
+
+
+def erreur_reseau(reseau: str, adresse: str) -> str:
+    """La raison du refus si le reseau choisi ne peut PAS porter cette adresse."""
+    f = famille(adresse)
+    if not reseau or not f:
+        return ""
+    nom = {"evm": "une adresse 0x… (Ethereum, BSC, Polygon, Base…)", "tron": "une adresse Tron",
+           "solana": "une adresse Solana", "bitcoin": "une adresse Bitcoin"}[f]
+    va = (f == "evm" and reseau in EVM) or (f == "tron" and reseau == "Tron") or (f == "solana" and reseau == "Solana")
+    return "" if va else f"Cette adresse est {nom} : elle ne peut pas recevoir sur le réseau {reseau}. Change le réseau."
+
+
 def lire_qr(octets: bytes) -> str:
     """Le texte du QR code de l'image, nettoye ; "" s'il ne se lit pas.
 
@@ -109,6 +161,9 @@ def remplir_depuis_capture(nom: str, octets: bytes) -> Optional[str]:
     if not lue:
         return None
     if not str(meta.get("crypto_address") or "").strip():
-        mypuls.set_crypto_address(nom, meta.get("crypto_type") or "", meta.get("crypto_network") or "", lue)
+        reseau = meta.get("crypto_network") or ""
+        if erreur_reseau(reseau, lue) or not reseau:
+            reseau = reseau_certain(lue) or ("" if erreur_reseau(reseau, lue) else reseau)
+        mypuls.set_crypto_address(nom, type_par_defaut(meta.get("crypto_type") or "", lue), reseau, lue)
         print(f"[qr] {nom} : adresse lue sur la capture (…{lue[-6:]})", flush=True)
     return lue

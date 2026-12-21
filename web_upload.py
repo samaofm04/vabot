@@ -38016,6 +38016,9 @@ async function mpUploadCryptoShot(input, rowIdx){
   var lbl = input.parentElement;
   if(lbl) lbl.style.opacity = '0.5';
   var fd = new FormData(form); fd.set('ajax', '1');
+  // Ce qui se passe pendant les quelques secondes de la lecture du QR
+  // (proprietaire, 21/12/2026 : « un truc en mode chargement »).
+  if(typeof showToast==='function') showToast('⏳ Capture envoyée, lecture du QR code…', 'info');
   try{
     var r = await fetch('/mypuls/chatter/upload_crypto', {method:'POST', body:fd});
     var j = await r.json();
@@ -38025,7 +38028,11 @@ async function mpUploadCryptoShot(input, rowIdx){
     // Le serveur a lu le QR de la capture : l'adresse arrive ecrite, et
     // l'enveloppe de revenus_ui.js redessine la case avec un QR propre.
     window.__mpDernierEnvoiQr = j;
-    var champ = form ? form.closest('.mp-edit-row') : null;
+    // Le champ de CE chatteur : le formulaire de capture n'est pas toujours
+    // dans sa ligne d'edition (21/12/2026 : l'adresse lue restait hors du
+    // champ, puis « Enregistrer » partait vide et l'effacait).
+    var champ = (form && form.closest('.mp-edit-row')) || null;
+    if(!champ && name){ champ = Array.prototype.find.call(document.querySelectorAll('.mp-edit-row'), function(r){ return r.getAttribute('data-chatter') === name; }) || null; }
     champ = champ ? champ.querySelector('input[name=crypto_address]') : null;
     if(j.lue && champ && !champ.value) champ.value = j.address || j.lue;
     var msg = j.autre ? '⚠ Le QR de la capture ne donne PAS l’adresse écrite : vérifie' :
@@ -77012,7 +77019,30 @@ def create_app():
             print(f"[paie] adresse non nettoyee : {type(e).__name__}: {e}", flush=True)
         # Un numero sous une crypto, ou une adresse crypto sous « Mobile
         # money » : refuse ici, pas decouvert le jour de la paie.
+        # Un champ VIDE n'efface pas ce qui est deja ecrit (21/12/2026 :
+        # l'adresse lue sur le QR d'Adahou a ete effacee par un « Enregistrer »
+        # parti 4 s apres, le champ encore vide). Le moyen de paiement vide
+        # garde de meme le sien.
+        _avant = mypuls.get_chatter_meta(name)
+        if not address and str(_avant.get("crypto_address") or "").strip():
+            address = str(_avant.get("crypto_address")).strip()
+            print(f"[paie] {name} : champ adresse vide, adresse gardee (…{address[-6:]})", flush=True)
+        if not crypto_type and _avant.get("crypto_type"):
+            crypto_type = str(_avant.get("crypto_type"))
+            network = network or str(_avant.get("crypto_network") or "")
         refus = mypuls.erreur_paiement(crypto_type, address)
+        if not refus and crypto_type != mypuls.MOBILE_MONEY:
+            try:
+                import qr_lecture as _ql
+                # Le reseau d'apres la forme de l'adresse, quand elle ne laisse
+                # aucun doute (Solana, Tron) ; un reseau qui ne peut pas la
+                # porter est refuse : un envoi sur la mauvaise chaine est perdu.
+                crypto_type = _ql.type_par_defaut(crypto_type, address)
+                if not network:
+                    network = _ql.reseau_certain(address)
+                refus = _ql.erreur_reseau(network, address)
+            except Exception as e:
+                print(f"[paie] reseau non verifie : {type(e).__name__}: {e}", flush=True)
         if refus:
             return _ko(refus)
         mypuls.set_crypto_address(name, crypto_type, network, address)
