@@ -1971,20 +1971,27 @@ def test_site(tmp):
                     for n in (re.sub(r"<[^>]+>", "", c).split("≈")[0].strip() for c in cases)]
             check("le bloc des chiffres est celui du Dashboard : le total a gauche, six cases",
                   "class='mp-apercu-total" in page and len(cases) == 6 and "mypuls-stats-grid'" not in page, noms)
-            check("... dans l'ordre de sa capture : Media on demand et Médias push a la place d'Abonnements et de "
-                  "Parrainage, « Unlock ratio » en bas a droite a la place de Streams",
-                  noms[:5] == ["Media on demand", "Posts", "Messages (PPV)", "Pourboires", "Médias push"]
+            check("... dans l'ordre de sa capture : Panier moyen PPV (a la place de Media on demand, 21/12) et "
+                  "Médias push a la place d'Abonnements et de Parrainage, « Unlock ratio » en bas a droite",
+                  noms[:5] == ["Panier moyen PPV", "Posts", "Messages (PPV)", "Pourboires", "Médias push"]
                   and noms[5].startswith("Unlock ratio"), noms)
             check("... sans abonnements, parrainage ni streams",
                   not any(m in " ".join(noms) for m in ("Abonnement", "Parrainage", "Streams")), noms)
             check("... « Posts » attend son chiffre (lu apres la page, a la meme source que le Dashboard)",
                   "<span data-mp-stat='ca_posts'>…</span>" in page and "window.__mpPostsUrl = '/mypuls/chatters/posts.json?" in page)
-            check("... media push et media a la demande : un tiret tant que MyPuls n'en envoie pas, jamais « $0.00 »",
-                  "<span data-mp-stat='ca_push'>—</span>" in page and "<span data-mp-stat='ca_demande'>—</span>" in page)
+            check("... media push : un tiret tant que MyPuls n'en envoie pas, jamais « $0.00 »",
+                  "<span data-mp-stat='ca_push'>—</span>" in page and "data-mp-stat='ca_demande'" not in page)
+            m_pan = re.search(r"<span data-mp-stat='panier_ppv'>\$([\d,.]+)</span>", page)
+            m_ppv = re.search(r"<span data-mp-stat='ca_ppv'>\$([\d,.]+)</span>", page)
+            m_nb = re.search(r"<span data-mp-stat='nb_ppv'>([\d  ]+)</span>", page)
+            check("... panier moyen PPV = Messages (PPV) ÷ PPV debloques, au centime",
+                  m_pan and m_ppv and m_nb and abs(float(m_pan.group(1).replace(",", ""))
+                      - float(m_ppv.group(1).replace(",", "")) / int(re.sub(r"\D", "", m_nb.group(1)))) < 0.006,
+                  (m_pan and m_pan.group(1), m_ppv and m_ppv.group(1), m_nb and m_nb.group(1)))
             check("... et il garde les reperes que les scripts remplissent (total, PPV, pourboires, ventes, chatteurs)",
                   all(("data-mp-stat='%s'" % k) in page for k in
                       ("ca_total", "ca_ppv", "ca_tips", "nb_tx", "active_chatters", "nb_ppv", "unlock_ratio",
-                       "ca_posts", "ca_push", "ca_demande")))
+                       "ca_posts", "ca_push", "panier_ppv")))
             bloc = page[page.index("<div class='mp-apercu'>"):page.index("class='mp-revenue-chart'")]
             check("... une seule devise a la fois : plus aucun « ≈ … € » dans le bloc (ni sous le total, ni sous une case)",
                   "≈" not in bloc and "data-mp-stat-eur" not in bloc)

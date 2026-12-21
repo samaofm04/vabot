@@ -1053,6 +1053,11 @@
     [['ca_push', tous.pu, 'pu'], ['ca_demande', tous.od, 'od']].forEach(function (b) {
       var c = haut(b[0]); if (c) c.textContent = b[1] > 0.005 ? argentDe(tous, b[2]) : '—';
     });
+    // « Panier moyen PPV » (a la place de Media on demand, 21/12/2026) : le
+    // prix moyen d'un PPV debloque, dans la base et la devise choisies. Meme
+    // calcul que le rendu du serveur, sinon il changerait au premier filtre.
+    var hPanier = haut('panier_ppv');
+    if (hPanier) hPanier.textContent = tous.np ? argent(tous.p / tous.np) : '—';
     var enAttente = !complement && !complementErreur ? '…' : '—';
     var hDeb = haut('nb_ppv'), hEnv = haut('ppv_envoyes'), hTaux = haut('unlock_ratio');
     if (hDeb) hDeb.textContent = nombre(aDesMessages ? npTaux : tous.np);

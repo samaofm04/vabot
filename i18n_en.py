@@ -304,6 +304,7 @@ ETATS = {
     "Abonnements": "Subscriptions",
     "Messages (PPV)": "Messages (PPV)",
     "Pourboires": "Tips",
+    "Panier moyen PPV": "Average PPV price",
     "Parrainage": "Referrals",
     "Streams": "Streams",
     "Sales ranking": "Sales ranking",

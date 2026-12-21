@@ -36939,10 +36939,18 @@ body.light .mypuls-bar{background:#e5e7eb}
         # demand » et « Médias push » a la place d'Abonnements et de
         # Parrainage, « Unlock ratio » a la place de Streams, Messages et
         # Pourboires a leur place, « Posts » aussi.
-        + _case(_montant_ou_tiret("ca_demande", _ca_demande), "Media on demand",
+        # « Panier moyen PPV » A LA PLACE de « Media on demand » (21/12/2026,
+        # « Oui, panier moyen ») : cette vente n'existe pas chez Infloww et
+        # MyPuls ne l'envoie pas, la case restait vide. Le prix moyen d'un PPV
+        # debloque, lui, se calcule pour toutes les models, sous tout filtre.
+        # Meme base que « Messages (PPV) », refait par revenus_ui.js.
+        + _case("<span data-mp-stat='panier_ppv'>"
+                + (f"${_ca_usd['ca_ppv'] / _nb_ppv:,.2f}" if _nb_ppv else "—") + "</span>",
+                "Panier moyen PPV",
                 "#18c9a3", "rgba(24,201,163,.12)",
-                _svg_case("<rect x='3' y='5' width='18' height='14' rx='2'/><path d='m10 9 5 3-5 3z'/>"),
-                titre=_sans_donnee)
+                _svg_case("<path d='M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/>"
+                          "<path d='M3 6h18'/><path d='M16 10a4 4 0 0 1-8 0'/>"),
+                montant=True, titre="Messages (PPV) ÷ PPV débloqués. " + _base_titre)
         # « Posts », a sa demande (« Mets Posts », 18/11/2026) : le revenu des
         # posts des creatrices, LE MEME chiffre que la case du Dashboard
         # (revenus_chatteurs.posts). Il arrive apres la page (posts.json).
