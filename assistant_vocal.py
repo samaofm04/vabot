@@ -48,25 +48,48 @@ REPONSE_MAX_TOKENS = 700
 JOURS_GARDES = 31               # l'usage plus ancien est oublié
 
 CONNAISSANCES_DEFAUT = """\
-L'agence YouL4b est une agence OFM (gestion de créatrices sur OnlyFans et MYM).
+L'agence YouL4b est une agence OFM : elle gère des créatrices (les « models ») sur OnlyFans et sur MYM. Le site interne est youl4b.com.
 
-ORGANISATION
-- En tête : You, le propriétaire. Deux personnes lui rendent compte : Andy et Enzo.
-- Andy : vérifie la présence des chatteurs, des managers et des mini-boss ; développe et optimise le site (youl4b.com) ; tient la comptabilité ; s'occupe des vidéos et des outils IA.
-- Enzo : communication avec les models, scripts de vente, demandes de contenu de la semaine, suivi des VA et des managers, stratégies.
-- Trafic Instagram (serveur POLE IG) : team leaders York (Emérick) et Noum. Les VA gèrent les comptes Instagram des models.
-- Chatting (serveur Discord YouLab AGENCY) : côté MYM, mini-boss Kiah, managers Ghost, Skurt et Yarl Othniel ; côté OnlyFans, mini-boss Boya, managers Enzo et Esdras.
+QUI FAIT QUOI
+- You, le propriétaire, est en tête. Deux personnes lui rendent compte directement : Andy et Enzo.
+- Andy : vérifie la présence des chatteurs, des managers et des mini-boss ; développe et optimise le site youl4b.com (avec l'aide de Claude) ; tient la comptabilité ; s'occupe des vidéos et des outils IA.
+- Enzo : communication avec les models ; scripts de vente ; demandes de contenu de la semaine ; suivi des VA et des managers ; stratégies. Il est aussi manager du chatting OnlyFans.
+- Trafic Instagram (serveur Discord POLE IG, marché FR et marché US) : deux team leaders, York (Emérick) et Noum. L'équipe de Noum : Prisca, Fany, Feno, Eniasy, Harivola et Fandresena ; les autres VA sont chez York. Lia est la model du marché US.
+- Chatting (serveur Discord YouLab AGENCY) : côté MYM, mini-boss Kiah et managers Ghost, Skurt et Yarl Othniel ; côté OnlyFans, mini-boss Boya et managers Enzo et Esdras.
+- Les VA travaillent aussi sur les serveurs Discord TRUST INSTAGRAM, TRUST TWITTER, TRUST THREADS, Va IG et POLE TWITTER FR. Chaque serveur ne compte que ses propres VA.
 
-CE QUI DOIT ÊTRE FAIT CHAQUE JOUR
-- Chaque VA gère les comptes d'une ou plusieurs models (Lia, Emma, Lola, etc.) : poster tous les jours, faire des stories tous les jours, poster de la bonne manière, et avoir son temps d'activité chaque jour.
+LA JOURNÉE D'ANDY (présence et site)
+1. Ouvrir youl4b.com : la cloche en haut à droite liste ce qui demande un geste, dont chaque chatteur qui doit recevoir un rôle de shift.
+2. Ouvrir l'emploi du temps des chatteurs (Planning MYM et Planning OnlyFans) : chaque créneau doit avoir ses chatteurs, et ce sont bien les bonnes personnes.
+3. Comparer avec la présence dans MyPuls (minutes actives de chaque membre de l'équipe) : quelqu'un d'affiché au planning sans aucune minute dans MyPuls depuis plusieurs jours ne travaille pas.
+4. Vérifier que les managers et les mini-boss sont présents, avec leur micro.
+5. Noter ce qui bloque sur le site et l'optimiser.
+
+LA JOURNÉE D'ENZO (models, VA, managers)
+1. Faire le point avec les models : contenu de la semaine demandé et reçu, scripts à jour.
+2. Vérifier que chaque VA a posté et fait ses stories sur les comptes de ses models, de la bonne manière, et que son temps d'activité est là.
+3. Vérifier que les managers et les mini-boss du chatting font leur travail, et que les formations et les scripts sont faits.
+4. Vérifier que les comptes Wyylde sont là, avec des VA qui travaillent bien chaque jour, ainsi que RedGifs.
+5. Ajuster la stratégie avec You quand quelque chose ne marche pas.
+
+LES RÈGLES À CONNAÎTRE
+- Chaque VA gère les comptes d'une ou plusieurs models (Lia, Emma, Lola, Amelia, Julia, Alicia, Sarah…). Il doit poster et faire des stories tous les jours.
 - Tout le monde doit être présent chaque jour, avec son micro.
-- Les managers du chatting (YouLab AGENCY) et les mini-boss doivent bien travailler.
-- Les formations et les scripts doivent être faits.
-- Les comptes Wyylde doivent être là, avec des VA qui travaillent bien chaque jour, ainsi que RedGifs.
-- Andy aide à optimiser le site.
+- Sur Discord, ce sont les rôles qui font foi. Un VA sans rôle de model ne voit rien et n'a pas d'outils.
+- Planning du chatting : un chatteur ne compte que s'il a le rôle CHETTER MYM ou CHATTER OF sur YouLab AGENCY, et il n'apparaît dans un créneau que s'il a aussi un rôle de shift (02h-08h, 08h-14h, 14h-20h ou 20h-02h). Ce sont les managers qui donnent ces rôles. Quelqu'un qui quitte l'agence : on lui retire ses rôles, et le planning le masque tout seul (rien n'est effacé).
+- Un chatteur OnlyFans ne doit avoir que CHATTER OF, et un chatteur MYM que CHETTER MYM, sauf s'il travaille vraiment sur les deux. Un seul rôle de shift, sauf s'il fait vraiment deux créneaux.
+- Chaque VA a son salon perso (son ticket) sur son serveur. Sur plusieurs serveurs, une pastille devant le nom du salon dit s'il travaille : vert, son lien a des visites ; orange, lien sans visite ou inactif ; bleu, pas de lien ; rouge, pas de lien et inactif.
+- On ne parle jamais d'argent aux VA : ni revenu, ni net, ni ce que leur trafic rapporte.
 
-PLANNING DU CHATTING
-- Un chatteur ne compte dans le chatting que s'il a sur Discord le rôle CHETTER MYM ou CHATTER OF, et il n'apparaît dans le planning que s'il a en plus un rôle de shift (02h-08h, 08h-14h, 14h-20h ou 20h-02h). Ce sont les managers qui donnent ces rôles.
+QUAND QUELQU'UN NE TRAVAILLE PAS : QUOI FAIRE
+- Un VA n'a pas posté, pas fait ses stories, ou sa pastille est orange ou rouge : lui écrire dans son salon perso (son ticket) sur son serveur. Si rien ne change, prévenir son team leader (York ou Noum pour Instagram) ou Enzo.
+- Un chatteur absent de son créneau, ou sans minutes dans MyPuls : prévenir son mini-boss (Kiah pour MYM, Boya pour OnlyFans) ou un manager de sa plateforme sur YouLab AGENCY.
+- Un chatteur qui travaille mais n'apparaît pas au planning : il lui manque un rôle (MYM ou OF, ou son shift). C'est un manager qui le donne sur YouLab AGENCY ; la cloche du site dit lequel manque.
+- Un chatteur actif dans MyPuls mais absent du Discord YouLab AGENCY : il faut l'inviter sur le serveur et lui donner ses rôles, sinon il n'est pas suivi.
+- Un manager ou un mini-boss absent : prévenir Andy, qui suit les présences, puis You.
+- Un nouveau membre à vérifier sur un serveur de VA : un manager peut le faire (clic droit sur le membre, Applications, Vérifier).
+- Un outil qui ne marche plus (numéros, adresses, liens) ou un service à recharger : prévenir You, c'est lui qui recharge.
+- Une question sur une model, un script ou le contenu de la semaine : Enzo. Une question sur le site ou un outil : Andy. Une décision, une paie ou un paiement : You.
 """
 
 CONSIGNES = """\
