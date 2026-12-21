@@ -19,6 +19,9 @@
   if (lang !== 'en') return;
 
   var EXACT = {
+    // titre de l'onglet (pose par showTab dans #page-title / #page-subtitle)
+    '💬 Revenus chatteurs': '💬 Chatter earnings', 'Revenus chatteurs': 'Chatter earnings',
+    'Revenus OnlyFans par chatteur et identité': 'OnlyFans revenue by chatter and identity',
     // en-tete, filtres
     'MyPuls — Ventes chatteurs': 'MyPuls — Chatter sales',
     'Registre des ventes (Excel)': 'Sales ledger (Excel)',
@@ -275,12 +278,14 @@
   // ouvre (QR en grand, capture, detail), posees a part dans le body.
   function dePage(n) {
     var e = n.nodeType === 1 ? n : n.parentNode;
-    return !!(e && e.closest && (e.closest('#form-revenus') || e.closest('[class*="mp-"]')));
+    return !!(e && e.closest && (e.closest('#form-revenus') || e.closest('[class*="mp-"]')
+                                 || e.closest('#page-title') || e.closest('#page-subtitle')));
   }
 
   window.mpTraduireEn = traduire;            // pour les tests
   var racine = document.getElementById('form-revenus');
   if (racine) noeud(racine);
+  ['page-title', 'page-subtitle'].forEach(function (id) { var e = document.getElementById(id); if (e) noeud(e); });
   if (!window.MutationObserver) return;
   new MutationObserver(function (lot) {
     lot.forEach(function (m) {
