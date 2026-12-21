@@ -73756,6 +73756,17 @@ def create_app():
                     + f"'>{_h.escape(c['nom'])} {n}/{_rp.NB_FICHES}</span>"
                     for c in liste for n in [sum(1 for f in c["fiches"] if _rp.fiche_complete(f))])
                 lien = f"/rapport-managers?jour={_h.escape(jour, quote=True)}&marche={m}&shift={sh}"
+                # Presence, partage d'ecran et rapport general du shift, en un coup d'oeil.
+                _don = _rp.charger(jour, m, sh)
+                _rs = _rp.resume_statuts(_don, [{"nom": c["nom"]} for c in liste])
+                _libs = dict(_rp.ETATS + _rp.PARTAGES)
+                _resume = " ".join(
+                    f"<span title='{_h.escape(', '.join(_rs[k]), quote=True)}' style='display:inline-block;margin:6px 6px 0 0;font-size:12px;padding:2px 9px;border-radius:999px;background:#0e0e10;border:1px solid #2a2a2f'>"
+                    f"{_h.escape(_libs[k])} : <b>{len(_rs[k])}</b></span>"
+                    for k in ("absent", "retard", "panne", "repos", "aucun", "partiel") if _rs.get(k))
+                _gen = (_don.get("general") or {}).get("texte") or ""
+                _resume += ("<div style='margin-top:6px;font-size:12.5px;color:#d4d4d8;white-space:pre-wrap'>🗒️ " + _h.escape(_gen[:400]) + ("…" if len(_gen) > 400 else "") + "</div>"
+                            if _gen else "<div class='faible' style='margin-top:6px'>🗒️ Pas encore de rapport général du shift.</div>")
                 _coul = _COUL_MARCHE[m]
                 lignes.append(f"<div style='padding:10px 0 10px 12px;margin-top:8px;border-top:1px solid #2a2a2f;border-left:3px solid {_coul};border-radius:2px'>"
                               f"<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center'>"
@@ -73763,6 +73774,7 @@ def create_app():
                               f"<span style='color:{_coul}'>{'OnlyFans' if m == 'OF' else 'MYM'}</span> · {sh.replace('-', 'h – ')}h</b>"
                               f"<span><b>{faites}</b> / {total} fiches · <a class='orange' href='{lien}'>ouvrir</a></span></div>"
                               + (f"<div>{puces}</div>" if puces else "<div class='faible'>Aucun chatteur sur ce shift dans le planning.</div>")
+                              + _resume
                               + "</div>")
             pct = int(round(100 * faites_m / total_m)) if total_m else 0
             cartes.append(f"<div class='mypuls-section'><div style='display:flex;justify-content:space-between;align-items:baseline;gap:10px'>"
@@ -73824,6 +73836,42 @@ def create_app():
             return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
         print(f"[rapport] {qui} : fiche de {f.get('chatteur')} ({jour} {marche} {shift})", flush=True)
         return jsonify({"ok": True}) if ajax else _rm_retour(jour, marche, shift, "Enregistré ✓")
+
+    @app.route("/rapport-managers/statut", methods=["POST"])
+    def rapport_managers_statut():
+        """Presence et partage d'ecran d'un chatteur sur le shift."""
+        from flask import jsonify
+        import rapport_managers as _rp
+        ajax = request.form.get("ajax") == "1"
+        qui = _rm_qui()
+        if not qui or not _origine_ok():
+            return (jsonify({"ok": False, "error": "Connexion requise."}), 401) if ajax else redirect("/rapport-managers")
+        jour, marche, shift = _rm_cles()
+        f = request.form
+        try:
+            v = _rp.enregistrer_statut(jour, marche, shift, f.get("chatteur"), f.get("etat"), f.get("partage"),
+                                       f.get("pourquoi"), qui)
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
+        print(f"[rapport] {qui} : {f.get('chatteur')} {v.get('etat') or '-'} / {v.get('partage') or '-'} ({jour} {marche} {shift})", flush=True)
+        return jsonify({"ok": True, "statut": v}) if ajax else _rm_retour(jour, marche, shift, "Enregistré ✓")
+
+    @app.route("/rapport-managers/general", methods=["POST"])
+    def rapport_managers_general():
+        """Le rapport general du shift."""
+        from flask import jsonify
+        import rapport_managers as _rp
+        ajax = request.form.get("ajax") == "1"
+        qui = _rm_qui()
+        if not qui or not _origine_ok():
+            return (jsonify({"ok": False, "error": "Connexion requise."}), 401) if ajax else redirect("/rapport-managers")
+        jour, marche, shift = _rm_cles()
+        try:
+            _rp.enregistrer_general(jour, marche, shift, request.form.get("texte"), qui)
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
+        print(f"[rapport] {qui} : rapport general ({jour} {marche} {shift})", flush=True)
+        return jsonify({"ok": True}) if ajax else _rm_retour(jour, marche, shift, "Rapport du shift enregistré ✓")
 
     @app.route("/rapport-managers/capture", methods=["POST"])
     def rapport_managers_capture_envoi():

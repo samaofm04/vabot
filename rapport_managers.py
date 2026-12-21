@@ -48,6 +48,15 @@ LIBELLES_MARCHES = {"OF": "OnlyFans", "MYM": "MYM"}
 #: ou il COMMENCE (voir shift_courant).
 SHIFTS: Tuple[str, ...] = ("2-8", "8-14", "14-20", "20-2")
 NB_FICHES = 3
+#: Presence du chatteur sur le shift, et son partage d'ecran (proprietaire,
+#: 21/12/2026 : « absent, en retard, panne de courant, repos » ; « partage
+#: ecran, partage partiel, pas de partage, pourquoi »). Vide = pas renseigne.
+ETATS: Tuple[Tuple[str, str], ...] = (("present", "✅ Présent"), ("absent", "❌ Absent"),
+                                      ("retard", "⏰ En retard"), ("panne", "🔌 Panne de courant"),
+                                      ("repos", "😴 Repos"))
+PARTAGES: Tuple[Tuple[str, str], ...] = (("ecran", "🖥️ Partage écran"), ("partiel", "◐ Partage partiel"),
+                                         ("aucun", "🚫 Pas de partage"))
+GENERAL_MAX = 3000
 CHAMPS: Tuple[Tuple[str, str, str], ...] = (
     ("erreur", "L'erreur", "Ce qui n'allait pas dans la vente"),
     ("ameliorer", "Comment s'améliorer", "Ce qu'il aurait fallu faire"),
@@ -214,8 +223,18 @@ def _normaliser(d: Any, jour: str, marche: str, shift: str) -> Dict[str, Any]:
         entree = {"fiches": fiches}
         if isinstance(c, dict) and c.get("ajoute_par"):
             entree["ajoute_par"] = str(c["ajoute_par"])
+        if isinstance(c, dict):
+            if c.get("etat") in dict(ETATS):
+                entree["etat"] = c["etat"]
+            if c.get("partage") in dict(PARTAGES):
+                entree["partage"] = c["partage"]
+            for k in ("pourquoi", "statut_auteur", "statut_maj"):
+                if c.get(k):
+                    entree[k] = str(c[k])
         chatteurs[str(nom)] = entree
-    return {"jour": jour, "marche": marche, "shift": shift,
+    g = d.get("general") if isinstance(d.get("general"), dict) else {}
+    general = {"texte": str(g.get("texte") or ""), "auteur": str(g.get("auteur") or ""), "maj": str(g.get("maj") or "")}
+    return {"jour": jour, "marche": marche, "shift": shift, "general": general,
             "chatteurs": chatteurs, "maj": str(d.get("maj") or "")}
 
 
@@ -272,6 +291,67 @@ def enregistrer_fiche(jour, marche, shift, chatteur, index, erreur, ameliorer, a
             f["maj"] = _horodatage(maintenant)
         _ecrire(p, d, maintenant)
         return dict(f)
+
+
+def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, auteur,
+                       *, racine=None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+    """Presence (ETATS) et partage d'ecran (PARTAGES) d'un chatteur sur le
+    shift, avec le « pourquoi ». Une valeur vide efface le choix."""
+    _verifier_cles(jour, marche, shift)
+    nom = nettoyer_nom(chatteur)
+    etat = str(etat or "").strip()
+    partage = str(partage or "").strip()
+    if etat and etat not in dict(ETATS):
+        raise ValueError("État inconnu.")
+    if partage and partage not in dict(PARTAGES):
+        raise ValueError("Partage d’écran inconnu.")
+    p = chemin_json(jour, marche, shift, racine)
+    with _VERROU:
+        d = _normaliser(safe_json.load(p, {}), jour, marche, shift)
+        cle = _cle_chatteur(d["chatteurs"], nom)
+        nouveau = cle not in d["chatteurs"]
+        c = d["chatteurs"].setdefault(cle, {"fiches": [fiche_vide() for _ in range(NB_FICHES)]})
+        if nouveau:
+            c["ajoute_par"] = str(auteur or "")[:NOM_MAX]
+        for k, v in (("etat", etat), ("partage", partage), ("pourquoi", _texte(pourquoi))):
+            if v:
+                c[k] = v
+            else:
+                c.pop(k, None)
+        c["statut_auteur"] = str(auteur or "")[:NOM_MAX]
+        c["statut_maj"] = _horodatage(maintenant)
+        _ecrire(p, d, maintenant)
+        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "statut_auteur", "statut_maj")}
+
+
+def enregistrer_general(jour, marche, shift, texte, auteur,
+                        *, racine=None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+    """Le rapport general du shift (texte libre, GENERAL_MAX caracteres)."""
+    _verifier_cles(jour, marche, shift)
+    # les retours a la ligne restent ; les autres caracteres de controle non
+    t = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", str(texte or "").replace("\r\n", "\n").replace("\r", "\n")).strip()[:GENERAL_MAX]
+    p = chemin_json(jour, marche, shift, racine)
+    with _VERROU:
+        d = _normaliser(safe_json.load(p, {}), jour, marche, shift)
+        d["general"] = {"texte": t, "auteur": str(auteur or "")[:NOM_MAX], "maj": _horodatage(maintenant)}
+        _ecrire(p, d, maintenant)
+        return dict(d["general"])
+
+
+def resume_statuts(donnees: Optional[Dict[str, Any]], chatteurs) -> Dict[str, List[str]]:
+    """{etat ou partage: [noms]} pour les chatteurs du shift, plus "non_renseigne"."""
+    res: Dict[str, List[str]] = {k: [] for k, _ in ETATS + PARTAGES}
+    res["non_renseigne"] = []
+    rangees = (donnees or {}).get("chatteurs") or {}
+    for c in liste_chatteurs(chatteurs, donnees):
+        e = rangees.get(_cle_chatteur(rangees, c["nom"])) or {}
+        if e.get("etat") in res:
+            res[e["etat"]].append(c["nom"])
+        else:
+            res["non_renseigne"].append(c["nom"])
+        if e.get("partage") in res:
+            res[e["partage"]].append(c["nom"])
+    return res
 
 
 def _format_image(octets: bytes) -> Optional[str]:
@@ -386,11 +466,13 @@ def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[s
         entree = rangees.get(cle) or {}
         pris.add(cle)
         res.append({"nom": c["nom"], "photo": c["photo"], "a_la_main": False,
+                    "statut": {k: entree.get(k, "") for k in ("etat", "partage", "pourquoi")},
                     "fiches": [_normaliser_fiche(f) for f in (entree.get("fiches") or [])][:NB_FICHES]})
     for cle, entree in rangees.items():
         if cle in pris:
             continue
         res.append({"nom": cle, "photo": "", "a_la_main": True,
+                    "statut": {k: (entree or {}).get(k, "") for k in ("etat", "partage", "pourquoi")},
                     "fiches": [_normaliser_fiche(f) for f in ((entree or {}).get("fiches") or [])][:NB_FICHES]})
     for c in res:
         c["fiches"] += [fiche_vide() for _ in range(NB_FICHES - len(c["fiches"]))]
@@ -484,6 +566,24 @@ body{margin:0;background:#0f0f11;color:#f4f4f5;font:14px/1.5 -apple-system,syste
 .mr .rm-statut{font-size:11.5px;min-height:1em}
 .mr .rm-ajout{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0}
 .mr .rm-ajout input{flex:1;min-width:200px;max-width:340px}
+.mr .rm-statuts{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:12px;border:1px solid var(--mpt-bord);border-radius:12px;background:var(--mpt-detail)}
+.mr .rm-ligne-choix{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mr .rm-ligne-choix .lib{min-width:118px;font-size:11px;font-weight:700;color:var(--mpt-faible);text-transform:uppercase;letter-spacing:.03em}
+.mr .rm-choix{position:relative;cursor:pointer;margin:0}
+.mr .rm-choix input{position:absolute;opacity:0;pointer-events:none}
+.mr .rm-choix span{display:inline-block;padding:5px 11px;border-radius:999px;border:1px solid var(--mpt-bord);font-size:12.5px;font-weight:600;color:#c9c9cf;background:transparent}
+.mr .rm-choix:hover span{border-color:#4a4a52}
+.mr .rm-choix input:focus-visible+span{outline:2px solid var(--mpt-acc);outline-offset:1px}
+.mr .rm-choix input:checked+span{color:#0b0b0d;border-color:transparent}
+.mr .rm-choix.c-present input:checked+span,.mr .rm-choix.c-ecran input:checked+span{background:#4ade80}
+.mr .rm-choix.c-absent input:checked+span,.mr .rm-choix.c-aucun input:checked+span{background:#f87171}
+.mr .rm-choix.c-retard input:checked+span,.mr .rm-choix.c-partiel input:checked+span{background:#f59e0b}
+.mr .rm-choix.c-panne input:checked+span{background:#fb923c}
+.mr .rm-choix.c-repos input:checked+span{background:#93c5fd}
+.mr .rm-pourquoi{flex:1;min-width:220px}
+.mr .rm-general textarea{min-height:90px}
+.mr .rm-resume{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.mr .rm-resume span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--mpt-champ);border:1px solid var(--mpt-bord)}
 @media (max-width:980px){.mr .rm-fiches{grid-template-columns:1fr}}
 """
 
@@ -497,6 +597,48 @@ _JS = r"""
   'use strict';
   var racine = document.getElementById('rm');
   if (!racine) { return; }
+  // Presence / partage d’ecran / rapport general : envoi sans recharger.
+  function envoyerSimple(form) {
+    var fd = new FormData(form); fd.append('ajax', '1');
+    var msg = form.querySelector('.rm-msg');
+    if (msg) { msg.textContent = 'Envoi…'; msg.className = 'rm-msg faible'; }
+    fetch(form.getAttribute('action'), { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Réponse inattendue (' + r.status + ')' }; }); })
+      .then(function (j) {
+        if (msg) { msg.textContent = j && j.ok ? '✓ Enregistré' : '✗ ' + ((j && j.error) || 'Échec'); msg.className = 'rm-msg ' + (j && j.ok ? 'vert' : 'rouge'); }
+        if (j && j.ok) { majResume(); }
+      })
+      .catch(function (e) { if (msg) { msg.textContent = '✗ ' + e; msg.className = 'rm-msg rouge'; } });
+  }
+  function majResume() {
+    var bloc = document.getElementById('rm-resume');
+    if (!bloc) { return; }
+    var noms = {}, cartes = racine.querySelectorAll('.rm-statuts');
+    for (var i = 0; i < cartes.length; i++) {
+      var choisis = cartes[i].querySelectorAll('input[type=radio]:checked');
+      var aEtat = false;
+      for (var k = 0; k < choisis.length; k++) {
+        noms[choisis[k].value] = (noms[choisis[k].value] || 0) + 1;
+        if (choisis[k].name === 'etat') { aEtat = true; }
+      }
+      if (!aEtat) { noms.non_renseigne = (noms.non_renseigne || 0) + 1; }
+    }
+    var puces = bloc.querySelectorAll('[data-cle]');
+    for (var p = 0; p < puces.length; p++) {
+      var n = noms[puces[p].getAttribute('data-cle')] || 0;
+      puces[p].querySelector('b').textContent = n;
+      puces[p].style.display = n ? '' : 'none';
+    }
+  }
+  var formes = racine.querySelectorAll('form.rm-simple');
+  for (var fi = 0; fi < formes.length; fi++) {
+    (function (form) {
+      form.addEventListener('submit', function (ev) { ev.preventDefault(); envoyerSimple(form); });
+      if (form.classList.contains('rm-statuts')) {
+        form.addEventListener('change', function () { envoyerSimple(form); });
+      }
+    })(formes[fi]);
+  }
   racine.classList.add('js');
   var modele = racine.getAttribute('data-url-capture') || '';
   var info = document.getElementById('rm-info');
@@ -832,6 +974,42 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
     note_ecartes = (f"<p class='faible'>{ecartes} ligne{'s' if ecartes > 1 else ''} du planning sans nom "
                     "ou « Indéterminé » (pas un chatteur) : sans fiche.</p>") if ecartes > 0 else ""
 
+    caches = (f"<input type='hidden' name='jour' value='{_e(jour)}'>"
+              f"<input type='hidden' name='marche' value='{_e(marche)}'>"
+              f"<input type='hidden' name='shift' value='{_e(shift)}'>")
+    g = donnees.get("general") or {}
+    rs = resume_statuts(donnees, chatteurs)
+    libelles = dict(ETATS + PARTAGES)
+    libelles["non_renseigne"] = "❔ Présence non renseignée"
+    resume = "<div class='rm-resume' id='rm-resume'>" + "".join(
+        f"<span data-cle='{k}'" + ("" if rs.get(k) else " style='display:none'") + f">{_e(libelles[k])} : <b>{len(rs.get(k) or [])}</b></span>"
+        for k in [x for x, _ in ETATS] + ["non_renseigne"] + [x for x, _ in PARTAGES]) + "</div>"
+    general = ("<form class='mypuls-section rm-general rm-simple' method='POST' action='/rapport-managers/general'>"
+               "<h3 style='margin:0 0 4px'>🗒️ Rapport général du shift</h3>"
+               "<p class='faible' style='margin:0 0 10px'>Le bilan du shift : ce qui s’est passé, les absents, les retards, les pannes, les repos.</p>"
+               + caches
+               + f"<textarea name='texte' maxlength='{GENERAL_MAX}' placeholder='Bilan du shift…'>{_e(g.get('texte') or '')}</textarea>"
+               "<div class='rm-pied' style='margin-top:8px'><span class='rm-msg faible'>"
+               + (f"Écrit par {_e(g.get('auteur'))} · {_e(g.get('maj'))}" if g.get("texte") else "")
+               + "</span><button class='btn btn-p' type='submit'>Enregistrer le rapport</button></div>"
+               + resume + "</form>")
+
+    def _statuts_html(c) -> str:
+        st = c.get("statut") or {}
+        def groupe(nom_champ, choix, actuel):
+            return "".join(
+                f"<label class='rm-choix c-{k}'><input type='radio' name='{nom_champ}' value='{k}'"
+                + (" checked" if actuel == k else "") + f"><span>{_e(lib)}</span></label>"
+                for k, lib in choix)
+        return ("<form class='rm-statuts rm-simple' method='POST' action='/rapport-managers/statut'>"
+                + caches + f"<input type='hidden' name='chatteur' value='{_e(c['nom'])}'>"
+                "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS, st.get("etat")) + "</div>"
+                "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
+                "<div class='rm-ligne-choix'><span class='lib'>Pourquoi ?</span>"
+                f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Explique (retard, panne, pas de partage…)'>"
+                "<noscript><button class='btn' type='submit'>Enregistrer</button></noscript>"
+                "<span class='rm-msg faible'></span></div></form>")
+
     cartes = []
     for n, c in enumerate(liste):
         faites = sum(1 for f in c["fiches"] if fiche_complete(f))
@@ -841,7 +1019,8 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                       f"<div class='rm-tete'>{_photo(c['photo'], c['nom'])}<div><div class='rm-nom'>{_e(c['nom'])}</div>"
                       + ("<div class='faible'>ajouté à la main</div>" if c["a_la_main"] else "")
                       + f"</div><span class='rm-compte'>{faites} / {NB_FICHES}</span></div>"
-                      f"<div class='rm-fiches'>{fiches}</div></div>")
+                      + _statuts_html(c)
+                      + f"<div class='rm-fiches'>{fiches}</div></div>")
 
     ajout = ("<form class='rm-ajout' method='POST' action='/rapport-managers/fiche'>"
              f"<input type='hidden' name='jour' value='{_e(jour)}'>"
@@ -861,4 +1040,4 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                  + "<div class='mypuls-section'><p class='faible' style='margin:0 0 10px'>"
                    "Un chatteur a travaillé sur ce shift sans être au planning ? Ajoute-le :</p>"
                  + ajout + note_ecartes + "</div>")
-    return tete + entete + msg + info + haut + corps + pied
+    return tete + entete + msg + info + haut + general + corps + pied
