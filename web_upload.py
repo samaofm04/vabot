@@ -73669,12 +73669,15 @@ def create_app():
         _filtre = request.args.get("marche") if request.args.get("marche") in ("OF", "MYM") else ""
         # Les pastilles du selecteur de plateforme du Dashboard (.fx-plat) :
         # « M » bleu MYM, « OF » bleu ciel OnlyFans.
-        _COUL_MARCHE = {"MYM": "#5b95ff", "OF": "#00afe8"}
+        _COUL_MARCHE = {"MYM": "#4ea0f7", "OF": "#00afe8"}
 
         def _pastille(m):
-            fond = "#347dff" if m == "MYM" else "#00afe8"
-            return (f"<span style='display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;"
-                    f"border-radius:999px;background:{fond};color:#fff;font-size:11px;font-weight:800'>{'M' if m == 'MYM' else 'OF'}</span>")
+            # MYM : son logo, un rond bleu « MYM » en blanc (envoye par le
+            # proprietaire le 21/12/2026).
+            fond = "#2a8cf4" if m == "MYM" else "#00afe8"
+            return (f"<span style='display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;"
+                    f"border-radius:50%;background:{fond};color:#fff;font-size:{'8.5' if m == 'MYM' else '10'}px;font-weight:800;letter-spacing:-.2px'>"
+                    f"{'MYM' if m == 'MYM' else 'OF'}</span>")
         # Les managers d'apres leurs ROLES (MANAGER OF / MANAGER MYM + shifts),
         # puis ceux qui n'ont qu'une fiche manager (comptes x plages d'heures).
         gens = []
@@ -73777,7 +73780,7 @@ def create_app():
         def _bouton(val, texte):
             url = f"/rapport-managers/bilan?jour={j}" + ("&dans_site=1" if _dans_site else "") + (f"&marche={val}" if val else "")
             actif = val == _filtre
-            fond = ("#347dff" if val == "MYM" else "#00afe8" if val == "OF" else "#3f3f46") if actif else "#1f1f23"
+            fond = ("#2a8cf4" if val == "MYM" else "#00afe8" if val == "OF" else "#3f3f46") if actif else "#1f1f23"
             return (f"<a href='{url}' style='display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;"
                     f"text-decoration:none;font-weight:700;font-size:13px;color:#fff;background:{fond};border:1px solid #2a2a2f'>"
                     + (_pastille(val) if val else "") + texte + "</a>")
