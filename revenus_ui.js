@@ -721,7 +721,13 @@
     peindreValidation(entry);
     var c = (window.__mpCryptoData || {})[entry.name] || {}, cell = entry.adresse;
     cell.replaceChildren();
-    function modifier() { ouvrir(entry); if (typeof window.mpToggleEdit === 'function' && (!entry.edit || entry.edit.style.display === 'none' || !entry.edit.style.display)) window.mpToggleEdit(entry.name); }
+    function modifier() {
+      ouvrir(entry);
+      // OUVRIR, jamais basculer : un clic sur « à renseigner » ne doit pas
+      // refermer un formulaire deja ouvert.
+      var r = entry.edit;
+      if (typeof window.mpToggleEdit === 'function' && (!r || r.style.display === 'none' || !r.style.display)) window.mpToggleEdit(entry.name);
+    }
     entry.sansAdresse = !(c.type || c.address || c.has_screenshot);
     if (entry.sansAdresse) {
       var manque = el('button', 'mp-t-adresse'); manque.type = 'button';
@@ -797,8 +803,10 @@
     var cells = Array.from(row.cells), name = row.dataset.chatter || '';
     if (cells.length < 4) return;
     var orphan = row.classList.contains('mp-row-orphelin');
-    var edit = row.nextElementSibling;
-    if (!edit || !edit.classList.contains('mp-edit-row')) edit = null;
+    // Le formulaire de CE chatteur, retrouve par son nom : la ligne qui suit
+    // n'est pas toujours la sienne (21/12/2026 : « a renseigner » ouvrait ou
+    // fermait le formulaire d'un autre, et semblait ne rien faire).
+    var edit = Array.prototype.find.call(table.querySelectorAll('.mp-edit-row'), function (r) { return r.getAttribute('data-chatter') === name; }) || null;
     var entry = {row:row, name:name, label:chatterLabel(name), edit:edit, mode:'sales', limit:50, orphan:orphan, ordre:index};
     entry.initialDisplay = row.style.display;
     entry.rang = el('td', 'mp-t-rang');
