@@ -193,8 +193,14 @@
      recocher une equipe a chaque quinzaine serait penible. Un bandeau le
      DIT tant qu'un chatteur est decoche — un total reduit sans explication
      ferait sous-payer quelqu'un. */
+  // RETIRE le 21/12/2026, a la demande du proprietaire : les cases et les
+  // boutons d'equipe (filtre TEAM) cachaient des chatteurs —
+  // Itokiana Mickael restait introuvable, 70 chatteurs sur 73 decoches.
+  // L'ensemble reste VIDE : tout le monde compte, toujours. Les anciennes
+  // cases gardees dans le navigateur sont effacees, sinon elles
+  // continueraient de reduire les totaux sans aucun bouton pour les rendre.
   var off = new Set();
-  try { (JSON.parse(sessionStorage.getItem('mpChattersOff') || '[]') || []).forEach(function (n) { off.add(String(n)); }); } catch (_e) {}
+  try { sessionStorage.removeItem('mpChattersOff'); } catch (_e) {}
   window.__mpChatterOff = off;
   function garderOff() { try { sessionStorage.setItem('mpChattersOff', JSON.stringify(Array.from(off))); } catch (_e) {} }
   // Tous les chatteurs de la periode : ceux des lignes ET ceux du journal.
@@ -781,7 +787,6 @@
       garderOff();
       if (typeof window.mpRecompute === 'function') window.mpRecompute();
     };
-    qui.appendChild(entry.compte);
     if (!orphan) qui.appendChild(entry.photo);
     qui.appendChild(bloc);
     cells[0].replaceChildren(qui); cells[0].className = 'mp-t-nom';
@@ -899,7 +904,6 @@
     bouton.onclick = function () { equipeChoisie = ''; cocher(b[1]); };
     barreCompte.appendChild(bouton);
   });
-  table.before(barreCompte);
   var bandeauOff = el('p', 'mp-t-decoches'); bandeauOff.hidden = true; table.before(bandeauOff);
   // Les equipes de la page « Paie équipes » : un clic coche l'equipe et
   // elle seule. La route ne repond qu'a qui gere la paye ; refusee ou vide,
@@ -948,14 +952,6 @@
   }
   document.addEventListener('mp-equipes-managers', lireEquipesManagers);
   lireEquipesManagers();
-  fetch('/paieequipe/equipes.json', {credentials:'same-origin'})
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (rep) {
-      if (!rep || !rep.ok || !rep.equipes || !rep.equipes.length) return;
-      equipesPar.paie = rep.equipes.map(function (eq) { return {id:'paie:' + eq.id, nom:eq.nom, emails:eq.emails || []}; });
-      poserEquipes();
-    })
-    .catch(function () {});
   var avis = el('p', 'mp-t-avis'); avis.hidden = true; table.after(avis);
   function valeurDeTri(entry) {
     var c = entry.chiffres || {};
