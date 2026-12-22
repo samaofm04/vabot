@@ -63,14 +63,20 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
                "fini": "Done", "fermer": "Close", "reseau": "The site is not responding."}}
 
+# Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
+# débordaient à droite, le téléphone élargissait la page et la barre du bas
+# sortait de l'écran.
+# Arrondis : ceux de la Bibliothèque (vignette 10, .media-pill 18,
+# .action-bar-inner 14, .action-icon 9, boutons d'en-tête 10 et 8).
+# Propriétaire, 22/12/2026 : « ne garde pas les trucs en mode carré ».
 _CSS = """
 .tns{--b:#2a2a2a;--f:#9a9a9a;--c:#1a1a1a;--x:#eee;color:var(--x);margin-bottom:40px}
 body.infloww .tns{--b:#444;--c:#242424;--x:#f2f2f2}
 body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
-.tns>input{position:absolute;opacity:0;pointer-events:none}
-.tns>label{display:inline-flex;gap:8px;align-items:center;height:38px;padding:0 16px;margin:0 6px 18px 0;border:1px solid var(--b);background:var(--c);color:var(--f);cursor:pointer;font-size:14px;font-weight:600;width:auto}
+.tns>input,.tns .tns-v>label input{position:absolute;width:1px!important;height:1px;min-width:0;margin:0;padding:0;opacity:0;pointer-events:none}
+.tns>label{display:inline-flex;gap:8px;align-items:center;height:38px;padding:0 16px;margin:0 6px 18px 0;border:1px solid var(--b);border-radius:18px;background:var(--c);color:var(--f);cursor:pointer;font-size:14px;font-weight:600;width:auto}
 .tns>label span{font-weight:400}
-.tns-m>label{height:48px;padding:0 16px 0 8px}
+.tns-m>label{height:48px;padding:0 16px 0 8px;border-radius:10px}
 .tns-m>label img{width:34px;height:34px;border-radius:50%;object-fit:cover;display:block}
 .tns>input:checked+label{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
 .tns>input:focus-visible+label{outline:2px solid var(--ui-accent,#3b82f6)}
@@ -80,17 +86,16 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns section{margin-bottom:26px}
 .tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
-.tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--c);margin-bottom:5px}
+.tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border-radius:10px;background:var(--c);margin-bottom:5px}
 .tns .tns-v{position:relative}
 .tns .tns-v>label{position:absolute;top:8px;right:8px;margin:0;width:auto;cursor:pointer}
-.tns .tns-v>label input{position:absolute;opacity:0;pointer-events:none}
 .tns .tns-v>label input:focus-visible+.sel-circle{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
 .tns .tns-v.la img{opacity:.45}
 .tns .tns-v.la a::after{content:' ✓';color:#22c55e;font-weight:700}
-.tns .tns-t{float:right;width:auto;height:auto;margin:0;padding:2px 0;border:0;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
+.tns .tns-t{float:right;width:auto;height:auto;margin:-5px 0 0;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
 .tns .tns-t:hover{color:var(--x)}
-.tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
-.tns-b button,.tns-b select,.tns-b input{height:36px;width:auto;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:0;background:var(--c);color:var(--x);font-family:inherit;font-size:14px;cursor:pointer}
+.tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
+.tns-b button,.tns-b select,.tns-b input{height:36px;width:auto;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:9px;background:var(--c);color:var(--x);font-family:inherit;font-size:14px;cursor:pointer}
 .tns-b select,.tns-b input{max-width:220px}
 .tns-b button.fort{background:var(--ui-accent,#3b82f6);border-color:var(--ui-accent,#3b82f6);color:var(--ui-on-accent,#fff);font-weight:600}
 .tns-b button:disabled{opacity:.6}
