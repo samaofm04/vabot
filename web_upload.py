@@ -46141,7 +46141,7 @@ def _render_tenues_html() -> str:
     n'emporte que cet onglet."""
     try:
         import tenues_site
-        return tenues_site.rendu_html(_langue_courante())
+        return tenues_site.rendu_html(_langue_courante(), _jbequipe_acces_complet())
     except Exception as e:
         return ("<div style='padding:40px 20px;text-align:center;color:#f99'>"
                 f"Tenues indisponible : {type(e).__name__}: {e}</div>")
@@ -85093,10 +85093,11 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _sia_e:
         log.error(f"studio_ia register échoué: {_sia_e}")
 
-    # Onglet « Tenues » : les photos rangées par tenues_drive.py, à regarder.
+    # Onglet « Tenues » : les photos rangées par tenues_drive.py. L'envoi vers
+    # MyPuls attend sa clé « mypuls » : sans elle, il ne se montre pas.
     try:
         import tenues_site
-        tenues_site.register(app, {"is_auth": is_auth,
+        tenues_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
                                    "onglets": lambda: _role_allowed_tabs(_live_role())})
     except Exception as _ts_e:
         log.error(f"tenues_site register échoué: {_ts_e}")

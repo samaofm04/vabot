@@ -1,12 +1,12 @@
-/* tenues_app.js — écran Tenues : cocher des photos et les envoyer, dans
-   l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
+/* tenues_app.js — écran Tenues : cocher des photos, les télécharger ou les
+   envoyer, dans l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
    Les photos et les onglets sont rendus par le serveur ; ici, seulement la
    barre du bas et le suivi. */
 (function () {
   'use strict';
   var root = document.querySelector('.tns-m');
   if (!root || !window.TNS) { return; }
-  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, erreur = '', arrive = false;
+  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, avance = '', erreur = '', arrive = false;
   var garde = { dossier: '', nom: '' };
 
   function el(tag, attrs, enfants) {
@@ -26,6 +26,7 @@
       .then(function (r) { return r.json(); }, function () { throw new Error(T.reseau); })
       .then(function (d) { if (!d.ok) { throw new Error(d.erreur || T.reseau); } return d; });
   }
+  function envoi() { return (window.TNS.envoi || []).indexOf(model) >= 0; }
   function actif(e) { return e && e.etat !== 'fini'; }
   function partie(id) { return !!(etat && garde.dossier && (etat.envoyes[garde.dossier] || []).indexOf(id) >= 0); }
 
@@ -67,8 +68,8 @@
 
   function ouvrir(m) {
     model = m; dossiers = null; etat = null; arrive = true; garde = { dossier: '', nom: '' };
-    lister();
-    suivre();
+    clearTimeout(timer);
+    if (envoi()) { lister(); suivre(); }
   }
   function lister() {
     var m = model;
@@ -111,6 +112,39 @@
     }).catch(function (e) { occupe = false; erreur = e.message; dessiner(); });
   }
 
+  /* le serveur va d'abord chercher chaque photo sur le Drive (HEAD), 4 à la
+     fois, puis tout descend d'un coup ; une photo illisible arrête et se dit */
+  function telecharger() {
+    if (occupe) { return; }
+    var m = model, l = cases().filter(function (c) { return c.checked; }).map(function (c) {
+      return { id: c.getAttribute('data-id'), nom: c.getAttribute('aria-label') }; });
+    var file = l.slice(), fait = 0, rate = [];
+    function dire() { avance = fait + ' / ' + l.length; dessiner(); }
+    function suivante() {
+      var p = file.shift();
+      if (!p) { return Promise.resolve(); }
+      return fetch('/tenues/photo/' + m + '/' + p.id, { method: 'HEAD', credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) { rate.push(p.nom); } }, function () { rate.push(p.nom); })
+        .then(function () { fait += 1; dire(); return suivante(); });
+    }
+    occupe = true; erreur = ''; dire();
+    Promise.all([suivante(), suivante(), suivante(), suivante()]).then(function () {
+      occupe = false; avance = '';
+      if (rate.length) { erreur = T.illisible + rate.join(', '); dessiner(); return; }
+      dessiner();
+      var f;
+      if (l.length === 1) {
+        f = el('a', { href: '/tenues/photo/' + m + '/' + l[0].id, download: '' });
+        document.body.appendChild(f); f.click();
+      } else {
+        f = el('form', { method: 'post', action: '/tenues/telecharger', style: 'display:none' },
+          [el('input', { name: 'model', value: m })].concat(l.map(function (p) { return el('input', { name: 'photo', value: p.id }); })));
+        document.body.appendChild(f); f.submit();
+      }
+      f.remove();
+    });
+  }
+
   function bouton(txt, clic, fort) { return el('button', { type: 'button', 'class': fort ? 'fort' : null, clic: clic, disabled: occupe ? '' : null }, txt); }
   function suivi(e) {
     var compte = {};
@@ -128,13 +162,19 @@
     return [el('i', { 'class': 'jauge' }, el('i', { style: 'width:' + (total ? 100 * faites / total : 100) + '%' }))].concat(h);
   }
   function choisir(n) {
+    var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); }),
+      bouton(avance || T.telecharger, telecharger, !envoi())];
+    if (envoi()) { h = h.concat(envoyable()); }
+    return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
+  }
+  function envoyable() {
     var s = el('select', { 'aria-label': T.dossier }, [el('option', { value: '' }, dossiers ? T.dossier : T.charge)]
       .concat(dossiers ? [el('option', { value: '+' }, T.nouveau)] : [], (dossiers || []).map(function (d) {
         return el('option', { value: d.id }, d.nom + ' (' + d.n + ')');
       })));
     s.value = garde.dossier;
     s.addEventListener('change', function () { garde.dossier = s.value; erreur = ''; dessiner(); });
-    var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); }), s];
+    var h = [s];
     if (garde.dossier === '+') {
       var i = el('input', { type: 'text', maxlength: 60, placeholder: T.nom, 'aria-label': T.nom });
       i.value = garde.nom;
@@ -143,7 +183,7 @@
       h.push(i);
       setTimeout(function () { if (!garde.nom) { i.focus(); } }, 0);
     }
-    h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true), bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
+    h.push(bouton(occupe && !avance ? T.charge : T.envoyer, envoyer, true));
     return h;
   }
   function dessiner() {
@@ -159,8 +199,8 @@
   }
   /* un envoi en cours se retrouve en revenant sur la page */
   var pris = root.querySelector('.sel-cb');
-  if (pris) {
-    model = pris.getAttribute('data-model');
+  if (pris && (window.TNS.envoi || []).length) {
+    model = window.TNS.envoi[0];
     api('etat?model=' + encodeURIComponent(model)).then(function (d) {
       if (!actif(d.envoi)) { model = ''; return; }
       ouvrir(model);

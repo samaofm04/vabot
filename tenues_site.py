@@ -8,8 +8,10 @@ Un bouton par model, un onglet par dossier et « Personnalisé », une même ten
 quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
 Les onglets sont des boutons radio, rien à rebrancher quand l'onglet est
-réinjecté dans la page. Pour un accès complet, tenues_app.js ajoute l'envoi
-dans un dossier MyPuls (tenues_envoi.py) ; les autres rôles regardent.
+réinjecté dans la page. Pour un accès complet, tenues_app.js ajoute les ronds à
+cocher : télécharger les photos cochées et, une fois MyPuls branché
+(tenues_envoi.py), les envoyer dans un de ses dossiers. Les autres rôles
+regardent.
 
 Les images sont lues sur le Drive par l'ORIGINAL (la clé du registre), pas par
 la copie : une copie qu'il sort du dossier resterait un trou à l'écran. Elles
@@ -21,7 +23,9 @@ from __future__ import annotations
 import html
 import json
 import re
+import tempfile
 import threading
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -33,6 +37,8 @@ COTE = 480
 #: La page demande ses vignettes toutes à la fois : quatre lectures du Drive en
 #: même temps, les autres attendent.
 _PLACES = threading.BoundedSemaphore(4)
+#: Ce qui parle à MyPuls, posé par register(). None : l'envoi ne se montre pas.
+_MYPULS = None
 
 #: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
 MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
@@ -45,12 +51,14 @@ T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant."
      "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All"}}
 #: Les textes de tenues_app.js.
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
-               "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler", "tout": "☑ Tout",
+               "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler", "tout": "☑ Tout", "telecharger": "Télécharger",
+               "illisible": "Pas téléchargé, le Drive ne rend pas : ",
                "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
                "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
                "fini": "Terminé", "fermer": "Fermer", "reseau": "Le site ne répond pas."},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
-               "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel", "tout": "☑ All",
+               "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel", "tout": "☑ All", "telecharger": "Download",
+               "illisible": "Not downloaded, Drive did not return: ",
                "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
                "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
                "fini": "Done", "fermer": "Close", "reseau": "The site is not responding."}}
@@ -180,10 +188,11 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
                  f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
                  f'<span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
     for m in models:
-        h += ['<div><div class="tns">', *_categories(m, t, admin and m in envoi.COMPTES), "</div></div>"]
+        h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")
     if admin:
-        textes = json.dumps({"t": T_JS["en" if langue == "en" else "fr"]}, ensure_ascii=False)
+        textes = json.dumps({"t": T_JS["en" if langue == "en" else "fr"],
+                             "envoi": sorted(envoi.COMPTES) if _MYPULS else []}, ensure_ascii=False)
         version = int((td.BOT_DIR / "tenues_app.js").stat().st_mtime)
         h.append(f'<script>window.TNS={textes};</script><script src="/tenues/app.js?v={version}" defer></script>')
     return "".join(h)
@@ -215,8 +224,10 @@ def fichier(source: str, vignette: bool) -> Path:
 
 def register(app, deps: Dict[str, Any]) -> None:
     """`deps` : is_auth, is_admin, onglets (-> set des onglets du rôle, None =
-    tout), mypuls (ce qui parle à la médiathèque MyPuls)."""
+    tout), mypuls (ce qui parle à la médiathèque MyPuls ; absent : pas d'envoi)."""
     from flask import abort, jsonify, request, send_file
+    global _MYPULS
+    _MYPULS = deps.get("mypuls")
 
     def _json(faire):
         """Accès complet seulement : c'est la médiathèque MyPuls d'une model."""
@@ -224,6 +235,8 @@ def register(app, deps: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "erreur": "unauth"}), 401
         if not deps["is_admin"]():
             return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        if not _MYPULS:
+            return jsonify({"ok": False, "erreur": "L'envoi vers MyPuls n'est pas branché."}), 503
         try:
             r = jsonify({"ok": True, **(faire() or {})})
         except envoi.Refus as e:
@@ -245,6 +258,34 @@ def register(app, deps: Dict[str, Any]) -> None:
         if not deps["is_auth"]():
             return "", 401
         return send_file(str(td.BOT_DIR / "tenues_app.js"), mimetype="text/javascript", conditional=True)
+
+    @app.route("/tenues/telecharger", methods=["POST"])
+    def tenues_telecharger():
+        """Les photos cochées en un seul .zip, dans l'ordre reçu. La page les a
+        déjà fait lire une par une (HEAD sur chaque photo) : le Drive est lent,
+        et une photo illisible se dit là-bas, pas dans un .zip incomplet."""
+        if not deps["is_auth"]():
+            abort(401)
+        if not deps["is_admin"]():
+            abort(403)
+        m = request.form.get("model", "")
+        src = (td._lire_registre().get(m) or {}).get("sources") or {}
+        ids = list(dict.fromkeys(request.form.getlist("photo")))
+        if not ids or any(not (src.get(i) or {}).get("nom") for i in ids):
+            abort(404)
+        f = tempfile.TemporaryFile()
+        try:
+            # sans compression : des JPEG n'y gagnent rien
+            with zipfile.ZipFile(f, "w", zipfile.ZIP_STORED) as z:
+                for i in ids:
+                    z.write(fichier(i, False), src[i]["nom"])
+        except Exception as e:                                    # noqa: BLE001
+            f.close()
+            print(f"[tenues] zip {m} : {type(e).__name__} {e}", flush=True)
+            abort(502)
+        f.seek(0)
+        return send_file(f, mimetype="application/zip", as_attachment=True,
+                         download_name=f"{m.capitalize()} - {len(ids)} photos.zip")
 
     @app.route("/tenues/mypuls/dossiers")
     def tenues_dossiers():

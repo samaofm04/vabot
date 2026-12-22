@@ -66,8 +66,8 @@ def envoyer(**k):
 h = ts.rendu_html("fr", True)
 ronds = re.findall(r'<label class="sel-circle-wrap"><input type="checkbox" class="sel-cb"[^>]*data-id="(\w+)"', h)
 check("le rond de la Bibliothèque sur chaque photo d'Emma, dans l'ordre affiché", ronds[:4] == ["id1", "id2", "id3", "id4"])
-check("pas de rond sur une model sans dossier MyPuls branché", 'data-model="lola"' not in h)
-check("un « ☑ Tout » par tenue (Feed et Personnalisé), aucun pour les models", h.count('class="tns-t"') == 2)
+check("l'envoi ne se propose que pour les models branchées", '"envoi": ["emma"]' in h)
+check("un « ☑ Tout » par tenue (Feed et Personnalisé d'Emma et de Lola)", h.count('class="tns-t"') == 4)
 check("les autres rôles : ni rond ni script", "sel-cb" not in ts.rendu_html("fr") and "<script" not in ts.rendu_html("fr"))
 
 role["admin"] = False
