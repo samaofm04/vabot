@@ -79,6 +79,12 @@ check("quatre onglets, dans l'ordre, avec leur nombre",
       [x in h for x in ("Feed <span>3<", "Push <span>1<", "Stories <span>0<", "Día a día <span>0<")] == [True] * 4)
 rang = [h.index(f"/tenues/photo/emma/{i}?") for i in ("idC", "idB", "idA", "idD")]
 check("une tenue à la suite, 2 avant 10, « Autre » à la fin", rang == sorted(rang))
+perso = h[h.index("Día a día <span>0<"):]
+check("« Personnalisé » : Feed, Push et Stories ensemble", "<span>4</span></label>" in perso and h.count('name="tns-emma"') == 5)
+bloc = h[h.rindex("<h3>Rouge 1"):]
+check("une tenue y montre son Feed puis son Push, puis « Autre »",
+      [bloc.index(f"emma/{i}?") for i in ("idC", "idB", "idD", "idA")] == sorted(bloc.index(f"emma/{i}?") for i in "idC idB idD idA".split())
+      and "<h3>Rouge 1<span>3</span>" in bloc[:40])
 noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
 check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
 check("avec le cœur de Discord", "💜</span>Emma<" in h and "💛</span>Alicia<" in h)

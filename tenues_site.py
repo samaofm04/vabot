@@ -3,7 +3,8 @@
 tenues_drive.py a rangées, en Feed / Push / Stories / Día a día.
 
 Propriétaire, 22/12/2026 : « pas dans un drive, ouvre-moi dans le site ».
-Un écran pour REGARDER : un bouton par model, quatre onglets, une même tenue à la suite, un clic
+Un écran pour REGARDER : un bouton par model, un onglet par dossier et
+« Personnalisé », une même tenue à la suite, un clic
 ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
 quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
@@ -34,8 +35,12 @@ _PLACES = threading.BoundedSemaphore(4)
 #: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
 MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
 
-T = {"fr": {"vide": "Rien de rangé pour l’instant."},
-     "en": {"vide": "Nothing sorted yet."}}
+#: L'onglet « Personnalisé » : une tenue entière d'un coup d'œil. Propriétaire,
+#: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
+PERSO = ("Feed", "Push", "Stories")
+
+T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant."},
+     "en": {"perso": "Custom", "vide": "Nothing sorted yet."}}
 
 _CSS = """
 .tns{--b:#2a2a2a;--f:#9a9a9a;--c:#1a1a1a;--x:#eee;color:var(--x);margin-bottom:40px}
@@ -85,11 +90,18 @@ def _emoji(model: str) -> str:
         return ""
 
 
+def _par_tenue(l: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Une tenue à la suite, les « Autre » à la fin. Le tri est stable : dans
+    une tenue, l'ordre d'arrivée (Feed, Push, Stories) reste."""
+    return sorted(l, key=lambda p: (p["tenue"] in (td.AUTRE, td.SANS_TENUE), _naturel(p["tenue"])))
+
+
 def _categories(m: str, t: Dict[str, str]) -> List[str]:
-    """Les quatre dossiers d'une model."""
+    """Les quatre dossiers d'une model, puis « Personnalisé »."""
     h, ouvert, cats = [], html.escape, photos(m)
     if not any(cats.values()):
         return [f"<p>{t['vide']}</p>"]
+    cats[t["perso"]] = _par_tenue([p for c in PERSO for p in cats.get(c, [])])
     for k, (c, l) in enumerate(cats.items()):
         i = f"tns-{ouvert(m)}-{k}"
         h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
@@ -122,7 +134,7 @@ def rendu_html(langue: str = "fr") -> str:
     ouverte = (pleines or models)[0]
     # la règle « le n-ième bouton ouvre le n-ième bloc » sert aux deux rangées
     regles = "".join(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}"
-                     for k in range(max(len(models), len(td.CATEGORIES))))
+                     for k in range(max(len(models), len(td.CATEGORIES) + 1)))
     h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
     for m in models:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
