@@ -49,7 +49,7 @@ td.gdrive_sync._session_thread = lambda: Sess()
 
 
 def s(cat, nom, tenue):
-    return {"cat": cat, "nom": nom, "tenue": tenue, "copie": "copie-" + nom[:3]}
+    return {"cat": cat, "recu": "2026-10-01", "nom": nom, "tenue": tenue, "copie": "copie-" + nom[:3]}
 
 
 w._load_web_users = lambda: {"admin": {"role": "admin", "password": "x"}, "va1": {"role": "va", "password": "x"},
@@ -88,7 +88,10 @@ check("une tenue y montre son Feed puis son Push, puis « Autre »",
       and "<h3>Rouge 1<span>3</span>" in bloc[:40])
 noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
 check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
-check("avec le cœur de Discord", "💜</span>Emma<" in h and "💛</span>Alicia<" in h)
+check("la tête et le prénom, sans cœur", 'onerror="this.remove()">Emma</label>' in h and not any(c in h for c in "💜💛💙🩵🧡🩷"))
+check("la date de livraison sur chaque photo, comme dans la Bibliothèque",
+      h.count('<span class="card-date-badge">1 oct.</span>') == 4 + 4 and "1 oct. 2026" in h)
+check("sans date connue : rien d'inventé", [ts._date(x) for x in (None, "", "2026", "2026-13-01")] == [""] * 4)
 check("avec la tête de chaque model", all(f'src="/identity/avatar/{m}"' in h for m in ts.MODELS))
 check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
 check("Emma ouverte d'office, les autres prêtes et vides",

@@ -47,8 +47,9 @@ MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
 PERSO = ("Feed", "Push", "Stories")
 
-T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout"},
-     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All"}}
+T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout", "recu": "Livrée sur Telegram le "},
+     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All", "recu": "Delivered on Telegram: "}}
+MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 #: Les textes de tenues_app.js.
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
                "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler", "tout": "☑ Tout", "telecharger": "Télécharger",
@@ -66,7 +67,9 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
 # sortait de l'écran.
-# Arrondis : ceux de la Bibliothèque (vignette 10, .media-pill 18,
+# Vignettes et date : celles des Posts et Stories de la Bibliothèque (carrées,
+# espacement 14, .card-date-badge). Bloc de tenue : son .box.
+# Arrondis : ceux de la Bibliothèque (vignette 10, .box 12, .media-pill 18,
 # .action-bar-inner 14, .action-icon 9, boutons d'en-tête 10 et 8).
 # Propriétaire, 22/12/2026 : « ne garde pas les trucs en mode carré ».
 _CSS = """
@@ -83,11 +86,12 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns>div{display:none}
 .tns h3{font-size:14px;margin:0 0 10px;padding-bottom:7px;border-bottom:1px solid var(--b);color:var(--x)}
 .tns h3 span{color:var(--f);font-weight:400;margin-left:6px}
-.tns section{margin-bottom:26px}
-.tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tns section{margin-bottom:16px;padding:16px;border:1px solid var(--b);border-radius:12px}
+.tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:14px}
 .tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
-.tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border-radius:10px;background:var(--c);margin-bottom:5px}
+.tns-p img{width:100%;aspect-ratio:1;object-fit:cover;display:block;border-radius:10px;background:var(--c);margin-bottom:5px}
 .tns .tns-v{position:relative}
+.tns .card-date-badge{position:absolute;top:8px;left:8px;background:rgba(255,255,255,.92);color:#1a1a1a;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;backdrop-filter:blur(8px);letter-spacing:.01em;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.2),0 0 0 1px rgba(255,255,255,.4) inset}
 .tns .tns-v>label{position:absolute;top:8px;right:8px;margin:0;width:auto;cursor:pointer}
 .tns .tns-v>label input:focus-visible+.sel-circle{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
 .tns .tns-v.la img{opacity:.45}
@@ -103,7 +107,7 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-b .jauge{position:absolute;left:0;right:0;top:0;height:3px;background:var(--b)}
 .tns-b .jauge i{display:block;height:3px;background:var(--ui-accent,#3b82f6)}
 body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
-@media(max-width:600px){.tns-p{grid-template-columns:repeat(3,1fr);gap:6px}.tns>label{padding:0 11px;font-size:13px}}
+@media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns>label{padding:0 11px;font-size:13px}}
 """
 
 
@@ -112,26 +116,29 @@ def _naturel(nom: str) -> list:
 
 
 def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
-    """{dossier: [{id, nom, tenue}]}, dans l'ordre des noms. Les doublons, que
+    """{dossier: [{id, nom, tenue, date, recu}]}, dans l'ordre des noms. Les doublons, que
     le tri n'a pas copiés, n'ont pas de nom : ils ne sont pas montrés."""
     out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
     src = ((td._lire_registre().get(model) or {}).get("sources") or {})
     for i, s in src.items():
         if s.get("nom") and s.get("cat") in out:
-            out[s["cat"]].append({"id": i, "nom": s["nom"], "tenue": s.get("tenue") or td.AUTRE})
+            out[s["cat"]].append({"id": i, "nom": s["nom"], "tenue": s.get("tenue") or td.AUTRE,
+                                  "date": _date(s.get("recu")), "recu": s.get("recu")})
     neutres = (td.AUTRE, td.SANS_TENUE)
     for l in out.values():
         l.sort(key=lambda p: (p["tenue"] in neutres, _naturel(p["nom"])))
     return out
 
 
-def _emoji(model: str) -> str:
-    """Le cœur de la model, celui de Discord : une seule table pour les deux."""
+def _date(recu: Any) -> str:
+    """« 8 oct. », comme la Bibliothèque. Vide si le registre n'en a pas.
+
+    C'est le jour de la LIVRAISON sur Telegram, pas celui de la prise de vue :
+    Telegram l'efface, aucune des 85 photos d'Emma ne l'avait (22/12/2026)."""
     try:
-        import repartition_va
-        return repartition_va.EMOJIS.get(model, "")
-    except Exception as e:                                        # noqa: BLE001
-        print(f"[tenues] emoji illisible : {type(e).__name__}", flush=True)
+        _, m, j = (int(x) for x in str(recu).split("-"))
+        return f"{j} {MOIS[m - 1]}" if 1 <= m <= 12 else ""
+    except ValueError:
         return ""
 
 
@@ -167,8 +174,10 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                 coche = (f'<label class="sel-circle-wrap"><input type="checkbox" class="sel-cb" autocomplete="off" '
                          f'data-model="{ouvert(m)}" data-id="{ouvert(p["id"])}" aria-label="{court}">'
                          f'<span class="sel-circle"></span></label>' if cocher else "")
-                h.append(f'<div class="tns-v"><a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
-                         f'loading="lazy" decoding="async" alt="{court}">{court}</a>{coche}</div>')
+                date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
+                dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
+                h.append(f'<div class="tns-v"><a href="{u}" target="_blank" rel="noopener"{dit}><img src="{u}?vignette=1" '
+                         f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:
             h.append(f"<p>{t['vide']}</p>")
@@ -177,9 +186,9 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
 
 
 def rendu_html(langue: str = "fr", admin: bool = False) -> str:
-    """Un bouton par model, avec sa tête (la photo de profil du site), comme
-    sur Telegram, et jamais de « All »
-    (propriétaire, 22/12/2026 : « il faudrait jamais avoir un all »)."""
+    """Un bouton par model, avec sa tête (la photo de profil du site) et
+    son prénom, sans le cœur de Discord, et jamais de « All » (propriétaire,
+    22/12/2026 : « c'est pas bon les cœurs », « jamais avoir un all »)."""
     t, ouvert = T["en" if langue == "en" else "fr"], html.escape
     models = sorted(set(MODELS) | set(td._lire_registre()))
     pleines = [m for m in models if any(photos(m).values())]
@@ -191,7 +200,7 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     for m in models:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
                  f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
-                 f'<span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
+                 f'{ouvert(m.capitalize())}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")
