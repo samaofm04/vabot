@@ -50,14 +50,21 @@ def load_config() -> dict:
         return {}
 
 
+_VERROU_CONFIG = _th.Lock()
+
+
 def save_config(cfg: dict):
     # Écriture ATOMIQUE (temp + replace) : un crash en plein write ne tronque plus
     # le fichier (sinon PHPSESSID + REMEMBERME perdus -> ré-auth manuelle).
     import os as _os
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_FILE.with_suffix(CONFIG_FILE.suffix + ".tmp")
-    safe_json.write_text(tmp, json.dumps(cfg, indent=2, ensure_ascii=False))
-    _os.replace(str(tmp), str(CONFIG_FILE))
+    # Nom de passage PROPRE A CHAQUE PROCESSUS : avec un « .tmp » commun, deux
+    # processus qui ecrivaient ensemble (le site et un script, 22/12/2026) se
+    # prenaient le fichier l'un a l'autre, et la lecture rendait « aucune cle ».
+    tmp = CONFIG_FILE.with_suffix(CONFIG_FILE.suffix + ".%d.tmp" % _os.getpid())
+    with _VERROU_CONFIG:                    # et une seule tache du site a la fois
+        safe_json.write_text(tmp, json.dumps(cfg, indent=2, ensure_ascii=False), backup=False)
+        _os.replace(str(tmp), str(CONFIG_FILE))
 
 
 # ---------------------------------------------------------------------------

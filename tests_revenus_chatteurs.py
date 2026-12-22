@@ -422,8 +422,9 @@ def test_quinzaines():
         rc.prechauffer(_d(2026, 12, 22))
     finally:
         rc.stats_equipe, rc.complement, rc.comptes = garde
-    check("preparation d'avance : les deux quinzaines, relues",
-          vus == [("2026-12-16", "2026-12-31", True), ("2026-12-01", "2026-12-15", True)])
+    check("preparation d'avance : les deux quinzaines, puis hier et 7 j",
+          vus == [("2026-12-16", "2026-12-31", True), ("2026-12-01", "2026-12-15", True),
+                  ("2026-12-21", "2026-12-21", True), ("2026-12-16", "2026-12-22", True)])
     check("changement sur place : le script est pose, et sa fin aussi",
           "mpAllerPeriode" in revenus_ui.DEBUT_SCRIPTS and "__mpFinScripts" in revenus_ui.FIN_SCRIPTS)
 

@@ -419,7 +419,11 @@ def prechauffer(jour: date = None) -> list:
     il se rend en moins d'une seconde. Le site l'appelle toutes les 9 minutes,
     un peu avant que la memoire de la periode en cours expire (_TTL_OUVERTE)."""
     rendu = []
-    for debut, fin in quinzaines(jour or date.today()):
+    jour = jour or date.today()
+    hier = (jour - timedelta(days=1)).isoformat()
+    # « Hier » et « 7 j » ensuite : les deux autres raccourcis de tous les jours.
+    # Pas 30 j ni Mois : trop lourds a relire toutes les 9 minutes.
+    for debut, fin in quinzaines(jour) + [(hier, hier), ((jour - timedelta(days=6)).isoformat(), jour.isoformat())]:
         cur = stats_equipe(debut, fin, use_cache=True)
         ventes = (cur.get("transactions") or []) if cur.get("ok") else []
         rep = complement(debut, fin, comptes(), ventes, frais=True)
