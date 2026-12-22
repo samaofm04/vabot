@@ -39,11 +39,27 @@ def _minutes(seconds):
     return int(max(0, seconds) // 60)
 
 
-# --- acces : un code a usage unique, echange contre un jeton que personne ne voit ---------------
-def issue_code(engine, now, actor, role, user_id=None, label=None, platforms=None):
-    """Rend un code d'appairage (XXXX-XXXX), valable une fois et quelques heures.
+# --- acces : un code permanent, echange contre un jeton que personne ne voit ---------------------
+# Decision du proprietaire (22/12) : un code reste valable jusqu'a ce qu'on RETIRE l'acces. Il sert donc aussi a
+# revenir (nouvel ordinateur, deconnexion, donnees du navigateur effacees). Contrepartie : retirer un acces coupe
+# tout ce qui permettrait de revenir, le code comme les appareils connectes. « expires_at » vide = permanent ;
+# les codes d'avant gardent leur echeance de 48 heures et leur usage unique.
+_LIVE_CODE = "kind='code' AND revoked_at IS NULL AND (expires_at IS NULL OR (used_at IS NULL AND expires_at>=?))"
 
-    Seule son empreinte est gardee : la base ne permet pas de le retrouver.
+
+def _family(row):
+    """Le code d'ou vient cet acces : un code et les appareils qu'il a connectes forment UN acces."""
+    if row['kind'] == 'code':
+        return row['id']
+    origin = str(row['created_by'] or '')
+    return int(origin[5:]) if origin.startswith('code:') and origin[5:].isdigit() else -row['id']
+
+
+def issue_code(engine, now, actor, role, user_id=None, label=None, platforms=None):
+    """Rend un code d'acces (XXXX-XXXX), valable jusqu'au retrait de l'acces.
+
+    Seule son empreinte est gardee : la base ne permet pas de le retrouver. Un chatteur n'a qu'un code valable a
+    la fois : en creer un nouveau annule le precedent, sans deconnecter ses appareils.
     """
     if role not in ROLES:
         raise ValueError('role')
@@ -61,16 +77,18 @@ def issue_code(engine, now, actor, role, user_id=None, label=None, platforms=Non
                 raise ValueError('platforms')
     code = ''.join(secrets.choice(ALPHABET) for _ in range(8))
     with engine.tx():
+        if role == 'chatter':
+            engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE kind='code' AND role='chatter' "
+                              'AND user_id=? AND revoked_at IS NULL', (now, user_id))
         engine.db.execute('''INSERT INTO assistant_access(kind, digest, role, user_id, label, platforms, created_at,
-            created_by, expires_at) VALUES ('code',?,?,?,?,?,?,?,?)''',
-            (_digest(code), role, user_id, label, json.dumps(platforms) if platforms else None, now, actor,
-             now + engine.config.assistant_code_hours * 3600))
+            created_by, expires_at) VALUES ('code',?,?,?,?,?,?,?,NULL)''',
+            (_digest(code), role, user_id, label, json.dumps(platforms) if platforms else None, now, actor))
         engine._audit(actor, 'assistant_code_issued', role=role, user_id=user_id)
     return code[:4] + '-' + code[4:]
 
 
 def pair(engine, now, code, role=None):
-    """Echange un code valide contre un jeton. None si le code est faux, deja utilise ou perime.
+    """Echange un code valide contre un jeton. None si le code est faux, remplace ou retire.
 
     « role » : le role attendu par celui qui echange (la page des managers n'accepte qu'un code manager).
     Un code de l'autre role est refuse SANS etre consomme : il reste valable la ou il devait servir.
@@ -80,13 +98,14 @@ def pair(engine, now, code, role=None):
         return None
     token = secrets.token_urlsafe(32)
     with engine.tx():
-        row = engine.db.execute("SELECT * FROM assistant_access WHERE kind='code' AND digest=?",
-                                (_digest(code),)).fetchone()
-        if row is None or row['used_at'] is not None or row['revoked_at'] is not None or row['expires_at'] < now:
+        row = engine.db.execute('SELECT * FROM assistant_access WHERE digest=? AND ' + _LIVE_CODE,
+                                (_digest(code), now)).fetchone()
+        if row is None:
             return None
         if role is not None and row['role'] != role:
             return None
-        engine.db.execute('UPDATE assistant_access SET used_at=? WHERE id=?', (now, row['id']))
+        # Un code d'avant, utilise dans son delai, devient permanent lui aussi.
+        engine.db.execute('UPDATE assistant_access SET used_at=COALESCE(used_at,?), expires_at=NULL WHERE id=?', (now, row['id']))
         engine.db.execute('''INSERT INTO assistant_access(kind, digest, role, user_id, label, platforms, created_at,
             created_by, last_seen_at) VALUES ('token',?,?,?,?,?,?,?,?)''',
             (_digest(token), row['role'], row['user_id'], row['label'], row['platforms'], now,
@@ -112,29 +131,65 @@ def scope(access):
     return set(json.loads(access['platforms'])) if access['platforms'] else None
 
 
-def revoke(engine, now, actor, access_id):
-    """Coupe un acces (code ou jeton). Un jeton coupe cesse de repondre a l'appel suivant."""
+def sign_out(engine, now, actor, access_id):
+    """Deconnecte UN appareil. Le code qui l'avait connecte reste valable : il permet de revenir."""
     with engine.tx():
-        done = engine.db.execute('UPDATE assistant_access SET revoked_at=? WHERE id=? AND revoked_at IS NULL',
+        done = engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE id=? AND kind='token' AND revoked_at IS NULL",
                                  (now, access_id)).rowcount
         if done:
-            engine._audit(actor, 'assistant_access_revoked', access_id=access_id)
+            engine._audit(actor, 'assistant_signed_out', access_id=access_id)
     return bool(done)
 
 
+def revoke(engine, now, actor, access_id):
+    """Retire un acces en entier : le code ET tous les appareils connectes. Ils cessent de repondre a l'appel suivant.
+
+    Ne couper que l'appareil ne servirait a rien : le code, permanent, le reconnecterait aussitot.
+    """
+    with engine.tx():
+        row = engine.db.execute('SELECT * FROM assistant_access WHERE id=? AND revoked_at IS NULL', (access_id,)).fetchone()
+        if row is None:
+            return False
+        if row['role'] == 'chatter':
+            engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE role='chatter' AND user_id=? "
+                              'AND revoked_at IS NULL', (now, row['user_id']))
+        else:
+            family = _family(row)
+            engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE revoked_at IS NULL AND (id IN (?,?) "
+                              "OR (kind='token' AND created_by=?))", (now, row['id'], family, 'code:%d' % family))
+        engine._audit(actor, 'assistant_access_revoked', access_id=access_id)
+    return True
+
+
 def accesses(engine, now):
-    """Pour la page du proprietaire : les acces en vigueur et les codes en attente. Jamais de secret."""
-    rows = engine.db.execute('''SELECT * FROM assistant_access WHERE revoked_at IS NULL
-        AND (kind='token' OR (used_at IS NULL AND expires_at>=?)) ORDER BY role DESC, label, created_at''', (now,))
-    return [dict(id=row['id'], kind=row['kind'], role=row['role'], label=row['label'], user_id=row['user_id'],
-                 platforms=json.loads(row['platforms']) if row['platforms'] else None, created_at=row['created_at'],
-                 expires_at=row['expires_at'], last_seen_at=row['last_seen_at']) for row in rows]
+    """Les acces en vigueur, une ligne par personne. Jamais de secret.
+
+    « kind » : 'token' si au moins un appareil est connecte, 'code' sinon ; « used » : ce code a deja servi, la
+    personne s'est deconnectee et peut revenir ; « code » : un code valable existe ; « devices » : appareils connectes.
+    """
+    groups = {}
+    for row in engine.db.execute("SELECT * FROM assistant_access WHERE (kind='token' AND revoked_at IS NULL) OR ("
+                                 + _LIVE_CODE + ') ORDER BY role DESC, label, created_at, id', (now,)):
+        key = ('chatter', row['user_id']) if row['role'] == 'chatter' else ('manager', _family(row))
+        groups.setdefault(key, []).append(row)
+    lines = []
+    for rows in groups.values():
+        tokens, codes = [r for r in rows if r['kind'] == 'token'], [r for r in rows if r['kind'] == 'code']
+        row = (tokens or codes)[-1]
+        seen = [r['last_seen_at'] for r in tokens if r['last_seen_at']]
+        lines.append(dict(id=row['id'], kind=row['kind'], role=row['role'], label=row['label'], user_id=row['user_id'],
+                          platforms=json.loads(row['platforms']) if row['platforms'] else None,
+                          created_at=min(r['created_at'] for r in rows),
+                          expires_at=codes[-1]['expires_at'] if codes and not tokens else None,
+                          last_seen_at=max(seen) if seen else None, devices=len(tokens), code=bool(codes),
+                          used=bool(codes and codes[-1]['used_at'] is not None)))
+    return lines
 
 
 def issue_missing_codes(engine, now, actor):
     """Un code pour chaque chatteur du planning qui n'a pas encore l'extension. Rend [(nom, creneau, code)].
 
-    Un code encore en attente pour la meme personne est annule : un seul code valable a la fois.
+    Un code encore en attente pour la meme personne est annule par issue_code : un seul code valable a la fois.
     """
     paired = {row['user_id'] for row in engine.db.execute(
         "SELECT user_id FROM assistant_access WHERE kind='token' AND role='chatter' AND revoked_at IS NULL")}
@@ -142,9 +197,6 @@ def issue_missing_codes(engine, now, actor):
     for row in engine.db.execute('SELECT * FROM assistant_roster ORDER BY slot_start IS NULL, slot_start, label').fetchall():
         if row['user_id'] in paired:
             continue
-        with engine.tx():
-            engine.db.execute("UPDATE assistant_access SET revoked_at=? WHERE kind='code' AND user_id=? "
-                              "AND used_at IS NULL AND revoked_at IS NULL", (now, row['user_id']))
         try:
             issued.append((row['label'], slot_text(row), issue_code(engine, now, actor, 'chatter', row['user_id'])))
         except ValueError:
@@ -2034,17 +2086,43 @@ def erase_member_report(engine, now, actor, user_id, platforms=None):
 
 
 def section_accesses(engine, now, platforms=None):
-    """Les acces des chatteurs d'une section : extensions connectees et codes pas encore utilises. Jamais de secret."""
+    """Les acces des chatteurs d'une section, une ligne par personne. Jamais de secret.
+
+    Un manager de toute l'agence voit AUSSI les acces donnes a quelqu'un qui n'est plus rattache a un modele suivi
+    (« out ») : sans cela ils restaient en service sans que personne ne les voie.
+    """
     section = {person['user_id']: person for person in roster(engine, platforms)}
     on_shift = {row['user_id'] for row in engine.db.execute('SELECT user_id FROM assistant_shifts WHERE ended_at IS NULL')}
     lines = []
     for row in accesses(engine, now):
-        if row['role'] == 'chatter' and row['user_id'] in section:
-            lines.append(dict(id=row['id'], kind=row['kind'], user_id=row['user_id'],
-                              label=section[row['user_id']]['label'], models=section[row['user_id']]['models'],
-                              created_at=row['created_at'], expires_at=row['expires_at'],
-                              last_seen_at=row['last_seen_at'], on_shift=row['user_id'] in on_shift))
+        person = section.get(row['user_id'])
+        if row['role'] != 'chatter' or (person is None and platforms is not None):
+            continue
+        lines.append(dict(id=row['id'], kind=row['kind'], user_id=row['user_id'],
+                          label=person['label'] if person else row['label'], models=person['models'] if person else [],
+                          out=person is None, created_at=row['created_at'], expires_at=row['expires_at'],
+                          last_seen_at=row['last_seen_at'], devices=row['devices'], used=row['used'],
+                          on_shift=row['user_id'] in on_shift))
     lines.sort(key=lambda line: (line['kind'] != 'token', line['label'].lower()))
+    return lines
+
+
+def manager_accesses(engine, now, access):
+    """Les acces des managers, en lecture : celui de toute l'agence les voit tous, une section voit les siens.
+
+    Sans numero d'acces : seul le proprietaire retire un manager, depuis sa page.
+    """
+    platforms = scope(access)
+    mine = _family(access)
+    lines = []
+    for row in accesses(engine, now):
+        if row['role'] != 'manager' or (platforms is not None and not (row['platforms'] and set(row['platforms']) <= platforms)):
+            continue
+        lines.append(dict(kind=row['kind'], label=row['label'], platforms=row['platforms'], devices=row['devices'],
+                          created_at=row['created_at'], expires_at=row['expires_at'], last_seen_at=row['last_seen_at'],
+                          used=row['used'], me=row['kind'] == 'token' and mine == _family(engine.db.execute(
+                              'SELECT * FROM assistant_access WHERE id=?', (row['id'],)).fetchone())))
+    lines.sort(key=lambda line: (not line['me'], line['kind'] != 'token', line['label'].lower()))
     return lines
 
 
@@ -2053,8 +2131,8 @@ def revoke_in_section(engine, now, actor, access_id, platforms=None):
     row = engine.db.execute('SELECT * FROM assistant_access WHERE id=? AND revoked_at IS NULL', (access_id,)).fetchone()
     if row is None:
         return False
-    if row['role'] != 'chatter' or row['user_id'] not in {person['user_id'] for person in roster(engine, platforms)}:
+    if row['role'] != 'chatter' or (platforms is not None and row['user_id'] not in {
+            person['user_id'] for person in roster(engine, platforms)}):
         raise PermissionError('hors section')
-    if row['kind'] == 'token':
-        end_shift(engine, row['user_id'], now, basis='revoked')
+    end_shift(engine, row['user_id'], now, basis='revoked')          # sans effet s'il n'est pas en shift
     return revoke(engine, now, actor, access_id)

@@ -310,8 +310,9 @@ async function notifier(vue) {
 }
 
 async function recevoir(reponse) {
-  if (reponse.code === 401) {
-    // Acces retire par l'agence : on oublie le jeton, l'extension redemande un code.
+  if (reponse.code === 401 && reponse.donnees && reponse.donnees.erreur === 'acces_refuse') {
+    // Acces retire par l'agence : on oublie le jeton, l'extension redemande un code. Un autre refus (redemarrage,
+    // garde du site) est une panne : il ne doit jamais faire perdre l'acces.
     await local.remove(['jeton', 'role', 'nom', 'section']);
     await session.set({ vue: null, recu: Date.now(), erreur: 'acces_retire' });
     pastille(null, null);

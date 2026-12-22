@@ -195,7 +195,7 @@ _PAGE_CODE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><titl
 <header class="carte-tete"><h1>Code d'accès</h1><span class="doux">__ROLE__</span></header>
 <div class="carte-corps"><p>Pour <strong>__NOM__</strong></p><div class="code">__CODE__</div>
 <p>À saisir dans l'extension — ou, pour un manager, sur <a href="/watchdog-manager/">la page des managers</a>.
-Il sert une seule fois et expire dans 48 heures.</p>
+Il reste valable jusqu'à ce que l'accès soit retiré : il sert aussi à revenir.</p>
 <p class="petit">Cette page ne le réaffichera pas : le noter ou le transmettre maintenant.</p></div>
 <div class="carte-corps"><a href="/watchdog/">← Retour à Watchdog</a></div></main></body></html>"""
 
@@ -217,6 +217,8 @@ def _page_liste(titre, corps):
 
 
 def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
+    import watchdog_da
+    app = watchdog_da.RoutesAPart(app)
     from flask import Response, jsonify, redirect, request
     from mypuls_watchdog import assistant
 
@@ -278,6 +280,9 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         if resultat is None:
             COMPTEURS["codes_refuses"] += 1
             return reponse({"ok": False, "erreur": "code_refuse"}, 403)
+        with _VERROU:                    # le frein vise les essais rates : une equipe entiere peut se connecter du meme bureau
+            if _ESSAIS.get(adresse):
+                _ESSAIS[adresse].pop()
         COMPTEURS["appairages"] += 1
         COMPTEURS["connexions_site"] += role == "manager"
         return reponse({"ok": True, "jeton": resultat["token"], "role": resultat["role"], "nom": resultat["label"]})
@@ -364,11 +369,11 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
 
     @app.route("/watchdog/assistant/sortir", methods=["POST"])
     def assistant_sortir():
-        """Le manager se deconnecte de la page du site : son jeton est coupe, pas seulement oublie par le navigateur."""
+        """Le manager se deconnecte de la page du site : cet appareil est coupe, son code reste valable pour revenir."""
         ligne, refuse = acces("manager")
         if refuse:
             return refuse
-        avec_moteur(lambda moteur: assistant.revoke(moteur, time.time(), "manager:%d" % ligne["id"], ligne["id"]))
+        avec_moteur(lambda moteur: assistant.sign_out(moteur, time.time(), "manager:%d" % ligne["id"], ligne["id"]))
         with _VERROU:
             _CACHE.clear()
         return reponse({"ok": True})
@@ -624,8 +629,10 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         ligne, refuse = acces("manager")
         if refuse:
             return refuse
-        return reponse({"ok": True, "acces": avec_moteur(
-            lambda moteur: assistant.section_accesses(moteur, time.time(), assistant.scope(ligne)))})
+        chatteurs, managers = avec_moteur(lambda moteur: (
+            assistant.section_accesses(moteur, time.time(), assistant.scope(ligne)),
+            assistant.manager_accesses(moteur, time.time(), ligne)))
+        return reponse({"ok": True, "acces": chatteurs, "managers": managers})
 
     @app.route("/watchdog/assistant/retirer", methods=["POST"])
     def assistant_retirer():
@@ -760,7 +767,7 @@ def register(app, refus, retour, moteur_de_page, base, effacer_rapport):
         codes = avec_moteur(lambda moteur: assistant.issue_missing_codes(moteur, time.time(), "site"))
         if not codes:
             return retour("Aucun code à créer : le planning est vide, ou tout le monde a déjà l'extension.")
-        corps = ('<p class="doux">%d code(s), valables une fois pendant 48 heures. <b>Cette page ne les réaffichera '
+        corps = ('<p class="doux">%d code(s), valables jusqu\'au retrait de l\'accès. <b>Cette page ne les réaffichera '
                  'pas</b> : les transmettre maintenant. Relancer « Créer les codes manquants » annule ceux-ci et en '
                  'crée de nouveaux.</p><table><tr><th>Chatteur</th><th>Créneau</th><th>Code</th></tr>' % len(codes))
         for nom, creneau, code in codes:

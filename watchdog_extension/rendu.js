@@ -194,7 +194,7 @@
     acces_retire: 'Ton accès a été retiré. Demande un nouveau code à ton manager.',
   };
   const REFUS = {
-    code_refuse: 'Code refusé : il est faux, déjà utilisé ou expiré.',
+    code_refuse: 'Code refusé : il est faux, il a été remplacé, ou l’accès a été retiré.',
     trop_d_essais: 'Trop d’essais. Réessaie dans un quart d’heure.',
     hors_ligne: 'Connexion au serveur impossible. Vérifie ta connexion puis réessaie.',
   };

@@ -87,6 +87,9 @@
     } catch (e) { return { code: 0, donnees: null }; } finally { clearTimeout(delai); }
   }
   const bon = (reponse) => reponse.code === 200 && reponse.donnees && reponse.donnees.ok;
+  // « Retire » n'est cru que si c'est l'assistant qui le dit : un autre refus (redemarrage, garde du site) ne doit
+  // jamais faire oublier l'acces a ce navigateur.
+  const retire = (reponse) => reponse.code === 401 && Boolean(reponse.donnees && reponse.donnees.erreur === 'acces_refuse');
 
   function avis(texte) { $('avis').textContent = texte || ''; $('avis').hidden = !texte; }
 
@@ -527,7 +530,7 @@
   }
   async function relever() {
     const reponse = await appel('/watchdog/assistant/equipe?heures=' + periode());
-    if (reponse.code === 401) {
+    if (retire(reponse)) {
       if (WEB) { depot.ecrire({ jeton: null }); demanderCode('Cet accès a été retiré, ou ce n’est pas un accès manager. Saisis un nouveau code.'); return; }
       avis('Cet accès n’est pas un accès manager, ou il a été retiré. Reconnecte l’extension avec ton code manager.'); montrer(null); return;
     }
@@ -553,26 +556,39 @@
           e.currentTarget.disabled = true;
           const reponse = await appel('/watchdog/assistant/inviter', { membre: m.user_id });
           $('code-cadre').hidden = false;
-          $('code-pour').textContent = bon(reponse) ? 'Code pour ' + m.label + ' · valable 48 h, une seule fois' : 'Le code n’a pas pu être créé. Réessaie dans un instant.';
+          $('code-pour').textContent = bon(reponse) ? 'Code pour ' + m.label + ' · valable jusqu’à ce que tu retires son accès' : 'Le code n’a pas pu être créé. Réessaie dans un instant.';
           $('code').textContent = bon(reponse) ? reponse.donnees.code : '—';
           $('copier').hidden = !bon(reponse); $('copier').textContent = 'Copier le code';
           chargerAcces();
-        } }))) : [h('p', { classe: 'vide', texte: membres.length ? 'Aucun chatteur ne porte ce nom.' : 'Aucun chatteur dans ta section.' })]));
+        } }))) : [h('p', { classe: 'vide', texte: !membresLus ? 'La liste des chatteurs n’a pas pu être lue. Nouvel essai dans quelques secondes…' : membres.length ? 'Aucun chatteur ne porte ce nom.' : 'Aucun chatteur dans ta section.' })]));
   }
 
+  // Un code permanent sans appareil : ou bien il n'a jamais servi, ou bien la personne s'est deconnectee.
+  const etatAcces = (a) => (a.kind !== 'code' ? null : a.used ? ['', 'Déconnecté'] : ['bleu', 'Code en attente']);
+  const precisionAcces = (a, maintenant, quoi) => (a.kind === 'code'
+    ? (a.expires_at ? 'ancien code, expire dans ' + minutes(a.expires_at - maintenant) : a.used ? 'peut revenir avec son code' : 'code remis le ' + jour(a.created_at) + ', pas encore utilisé')
+    : (a.last_seen_at ? quoi + ' ' + depuis(maintenant - a.last_seen_at) : quoi.replace(/ vue?$/, '') + ' jamais vu') + (a.devices > 1 ? ' · ' + a.devices + ' appareils' : ''));
+  function poserManagers(lignes, maintenant) {
+    $('managers').replaceChildren(...(lignes.length ? lignes.map((a) => {
+      const etat = etatAcces(a) || ['shift', a.me ? 'C’est toi' : 'Connecté'];
+      return h('div', { classe: 'rang' },
+        h('div', { classe: 'qui' }, h('b', { texte: a.label }), h('span', { texte: (a.platforms ? a.platforms.map((p) => SECTIONS[p] || p).join(' + ') : 'toute l’agence')
+          + ' · ' + precisionAcces(a, maintenant, 'tableau vu') })),
+        h('span', { classe: 'puce ' + etat[0], texte: etat[1] }));
+    }) : [h('p', { classe: 'vide', texte: 'Aucun accès manager dans ta section.' })]));
+  }
   function poserAcces(lignes, maintenant) {
     compteur($('nb-acces'), lignes.filter((a) => a.kind === 'token').length, true);
     compteur($('nb-acces2'), lignes.length, true);
     $('acces').replaceChildren(...(lignes.length ? lignes.map((a) => {
-      const etat = a.kind === 'code' ? ['bleu', 'Code en attente'] : a.on_shift ? ['shift', 'En shift'] : ['', 'Connecté'];
-      const precision = a.kind === 'code' ? 'expire dans ' + minutes(a.expires_at - maintenant)
-        : a.last_seen_at ? 'extension vue ' + depuis(maintenant - a.last_seen_at) : 'extension jamais vue';
-      const retirer = h('button', { classe: 'bouton petit', type: 'button', texte: a.kind === 'code' ? 'Annuler' : 'Retirer' });
+      const etat = etatAcces(a) || (a.on_shift ? ['shift', 'En shift'] : ['', 'Connecté']);
+      const precision = precisionAcces(a, maintenant, 'extension vue') + (a.out ? ' · n’est plus rattaché à un modèle suivi' : '');
+      const retirer = h('button', { classe: 'bouton petit', type: 'button', texte: 'Retirer' });
       // Deux clics : le premier arme le bouton quelques secondes, le second retire.
       retirer.addEventListener('click', async () => {
         if (!retirer.dataset.arme) {
           retirer.dataset.arme = '1'; retirer.classList.add('danger'); retirer.textContent = 'Confirmer';
-          setTimeout(() => { delete retirer.dataset.arme; retirer.classList.remove('danger'); retirer.textContent = a.kind === 'code' ? 'Annuler' : 'Retirer'; }, 4000);
+          setTimeout(() => { delete retirer.dataset.arme; retirer.classList.remove('danger'); retirer.textContent = 'Retirer'; }, 4000);
           return;
         }
         retirer.disabled = true;
@@ -585,13 +601,28 @@
         h('span', { classe: 'puce ' + etat[0], texte: etat[1] }), retirer);
     }) : [h('p', { classe: 'vide', texte: 'Aucun accès pour le moment. Ajoute un chatteur dans la colonne de gauche.' })]));
   }
+  // Une lecture qui echoue se DIT, et se refait seule tant que l'ecran est ouvert : jusqu'au 22/12 la liste restait
+  // vide sans un mot, et les acces donnes semblaient perdus.
+  let essaiAcces = null;
   async function chargerAcces() {
+    clearTimeout(essaiAcces);
     const reponse = await appel('/watchdog/assistant/acces');
-    if (bon(reponse)) poserAcces(reponse.donnees.acces, Date.now() / 1000);
+    if (bon(reponse)) {
+      poserAcces(reponse.donnees.acces, Date.now() / 1000);
+      poserManagers(reponse.donnees.managers || [], Date.now() / 1000);
+      if (!membresLus) chargerMembres();
+      return;
+    }
+    if (!jeton || retire(reponse)) return;                    // le releve s'occupe d'un acces retire
+    const panne = () => h('p', { classe: 'vide', texte: 'Les accès n’ont pas pu être lus (' + (reponse.code ? 'réponse ' + reponse.code : 'serveur injoignable') + '). Ils existent toujours : nouvel essai dans quelques secondes…' });
+    $('acces').replaceChildren(panne()); $('managers').replaceChildren(panne());
+    essaiAcces = setTimeout(() => { if (jeton && !$('vue-acces').hidden) chargerAcces(); }, 5000);
   }
+  let membresLus = true;
   async function chargerMembres() {
     const reponse = await appel('/watchdog/assistant/membres');
-    membres = bon(reponse) ? reponse.donnees.membres : [];
+    membresLus = bon(reponse);
+    if (membresLus) membres = reponse.donnees.membres;        // en panne : on garde la derniere liste lue
     lister();
   }
   $('filtre').addEventListener('input', lister);
@@ -684,7 +715,7 @@
     depot.ecrire({ alertes_manager: $('notifs').checked });
   });
 
-  // --- la connexion, sur le site seulement : un code manager, une fois, puis ce navigateur reste connecte ------
+  // --- la connexion, sur le site seulement : le code manager, puis ce navigateur reste connecte ------
   function demanderCode(message) {
     jeton = null; brute = null; derniere = null;
     document.querySelectorAll('.vue').forEach((element) => { element.hidden = element.id !== 'vue-connexion'; });
@@ -705,7 +736,7 @@
     $('entrer').disabled = false;
     if (!bon(reponse) || !reponse.donnees.jeton) {
       const message = reponse.code === 429 ? 'Trop d’essais. Attends un quart d’heure avant de réessayer.'
-        : reponse.code === 403 ? 'Code refusé : il est faux, déjà utilisé ou périmé. Un code de chatteur se saisit dans l’extension, pas ici.'
+        : reponse.code === 403 ? 'Code refusé : il est faux, il a été remplacé, ou l’accès a été retiré. Un code de chatteur se saisit dans l’extension, pas ici.'
         : 'Le serveur ne répond pas pour le moment. Réessaie dans un instant.';
       $('avis-connexion').textContent = message; $('avis-connexion').hidden = false;
       return;
@@ -723,7 +754,7 @@
     if (!WEB || !jeton) return;
     await appel('/watchdog/assistant/sortir', {});       // le jeton est coupe sur le serveur, pas seulement oublie ici
     depot.ecrire({ jeton: null });
-    demanderCode('Tu es déconnecté. Pour revenir, il te faudra un nouveau code manager.');
+    demanderCode('Tu es déconnecté. Ton code manager reste valable : saisis-le pour revenir.');
   });
 
   depot.lire(['jeton', 'role', 'rapport_ouvert', 'alertes_manager', 'equipe_choisie', 'annonces_fermees'], (garde) => {

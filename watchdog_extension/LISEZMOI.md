@@ -18,8 +18,9 @@ Tout le reste vient du serveur de l'agence, qui l'obtient par l'API de MyPuls.
 3. « Charger l'extension non empaquetée » → choisir le dossier `youl4b-assistant`.
 4. Cliquer sur l'icône de l'assistant et saisir le code remis par le manager.
 
-Le code sert une seule fois et expire au bout de 48 heures. Pour changer d'ordinateur,
-demander un nouveau code.
+Le code reste valable jusqu'à ce que le manager retire l'accès (depuis la 1.18.0) : le garder pour soi, il
+sert aussi à revenir après une déconnexion, une réinstallation ou un changement d'ordinateur. Perdu :
+demander un nouveau code, qui remplace l'ancien.
 
 ## Utiliser
 

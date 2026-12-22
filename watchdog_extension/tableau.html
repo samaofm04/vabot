@@ -110,8 +110,8 @@
       <section class="carte c-6 m-12">
         <header class="carte-tete"><h2>Ajouter un chatteur</h2></header>
         <div class="carte-corps">
-          <p class="aide">Choisis le chatteur : tu obtiens un code à lui remettre. Il le saisit dans son extension. Le code sert une
-          seule fois, pendant 48 heures.</p>
+          <p class="aide">Choisis le chatteur : tu obtiens un code à lui remettre. Il le saisit dans son extension. Le code reste
+          valable jusqu’à ce que tu retires son accès ; un nouveau code remplace l’ancien.</p>
           <div id="code-cadre" class="code-cadre" hidden>
             <span class="doux" id="code-pour"></span><p id="code" class="code"></p>
             <button id="copier" class="bouton" type="button">Copier le code</button>
@@ -123,9 +123,16 @@
       <section class="carte c-6 m-12">
         <header class="carte-tete"><h2>Accès en service</h2><em id="nb-acces2" class="compteur" hidden></em></header>
         <div class="carte-corps">
-          <p class="aide">Les extensions connectées et les codes pas encore utilisés. Retirer un accès coupe l’extension tout de suite.</p>
+          <p class="aide">Un accès donné reste en service tant que tu ne le retires pas. Retirer coupe l’extension et annule le code, tout de suite.</p>
         </div>
         <div id="acces" class="liste"></div>
+      </section>
+      <section class="carte c-12">
+        <header class="carte-tete"><h2>Accès des managers</h2></header>
+        <div class="carte-corps">
+          <p class="aide">Donnés et retirés par le propriétaire, depuis la page Watchdog du site.</p>
+        </div>
+        <div id="managers" class="liste"></div>
       </section>
     </main>
 
@@ -153,8 +160,8 @@
       <section class="carte connexion">
         <header class="carte-tete"><h2>Connexion manager</h2></header>
         <div class="carte-corps">
-          <p class="aide">Saisis le code manager que l’agence t’a remis. Il sert une seule fois : ce navigateur reste ensuite
-          connecté, jusqu’à ce que tu te déconnectes ou que l’agence retire ton accès.</p>
+          <p class="aide">Saisis le code manager que l’agence t’a remis. Ce navigateur reste ensuite connecté. Garde ton
+          code : il reste valable pour revenir, jusqu’à ce que l’agence retire ton accès.</p>
           <input id="code-manager" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"
             maxlength="12" aria-label="Code manager">
           <button id="entrer" class="bouton fort" type="button">Se connecter</button>

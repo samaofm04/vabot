@@ -859,7 +859,10 @@ def _page(heures, message=""):
         periode = ""
     tete = ('<div><h1>Watchdog</h1><p class="page-sous">Temps de réponse des chatteurs · lecture seule chez MyPuls</p></div>'
             '<div class="outils">%s%s</div>' % (periode, _collecte()))
-    return watchdog_da.page("Watchdog", rail, tete, _bandeau_arret() + corps, message)
+    casse = "" if not _ETAT.get("assistant") else (
+        '<p class="avis c-12">Une partie de Watchdog n\'est pas branchée (%s) : accès, codes ou téléchargement de '
+        "l'extension peuvent manquer. À signaler tout de suite.</p>" % _html.escape(_ETAT["assistant"]))
+    return watchdog_da.page("Watchdog", rail, tete, _bandeau_arret() + casse + corps, message)
 
 
 # Les reglages du bot Discord : sortis de la page principale, ou ils noyaient les resultats. Rien n'y est
@@ -1079,6 +1082,7 @@ def register(app, is_auth, is_admin, rig_ok):
     """Branche les routes et lance le fil. Rien ici ne doit pouvoir faire echouer le demarrage du site."""
     from urllib.parse import quote
     from flask import jsonify, redirect, request
+    app = watchdog_da.RoutesAPart(app)      # nos noms de routes ne peuvent plus heurter ceux d'une autre page
 
     def refus():
         return None if is_auth() and is_admin() else (jsonify({"ok": False}), 401)
@@ -1393,5 +1397,6 @@ def register(app, is_auth, is_admin, rig_ok):
         watchdog_assistant.register(app, refus, retour, _moteur_de_page, BASE, effacer_rapport)
     except Exception as probleme:        # l'assistant ne doit jamais empecher le site ni la collecte de demarrer
         _ETAT["assistant"] = type(probleme).__name__
+        print("watchdog : branchement de l'assistant interrompu : %s" % probleme, flush=True)
 
     demarrer()

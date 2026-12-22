@@ -55,7 +55,7 @@ class Config:
     assistant_trend_exceeded: int = 3              # depassements dans la fenetre : le temps de reponse « n'est pas bon »
     assistant_idle_seconds: int = 600              # sans message envoye, avec des attentes : alerte d'inactivite
     assistant_shift_lost_seconds: int = 1200       # extension muette : le shift est clos a sa derniere nouvelle
-    assistant_code_hours: int = 48                 # duree de vie d'un code d'appairage
+    assistant_code_hours: int = 48                 # sans effet depuis le 22/12 (codes permanents) ; garde pour les reglages deja ecrits
     assistant_old_wait_seconds: int = 86400        # une attente plus vieille est rangee a part, sans alerte
     assistant_free_alert_gap_seconds: int = 1800   # subs non pris : UNE alerte, au plus une par demi-heure
     assistant_assignment_ttl_seconds: int = 86400  # une assignation lue dans MyPuls et jamais revue : oubliee

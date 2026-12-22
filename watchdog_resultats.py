@@ -190,7 +190,8 @@ def _tableau_acces(donnees, heures):
     for a in chatteurs:
         personne = personnes.get(a["user_id"])
         if a["kind"] == "code":
-            etat = _puce("code remis, pas encore utilisé", "mi")
+            etat = (_puce("déconnecté, son code reste valable") if a["used"]
+                    else _puce("code remis, pas encore utilisé", "mi"))
         elif personne is not None and personne["state"] == "shift":
             etat = _puce("en shift depuis %s" % _heure(personne["shift_started_at"], fuseau), "oui")
         elif personne is not None and personne["state"] == "absent":
@@ -222,7 +223,8 @@ def _tableau_acces(donnees, heures):
         for a in managers:
             section = " + ".join(SECTIONS.get(p, p) for p in a["platforms"]) if a["platforms"] else "toute l'agence"
             if a["kind"] == "code":
-                etat = _puce("code remis, pas encore utilisé", "mi")
+                etat = (_puce("déconnecté, son code reste valable") if a["used"]
+                    else _puce("code remis, pas encore utilisé", "mi"))
             elif a["last_seen_at"] and maintenant - a["last_seen_at"] < 180:
                 etat = _puce("tableau ouvert", "oui")
             else:
@@ -274,7 +276,7 @@ def _donner(donnees, version):
 </div>
 </section>
 <section class="carte c-8 m-12">
-<header class="carte-tete"><h3>Un code par personne</h3><span class="doux">valable une fois, pendant 48 heures</span></header>
+<header class="carte-tete"><h3>Un code par personne</h3><span class="doux">valable jusqu'au retrait de l'accès</span></header>
 <div class="carte-corps">
 <p>La personne le saisit dans l'extension. Un manager peut ensuite remettre lui-même les codes de ses chatteurs
 depuis son tableau.</p>
@@ -502,7 +504,8 @@ def page_chatteur(moteur_de_page, base, membre, heures):
     elif any(a["kind"] == "token" for a in acces):
         etat = _puce("hors shift")
     elif acces:
-        etat = _puce("code remis, pas encore utilisé", "mi")
+        etat = (_puce("déconnecté, son code reste valable") if acces[0]["used"]
+                else _puce("code remis, pas encore utilisé", "mi"))
     else:
         etat = _puce("sans extension", "non")
     sous = " · ".join(filter(None, (

@@ -282,3 +282,24 @@ def page(titre, rail_html, tete, corps, message=""):
             + '<div class="page"><header class="page-tete">' + tete + '</header>'
             + ('<p class="msg" role="status">' + html.escape(message) + '</p>' if message else '')
             + '<main class="grille">' + corps + '</main></div></div><script>' + SCRIPT + '</script></body></html>')
+
+
+class RoutesAPart:
+    """Le site, avec des noms de routes propres a Watchdog.
+
+    Flask refuse deux fonctions du meme nom dans tout le site, et son refus interrompt le branchement : le 21/12, une
+    page sans rapport a pris le nom « assistant_acces ». Toutes les routes declarees ensuite ici ont disparu (acces,
+    retrait, codes, telechargement de l'extension), et la liste des acces des managers est restee vide.
+    """
+
+    def __init__(self, app):
+        self._app = app
+
+    def route(self, chemin, **options):
+        def poser(fonction):
+            options.setdefault("endpoint", "watchdog__" + fonction.__name__)
+            return self._app.route(chemin, **options)(fonction)
+        return poser
+
+    def __getattr__(self, nom):
+        return getattr(self._app, nom)
