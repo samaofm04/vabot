@@ -14,6 +14,7 @@ import subs_prives as sp
 import tickets_discord as tk
 import verif_discord
 
+sp.PAUSE_S = 0
 sp.ETAT_FICHIER = Path(tempfile.mkdtemp()) / "subs_prives.json"
 OK = KO = 0
 
@@ -111,12 +112,11 @@ verifier("rien de neuf : tableau modifie sur place, aucun message", not postes a
 verifier("salon cree une seule fois", not any(a[1].endswith("/channels") for a in APPELS))
 mp("liasxcret/c1", 42), mp("emy.brw/c9", 6), mp("liasxcret/c4", 10, "Instagram VA 228 @partie"), mp("liasxcret/c5", 950, "Twitter VA 12")
 b, postes = aller()
-e = postes[0][2]["embeds"][0]
-verifier("tous dans un seul message", len(postes) == 1 and e["title"] == "💸 12 h 40 · +4 subs", postes)
-verifier("VA, model, total du jour ; le sans-VA a la fin", e["description"].split("\n") == [
-    "**+2** · VA 101 · nom\\_101 · Lia · 6 aujourd’hui", "**+1** · VA 102 · nom\\_102 · Emy · 1 aujourd’hui",
-    "⚠️ sans VA · **+1** · Instagram VA 228 \\@partie · Lia · 1 aujourd’hui"], e["description"])
-verifier("pas de ping", postes[0][2]["allowed_mentions"] == {"parse": []} and postes[0][2]["flags"] == 4096)
+verifier("un message par sub, dans l'ordre, avec le total du jour", [p[2]["content"] for p in postes] == [
+    "💸 +1 · VA 101 · nom\\_101 · Lia · 5 aujourd’hui", "💸 +1 · VA 101 · nom\\_101 · Lia · 6 aujourd’hui",
+    "💸 +1 · VA 102 · nom\\_102 · Emy · 1 aujourd’hui",
+    "⚠️ +1 · sans VA · Instagram VA 228 \\@partie · Lia · 1 aujourd’hui"], [p[2]["content"] for p in postes])
+verifier("pas de ping", all(p[2]["allowed_mentions"] == {"parse": []} and p[2]["flags"] == 4096 for p in postes))
 patch = next(a[2] for a in APPELS if a[0] == "PATCH")["embeds"][0]
 verifier("tableau du plus grand au plus petit", patch["title"] == "📊 22/12 · 9 subs · 2 VA"
          and patch["description"].startswith("**6** · VA 101 · nom\\_101\n**1** · VA 102"), patch)
@@ -126,13 +126,54 @@ aller()
 mp("liasxcret/c1", 42)
 verifier("compteur qui baisse puis remonte : rien", not aller()[1])
 
+print("— beaucoup d'un coup")
+sp.PAR_PASSAGE = 10
+mp("liasxcret/c1", 67)
+b, postes = aller()
+verifier("etales : 10 envoyes, 15 gardes sur le disque", len(postes) == 10 and b["attente"] == 15
+         and len(json.loads(sp.ETAT_FICHIER.read_text())["file"]) == 15, b)
+PANNE["POST /channels"] = 429
+verifier("limite Discord : la file reste entiere", aller()[0]["attente"] == 15)
+PANNE.clear()
+b, suite = aller()
+b, fin = aller()
+suivis = [p[2]["content"].rsplit("· ", 1)[1].split(" ")[0] for p in postes + suite + fin]
+verifier("aucun sub oublie, aucun dit deux fois", suivis == [str(n) for n in range(7, 32)] and b["attente"] == 0, suivis)
+vrai = verif_discord.api
+
+
+def coupe(methode, chemin, **kw):
+    if methode == "POST":
+        faux_api(methode, chemin, **kw)
+        raise KeyboardInterrupt                 # le processus meurt juste apres l'envoi
+    return faux_api(methode, chemin, **kw)
+
+
+mp("liasxcret/c1", 69)
+verif_discord.api = coupe
+try:
+    aller()
+except KeyboardInterrupt:
+    pass
+premier = [a[2]["content"] for a in APPELS if a[0] == "POST"]
+verif_discord.api = vrai
+b, postes = aller()
+verifier("redemarrage au milieu : pas de doublon, la suite part", len(premier) == len(postes) == 1
+         and "32 auj" in premier[0] and "33 auj" in postes[0][2]["content"], (premier, postes))
+d = sp._etat()
+d["file"] = [{"nom": "VA 101 · x", "model": "Lia", "orphelin": False, "date": "2026-12-21", "n": 4}]
+sp._ecrire(d)
+verifier("reste d'hier : dit a sa date", aller()[1][0][2]["content"].endswith("· 4 le 21/12"))
+mp("liasxcret/c1", 42)
+sp.PAR_PASSAGE = 100
+
 print("— les pannes")
 PANNE["POST /channels"] = 429
 mp("liasxcret/c2", 8)
 aller()
 PANNE.clear()
 b, postes = aller()
-verifier("limite Discord : repris au passage suivant", len(postes) == 1 and b["neufs"] == 1, b)
+verifier("limite Discord : repris au passage suivant", len(postes) == 1 and b["dits"] == 1, b)
 PANNE["PATCH"] = 500
 verifier("tableau en panne : pas de second tableau", not aller()[1])
 PANNE["PATCH"] = 404
@@ -143,7 +184,7 @@ print("— le lendemain")
 demain = T0 + dt.timedelta(days=1)
 garde = dict(JOUR_MP)
 JOUR_MP.clear()
-mp("liasxcret/c1", 43)
+mp("liasxcret/c1", 70)
 b, postes = aller(demain)
 verifier("subs du jour illisibles : rien n'est perdu", b == {} and not postes)
 JOUR_MP.update({t: dict(x, subs=1 if t == "liasxcret/c1" else 0) for t, x in MP.items()})

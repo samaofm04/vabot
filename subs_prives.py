@@ -7,9 +7,10 @@ Proprietaire, 22/12/2026 : « est-ce que tu peux aussi faire un truc en prive ?
 
 Appele par alertes_subs.tour() avec SA lecture de MyPuls (pas une de plus,
 sauf une par jour, voir _ouvrir_le_jour) :
-- un message par passage qui a vu de nouveaux subs : le VA, la model, son
-  total du jour. L'heure est celle ou le bot a vu le sub, pas celle ou le fan
-  s'est abonne : MyPuls ne la donne pas ;
+- UN message par sub (« une espece d'alerte un par un. Genre, plus un pour
+  lui, plus un pour lui », 22/12/2026) : le VA, la model, son total du jour.
+  MyPuls en apporte des dizaines d'un coup : ils entrent dans une file ecrite
+  sur disque, vidée un par un (_vider) ;
 - un tableau du jour epingle, modifie sur place.
 
 Independant du mode de alertes_subs : rien ici n'arrive chez un VA. Lu des
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +37,9 @@ ROLES = ("boss", "manager")
 VOIR, ECRIRE, GERER, LIENS, HISTORIQUE = 1 << 10, 1 << 11, 1 << 13, 1 << 14, 1 << 16
 SILENCIEUX = 1 << 12                # SUPPRESS_NOTIFICATIONS : ni son ni bulle
 TEXTE_MAX = 3900                    # un encart Discord : 4096
+#: Discord admet 5 messages par 5 s dans un salon. 100 par passage : au plus
+#: deux minutes et demie, le reste attend le passage suivant dans la file.
+PAUSE_S, PAR_PASSAGE = 1.5, 100
 _PREFIXE = re.compile(r"^\s*instagram va\b", re.I)
 
 
@@ -52,7 +57,7 @@ def _api(methode: str, chemin: str, **kw) -> Tuple[int, Any]:
 def _etat() -> Dict[str, Any]:
     d = safe_json.load(ETAT_FICHIER, default=None)
     d = d if isinstance(d, dict) else {}
-    for k, v in (("salon", ""), ("tableau", ""), ("jour", ""), ("base", {}), ("vus", {})):
+    for k, v in (("salon", ""), ("tableau", ""), ("jour", ""), ("base", {}), ("vus", {}), ("file", [])):
         d.setdefault(k, v)
     return d
 
@@ -154,14 +159,11 @@ def _s(n: int) -> str:
     return f"{n} sub{'s' if n > 1 else ''}"
 
 
-def message(neufs: List[Dict[str, Any]], heure: str) -> Dict[str, Any]:
-    neufs = sorted(neufs, key=lambda g: (g["orphelin"], -g["neufs"], g["nom"]))
-    total = sum(g["neufs"] for g in neufs)
-    lignes = [f"{'⚠️ sans VA · ' if g['orphelin'] else ''}**+{g['neufs']}** · {_echappe(g['nom'])} · "
-              f"{g['model']} · {g['jour']} aujourd’hui" for g in neufs]
-    return {"flags": SILENCIEUX, "allowed_mentions": {"parse": []}, "embeds": [{
-        "color": 0x22C55E, "title": f"💸 {heure} · +{_s(total)}",
-        "description": _tenir(lignes, lambda i: f"… et {_s(sum(g['neufs'] for g in neufs[i:]))} de plus")}]}
+def message(x: Dict[str, Any], jour: str) -> Dict[str, Any]:
+    quand = "aujourd’hui" if x["date"] == jour else f"le {x['date'][8:10]}/{x['date'][5:7]}"
+    tete = "⚠️ +1 · sans VA" if x["orphelin"] else "💸 +1"
+    return {"flags": SILENCIEUX, "allowed_mentions": {"parse": []},
+            "content": f"{tete} · {_echappe(x['nom'])} · {x['model']} · {x['n']} {quand}"}
 
 
 def tableau(gs: List[Dict[str, Any]], jour: str, heure: str) -> Dict[str, Any]:
@@ -198,6 +200,26 @@ def _poser_tableau(d: Dict[str, Any], corps: Dict[str, Any]) -> None:
     _dire("tableau", "")
 
 
+def _vider(d: Dict[str, Any], jour: str) -> int:
+    """Envoie la file, un sub par message. Retire de la file AVANT l'envoi :
+    coupe au milieu, un sub manque plutot que d'etre dit deux fois."""
+    dits = 0
+    while d["file"] and dits < PAR_PASSAGE:
+        if dits:
+            time.sleep(PAUSE_S)
+        x = d["file"].pop(0)
+        _ecrire(d)
+        code, _ = _api("POST", f"/channels/{d['salon']}/messages", json=message(x, jour))
+        if code == 429:                         # refuse a coup sur : il reste en tete de file
+            d["file"].insert(0, x)
+            _ecrire(d)
+            _dire("envoi", f"Discord limite les envois, {len(d['file'])} en attente")
+            return dits
+        dits += 1
+        _dire("envoi", "" if code in (200, 201) else f"message non confirmé par Discord ({code})")
+    return dits
+
+
 def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[str, Dict[str, Any]],
             maintenant: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """{neufs, sans_va, total}. Leve sur une panne : l'appelant la dit."""
@@ -215,7 +237,7 @@ def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[s
     if d["jour"] != jour and not _ouvrir_le_jour(d, jour):
         return {}
     premier, base, vus = not d["vus"], d["base"], d["vus"]
-    gs, avant = groupes(vus_mp, r), {}
+    gs = groupes(vus_mp, r)
     for g in gs:
         g["neufs"], g["jour"], models = 0, 0, []
         for t in g["trackings"]:
@@ -230,18 +252,16 @@ def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[s
             g["jour"] += max(0, total - int(base[t]))
             if total > int(vus[t]):
                 g["neufs"] += total - int(vus[t])
-                avant[t], vus[t] = int(vus[t]), total
+                vus[t] = total
                 if _model(t) not in models:
                     models.append(_model(t))
         g["model"] = " + ".join(models)
-    _ecrire(d)                                  # avant l'envoi : jamais deux fois le meme sub
-    neufs = [g for g in gs if g["neufs"]]
-    if neufs:
-        code, _ = _api("POST", f"/channels/{d['salon']}/messages", json=message(neufs, heure))
-        if code == 429:
-            vus.update(avant)
-            _ecrire(d)
-        _dire("envoi", "" if code in (200, 201) else f"message non confirmé par Discord ({code})")
+    d["file"] += [{"nom": g["nom"], "model": g["model"], "orphelin": g["orphelin"], "date": jour,
+                   "n": max(1, g["jour"] - g["neufs"] + i)}
+                  for g in gs for i in range(1, g["neufs"] + 1)]
+    _ecrire(d)                                  # compteurs et file ensemble : jamais deux fois le meme sub
     _poser_tableau(d, tableau(gs, jour, heure))
-    return {"neufs": sum(g["neufs"] for g in neufs), "total": sum(g["jour"] for g in gs),
+    dits = _vider(d, jour)
+    return {"neufs": sum(g["neufs"] for g in gs), "dits": dits, "attente": len(d["file"]),
+            "total": sum(g["jour"] for g in gs),
             "sans_va": sum(g["jour"] for g in gs if g["orphelin"])}
