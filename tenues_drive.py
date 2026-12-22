@@ -200,12 +200,12 @@ def livraisons(model: str) -> List[Dict[str, Any]]:
     base = sqlite3.connect(f"file:{LIVRAISONS}?mode=ro", uri=True, timeout=20)
     try:
         lignes = base.execute(
-            "select drive_id, category, stamp from drive_queue where lower(model) = ? "
+            "select drive_id, category, stamp, message from drive_queue where lower(model) = ? "
             "and status = 'done' and drive_id is not null order by stamp, message", (model,)).fetchall()
     finally:
         base.close()
-    return [{"id": i, "cat": CATEGORIES[c], "recu": time.strftime("%Y-%m-%d", time.localtime(int(t or 0)))}
-            for i, c, t in lignes if i and c in CATEGORIES]
+    return [{"id": i, "cat": CATEGORIES[c], "recu": time.strftime("%Y-%m-%d", time.localtime(int(t or 0))),
+             "quand": [int(t or 0), int(m or 0)]} for i, c, t, m in lignes if i and c in CATEGORIES]
 
 
 def _lire_registre() -> Dict[str, Any]:
@@ -428,7 +428,7 @@ def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> D
                 continue
             if any(s.get("md5") == f.get("md5Checksum") and s["cat"] == x["cat"]
                    for s in reg["sources"].values()):
-                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "double": True}
+                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "quand": x["quand"], "double": True}
                 compter("en double")
             else:
                 tenue = tenue_de(sess, reg, f, cle, appel)
@@ -441,7 +441,7 @@ def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> D
                     compter(f"format {ext}")
                 nom = f"{tenue} - {x['cat']} {_suivant(reg, noms, tenue, x['cat']):02d}.{ext}"
                 copie = _copier(sess, x["id"], dossiers[x["cat"]], nom)
-                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "md5": f.get("md5Checksum"),
+                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "quand": x["quand"], "md5": f.get("md5Checksum"),
                                            "tenue": tenue, "nom": nom, "copie": copie}
                 compter("rangee")
         except gdrive_sync.ErreurDrive as e:
@@ -452,6 +452,30 @@ def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> D
     return bilan
 
 
+def completer(model: str) -> None:
+    """Ce qui sert à ORDONNER l'écran : l'heure de livraison (les premières
+    photos n'avaient que le jour) et les photos presque pareilles. Une panne
+    ici n'arrête pas le tri."""
+    try:
+        import tenues_proches
+        import tenues_site
+        tout = _lire_registre()
+        src = (tout.get(model) or {}).get("sources") or {}
+        sans = [i for i, s in src.items() if not s.get("quand") or not s.get("recu")]
+        livrees = {x["id"]: x for x in livraisons(model)} if sans else {}
+        dates = 0
+        for i in sans:
+            if i in livrees:
+                src[i].update(recu=livrees[i]["recu"], quand=livrees[i]["quand"])
+                dates += 1
+        n = tenues_proches.completer(src, lambda i: tenues_site.fichier(i, True))
+        if dates or n:
+            _ecrire_registre(tout)
+            print(f"[tenues] {model} : {dates} heures de livraison, {n} empreintes", flush=True)
+    except Exception as e:                                        # noqa: BLE001
+        print(f"[tenues] ordre de {model} : {type(e).__name__} {e}"[:200], flush=True)
+
+
 def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
     cfg = safe_json.load(CONFIG, default={}) or {}
     bilan: Dict[str, int] = {}
@@ -460,6 +484,7 @@ def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
     for m in cfg.get("models") or []:
         for quoi, n in ranger(sess or gdrive_sync._session(), cfg["dossier"], m, cle, appel).items():
             bilan[quoi] = bilan.get(quoi, 0) + n
+        completer(m)
     return bilan
 
 

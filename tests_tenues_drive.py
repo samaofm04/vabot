@@ -98,6 +98,8 @@ class FauxDrive:
 
 tmp = Path(tempfile.mkdtemp())
 td.CONFIG, td.COMPTEUR = tmp / "c.json", tmp / "n.json"
+# l'ordre de l'écran a ses propres tests (tests_tenues_proches.py)
+td.completer, vrai_completer = lambda m: None, td.completer
 td.REGISTRE, td.LIVRAISONS = tmp / "r.json", tmp / "l.sqlite3"
 base = sqlite3.connect(td.LIVRAISONS)
 base.execute("create table drive_queue (model, category, stamp, message, status, drive_id)")
@@ -250,6 +252,21 @@ except td.Panne:
     check("sans clé : panne", True)
 noms = [x.rsplit("/", 1)[1] for x in vus()]
 check("noms uniques entre les quatre dossiers", len(noms) == len(set(noms)))
+
+import tenues_proches
+import tenues_site
+reg = td._lire_registre()
+m = next(iter(reg))
+for x in reg[m]["sources"].values():
+    x.pop("quand", None)
+td._ecrire_registre(reg)
+tenues_proches.completer = lambda src, vignette: 0
+vrai_completer(m)
+check("les photos rangées avant reprennent leur heure de livraison, une fois",
+      all(x.get("quand") for x in td._lire_registre()[m]["sources"].values() if x.get("nom")))
+tenues_proches.completer = lambda src, vignette: 1 / 0
+vrai_completer(m)
+check("une panne de l'ordre n'arrête pas le tri", True)
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

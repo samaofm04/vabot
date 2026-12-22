@@ -109,6 +109,7 @@ nom inconnu, un fichier sans miniature : compter et remonter. La plupart des
 | `studio_ia.py` | onglet Studio IA : tâches, suivi, routes `/studio-ia/*` (JS dans `studio_ia_app.js`) |
 | `tenues_drive.py` | dossier Drive « TENUES », hors de la synchro : copie les photos livrées sur Telegram en Feed / Push / Stories / Día a día, une même tenue à la suite |
 | `tenues_site.py` | onglet « Tenues » (menu Vault) : montre ce que `tenues_drive.py` a rangé, lecture seule |
+| `tenues_proches.py` | photos presque pareilles d'une model (calcul local) : l'écran Tenues les met côte à côte, rien n'est retiré |
 | `kie_ai.py` | client Kie.ai + registre des modèles (Kling, Seedance, Wan, Seedream) et prix |
 | `cogs/` | commandes et menus Discord |
 | `extension_cookies/` | extension Chrome du propriétaire : remet au site les cookies de session GetMySocial et MyPuls (voir son `LISEZMOI.md`) |

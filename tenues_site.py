@@ -3,8 +3,9 @@
 tenues_drive.py a rangées, en Feed / Push / Stories / Día a día.
 
 Propriétaire, 22/12/2026 : « pas dans un drive, ouvre-moi dans le site ».
-Un bouton par model, un onglet par dossier et « Personnalisé », une même tenue
-à la suite, un clic ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
+Un bouton par model, un onglet par dossier et « Personnalisé », les tenues de la
+plus ancienne à la plus récente, les photos presque pareilles côte à côte
+(tenues_proches.py), un filtre par mois, trimestre et semaine, un clic ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
 quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
 Les onglets sont des boutons radio, rien à rebrancher quand l'onglet est
@@ -20,10 +21,13 @@ chaque ouverture.
 """
 from __future__ import annotations
 
+import calendar
 import html
+import itertools
 import json
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -45,6 +49,9 @@ MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
 PERSO = ("Feed", "Push", "Stories")
 
+#: Au-delà, une tenue relivrée est une autre série (voir _series).
+ECART_SERIE_S = 30 * 86400
+
 T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout", "recu": "Livrée sur Telegram le "},
      "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All", "recu": "Delivered on Telegram: "}}
 MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
@@ -55,14 +62,16 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
                "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
                "fini": "Terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
-               "floue": "le Drive ne rend pas la photo entière", "reseau": "Le site ne répond pas."},
+               "floue": "le Drive ne rend pas la photo entière", "langue": "fr",
+               "dates": "Toutes les dates", "sansdate": "Sans date", "semaine": "Semaine ", "periode": "Période", "reseau": "Le site ne répond pas."},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
                "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
                "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
                "fini": "Done", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
-               "floue": "Drive did not return the full photo", "reseau": "The site is not responding."}}
+               "floue": "Drive did not return the full photo", "langue": "en",
+               "dates": "Any date", "sansdate": "No date", "semaine": "Week ", "periode": "Period", "reseau": "The site is not responding."}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -107,6 +116,14 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
 .tns-b .jauge{position:absolute;left:0;right:0;top:0;height:3px;background:var(--b)}
 .tns-b .jauge i{display:block;height:3px;background:var(--ui-accent,#3b82f6)}
+.tns .tns-v[hidden],.tns section[hidden]{display:none}
+.tns-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px}
+.tns-f button{width:auto;height:30px;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:18px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.tns-f button span{font-weight:400;margin-left:5px}
+.tns-f button[aria-pressed=true]{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
+.tns-f button:disabled{opacity:.4;cursor:default}
+.tns-f i{width:1px;height:18px;background:var(--b)}
+.tns-f hr{flex-basis:100%;height:0;margin:0;border:0}
 .tns-g{display:flex;position:fixed;inset:0;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);z-index:9700;align-items:center;justify-content:center;padding:60px 80px;animation:lbFade .2s;touch-action:pinch-zoom}
 .tns-g .lb-stage{max-width:none}
 .tns-g .lb-content-wrap img{--h:calc(100vh - 120px);width:min(100%,calc(var(--h) * var(--r,.75)));aspect-ratio:var(--r,.75);height:auto;object-fit:contain;display:block;border-radius:12px;background:#000;box-shadow:0 24px 60px rgba(0,0,0,.5)}
@@ -115,7 +132,7 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-g button:focus-visible,.tns-g input:focus-visible+.sel-circle{outline:2px solid #fff;outline-offset:2px}
 body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
 @media(max-width:768px){.tns-g{padding:66px 10px 20px}.tns-g .lb-content-wrap img{--h:calc(100dvh - 90px)}.tns-g .lb-prev{left:14px}.tns-g .lb-next{right:14px}}
-@media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns>label{padding:0 11px;font-size:13px}}
+@media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns-f i{display:none}.tns>label{padding:0 11px;font-size:13px}}
 """
 
 
@@ -123,19 +140,70 @@ def _naturel(nom: str) -> list:
     return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", nom)]
 
 
-def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
-    """{dossier: [{id, nom, tenue, date, recu}]}, dans l'ordre des noms. Les doublons, que
-    le tri n'a pas copiés, n'ont pas de nom : ils ne sont pas montrés."""
-    out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
-    src = ((td._lire_registre().get(model) or {}).get("sources") or {})
-    for i, s in src.items():
-        if s.get("nom") and s.get("cat") in out:
-            out[s["cat"]].append({"id": i, "nom": s["nom"], "tenue": s.get("tenue") or td.AUTRE,
-                                  "date": _date(s.get("recu")), "recu": s.get("recu")})
-    neutres = (td.AUTRE, td.SANS_TENUE)
-    for l in out.values():
-        l.sort(key=lambda p: (p["tenue"] in neutres, _naturel(p["nom"])))
+def _moment(s: Dict[str, Any]) -> tuple:
+    """(heure de livraison, numéro du message) ; à défaut le jour, sinon à la fin."""
+    if s.get("quand"):
+        return tuple(s["quand"])
+    try:
+        return calendar.timegm(time.strptime(s.get("recu") or "", "%Y-%m-%d")), 0
+    except ValueError:
+        return 1 << 40, 0
+
+
+def _series(src: Dict[str, Dict[str, Any]]) -> Dict[str, tuple]:
+    """{photo: (rang, titre)} : les tenues de la plus ancienne à la plus récente.
+
+    Une tenue relivrée plus d'un mois après fait DEUX séries, chacune à sa
+    date : Emma a bronzé entre-temps, il ne veut pas les voir mélangées
+    (propriétaire, 22/12/2026)."""
+    tenues: Dict[str, list] = {}
+    for i, s in sorted(src.items(), key=lambda x: _moment(x[1])):
+        l = tenues.setdefault(s.get("tenue") or td.AUTRE, [])
+        if not l or _moment(s)[0] - _moment(src[l[-1][-1]])[0] > ECART_SERIE_S:
+            l.append([])
+        l[-1].append(i)
+    series = [(src[x[0]], t, x, len(l) > 1) for t, l in tenues.items() for x in l]
+    # le même jour, les « Autre » passent après les vraies tenues
+    series.sort(key=lambda x: (x[0].get("recu") or "9", x[1] in (td.AUTRE, td.SANS_TENUE), _moment(x[0]), _naturel(x[1])))
+    return {i: (n, t + (f" · {_date(p.get('recu'))}" if coupee else "")) for n, (p, t, x, coupee) in enumerate(series) for i in x}
+
+
+def groupes(l: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """Les photos dans l'ordre de l'écran, en paquets : une photo presque
+    pareille à une autre de la même série vient juste après elle."""
+    ici = {p["id"]: p for p in l}
+    out, vues = [], set()
+    for p in sorted(l, key=lambda p: (p["serie"], p["moment"], _naturel(p["nom"]))):
+        if p["id"] in vues:
+            continue
+        paquet, reste = [], [p["id"]]
+        while reste:
+            i = reste.pop()
+            if i in vues or i not in ici or ici[i]["serie"] != p["serie"]:
+                continue
+            vues.add(i)
+            paquet.append(ici[i])
+            reste += ici[i]["proches"]
+        out.append(sorted(paquet, key=lambda p: (p["moment"], _naturel(p["nom"]))))
     return out
+
+
+def ordonner(l: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [p for g in groupes(l) for p in g]
+
+
+def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
+    """{dossier: [photo]}, dans l'ordre de l'écran, qui est aussi celui de
+    l'envoi vers MyPuls. Les doublons, que le tri n'a pas copiés, n'ont pas de
+    nom : ils ne sont pas montrés."""
+    out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
+    src = {i: s for i, s in ((td._lire_registre().get(model) or {}).get("sources") or {}).items()
+           if s.get("nom") and s.get("cat") in out}
+    series = _series(src)
+    for i, s in src.items():
+        out[s["cat"]].append({"id": i, "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "moment": _moment(s),
+                              "proches": s.get("proches") or [], "date": _date(s.get("recu")), "recu": s.get("recu") or ""})
+    return {c: ordonner(l) for c, l in out.items()}
 
 
 def _date(recu: Any) -> str:
@@ -150,28 +218,19 @@ def _date(recu: Any) -> str:
         return ""
 
 
-def _par_tenue(l: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Une tenue à la suite, les « Autre » à la fin. Le tri est stable : dans
-    une tenue, l'ordre d'arrivée (Feed, Push, Stories) reste."""
-    return sorted(l, key=lambda p: (p["tenue"] in (td.AUTRE, td.SANS_TENUE), _naturel(p["tenue"])))
-
-
 def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
     """Les quatre dossiers d'une model, puis « Personnalisé »."""
     h, ouvert, cats = [], html.escape, photos(m)
     if not any(cats.values()):
         return [f"<p>{t['vide']}</p>"]
-    cats[t["perso"]] = _par_tenue([p for c in PERSO for p in cats.get(c, [])])
+    cats[t["perso"]] = ordonner([p for c in PERSO for p in cats.get(c, [])])
     for k, (c, l) in enumerate(cats.items()):
         i = f"tns-{ouvert(m)}-{k}"
         h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
                  f'<label for="{i}">{ouvert(c)} <span>{len(l)}</span></label>')
     for l in cats.values():
         h.append("<div>")
-        tenues: Dict[str, list] = {}
-        for p in l:
-            tenues.setdefault(p["tenue"], []).append(p)
-        for nom, ph in tenues.items():
+        for (_n, nom), ph in ((k, list(g)) for k, g in itertools.groupby(l, key=lambda p: (p["serie"], p["titre"]))):
             tout = (f'<button type="button" class="tns-t" data-model="{ouvert(m)}">{ouvert(t["tenue"])}</button>'
                     if cocher else "")
             h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
@@ -184,7 +243,7 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                          f'<span class="sel-circle"></span></label>' if cocher else "")
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
-                h.append(f'<div class="tns-v"><a href="{u}"{dit}><img src="{u}?vignette=1" '
+                h.append(f'<div class="tns-v" data-j="{p["recu"] if date else ""}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
                          f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:

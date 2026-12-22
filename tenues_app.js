@@ -69,6 +69,59 @@
     if (a && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); agrandir(a); }
   });
 
+  /* Le filtre par période, un par onglet. Semaines du mois : 1-7, 8-14, 15-21,
+     22 à la fin, pour ne perdre aucune photo. Une photo sans date garde son
+     propre bouton : elle n'est jamais cachée sans que ça se voie. */
+  function filtre(onglet) {
+    var l = [].slice.call(onglet.querySelectorAll('.tns-v')), actif = '', boite = el('div', { 'class': 'tns-f', role: 'group', 'aria-label': T.periode });
+    if (!l.length) { return; }
+    function cles(v) {
+      var j = v.getAttribute('data-j');
+      if (!j) { return ['sans']; }
+      var m = j.slice(0, 7), a = j.slice(0, 4);
+      return [m, a + '-Q' + Math.ceil(+j.slice(5, 7) / 3), m + '-S' + Math.min(4, Math.ceil(+j.slice(8, 10) / 7))];
+    }
+    var compte = {}, mois = [], ans = [];
+    l.forEach(function (v) { cles(v).forEach(function (k) { compte[k] = (compte[k] || 0) + 1; }); });
+    Object.keys(compte).sort().forEach(function (k) {
+      if (/^\d{4}-\d\d$/.test(k)) { mois.push(k); if (ans.indexOf(k.slice(0, 4)) < 0) { ans.push(k.slice(0, 4)); } }
+    });
+    function an(a) { return ans.length > 1 ? ' ' + a : ''; }
+    function nomMois(k) {
+      var n = new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString(T.langue, { month: 'long' });
+      return n.charAt(0).toUpperCase() + n.slice(1) + an(k.slice(0, 4));
+    }
+    function pastille(cle, nom) {
+      var n = cle ? compte[cle] || 0 : l.length;
+      return el('button', { type: 'button', 'aria-pressed': String(actif === cle || (/-\d\d$/.test(cle) && actif.indexOf(cle + '-S') === 0)), disabled: n ? null : '',
+        clic: function () { poser(actif === cle ? '' : cle); } }, [nom, el('span', {}, n)]);
+    }
+    function poser(cle) {
+      actif = cle;
+      vider();
+      l.forEach(function (v) { v.hidden = !!cle && cles(v).indexOf(cle) < 0; });
+      onglet.querySelectorAll('section').forEach(function (s) {
+        var n = s.querySelectorAll('.tns-v:not([hidden])').length;
+        s.hidden = !n;
+        s.querySelector('h3 span').textContent = n;
+      });
+      montrer();
+      erreur = '';
+      dessiner();
+    }
+    function montrer() {
+      var h = [pastille('', T.dates)].concat(mois.map(function (k) { return pastille(k, nomMois(k)); }), el('i'));
+      ans.forEach(function (a) { [1, 2, 3, 4].forEach(function (q) { h.push(pastille(a + '-Q' + q, 'Q' + q + an(a))); }); });
+      if (compte.sans) { h.push(el('i'), pastille('sans', T.sansdate)); }
+      var m = /^\d{4}-\d\d/.test(actif) ? actif.slice(0, 7) : '';
+      if (m) { h.push(el('hr')); [1, 2, 3, 4].forEach(function (s) { h.push(pastille(m + '-S' + s, T.semaine + s)); }); }
+      boite.replaceChildren.apply(boite, h);
+    }
+    montrer();
+    onglet.insertBefore(boite, onglet.firstChild);
+  }
+  root.querySelectorAll('.tns .tns > div').forEach(filtre);
+
   /* La vue en grand : l'habillage de la visionneuse des Stories (.lb-*), sans
      caption ni suppression. La sienne lit les cartes de la Bibliothèque et
      lance leurs actions : ici on garde le style, pas le moteur. Accrochée au
