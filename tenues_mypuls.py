@@ -209,6 +209,7 @@ class MyPuls:
             self._actualiser(compte, dossier)
             return False
         self._suivis.pop(suivi, None)
+        self.numero = int(numero) if numero.isdigit() else min(i for i in la if i > repere)
         return True
 
 

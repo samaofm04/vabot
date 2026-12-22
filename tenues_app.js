@@ -342,7 +342,16 @@
         return el('option', { value: d.id }, d.nom);
       })));
     s.value = garde.dossier;
-    s.addEventListener('change', function () { garde.dossier = s.value; erreur = ''; dessiner(); });
+    s.addEventListener('change', function () {
+      var m = model, dos = garde.dossier = s.value;
+      erreur = ''; dessiner();
+      // ce qu'il a retiré du dossier dans MyPuls redevient envoyable
+      if (dos && dos !== '+') {
+        api('etat?model=' + encodeURIComponent(m) + '&dossier=' + encodeURIComponent(dos)).then(function (d) {
+          if (m === model && etat) { etat.envoyes = d.envoyes; marquer(); }
+        }, function () {});
+      }
+    });
     var h = [s];
     if (garde.dossier === '+') {
       var i = el('input', { type: 'text', maxlength: 60, placeholder: T.nom, 'aria-label': T.nom });

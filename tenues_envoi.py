@@ -39,6 +39,8 @@ PHOTOS_MAX = 200
 VISIBLE_S = {"mp4": 900, "mov": 900}
 VISIBLE_DEFAUT_S = 180
 REGARD_S = 3
+#: Médias rendus par une lecture du dossier (tenues_mypuls.contenu).
+PAGE = 48
 #: Après une coupure, le temps de voir si la photo était quand même arrivée
 #: (MYM met une vingtaine de secondes à montrer une image).
 DOUTE_S = {"mp4": 300, "mov": 300}
@@ -75,6 +77,46 @@ def _lire() -> Dict[str, Any]:
 
 def _deja(d: Dict[str, Any], model: str, dossier: str) -> Dict[str, Any]:
     return d["envoyes"].setdefault(model, {}).setdefault(str(dossier), {})
+
+
+def relire(model: str, dossier: str, mp) -> None:
+    """Oublie les photos qui ne sont PLUS dans le dossier chez MyPuls. Le
+    22/12/2026 il avait vidé 12/26 pour recommencer : le site les croyait
+    encore dedans et ne renvoyait rien. Dans le doute, une photo reste « déjà
+    là » : mieux vaut ne pas la renvoyer que la mettre en double."""
+    debut = int(time.time())
+    try:
+        ids = [x["id"] for x in mp.contenu(_compte(model), dossier)]
+    except Exception as x:                                        # noqa: BLE001
+        print(f"[tenues] contenu du dossier illisible : {type(x).__name__} {x}"[:200], flush=True)
+        return
+    # MyPuls ne montre que les PAGE plus récents : plus vieux, on ne sait pas
+    plancher = min(ids) if len(ids) >= PAGE else 0
+    with _VERROU:
+        d = _lire()
+        deja = _deja(d, model, dossier)
+        reperes = {}
+        for i, v in deja.items():
+            fin = str(v.get("media") or "").rsplit("|", 1)
+            reperes[i] = int(fin[1]) if len(fin) == 2 and fin[1].isdigit() else None
+        partis = []
+        for i, v in deja.items():
+            if int(v.get("quand") or 0) >= debut:
+                continue
+            if v.get("numero"):
+                bas, haut = int(v["numero"]) - 1, int(v["numero"])
+            elif reperes[i] is None:
+                continue
+            else:       # sans son numéro : entre son repère et celui de la suivante
+                bas = reperes[i]
+                haut = min([r for r in reperes.values() if r is not None and r > bas] or [float("inf")])
+            if bas + 1 >= plancher and not any(bas < n <= haut for n in ids):
+                partis.append(i)
+        for i in partis:
+            del deja[i]
+        if partis:
+            safe_json.write(FICHIER, d)
+            print(f"[tenues] {len(partis)} photos de {model} ne sont plus dans le dossier {dossier}", flush=True)
 
 
 def _compte(model: str) -> int:
@@ -233,7 +275,7 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
     if not p:
         return False
     global _ENVOYEUR
-    _ENVOYEUR, mp.avance = mp, 0
+    _ENVOYEUR, mp.avance, mp.numero = mp, 0, None
     raison, media, compte, dossier = "", p.get("media") or "", _compte(e["model"]), e["dossier"]["id"]
 
     def noter(**k) -> None:
@@ -268,7 +310,7 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
             q["etat"], e["etat"], e["raison"] = "rate", "arrete", f"Arrêt à « {p['nom']} » : {raison}"
         else:
             q["etat"] = "fait"
-            _deja(d, e["model"], e["dossier"]["id"])[p["id"]] = {"media": media, "quand": int(time.time())}
+            _deja(d, e["model"], e["dossier"]["id"])[p["id"]] = {"media": media, "numero": mp.numero, "quand": int(time.time())}
             if not any(x["etat"] == "attente" for x in e["photos"]):
                 e["etat"] = "fini"
         safe_json.write(FICHIER, d)

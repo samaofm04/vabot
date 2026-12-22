@@ -31,6 +31,7 @@ td.REGISTRE.write_text(json.dumps({"emma": {"sources": SRC}, "lola": {"sources":
 class FauxMyPuls:
     def __init__(self):
         self.d, self.recu, self.rate = [{"id": 7, "nom": "FEED", "n": 2}], [], set()
+        self.retires, self.illisible = set(), False
         self.lent, self.jamais, self.journal, self.perdue = {}, set(), [], set()
 
     def dossiers(self, compte):
@@ -52,17 +53,24 @@ class FauxMyPuls:
         self.journal.append("part " + nom)
         return f"m{len(self.recu)}"
 
+    def contenu(self, compte, dossier):
+        if self.illisible:
+            raise envoi.Refus("panne")
+        return [{"id": n} for n, r in enumerate(self.recu, 1) if r[1] == str(dossier) and n not in self.retires]
+
     def repere(self, compte, dossier):
         return len(self.recu)
 
     def visible(self, compte, dossier, media):
         if media.startswith("|"):
+            self.numero = int(media[1:]) + 1
             return len(self.recu) > int(media[1:])
         nom = self.recu[int(media[1:]) - 1][2]
         self.lent[nom] = self.lent.get(nom, 0) - 1
         if nom in self.jamais or self.lent[nom] > 0:
             return False
         self.journal.append("vu " + nom)
+        self.numero = int(media[1:])
         return True
 
 
@@ -126,6 +134,55 @@ check("une autre model que celles branchées : refusée", c.get("/tenues/mypuls/
 passe()
 check("rien n'est parti pour ces refus", len(mp.recu) == n)
 
+def _vieillir():
+    # relire() laisse tranquille ce qui vient d'être envoyé pendant sa lecture
+    d = json.loads(envoi.FICHIER.read_text())
+    for v in d["envoyes"]["emma"]["8"].values():
+        v["quand"] = 1
+    envoi.FICHIER.write_text(json.dumps(d))
+
+
+def _la():
+    return sorted(json.loads(envoi.FICHIER.read_text())["envoyes"]["emma"]["8"])
+
+
+_vieillir()
+avant = _la()
+envoi.relire("emma", "8", mp)
+check("dossier inchangé : tout reste « déjà là »", _la() == avant and len(avant) >= 3)
+mp.illisible = True
+mp.retires = set(range(1, 99))
+envoi.relire("emma", "8", mp)
+check("dossier illisible : rien n'est oublié", _la() == avant)
+mp.illisible = False
+# les envois d'avant ce correctif : pas de numéro, seulement « clé|repère »
+VRAI = envoi.FICHIER.read_text()
+
+
+def _vieux(ids, page=48):
+    d = json.loads(VRAI)
+    d["envoyes"]["emma"]["8"] = {k: {"media": f"c|{n}", "quand": 1} for k, n in (("a", 0), ("b", 10), ("c", 20))}
+    envoi.FICHIER.write_text(json.dumps(d))
+    faux, envoi.PAGE = FauxMyPuls(), page
+    faux.contenu = lambda c, d: [{"id": n} for n in ids]
+    envoi.relire("emma", "8", faux)
+    envoi.PAGE = 48
+    return "".join(_la())
+
+
+check("sans numéro : chacune reconnue entre son repère et le suivant",
+      [_vieux(x) for x in ([10, 20, 30], [10, 30], [20], [])] == ["abc", "ac", "b", ""])
+check("lecture pleine : les plus anciennes, peut-être plus loin, restent « déjà là »", _vieux([30, 40], page=2) == "abc")
+envoi.FICHIER.write_text(VRAI)
+mp.retires = {json.loads(VRAI)["envoyes"]["emma"]["8"]["id1"]["numero"]}
+envoi.relire("emma", "8", mp)
+check("une seule retirée dans MyPuls : elle seule repart", len(_la()) == len(avant) - 1)
+mp.retires = set(range(1, 99))
+n = len(mp.recu)
+envoyer(dossier="8", photos=["id1", "id4"])
+passe()
+check("dossier vidé dans MyPuls : les photos repartent", [x[2] for x in mp.recu[n:]] == [SRC["id1"]["nom"], SRC["id4"]["nom"]])
+mp.retires = set()
 vus, lent = [], mp.envoyer
 
 

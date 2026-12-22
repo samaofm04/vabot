@@ -381,7 +381,13 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/tenues/mypuls/etat")
     def tenues_etat():
-        return _json(lambda: envoi.etat(request.args.get("model", "")))
+        m, dos = request.args.get("model", ""), request.args.get("dossier", "")
+
+        def faire():
+            if dos.isdigit():
+                envoi.relire(m, dos, deps["mypuls"])
+            return envoi.etat(m)
+        return _json(faire)
 
     @app.route("/tenues/mypuls/envoyer", methods=["POST"])
     def tenues_envoyer():
@@ -395,6 +401,7 @@ def register(app, deps: Dict[str, Any]) -> None:
                             if x["id"] == str(d["dossier"])), None)
                 if not dos:
                     raise envoi.Refus("Ce dossier n'est plus dans MyPuls. Recharge la page.")
+                envoi.relire(m, dos["id"], mp)
             else:
                 dos = envoi.creer_dossier(m, d.get("nouveau"), mp)
             envoi.deposer(m, dos, photos)
