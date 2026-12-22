@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""alertes_subs.py — « Tu viens de gagner 1 $ » : chaque nouveau sub d'un VA
+"""alertes_subs.py — « Tu viens de faire un sub ! +1 $ » : chaque nouveau sub d'un VA
 de TRUST INSTAGRAM est annonce dans son salon prive.
 
 Proprietaire, 22/12/2026 : « est-ce que tu peux essayer de faire ca au niveau
@@ -73,8 +73,25 @@ def mode() -> str:
 def ouvrir(m: str = "en_ligne") -> str:
     if m not in ("essai", "en_ligne"):
         raise ValueError(m)
-    safe_json.write(CONFIG_FICHIER, {"mode": m})
+    _regler(mode=m)
     return m
+
+
+def _regler(**kw: Any) -> None:
+    d = safe_json.load(CONFIG_FICHIER, default=None)
+    safe_json.write(CONFIG_FICHIER, {**(d if isinstance(d, dict) else {}), **kw})
+
+
+def fans_montres() -> bool:
+    """La ligne « 👤 Fan : @… » dans le salon du VA. Eteinte tant que le
+    proprietaire n'a pas dit que les VA peuvent voir les fans."""
+    d = safe_json.load(CONFIG_FICHIER, default=None)
+    return isinstance(d, dict) and d.get("fans") is True
+
+
+def montrer_fans(oui: bool = True) -> bool:
+    _regler(fans=bool(oui))
+    return bool(oui)
 
 
 def _etat() -> Dict[str, Any]:
@@ -99,11 +116,51 @@ def montant(x: float) -> str:
     return (str(int(x)) if x == int(x) else f"{x:.2f}".replace(".", ",")) + " $"
 
 
-def composer(uid: str, k: int, prix: float) -> Dict[str, Any]:
-    """k subs dans ce message (1, sauf quand ils sont groupes)."""
-    return {"content": f"💸 <@{uid}> Tu viens de gagner **{montant(k * prix)}**"
-                       + (f" · +{k} subs" if k > 1 else ""),
-            "allowed_mentions": {"parse": [], "users": [str(uid)]}}
+def composer(uid: str, k: int, prix: float, subs: Optional[int] = None, solde: Optional[float] = None,
+             fan: str = "") -> Dict[str, Any]:
+    """k subs dans ce message (1, sauf quand ils sont groupes) ; `subs` et
+    `solde` : sa paie apres ce message. « Tu viens de faire un sub, plus
+    1 dollar, nombre total de subs pour cette paye, la totale » (22/12/2026).
+    Un chiffre illisible : sa ligne manque, jamais un 0."""
+    import subs_prives
+    lignes = [f"💸 <@{uid}> Tu viens de faire {'un sub' if k == 1 else f'{k} subs'} ! **+{montant(k * prix)}**"]
+    if fan:
+        lignes.append(f"👤 Fan : @{subs_prives._echappe(fan)}")
+    if subs:
+        lignes.append(f"👥 **{subs} sub{'s' if subs > 1 else ''}** sur cette paie")
+    if subs and solde is not None:
+        lignes.append(f"💰 Solde : **{montant(solde)}**")
+    return {"content": "\n".join(lignes), "allowed_mentions": {"parse": [], "users": [str(uid)]}}
+
+
+def _paie(uid: str) -> Tuple[Optional[int], Optional[float]]:
+    """(subs, gagne) de sa quinzaine, comme sur sa page et dans les comptes :
+    stats_va.paie_au_sub, sur la lecture MyPuls de ce tour."""
+    import stats_va
+    import subs_va
+    try:
+        _c, a, b = next(p for p in subs_va.periodes() if p[0] == "periode")
+        d = stats_va.paie_au_sub(GID, uid, a.isoformat(), b.isoformat())
+        return d["subs"], d["gagne"]
+    except Exception as e:                                   # noqa: BLE001
+        _dire(f"paie:{uid}", f"paie du VA {uid} illisible ({type(e).__name__}) : annoncé sans total ni solde")
+        return None, None
+
+
+def etape(subs: Optional[int], gagne: Optional[float], reste: int, q0: str) -> Tuple[Optional[int], Optional[float]]:
+    """(subs, solde) quand il reste `reste` subs a annoncer apres ce message :
+    12, 13, 14. Le dernier rend les chiffres de sa page tels quels ; avant, le
+    solde est celui que sa page aurait montre a ce nombre de subs. Au passage
+    d'un palier il saute donc : le nouveau prix vaut pour toute la quinzaine."""
+    import stats_va
+    if subs is None or subs - reste < 1:        # des subs de la quinzaine d'avant
+        return None, None
+    if not reste:
+        return subs, gagne
+    n = subs - reste
+    if gagne is None or abs(subs * stats_va.prix_du_sub(subs, GID, q0) - gagne) > 0.005:
+        return n, None
+    return n, round(n * stats_va.prix_du_sub(n, GID, q0), 2)
 
 
 def lots(k: int) -> List[int]:
@@ -207,6 +264,14 @@ def _envoyer(salon: str, corps: Dict[str, Any]) -> Tuple[int, Any]:
 
 
 def tour() -> Dict[str, Any]:
+    """Un passage, sur UNE lecture MyPuls : gardee tout le tour, la paie des
+    derniers VA servis ne la redemande pas (sinon relue toutes les 90 s)."""
+    import podium_discord as pod
+    with pod.mypuls_du_lot({}, 1800):
+        return _tour()
+
+
+def _tour() -> Dict[str, Any]:
     """{ok, premier, annonces, subs, perdus, non_relies}. Une lecture ratee
     (MyPuls ou Discord) ne change rien : ni envoi, ni compteur."""
     import podium_discord as pod
@@ -223,15 +288,24 @@ def tour() -> Dict[str, Any]:
     if salons is None:
         return bilan
     r = releve(vus_mp, salons)
+    import fans_subs
+    try:
+        fans = fans_subs.lire()
+    except Exception as e:                                   # noqa: BLE001
+        _dire("fans", f"abonnés illisibles ({type(e).__name__}: {e}) : subs annoncés sans le fan")
+        fans = None
     try:
         # le salon prive du proprietaire : la meme lecture, quel que soit le mode
         import subs_prives
-        subs_prives.passage(vus_mp, r, salons)
+        subs_prives.passage(vus_mp, r, salons, fans=fans)
         _dire("prive", "")
     except Exception as e:                                   # noqa: BLE001
         _dire("prive", f"salon privé : {type(e).__name__}: {e}")
     with _VERROU:
-        d, m = _etat(), mode()
+        d, m, avec_fan = _etat(), mode(), fans_montres()
+        if fans is not None:
+            fans_subs.ouvrir_rangs(d, fans)
+        fans = fans or {}
         bilan["ok"], bilan["premier"] = True, not d["depuis"]
         vus, change = d["vus"], False
         for va in r["vas"]:
@@ -241,6 +315,7 @@ def tour() -> Dict[str, Any]:
                 total = int(vus_mp[t].get("subs_total") or 0)
                 if total > int(vus.get(t, -1)):
                     vus[t], change = total, True
+                    fans_subs.au_bout(d, fans, t)
             restes: Dict[str, int] = {}
             for t in va["trackings"]:
                 total = vus_mp[t].get("subs_total")
@@ -254,6 +329,8 @@ def tour() -> Dict[str, Any]:
                     neuf = bool(d["depuis"]) and t == va["actuel"] and va["quand"] >= d["depuis"]
                     vus[t] = 0 if neuf else total
                     change = True
+                    if not neuf:
+                        fans_subs.au_bout(d, fans, t)
                 if total > int(vus[t]):
                     restes[t] = total - int(vus[t])
             k = sum(restes.values())
@@ -263,23 +340,36 @@ def tour() -> Dict[str, Any]:
                 # compte et dit, pas garde : relie dans dix jours, il
                 # recevrait « +40 subs » d'un coup
                 bilan["perdus"] += k
-                _avancer(vus, restes, k)
+                for t, x in _avancer(vus, restes, k).items():
+                    if "rangs" in d:
+                        fans_subs.prendre(d, fans, t, x)
                 change = True
                 continue
-            prix = stats_va.prix_du_sub(max(va["quinzaine"], k), GID, q0)
-            dits = 0
+            subs, gagne = _paie(va["uid"])
+            dits, texte, gain = 0, {}, 0.0
             for n in lots(k):
                 pris = _avancer(vus, restes, n)
+                rangs = {t: list(x) for t, x in (d.get("rangs") or {}).items() if t in pris}
+                noms = [x for t in pris for x in (fans_subs.prendre(d, fans, t, pris[t]) if "rangs" in d else [])]
+                reste = sum(restes.values())
+                total, solde = etape(subs, gagne, reste, q0)
+                prix = stats_va.prix_du_sub(total or max(va["quinzaine"], k), GID, q0)
+                texte = composer(va["uid"], n, prix, total, solde, noms[0] if avec_fan and n == 1 and noms else "")
                 change = True
                 if m != "en_ligne":
                     dits += n
+                    gain += n * prix
                     continue
                 _ecrire(d)                      # un message a la fois : coupe au 2e, seul le 3e reste a dire
                 change = False
-                code, _ = _envoyer(va["salon"], composer(va["uid"], n, prix))
+                code, _ = _envoyer(va["salon"], texte)
                 if code == 429:                 # refuse a coup sur : au prochain passage
                     for t, x in pris.items():
                         vus[t] -= x
+                        if t in rangs:
+                            d["rangs"][t] = rangs[t]
+                        elif "rangs" in d:
+                            d["rangs"].pop(t, None)
                     change = True
                     _dire(f"envoi:{va['uid']}", f"{va['pseudo']} : Discord limite les envois, repris plus tard")
                     break
@@ -290,6 +380,7 @@ def tour() -> Dict[str, Any]:
                     continue
                 _dire(f"envoi:{va['uid']}", "")
                 dits += n
+                gain += n * prix
                 time.sleep(PAUSE_ENVOI_S)
             if not dits:
                 continue
@@ -297,7 +388,7 @@ def tour() -> Dict[str, Any]:
             bilan["subs"] += dits
             d["journal"] = (d["journal"] + [{"t": int(time.time()), "mode": m, "va": va["numero"],
                                              "pseudo": va["pseudo"], "subs": dits,
-                                             "gagne": round(dits * prix, 2)}])[-JOURNAL_MAX:]
+                                             "gagne": round(gain, 2), "texte": texte["content"]}])[-JOURNAL_MAX:]
             change = True
         casses = [{"va": v["numero"], "pseudo": v["pseudo"], "pourquoi": v["probleme"]} for v in non_relies(r)]
         bilan["non_relies"] = len(casses)

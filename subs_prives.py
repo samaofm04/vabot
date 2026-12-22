@@ -160,10 +160,12 @@ def _s(n: int) -> str:
 
 
 def message(x: Dict[str, Any], jour: str) -> Dict[str, Any]:
+    # l'arobase du fan : « est-ce que tu peux aussi mettre l'arobase des fans »
+    fan = f" · @{_echappe(x['fan'])}" if x.get("fan") else ""
     quand = "aujourd’hui" if x["date"] == jour else f"le {x['date'][8:10]}/{x['date'][5:7]}"
     tete = "⚠️ +1 · sans VA" if x["orphelin"] else "💸 +1"
     return {"flags": SILENCIEUX, "allowed_mentions": {"parse": []},
-            "content": f"{tete} · {_echappe(x['nom'])} · {x['model']} · {x['n']} {quand}"}
+            "content": f"{tete} · {_echappe(x['nom'])}{fan} · {x['model']} · {x['n']} {quand}"}
 
 
 def tableau(gs: List[Dict[str, Any]], jour: str, heure: str) -> Dict[str, Any]:
@@ -221,8 +223,9 @@ def _vider(d: Dict[str, Any], jour: str) -> int:
 
 
 def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[str, Dict[str, Any]],
-            maintenant: Optional[dt.datetime] = None) -> Dict[str, Any]:
+            maintenant: Optional[dt.datetime] = None, fans: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """{neufs, sans_va, total}. Leve sur une panne : l'appelant la dit."""
+    import fans_subs
     import podium_discord as pod
     now = maintenant or pod._maintenant()
     jour, heure = now.date().isoformat(), f"{now:%H} h {now:%M}"
@@ -238,8 +241,11 @@ def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[s
         return {}
     premier, base, vus = not d["vus"], d["base"], d["vus"]
     gs = groupes(vus_mp, r)
+    if fans is not None:
+        fans_subs.ouvrir_rangs(d, fans)
+    fans = fans or {}
     for g in gs:
-        g["neufs"], g["jour"], models = 0, 0, []
+        g["neufs"], g["jour"], neufs = 0, 0, []
         for t in g["trackings"]:
             if vus_mp[t].get("subs_total") is None:
                 continue
@@ -248,17 +254,19 @@ def passage(vus_mp: Dict[str, Dict[str, Any]], r: Dict[str, Any], salons: Dict[s
             # celui d'un lien cree aujourd'hui
             depart = 0 if g["quand"] >= minuit else total
             base.setdefault(t, depart)
-            vus.setdefault(t, total if premier else depart)
+            if t not in vus:
+                vus[t] = total if premier else depart
+                if vus[t]:
+                    fans_subs.au_bout(d, fans, t)
             g["jour"] += max(0, total - int(base[t]))
             if total > int(vus[t]):
-                g["neufs"] += total - int(vus[t])
+                k = total - int(vus[t])
+                g["neufs"] += k
                 vus[t] = total
-                if _model(t) not in models:
-                    models.append(_model(t))
-        g["model"] = " + ".join(models)
-    d["file"] += [{"nom": g["nom"], "model": g["model"], "orphelin": g["orphelin"], "date": jour,
-                   "n": max(1, g["jour"] - g["neufs"] + i)}
-                  for g in gs for i in range(1, g["neufs"] + 1)]
+                noms = fans_subs.prendre(d, fans, t, k) if "rangs" in d else [""] * k
+                neufs += [{"model": _model(t), "fan": nom} for nom in noms]
+        d["file"] += [{"nom": g["nom"], "orphelin": g["orphelin"], "date": jour,
+                       "n": max(1, g["jour"] - g["neufs"] + i), **x} for i, x in enumerate(neufs, 1)]
     _ecrire(d)                                  # compteurs et file ensemble : jamais deux fois le meme sub
     _poser_tableau(d, tableau(gs, jour, heure))
     dits = _vider(d, jour)

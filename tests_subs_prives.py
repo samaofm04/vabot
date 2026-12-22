@@ -77,9 +77,12 @@ mp("liasxcret/c4", 9, "Instagram VA 228 @partie"), mp("liasxcret/c5", 900, "Twit
 JOUR_MP.update({t: dict(x, subs=n) for (t, x), n in zip(MP.items(), (4, 0, 0, 1, 0, 50))})
 
 
+FANS = {}
+
+
 def aller(quand=T0):
     APPELS.clear()
-    b = sp.passage(MP, R, SALONS, quand)
+    b = sp.passage(MP, R, SALONS, quand, fans=FANS or None)
     return b, [a for a in APPELS if a[0] == "POST" and a[1].endswith("/messages")]
 
 
@@ -167,6 +170,16 @@ verifier("reste d'hier : dit a sa date", aller()[1][0][2]["content"].endswith("�
 mp("liasxcret/c1", 42)
 sp.PAR_PASSAGE = 100
 
+print("— l'arobase du fan")
+FANS["liasxcret/c1"] = {"n0": 0, "l": [["1", "deja_dit", 1.0, 1.0]]}
+aller()
+FANS["liasxcret/c1"]["l"] += [["2", "u5551", 2.0, 2.0], ["3", "jo_e", 3.0, 3.0]]
+mp("liasxcret/c1", 72)
+b, postes = aller()
+verifier("chaque sub avec son fan, celui d'avant l'installation ignore",
+         [p[2]["content"].split(" · ")[3:5] for p in postes] == [["@u5551", "Lia"], ["@jo\\_e", "Lia"], ["Lia", "36 aujourd’hui"]],
+         [p[2]["content"] for p in postes])
+
 print("— les pannes")
 PANNE["POST /channels"] = 429
 mp("liasxcret/c2", 8)
@@ -184,7 +197,7 @@ print("— le lendemain")
 demain = T0 + dt.timedelta(days=1)
 garde = dict(JOUR_MP)
 JOUR_MP.clear()
-mp("liasxcret/c1", 70)
+mp("liasxcret/c1", 73)
 b, postes = aller(demain)
 verifier("subs du jour illisibles : rien n'est perdu", b == {} and not postes)
 JOUR_MP.update({t: dict(x, subs=1 if t == "liasxcret/c1" else 0) for t, x in MP.items()})
