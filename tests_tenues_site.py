@@ -81,7 +81,7 @@ rang = [h.index(f"/tenues/photo/emma/{i}?") for i in ("idC", "idB", "idA", "idD"
 check("une tenue à la suite, 2 avant 10, « Autre » à la fin", rang == sorted(rang))
 noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
 check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
-check("avec le cœur de Discord", "💜 Emma<" in h and "💛 Alicia<" in h)
+check("avec le cœur de Discord", "💜</span>Emma<" in h and "💛</span>Alicia<" in h)
 check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
 check("Emma ouverte d'office, les autres prêtes et vides",
       h.count('name="tns-model"') == 6 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2

@@ -126,7 +126,7 @@ def rendu_html(langue: str = "fr") -> str:
     h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
     for m in models:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
-                 f'<label for="tns-m-{ouvert(m)}">{_emoji(m)} {ouvert(m.capitalize())}</label>')
+                 f'<label for="tns-m-{ouvert(m)}"><span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t), "</div></div>"]
     return "".join(h) + "</div>"
