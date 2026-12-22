@@ -286,14 +286,15 @@
   }
   function dessiner() {
     marquer();
-    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, n = choix().length;
+    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, haut = false, n = choix().length;
     if (vieille) { vieille.remove(); }
     // un envoi fini laisse la place dès qu'on recoche
-    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { h = suivi(e); }
+    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { h = suivi(e); haut = true; }
     else if (n) { h = choisir(n); }
     if (!h && !erreur) { return; }
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }
-    root.appendChild(el('div', { 'class': 'tns-b' }, h));
+    // l'avancement en haut à droite : la barre du bas reste pour choisir
+    root.appendChild(el('div', { 'class': haut ? 'tns-b haut' : 'tns-b' }, h));
   }
   /* un envoi en cours se retrouve en revenant sur la page */
   var pris = root.querySelector('.sel-cb');

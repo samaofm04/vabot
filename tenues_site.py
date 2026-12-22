@@ -108,6 +108,7 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-t{float:right;width:auto;height:auto;margin:-5px 0 0;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
 .tns .tns-t:hover{color:var(--x)}
 .tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
+.tns-m>.tns-b.haut{left:auto;right:24px;top:72px;bottom:auto;transform:none;max-width:min(440px,calc(100vw - 48px))}
 .tns-b button,.tns-b select,.tns-b input{height:36px;width:auto;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:9px;background:var(--c);color:var(--x);font-family:inherit;font-size:14px;cursor:pointer}
 .tns-b select,.tns-b input{max-width:220px}
 .tns-b button.fort{background:var(--ui-accent,#3b82f6);border-color:var(--ui-accent,#3b82f6);color:var(--ui-on-accent,#fff);font-weight:600}
