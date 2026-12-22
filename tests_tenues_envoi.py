@@ -87,7 +87,9 @@ def envoyer(**k):
 h = ts.rendu_html("fr", True)
 ronds = re.findall(r'<label class="sel-circle-wrap"><input type="checkbox" class="sel-cb"[^>]*data-id="(\w+)"', h)
 check("le rond de la Bibliothèque sur chaque photo d'Emma, dans l'ordre affiché", ronds[:4] == ["id1", "id2", "id3", "id4"])
-check("l'envoi ne se propose que pour les models branchées", '"envoi": ["emma"]' in h)
+check("l'envoi ne se propose que pour les models branchées", '"envoi": ["alicia", "amelia", "emma", "julia", "lola"]' in h)
+check("uniquement les comptes MYM, jamais un OnlyFans", not set(envoi.COMPTES.values()) & set(__import__("revenus_segments").COMPTES_OF)
+      and envoi.COMPTES == {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116})
 check("un « ☑ Tout » par tenue (Feed et Personnalisé d'Emma et de Lola)", h.count('class="tns-t"') == 4)
 check("les autres rôles : ni rond ni envoi", "sel-cb" not in ts.rendu_html("fr") and '"envoi": []' in ts.rendu_html("fr"))
 
@@ -120,7 +122,7 @@ check("… mais peut aller dans un autre", mp.recu[-1][1:] == ("7", SRC["id1"]["
 n = len(mp.recu)
 check("photo inconnue, aucune photo, dossier disparu : refusés",
       [envoyer(dossier="7", photos=p).status_code for p in (["idL"], [])] + [envoyer(dossier="99", photos=["id2"]).status_code] == [400] * 3)
-check("une autre model que celles branchées : refusée", c.get("/tenues/mypuls/dossiers?model=lola").status_code == 400)
+check("une autre model que celles branchées : refusée", c.get("/tenues/mypuls/dossiers?model=sarah").status_code == 400)
 passe()
 check("rien n'est parti pour ces refus", len(mp.recu) == n)
 

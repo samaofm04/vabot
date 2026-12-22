@@ -101,7 +101,7 @@ check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",
       h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t"') == h.count("<section>") > 0)
 r = adm.get("/tenues/mypuls/dossiers?model=emma")
-check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["emma"]' in h
+check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["alicia", "amelia", "emma", "julia", "lola"]' in h
       and r.status_code == 503 and r.json["bloque"] in ("code", "essai")
       and adm.post("/tenues/mypuls/envoyer", json={"model": "emma", "photos": ["idB"], "nouveau": "X"}).status_code == 503)
 js = adm.get("/tenues/app.js")

@@ -29,17 +29,19 @@ import safe_json
 import tenues_drive as td
 
 FICHIER = td.BOT_DIR / "data" / "tenues_envois.json"
-#: Compte MyPuls de chaque model. Une model absente n'a pas l'envoi.
-COMPTES = {"emma": 1733}
+#: Compte MYM de chaque model chez MyPuls. JAMAIS un compte OnlyFans : le
+#: propriétaire, 22/12/2026, « uniquement MYM », « jamais de OF ». Une model
+#: absente n'a pas l'envoi (Sarah : il l'a laissée de côté).
+COMPTES = {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116}
 GARDES = 30          # envois finis gardés pour l'écran
 PHOTOS_MAX = 200
 #: Le temps laissé à MyPuls pour montrer un fichier reçu, puis on s'arrête.
-VISIBLE_S = {"mp4": 900}
+VISIBLE_S = {"mp4": 900, "mov": 900}
 VISIBLE_DEFAUT_S = 180
 REGARD_S = 3
 #: Après une coupure, le temps de voir si la photo était quand même arrivée
 #: (MYM met une vingtaine de secondes à montrer une image).
-DOUTE_S = {"mp4": 300}
+DOUTE_S = {"mp4": 300, "mov": 300}
 DOUTE_DEFAUT_S = 90
 
 _VERROU = threading.RLock()
