@@ -53,7 +53,10 @@ def load_config() -> dict:
 _VERROU_CONFIG = _th.Lock()
 
 
-def save_config(cfg: dict):
+def save_config(cfg: dict, voulu: bool = False):
+    # `voulu` : le cookie de `cfg` vient d'etre choisi (colle, envoye par
+    # l'extension, confirme par le code). Sans lui, un cookie plus ancien que
+    # celui du fichier ne passe pas (voir _garder_cookie_neuf).
     # Écriture ATOMIQUE (temp + replace) : un crash en plein write ne tronque plus
     # le fichier (sinon PHPSESSID + REMEMBERME perdus -> ré-auth manuelle).
     import os as _os
@@ -63,6 +66,8 @@ def save_config(cfg: dict):
     # prenaient le fichier l'un a l'autre, et la lecture rendait « aucune cle ».
     tmp = CONFIG_FILE.with_suffix(CONFIG_FILE.suffix + ".%d.tmp" % _os.getpid())
     with _VERROU_CONFIG:                    # et une seule tache du site a la fois
+        if not voulu:
+            _garder_cookie_neuf(cfg)
         safe_json.write_text(tmp, json.dumps(cfg, indent=2, ensure_ascii=False), backup=False)
         _os.replace(str(tmp), str(CONFIG_FILE))
 
@@ -1343,7 +1348,7 @@ def save_cookies(phpsessid: str, rememberme: str = ""):
         cfg["REMEMBERME"] = rememberme.strip()
     # des cookies neufs : le refus note par auto_refresh visait les anciens
     cfg.pop("cookies_refuses", None)
-    save_config(cfg)
+    save_config(cfg, voulu=True)
 
 
 def get_cookies() -> Dict[str, str]:
@@ -1404,7 +1409,38 @@ def _make_session() -> Optional[requests.Session]:
     return s
 
 
-def _save_rotated_cookies(session: requests.Session) -> bool:
+def _garder_cookie_neuf(cfg: dict) -> bool:
+    """Remet dans `cfg` les cookies du fichier s'ils sont PLUS NEUFS que ceux
+    qu'on s'apprete a y ecrire (meme compte). True si c'etait le cas.
+
+    Le cookie envoye par l'extension le 21/12/2026 a ete remplace dans la
+    matinee par celui du 18/11, mort. Une session ouverte avant l'envoi, puis
+    reenregistree apres, fait exactement cela ; laquelle, les journaux ne le
+    disent pas. D'ou la ligne ecrite ici, avec les fonctions qui appelaient.
+    Un cookie deja refuse par MyPuls ne se defend pas."""
+    try:
+        la = load_config()
+        neuf, vieux = _morceaux_rememberme(la.get("REMEMBERME", "")), _morceaux_rememberme(cfg.get("REMEMBERME", ""))
+        if not neuf or not vieux or la.get("cookies_refuses") or neuf[0] != vieux[0] or neuf[1] <= vieux[1]:
+            return False
+        for nom in ("PHPSESSID", "REMEMBERME"):
+            if la.get(nom):
+                cfg[nom] = la[nom]
+        # la marque « refuse » visait le vieux cookie
+        cfg.pop("cookies_refuses", None)
+        import time as _t
+        import traceback
+        jour = lambda t: _t.strftime("%d/%m %H:%M", _t.localtime(t))          # noqa: E731
+        qui = " < ".join(f.name for f in reversed(traceback.extract_stack(limit=7)[:-1]))
+        print(f"[cookies] MyPuls : garde le cookie valable jusqu'au {jour(neuf[1])}, un plus ancien "
+              f"({jour(vieux[1])}) allait le remplacer (par {qui})", flush=True)
+        return True
+    except Exception as e:                                        # noqa: BLE001
+        print(f"[cookies] MyPuls : comparaison impossible ({type(e).__name__})", flush=True)
+        return False
+
+
+def _save_rotated_cookies(session: requests.Session, voulu: bool = False) -> bool:
     """Après une requête, vérifie si MyPuls a rotaté nos cookies (Set-Cookie)
     et persiste les nouvelles valeurs. Retourne True si changement.
 
@@ -1425,10 +1461,14 @@ def _save_rotated_cookies(session: requests.Session) -> bool:
         elif c.name == COOKIE_APPAREIL and c.value and c.value != cfg.get(COOKIE_APPAREIL, ""):
             cfg[COOKIE_APPAREIL] = c.value
             appareil = True
+    if changed and not voulu and _garder_cookie_neuf(cfg):
+        changed = False
     if changed:
         import time as _t
         cfg["last_refreshed"] = int(_t.time())
-    if changed or appareil:
+    if voulu and (changed or appareil):
+        save_config(cfg, voulu=True)
+    elif changed or appareil:
         save_config(cfg)
     return changed
 
@@ -1620,7 +1660,7 @@ def remettre_rememberme(rememberme: str, forcer: bool = False) -> Dict[str, Any]
         cfg[COOKIE_APPAREIL] = appareil
     cfg["last_refreshed"] = int(_t.time())
     cfg.pop("cookies_refuses", None)
-    save_config(cfg)
+    save_config(cfg, voulu=True)
     return {"ok": True, "expire": echeance_rememberme(cfg["REMEMBERME"]),
             "compte_change": bool(ancien and ancien != compte)}
 
@@ -4191,7 +4231,7 @@ def verification_etat(session: Optional[requests.Session] = None) -> Dict[str, A
 
 def _verification_passee(s: requests.Session) -> Dict[str, Any]:
     """La session `s` passe : on la garde (elle, et l'appareil confirme)."""
-    _save_rotated_cookies(s)
+    _save_rotated_cookies(s, voulu=True)
     lever_verification()
     _VERIF_SESSION.clear()
     return {"ok": True}

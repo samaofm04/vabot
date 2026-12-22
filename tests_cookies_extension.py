@@ -99,7 +99,7 @@ def sans_secret(texte):
 
 
 def config_mypuls(**champs):
-    mypuls.save_config(dict(champs))
+    mypuls.save_config(dict(champs), voulu=True)
 
 
 def lue():
@@ -260,6 +260,26 @@ config_mypuls(PHPSESSID=PHP_VIEUX, REMEMBERME=REM_A, cookies_refuses=MAINTENANT 
 mypuls.save_cookies(PHP_NEUF, REM_A_NAVIGATEUR)
 check("des cookies collés à la main lèvent aussi la marque « refusé »",
       "cookies_refuses" not in lue() and lue().get("PHPSESSID") == PHP_NEUF and lue().get("REMEMBERME") == REM_A_NAVIGATEUR)
+# une tache partie AVANT l'envoi du cookie neuf, et qui finit apres
+config_mypuls(PHPSESSID=PHP_VIEUX, REMEMBERME=REM_A)
+longue, copie = mypuls._make_session(), lue()
+config_mypuls(PHPSESSID=PHP_NEUF, REMEMBERME=REM_A_PROLONGE)
+check("une session ouverte avant ne remet pas son vieux cookie", mypuls._save_rotated_cookies(longue) is False
+      and lue().get("REMEMBERME") == REM_A_PROLONGE and lue().get("PHPSESSID") == PHP_NEUF)
+copie["eur_usd_rate"], copie["cookies_refuses"] = 1.23, MAINTENANT
+mypuls.save_config(copie)
+check("… ni une ecriture partie d'une lecture ancienne, dont le reste est garde",
+      lue().get("REMEMBERME") == REM_A_PROLONGE and lue().get("eur_usd_rate") == 1.23 and "cookies_refuses" not in lue())
+config_mypuls(PHPSESSID=PHP_NEUF, REMEMBERME=REM_A_PROLONGE, cookies_refuses=MAINTENANT)
+mypuls._save_rotated_cookies(longue)
+check("un cookie que MyPuls a refuse se remplace, meme par un plus court", lue().get("REMEMBERME") == REM_A)
+config_mypuls(PHPSESSID=PHP_NEUF, REMEMBERME=REM_A_PROLONGE)
+mypuls.save_cookies(PHP_VIEUX, REM_A)
+check("un cookie colle a la main passe toujours, meme plus court", lue().get("REMEMBERME") == REM_A)
+config_mypuls(PHPSESSID=PHP_NEUF, REMEMBERME=REM_A_PROLONGE)
+mypuls._verification_passee(longue)
+check("la session confirmee par le code est gardee, meme ouverte avant",
+      lue().get("REMEMBERME") == REM_A and lue().get("PHPSESSID") == PHP_VIEUX)
 config_mypuls()
 remise()
 r = mypuls.auto_refresh()
