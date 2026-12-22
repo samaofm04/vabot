@@ -73677,6 +73677,15 @@ def create_app():
                         photo = _discord_du_chatteur(dc).get("avatar") or ""
                     except Exception:                   # noqa: BLE001
                         photo = ""
+                    if not photo:
+                        # Les chatteurs sont sur le serveur de chatting, ou le bot
+                        # principal n'est pas : sans ca le rapport n'avait que des
+                        # initiales (« mets leur pp », 22/12/2026). Liste des
+                        # membres gardee en cache, pas un appel par chatteur.
+                        try:
+                            photo = (_chatteur_par_rest(dc) or {}).get("avatar_url") or ""
+                        except Exception:               # noqa: BLE001
+                            photo = ""
                 sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo, "discord": dc})
         return sortie
 
