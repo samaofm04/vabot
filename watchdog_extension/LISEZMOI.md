@@ -100,6 +100,12 @@ et ton manager voit que tu es attendu.
   lequel de tes modèles, que tu l'affiches ou non dans MyPuls.
 - **Des fans non pris ont passé la limite** : une notification qui dit combien.
 
+**Trois notifications au plus, et « Tout fermer »** (1.20.0). Quand MyPuls est devant toi, elles se posent en bas à
+droite de la page, en petites bandes : un clic déplie le texte, « Ouvrir » amène à la conversation, la croix en ferme
+une, « Tout fermer » les ferme toutes. Une bande qui ne presse pas s'efface seule après une vingtaine de secondes.
+Si tu es ailleurs, c'est Windows qui les affiche, trois au plus aussi, avec un bouton « Tout fermer ». Fermer une
+notification ne règle pas l'alerte : la conversation reste dans ta liste, et le rappel des cinq minutes revient.
+
 En bas du panneau, **« Tester »** envoie une notification d'essai : si rien n'apparaît,
 Windows ou Chrome les bloque sur cet ordinateur (Paramètres Windows → Notifications → Google
 Chrome ; et désactive « Ne pas déranger »). Le panneau te le dit quand Chrome les a refusées.

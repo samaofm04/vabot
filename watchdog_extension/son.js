@@ -8,7 +8,7 @@
   // Jamais deux sons a la fois (demande du proprietaire, 18/12) : pendant qu'un son joue, une alerte moins
   // importante ou egale ne sonne pas par-dessus (le son en cours vaut pour elle) ; une alerte plus importante
   // coupe le son en cours et prend sa place. L'ordre : la famille d'abord, puis le niveau.
-  const RANG = { relais: 0, rythme: 2, limite: 4 };
+  const RANG = { note: -2, relais: 0, rythme: 2, limite: 4 };
   let enCours = null;                             // { rang, fin, pistes } tant qu'un son joue
   function couper() {
     const maintenant = audio.currentTime;
@@ -38,7 +38,27 @@
     }
     return tampons.get(fichier);
   }
+  // Deux notes douces : une notification posee dans MyPuls qui n'est ni limite, ni rythme, ni relais. Elle remplace
+  // le son que Windows aurait fait ; jamais par-dessus un autre son.
+  async function note(part) {
+    const ctx = contexte();
+    if (enCours && ctx.currentTime < enCours.fin) return true;
+    if (ctx.state !== 'running') await ctx.resume();
+    const debut = ctx.currentTime + 0.05, fort = 0.3 * (part > 0 && part <= 1 ? part : 1), pistes = [];
+    for (const [depart, frequence] of [[0, 523], [0.16, 659]]) {
+      const source = ctx.createOscillator(), gain = ctx.createGain(), quand = debut + depart;
+      source.frequency.value = frequence;
+      gain.gain.setValueAtTime(0, quand);
+      gain.gain.linearRampToValueAtTime(fort, quand + 0.02);
+      gain.gain.linearRampToValueAtTime(0, quand + 0.3);
+      source.connect(gain); gain.connect(sortie); source.start(quand); source.stop(quand + 0.32);
+      pistes.push({ source, gain });
+    }
+    enCours = { rang: RANG.note, fin: debut + 0.48, pistes };
+    return true;
+  }
   async function jouer(famille, niveau, part, force) {
+    if (famille === 'note') return note(part);
     const tous = globalThis.SONS_CHATTEUR || {};
     let reglage = ['limite', 'rythme', 'relais'].includes(famille) ? tous[famille] : null;
     // Deux sons par famille (« leger », « pousse ») ; a defaut de l'un, l'autre.

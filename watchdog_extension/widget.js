@@ -52,6 +52,109 @@
   cadre.append(fermer, panneau);
   ombre.append(style, bulle, cadre);
 
+  // --- Les notifications, posees dans la page : trois petites bandes au plus, en bas a droite. ---
+  // Le service decide ce qui y est ; ici on dessine, on deplie, on ferme. Voir « la pile » dans fond.js.
+  const hotePile = document.createElement('div');
+  hotePile.setAttribute('aria-label', 'Notifications de l’assistant');
+  hotePile.style.cssText = 'all:initial;position:fixed;z-index:2147483601;right:16px;bottom:96px;display:none;';
+  const ombrePile = hotePile.attachShadow({ mode: 'closed' });
+  const stylePile = document.createElement('style');
+  stylePile.textContent = `
+.pile { box-sizing:border-box; width:320px; max-width:calc(100vw - 32px); display:flex; flex-direction:column; gap:6px; color:#eee;
+  font:13px/1.4 Inter,-apple-system,"Segoe UI",system-ui,sans-serif; }
+.pile * { box-sizing:border-box; }
+.tete { display:flex; justify-content:flex-end; }
+button { all:unset; box-sizing:border-box; cursor:pointer; }
+button:focus-visible { outline:2px solid #3b82f6; outline-offset:2px; }
+.tout { height:28px; line-height:26px; padding:0 12px; border-radius:999px; background:#0f0f0f; border:1px solid #2a2a2a; color:#ddd;
+  font-size:12px; font-weight:600; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+.tout:hover { border-color:#3a3a3a; background:#1f1f1f; color:#fff; }
+.bande { position:relative; border-radius:10px; background:#161616; border:1px solid #2a2a2a; border-left:3px solid #3b82f6;
+  box-shadow:0 6px 20px rgba(0,0,0,.45); animation:entre .18s ease-out; }
+.bande.urgent { border-left-color:#f87171; }
+.ligne { display:block; width:100%; padding:8px 36px 8px 12px; }
+.ligne b, .ligne span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ligne b { font-weight:650; }
+.ligne span { color:#aaa; font-size:12px; }
+.bande.ouverte .ligne b, .bande.ouverte .ligne span { white-space:normal; overflow-wrap:anywhere; }
+.suite { display:none; align-items:center; justify-content:space-between; gap:8px; padding:0 12px 10px; color:#888; font-size:11.5px; }
+.bande.ouverte .suite { display:flex; }
+.ouvrir { padding:5px 12px; border-radius:6px; background:#3b82f6; color:#fff; font-size:12px; font-weight:600; }
+.ouvrir:hover { background:#2563eb; }
+.croix { position:absolute; top:7px; right:7px; width:24px; height:24px; border-radius:6px; display:grid; place-items:center;
+  color:#888; font:16px/1 system-ui,sans-serif; }
+.croix:hover { color:#eee; background:#262626; }
+@keyframes entre { from { opacity:0; transform:translateY(8px); } }
+@media (prefers-reduced-motion:reduce) { .bande { animation:none; } }
+`;
+  const zonePile = document.createElement('div');
+  zonePile.className = 'pile'; zonePile.setAttribute('role', 'status');
+  ombrePile.append(stylePile, zonePile);
+  const DUREE_BANDE = 20000;
+  let pile = [], marquePile = '', dessus = false;
+  const depliees = new Set(), fins = new Map();       // cle d'une bande -> quand elle s'efface seule
+  const cleBande = (n) => n.nom + '@' + n.quand;
+  function recevoirPile(liste) {
+    pile = Array.isArray(liste) ? liste.slice(-3) : [];
+    const cles = new Set(pile.map(cleBande));
+    for (const cle of Array.from(fins.keys())) if (!cles.has(cle)) { fins.delete(cle); depliees.delete(cle); }
+    for (const n of pile) if (!n.urgent && !fins.has(cleBande(n))) fins.set(cleBande(n), Math.max(n.quand + DUREE_BANDE, Date.now() + 8000));
+    dessinerPile();
+  }
+  function fermerBande(n) {
+    recevoirPile(pile.filter((x) => x !== n));         // tout de suite, sans attendre le service
+    demander({ t: 'pile_fermer', nom: n.nom });
+  }
+  function dessinerPile() {
+    if (mort) pile = [];
+    const marque = JSON.stringify(pile.map((n) => [cleBande(n), depliees.has(cleBande(n))]));
+    if (marque !== marquePile) {
+      marquePile = marque;
+      const h = A.h;
+      zonePile.replaceChildren();
+      if (pile.length > 1) zonePile.append(h('div', { classe: 'tete' }, h('button', { classe: 'tout', type: 'button',
+        texte: 'Tout fermer (' + pile.length + ')', surclick: () => { recevoirPile([]); demander({ t: 'pile_vider' }); } })));
+      // La plus recente en haut.
+      for (const n of pile.slice().reverse()) {
+        const cle = cleBande(n), ouverte = depliees.has(cle);
+        const ouvrable = /^(alerte-|relais-|subs$|nouveau$|relance$|pause$)/.test(n.nom);
+        const bande = h('div', { classe: 'bande' + (n.urgent ? ' urgent' : '') + (ouverte ? ' ouverte' : '') },
+          h('button', { classe: 'ligne', type: 'button', 'aria-expanded': String(ouverte), title: ouverte ? 'Replier' : 'Déplier',
+            surclick: () => { if (!depliees.delete(cle)) depliees.add(cle); dessinerPile(); } }, h('b', { texte: n.titre }), h('span', { texte: n.texte })),
+          h('button', { classe: 'croix', type: 'button', 'aria-label': 'Fermer', title: 'Fermer', texte: '×', surclick: () => fermerBande(n) }),
+          h('div', { classe: 'suite' }, h('span', { texte: A.heure(n.quand / 1000) }), ouvrable ? h('button', { classe: 'ouvrir', type: 'button', texte: 'Ouvrir',
+            surclick: () => { recevoirPile(pile.filter((x) => x !== n)); demander({ t: 'pile_ouvrir', nom: n.nom }); } }) : null));
+        if (connues.has(cle)) bande.style.animation = 'none';
+        connues.add(cle);
+        zonePile.append(bande);
+      }
+      if (connues.size > 100) connues.clear();
+    }
+    hotePile.style.display = pile.length ? '' : 'none';
+    if (pile.length) placerPile();
+  }
+  const connues = new Set();                           // deja montrees : elles ne rejouent pas leur entree
+  // En bas a droite, au-dessus de la zone ou il ecrit ses messages (96 px), sauf si le panneau ou la bulle y est deja : alors juste a sa gauche.
+  function placerPile() {
+    const autre = (cadre.hidden ? bulle : cadre).getBoundingClientRect();
+    const haut = window.innerHeight - 96 - hotePile.offsetHeight, gauche = window.innerWidth - 16 - hotePile.offsetWidth;
+    const gene = autre.width && autre.bottom > haut - 8 && autre.right > gauche - 8 && autre.left - 12 - hotePile.offsetWidth >= 8;
+    hotePile.style.right = (gene ? window.innerWidth - autre.left + 12 : 16) + 'px';
+  }
+  // Celles qui ne pressent pas s'effacent seules, sauf sous la souris, depliees, ou page cachee.
+  function vieillirPile() {
+    if (!pile.length || mort || document.hidden) return;
+    for (const n of pile.slice()) {
+      const cle = cleBande(n), fin = fins.get(cle);
+      if (fin === undefined) continue;
+      if (dessus || depliees.has(cle)) fins.set(cle, Math.max(fin, Date.now() + 5000));
+      else if (Date.now() >= fin) fermerBande(n);
+    }
+    placerPile();
+  }
+  hotePile.addEventListener('mouseenter', () => { dessus = true; });
+  hotePile.addEventListener('mouseleave', () => { dessus = false; });
+
   let etat = { appaire: false, role: null, nom: null, vue: null, recu: 0, erreur: null };
   const memoire = {};
   let mort = false;
@@ -109,7 +212,7 @@
   function aTape(e) {
     if (mort) return;
     const cible = e.target;
-    if (!cible || cible === hote || !(cible.isContentEditable || cible.tagName === 'TEXTAREA' || cible.tagName === 'INPUT')) return;
+    if (!cible || cible === hote || cible === hotePile || !(cible.isContentEditable || cible.tagName === 'TEXTAREA' || cible.tagName === 'INPUT')) return;
     frappe = Date.now();
     if (minuteurFrappe || depart || !chatteur()) return;
     minuteurFrappe = setTimeout(() => { minuteurFrappe = null; if (!depart) vider(); }, Math.max(1000, 30000 - (Date.now() - frappeDite)));
@@ -200,6 +303,7 @@
 
   function dessiner() {
     if (mort) {
+      dessinerPile();
       bulle.className = 'bulle orange' + (place.droite <= 0 ? ' collee' : '');
       bulle.replaceChildren();
       const point = document.createElement('span'); point.className = 'point';
@@ -300,7 +404,7 @@
   async function actualiser() {
     if (mort || document.hidden) return;
     const reponse = await demander({ t: 'etat', frais: true });
-    if (reponse) { etat = reponse; dessiner(); toutDemander(); }
+    if (reponse) { etat = reponse; recevoirPile(reponse.pile); dessiner(); toutDemander(); }
   }
 
   try {
@@ -314,21 +418,26 @@
   } catch (e) { /* stockage indisponible : position par defaut */ }
   // Un clic sur une notification : le service amene cet onglet devant et dit quoi montrer.
   try {
-    chrome.runtime.onMessage.addListener((message) => {
-      if (mort || !message || message.t !== 'montrer') return;
+    chrome.runtime.onMessage.addListener((message, _expediteur, repondre) => {
+      if (mort || !message) return;
+      // « L'a-t-il devant lui ? » : page visible ET fenetre active. Sinon la notification passe par Windows.
+      if (message.t === 'devant') { repondre({ devant: !document.hidden && document.hasFocus() }); return; }
+      if (message.t === 'pile') { recevoirPile(message.pile); repondre({ ok: true }); return; }
+      if (message.t !== 'montrer') return;
       if (message.libres) memoire.libres = true;
       ouvrir(true);
       const attente = message.attente && etat.vue && etat.vue.waits ? etat.vue.waits.find((w) => w.id === message.attente) : null;
       if (attente) ouvrirFan(attente);
     });
   } catch (e) { /* orpheline */ }
-  (document.body || document.documentElement).append(hote);
+  (document.body || document.documentElement).append(hote, hotePile);
   dessiner();
   actualiser();
   setInterval(actualiser, 8000);
   setInterval(() => {
     // Si MyPuls refait sa page, la bulle y est reposee.
-    if (!hote.isConnected) (document.body || document.documentElement).append(hote);
+    if (!hote.isConnected || !hotePile.isConnected) (document.body || document.documentElement).append(hote, hotePile);
+    vieillirPile();
     if (!mort && !document.hidden) { if (cadre.hidden) dessiner(); else A.tic(panneau, etat); }
   }, 1000);
   document.addEventListener('visibilitychange', actualiser);

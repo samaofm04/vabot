@@ -47,11 +47,12 @@ function volumeDe(garde) {
 
 async function etat() {
   const garde = await local.get(['jeton', 'role', 'nom', 'section', 'son_volume', 'son_fort']);
-  const vif = await session.get(['vue', 'recu', 'erreur']);
+  const vif = await session.get(['vue', 'recu', 'erreur', 'pile']);
   return {
     appaire: Boolean(garde.jeton), role: garde.role || null, nom: garde.nom || null, section: garde.section || null,
     volume: volumeDe(garde),                     // le curseur du panneau : 0 (muet) a 100
     vue: vif.vue || null, recu: vif.recu || 0, erreur: vif.erreur || null, notifs: await droitDeNotifier(),
+    pile: (vif.pile || []).filter((x) => x.page),         // les notifications posees dans la page MyPuls
   };
 }
 
@@ -106,7 +107,7 @@ const TITRES_MANAGER = { wait: 'Conversation hors limite', trend: 'Temps de rép
 // (vieux navigateur, fichier illisible), les suivantes reprennent le son de l'ordinateur : jamais d'alerte muette.
 const FAMILLE_SON = { wait: 'limite', idle: 'limite', quiet: 'limite', trend: 'rythme' };
 const POUSSE = 'pousse', LEGER = 'leger';
-const ORDRE_SON = ['limite', 'rythme', 'relais'];
+const ORDRE_SON = ['limite', 'rythme', 'relais', 'note'];      // « note » : deux notes douces, pour le reste
 const sonPossible = () => Boolean(chrome.offscreen && chrome.offscreen.createDocument);
 let fileDeSons = Promise.resolve();
 function sonner(famille, niveau, force) {
@@ -136,6 +137,71 @@ function sonner(famille, niveau, force) {
   return fileDeSons;
 }
 
+// --- la pile : trois notifications au plus, et « Tout fermer » ----------------------------------
+// Demande du proprietaire (22/12) : ne plus avoir a fermer les notifications une par une. Quand MyPuls est devant
+// lui, elles se posent dans la page, en trois petites bandes qui se deplient (widget.js) ; sinon elles passent par
+// Windows, avec un bouton « Tout fermer ». Dans les deux cas, trois au plus : la plus ancienne s'en va. Une
+// conversation hors limite ne part qu'apres les autres : c'est elle qui presse.
+// Chaque entree : { nom, titre, texte, urgent, quand, page } ; « page » : posee dans MyPuls, sinon chez Windows.
+const PILE_MAX = 3;
+const DUREE_BANDE = 20000;                      // une bande qui ne presse pas s'efface seule (widget.js)
+let filePile = Promise.resolve();
+function surLaPile(geste) {                      // un geste a la fois : deux alertes ne s'ecrasent pas
+  const suite = filePile.then(geste);
+  filePile = suite.catch(() => {});
+  return suite;
+}
+const effacer = (nom) => new Promise((fait) => { try { chrome.notifications.clear(nom, () => fait()); } catch (e) { fait(); } });
+const lirePile = async () => (await session.get('pile')).pile || [];
+
+// Parle aux onglets MyPuls recents ; un onglet ferme ou fige ne retient personne.
+async function auxOnglets(message) {
+  const { onglets } = await session.get('onglets');
+  const recents = Object.keys(onglets || {}).sort((a, b) => onglets[b].vu - onglets[a].vu).slice(0, 6);
+  return Promise.all(recents.map((cle) => Promise.race([
+    Promise.resolve().then(() => chrome.tabs.sendMessage(Number(cle), message)).catch(() => null),
+    new Promise((fin) => setTimeout(() => fin(null), 700)),
+  ])));
+}
+async function ecrirePile(pile) {
+  await session.set({ pile });
+  await auxOnglets({ t: 'pile', pile: pile.filter((x) => x.page) });
+}
+
+// Montre une notification. pageOk : elle peut se poser dans MyPuls s'il l'a devant lui. Rend true si c'est le cas.
+function afficher(nom, options, pageOk) {
+  return surLaPile(async () => {
+    const maintenant = Date.now();
+    const pile = (await lirePile()).filter((x) => x.nom !== nom && !(x.page && !x.urgent && maintenant - x.quand > DUREE_BANDE * 3));
+    const page = Boolean(pageOk) && (await auxOnglets({ t: 'devant' })).some((r) => r && r.devant === true);
+    while (pile.length >= PILE_MAX) {
+      const rang = Math.max(0, pile.findIndex((x) => !x.urgent));
+      const partie = pile.splice(rang, 1)[0];
+      if (!partie.page) await effacer(partie.nom);
+    }
+    pile.push({ nom, titre: options.title, texte: options.message, urgent: Boolean(options.requireInteraction), quand: maintenant, page });
+    if (page) await effacer(nom);
+    else chrome.notifications.create(nom, Object.assign({ buttons: [{ title: 'Tout fermer' }] }, options));
+    await ecrirePile(pile);
+    return page;
+  }).catch(() => { chrome.notifications.create(nom, options); return false; });     // jamais d'alerte perdue
+}
+function retirer(nom) {
+  return surLaPile(async () => {
+    await effacer(nom);
+    const pile = await lirePile();
+    if (pile.some((x) => x.nom === nom)) await ecrirePile(pile.filter((x) => x.nom !== nom));
+  }).catch(() => {});
+}
+function toutFermer() {
+  return surLaPile(async () => {
+    const noms = await new Promise((fait) => { try { chrome.notifications.getAll((n) => fait(Object.keys(n || {}))); } catch (e) { fait([]); } });
+    const pile = await lirePile();
+    await Promise.all(Array.from(new Set(noms.concat(pile.map((x) => x.nom)))).map(effacer));
+    await ecrirePile([]);
+  }).catch(() => {});
+}
+
 // Le manager : une notification par NOUVELLE alerte d'un chatteur et par nouveau sub non pris passe hors limite.
 // Au premier releve, ce qui est deja la est note sans bruit : pas de rafale a l'ouverture du navigateur.
 async function surveiller(jeton) {
@@ -148,7 +214,7 @@ async function surveiller(jeton) {
   const dire = (cle, titre, message) => {
     if (vues.has(cle)) return;
     vues.add(cle);
-    if (!premier && !muet) chrome.notifications.create('equipe-' + cle, { type: 'basic', iconUrl: 'icones/128.png', title: titre, message, priority: 2 });
+    if (!premier && !muet) afficher('equipe-' + cle, { type: 'basic', iconUrl: 'icones/128.png', title: titre, message, priority: 2 });
   };
   for (const alerte of vue.feed || []) {
     if (alerte.active) dire('a' + alerte.id, (TITRES_MANAGER[alerte.kind] || 'Alerte') + ' · ' + alerte.label, alerte.text);
@@ -161,14 +227,14 @@ async function surveiller(jeton) {
   if (hors.length && !avant.nombre && Date.now() - avant.quand > DEMI_HEURE) {
     subs.quand = Date.now();
     const modeles = Array.from(new Set(hors.map((sub) => sub.model))).slice(0, 4).join(', ');
-    if (!premier && !muet) chrome.notifications.create('equipe-subs', { type: 'basic', iconUrl: 'icones/128.png',
+    if (!premier && !muet) afficher('equipe-subs', { type: 'basic', iconUrl: 'icones/128.png',
       title: 'Subs non pris', message: hors.length + ' sub(s) non pris hors limite (' + modeles + '). La liste est dans le tableau.', priority: 1 });
   }
   const changements = { equipe_vues: Array.from(vues).slice(-400), subs_manager: subs };
   // Le releve ne tourne plus : le manager doit le savoir, son tableau n'est plus a jour.
   if (vue.collect && vue.collect.stale && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
     changements.arret_dit = Date.now();
-    if (!muet) chrome.notifications.create('equipe-arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
+    if (!muet) afficher('equipe-arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
       message: phraseArret(vue.collect) + ' Le tableau n’est plus à jour : à relancer sur la page Watchdog du site.', priority: 2 });
   }
   await local.set(changements);
@@ -183,7 +249,12 @@ async function notifier(vue) {
   // Volume a zero : TOUTES ses notifications s'affichent sans bruit, y compris celles qui sonnent d'ordinaire avec
   // le son de l'ordinateur.
   const muet = !volumeDe(garde);
-  const montrerAlerte = (nom, options) => chrome.notifications.create(nom, muet ? Object.assign({}, options, { silent: true }) : options);
+  // Posee dans la page, une notification qui sonnait avec le son de l'ordinateur prend notre petite note a la place.
+  // Si nos sons sont en panne, elle reste chez Windows, qui sonne.
+  const montrerAlerte = async (nom, options) => {
+    const page = await afficher(nom, muet ? Object.assign({}, options, { silent: true }) : options, muet || nosSons);
+    if (page && !muet && !options.silent) noter('note', LEGER);
+  };
   // Nos sons remplacent celui de l'ordinateur, sauf si le dernier n'a pas pu partir.
   const nosSons = sonPossible() && !garde.son_en_panne;
   const aSonner = new Map();                    // famille -> niveau ; le plus pousse l'emporte
@@ -212,9 +283,9 @@ async function notifier(vue) {
     if (libre) annonceHorsLimite = true;
     // « Tu n'ecris plus » : une seule notification, qui se remplace et se retire quand il reprend.
     const nom = libre ? 'subs' : alerte.kind === 'quiet' ? 'pause' : 'alerte-' + alerte.id;
-    if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
+    if (aRedire) await retirer(nom);   // pour qu'elle ressorte
     const famille = FAMILLE_SON[alerte.kind] || null;
-    montrerAlerte(nom, Object.assign({
+    await montrerAlerte(nom, Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
       message: alerte.text, priority: 2, requireInteraction: sienne,
     }, famille && nosSons ? { silent: true } : {}));
@@ -226,7 +297,7 @@ async function notifier(vue) {
   for (const id of Object.keys(rappels)) {
     if (enCours.has(id)) continue;
     delete rappels[id];
-    chrome.notifications.clear('alerte-' + id, () => {});
+    await retirer('alerte-' + id);
   }
   const changements = { notifiees: Array.from(vues).slice(-300), rappels, rythme_dit: rythme };
   // Un collegue a repondu a sa place, ou a repris son assignation : dit une fois par relais, avec son propre son.
@@ -237,7 +308,7 @@ async function notifier(vue) {
       if (dits.has(relais.id)) continue;
       dits.add(relais.id);
       if (arrete || vue.now - relais.at > 600) continue;
-      montrerAlerte('relais-' + relais.id, Object.assign({
+      await montrerAlerte('relais-' + relais.id, Object.assign({
         type: 'basic', iconUrl: 'icones/128.png',
         title: relais.kind === 'handoff' ? 'Assignation reprise' : 'Un collègue a répondu à ta place',
         message: relais.text, priority: 1,
@@ -249,7 +320,7 @@ async function notifier(vue) {
   if (annonceHorsLimite) changements.annonce = true;
   // Il a repris : la notification « Tu n'ecris plus » s'en va.
   const enPause = vue.alerts.some((a) => a.active && a.kind === 'quiet');
-  if (!enPause && garde.pause_dite) chrome.notifications.clear('pause', () => {});
+  if (!enPause && garde.pause_dite) await retirer('pause');
   changements.pause_dite = enPause;
   // Un sub que personne n'a pris : dit des qu'il apparait, une fois par conversation. Plusieurs d'un coup (debut
   // de shift, retour de pause) : une seule notification qui dit combien. Hors shift, on oublie tout.
@@ -265,7 +336,7 @@ async function notifier(vue) {
       const modeles = Array.from(new Set(nouveaux.map((w) => w.model))).slice(0, 4).join(', ');
       await session.set({ nouveau: seul ? cleDe(seul) : null });
       changements.annonce = true;           // la relance « va prendre d'autres fans » repart de zero
-      montrerAlerte('nouveau', {
+      await montrerAlerte('nouveau', {
         type: 'basic', iconUrl: 'icones/128.png',
         title: seul ? 'Nouveau fan à prendre' : nouveaux.length + ' fans à prendre',
         message: seul
@@ -284,13 +355,13 @@ async function notifier(vue) {
     const aJour = aPrendre.length > 0 && !vue.waits.some((w) => famille(w) === 'mine');
     const depuis = garde.relance || 0;
     if (!aJour) {
-      if (depuis) { changements.relance = 0; chrome.notifications.clear('relance', () => {}); }
+      if (depuis) { changements.relance = 0; await retirer('relance'); }
     } else if (!depuis || changements.annonce) changements.relance = Date.now();
     else if (Date.now() - depuis >= RELANCE - 10000) {          // le releve passe toutes les trente secondes
       changements.relance = Date.now();
       const modeles = Array.from(new Set(aPrendre.map((w) => w.model))).slice(0, 4).join(', ');
-      await new Promise((fait) => chrome.notifications.clear('relance', () => fait()));      // pour qu'elle ressorte
-      montrerAlerte('relance', {
+      await retirer('relance');      // pour qu'elle ressorte
+      await montrerAlerte('relance', {
         type: 'basic', iconUrl: 'icones/128.png', title: 'Tu es à jour : va prendre d’autres fans',
         message: (aPrendre.length === 1 ? '1 fan attend' : aPrendre.length + ' fans attendent') + ' sans personne sur ' + modeles
           + '. Clique pour ' + (aPrendre.length === 1 ? 'ouvrir la conversation.' : 'voir la liste.'),
@@ -301,13 +372,13 @@ async function notifier(vue) {
   }
   if (arrete && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
     changements.arret_dit = Date.now();
-    montrerAlerte('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
+    await montrerAlerte('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
       message: phraseArret(vue.collect) + ' Ton panneau n’est plus à jour : préviens ton manager.', priority: 2 });
   }
   // Il chatte sans avoir active l'assistant, ou son creneau a commence : on le lui rappelle, au plus toutes les dix minutes.
   if ((vue.working_without_shift || vue.expected_now) && Date.now() - (garde.rappel_shift || 0) > 600000) {
     changements.rappel_shift = Date.now();
-    montrerAlerte('shift', {
+    await montrerAlerte('shift', {
       type: 'basic', iconUrl: 'icones/128.png',
       title: vue.working_without_shift ? 'Active ton assistant' : 'Ton créneau a commencé',
       message: vue.working_without_shift
@@ -414,10 +485,12 @@ async function traiter(message) {
     // Elle sonne comme une vraie alerte « limite depassee » (le son leger) : il verifie aussi qu'il l'entend.
     const garde = await local.get(['son_en_panne', 'son_volume', 'son_fort']);
     const avecSon = !volumeDe(garde) || (sonPossible() && !garde.son_en_panne);     // muet : la notification seule
-    chrome.notifications.clear('essai', () => chrome.notifications.create('essai', Object.assign({
+    // Toujours chez Windows : c'est lui qu'on verifie.
+    await retirer('essai');
+    await afficher('essai', Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: 'Notification de test',
       message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 },
-      avecSon ? { silent: true } : {})));
+      avecSon ? { silent: true } : {}), false);
     await sonner('limite', LEGER);
     return etat();
   }
@@ -441,7 +514,22 @@ async function traiter(message) {
     if (jeton) await recevoir(await appel('/watchdog/assistant/ecarter', { jeton, corps }));
     return etat();
   }
+  if (message.t === 'pile_fermer') {             // une bande fermee, ou effacee d'elle-meme
+    await retirer(String(message.nom || ''));
+    return etat();
+  }
+  if (message.t === 'pile_vider') {
+    await toutFermer();
+    return etat();
+  }
+  if (message.t === 'pile_ouvrir') {             // « Ouvrir » sur une bande : comme un clic sur une notification
+    const nom = String(message.nom || '');
+    await retirer(nom);
+    await montrer(nom);
+    return etat();
+  }
   if (message.t === 'deconnecter') {
+    await toutFermer();
     await local.remove(['jeton', 'role', 'nom', 'section', 'notifiees', 'equipe_vues', 'subs_dits', 'rappels', 'relais_dits', 'rythme_dit']);
     await session.set({ vue: null, recu: 0, erreur: null });
     pastille(null, null);
@@ -506,6 +594,11 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
   if (alarme.name === 'tic' && perime(await etat())) await rafraichir();
 });
 chrome.notifications.onClicked.addListener((identifiant) => {
-  chrome.notifications.clear(identifiant);
+  retirer(String(identifiant));
   montrer(String(identifiant)).catch(() => {});
 });
+// « Tout fermer » sur une notification de Windows.
+chrome.notifications.onButtonClicked.addListener(() => { toutFermer(); });
+// Fermee a la main : elle quitte la pile. (Effacee par nous ou rangee par Windows : la pile le sait deja, ou la
+// remplacera.)
+chrome.notifications.onClosed.addListener((identifiant, parLui) => { if (parLui) retirer(String(identifiant)); });
