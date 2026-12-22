@@ -10,7 +10,7 @@ TOUTES LES MINUTES, pour les models travaillees sur le shift en cours :
 - MyPuls donne les conversations sans reponse (`conversations/unanswered`,
   sans contenu de message, prevu pour etre lu toutes les 1 a 5 min) ;
 - son journal d'equipe dit qui a pris le fan (`fan_assigned`) ;
-- un message par model dans 🚨・fans-en-attente-of / -mym : chaque fan, son
+- un salon par model (🚨・emma-mym, 🚨・lola-of) et un message : chaque fan, son
   attente, le lien direct vers sa conversation, et qui l'a pris.
 
 QUI EST PREVENU : celui qui a pris le fan s'il est en shift ; sinon tous les
@@ -45,7 +45,8 @@ FICHIER_ETAT = DATA_DIR / "alertes_fans.json"
 PALIERS = (5, 10, 15, 20, 30, 60, 120)     # minutes
 OUBLI_MIN = 240          # au-dela : du passif, pas une alerte
 LIGNES_MAX = 20
-SALONS = {"OF": "🚨・fans-en-attente-of", "MYM": "🚨・fans-en-attente-mym"}
+MARCHES = {"onlyfans": "OF", "mym": "MYM"}
+CATEGORIE = "🚨 FANS EN ATTENTE"
 
 #: Le code de chaque compte dans l'adresse de MyPuls (/c/<code>/chat#<fan>).
 #: L'API ne le donne pas ; releve dans le menu du chat le 22/12/2026.
@@ -254,8 +255,8 @@ def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
         pris = _PRIS if pris is None else pris
         bilan: Dict[str, Any] = {}
         for c in comptes:
-            marche = {"onlyfans": "OF", "mym": "MYM"}.get(str(c.get("platform") or ""))
-            salon = d["salons"].get(marche or "")
+            marche = MARCHES.get(str(c.get("platform") or ""))
+            salon = (d["salons"].get(str(c["id"])) or {}).get("id")
             if not salon:
                 continue
             cle = str(c["id"])
@@ -317,27 +318,53 @@ def _droits(marche: str, mode: str) -> List[Dict[str, Any]]:
     return res
 
 
-def installer() -> None:
-    """Cree les deux salons s'ils manquent, dans la categorie du pointage."""
+def nom_salon(compte: Dict[str, Any], marche: str) -> str:
+    """🚨・emma-mym : le prenom du planning, sinon le pseudo du compte."""
+    import chatting
+    p = _norm(compte["pseudo"])
+    noms = [_norm(m) for m in (chatting.MODELES_OF if marche == "OF" else chatting.MODELES_MYM)]
+    court = next((n for n in noms if p.startswith(n) or p.endswith(n)), p or str(compte["id"]))
+    return f"🚨・{court}-{marche.lower()}"
+
+
+def installer(comptes: List[Dict[str, Any]]) -> None:
+    """Un salon PAR MODEL (proprietaire, 22/12/2026 : « creer un truc pour
+    chaque modele »), dans une categorie a eux. Ne cree que ce qui manque."""
     import pointage_discord as pt
     with _VERROU:
         d = etat()
-        if all(d["salons"].get(m) for m in SALONS):
+        if any(m in d["salons"] for m in MARCHES.values()):
+            # Avant : deux salons communs, OF et MYM. Leurs messages ne sont
+            # plus suivis ; les salons eux-memes ne sont pas supprimes ici.
+            d["anciens_salons"] = {m: d["salons"].pop(m) for m in list(d["salons"]) if m in MARCHES.values()}
+            d["messages"] = {}
+            _ecrire(d)
+        manquants = [c for c in comptes if str(c["id"]) not in d["salons"]]
+        if not manquants:
             return
-        gid, cat = pt.guilde(), (pt.etat().get("salons") or {}).get("categorie")
+        gid = pt.guilde()
         if not gid:
             raise RuntimeError("serveur YouLab AGENCY introuvable")
-        for m, nom in SALONS.items():
-            if d["salons"].get(m):
-                continue
-            corps = {"name": nom, "type": 0, "permission_overwrites": _droits(m, d["mode"]),
-                     "topic": "Les fans qui attendent une réponse depuis plus de 5 minutes. Clique sur le fan pour ouvrir sa conversation."}
-            if cat:
-                corps["parent_id"] = cat
+
+        def creer(corps):
             c, s = pt._api("POST", f"/guilds/{gid}/channels", json=corps)
             if c not in (200, 201) or not isinstance(s, dict):
-                raise RuntimeError(f"création de {nom} refusée ({c})")
-            d["salons"][m] = str(s["id"])
+                raise RuntimeError(f"création de {corps['name']} refusée ({c})")
+            return str(s["id"])
+        if not d.get("categorie"):
+            d["categorie"] = creer({"name": CATEGORIE, "type": 4, "permission_overwrites": _droits("", "essai")})
+            _ecrire(d)
+        pris = {x.get("nom") for x in d["salons"].values()}
+        for c in sorted(manquants, key=lambda c: (MARCHES[c["platform"]], _norm(c["pseudo"]))):
+            m = MARCHES[c["platform"]]
+            nom = nom_salon(c, m)
+            if nom in pris:                             # deux comptes de la meme model
+                nom = f"🚨・{_norm(c['pseudo']) or c['id']}-{m.lower()}"
+            d["salons"][str(c["id"])] = {"marche": m, "nom": nom, "id": creer({
+                "name": nom, "type": 0, "parent_id": d["categorie"], "permission_overwrites": _droits(m, d["mode"]),
+                "topic": f"Les fans de {c['pseudo']} qui attendent une réponse depuis plus de 5 minutes. "
+                         "Clique sur le fan pour ouvrir sa conversation."[:1000]})}
+            pris.add(nom)
             _ecrire(d)
 
 
@@ -349,10 +376,10 @@ def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
         raise ValueError(mode)
     with _VERROU:
         d = etat()
-        for m, salon in d["salons"].items():
-            c, _ = pt._api("PATCH", f"/channels/{salon}", json={"permission_overwrites": _droits(m, mode)})
+        for s in d["salons"].values():
+            c, _ = pt._api("PATCH", f"/channels/{s['id']}", json={"permission_overwrites": _droits(s["marche"], mode)})
             if c != 200:
-                return {"ok": False, "erreur": f"{SALONS[m]} : Discord refuse ({c})"}
+                return {"ok": False, "erreur": f"{s['nom']} : Discord refuse ({c})"}
         d["mode"] = mode
         _ecrire(d)
     return {"ok": True, "mode": mode}
@@ -365,7 +392,6 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
     import pointage_discord as pt
     import presence_mypuls as pm
     from zoneinfo import ZoneInfo
-    installer()
     try:
         lire_prises()
     except Exception as e:                              # noqa: BLE001
@@ -375,8 +401,12 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
     ids = (pm.ids_par_nom() or {}).get("ids") or {}
     chatters = mypuls._load_chatters()
     equipes = {}
-    for m in SALONS:
+    for m in MARCHES.values():
         equipes[m] = [{**c, "uid": str(pm._uid_de(c["nom"], c.get("discord") or "", chatters, ids) or "")}
                       for c in equipe_en_shift(m)]
-    comptes = [c for c in mypuls.api_creators_cached() if c.get("active")]
+    # Les models du planning, plus celles qu'une ligne du shift nomme elle-meme.
+    comptes = [c for c in mypuls.api_creators_cached() if c.get("active") and c.get("platform") in MARCHES
+               and any(travaille(x, c["pseudo"], MARCHES[c["platform"]])
+                       for x in [""] + [e.get("modele") for e in equipes[MARCHES[c["platform"]]] if e.get("modele")])]
+    installer(comptes)
     return passage(pt._api, comptes, equipes, datetime.now(ZoneInfo("Europe/Paris")))

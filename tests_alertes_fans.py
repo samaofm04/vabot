@@ -62,7 +62,7 @@ def tour(minutes):
     return [a[0] for a in APPELS]
 
 
-d = af.etat(); d["salons"] = {"MYM": "s"}; d["mode"] = "en_ligne"; af._ecrire(d)
+d = af.etat(); d["salons"] = {"1733": {"id": "s", "marche": "MYM", "nom": "x"}}; d["mode"] = "en_ligne"; af._ecrire(d)
 FANS[:] = [("99", "Chris_93", T0)]
 verifier("avant 5 min : rien", tour(4) == [])
 verifier("a 5 min : poste", tour(5) == ["POST"])
@@ -94,6 +94,31 @@ tour(6)
 j = APPELS[0][2]
 verifier("essai : personne n'est notifie", j["allowed_mentions"] == {"parse": []} and "<@100>" in j["content"])
 verifier("au-dela de 20 fans : le reste est compte", "et 5 autres fans" in j["embeds"][0]["description"])
+
+# un salon par model
+import pointage_discord as pt
+CREES = []
+
+
+def faux(m, c, json=None):
+    CREES.append((m, c, json))
+    return 200, {"id": f"c{len(CREES)}"}
+
+
+pt._api, pt.guilde = faux, lambda: "g"
+C = [{"id": 1, "pseudo": "Lola ღ", "platform": "onlyfans"}, {"id": 2, "pseudo": "Lolatacrush", "platform": "mym"},
+     {"id": 3, "pseudo": "Talittlechloe", "platform": "mym"}, {"id": 4, "pseudo": "Lolabis", "platform": "mym"}]
+d = af.etat(); d["salons"] = {"OF": "vieux1", "MYM": "vieux2"}; d["messages"] = {"1": {"id": "m"}}; af._ecrire(d)
+af.installer(C)
+noms = [j["name"] for m, c, j in CREES if m == "POST"]
+verifier("une categorie, puis un salon par model", noms == [af.CATEGORIE, "🚨・lola-mym", "🚨・lolatacrush-mym", "🚨・chloe-mym", "🚨・lola-of"])
+verifier("essai : cache a tout le monde, aucun role n'y a acces",
+         all(o["deny"] == str(pt.VIEW) for m, c, j in CREES if j for o in j["permission_overwrites"] if o["id"] == "g")
+         and not any(o["type"] == 0 and o["id"] != "g" for m, c, j in CREES if j for o in j["permission_overwrites"]))
+verifier("les deux anciens salons sont notes, pas supprimes",
+         af.etat()["anciens_salons"] == {"OF": "vieux1", "MYM": "vieux2"} and not any(m == "DELETE" for m, _c, _j in CREES))
+CREES.clear(); af.installer(C)
+verifier("deuxieme passage : rien de recree", CREES == [])
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
