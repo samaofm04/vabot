@@ -112,7 +112,11 @@ C = [{"id": 1, "pseudo": "Lola ღ", "platform": "onlyfans"}, {"id": 2, "pseudo"
 d = af.etat(); d["salons"] = {"OF": "vieux1", "MYM": "vieux2"}; d["messages"] = {"1": {"id": "m"}}; af._ecrire(d)
 af.installer(C)
 noms = [j["name"] for m, c, j in CREES if m == "POST"]
-verifier("une categorie, puis un salon par model", noms == [af.CATEGORIE, "🚨・lola-mym", "🚨・lolatacrush-mym", "🚨・chloe-mym", "🚨・lola-of"])
+verifier("une categorie par marche, puis un salon par model", noms[:2] == [af.CATEGORIES["MYM"], af.CATEGORIES["OF"]]
+         and noms[2:] == ["🚨・lola-mym", "🚨・lolatacrush-mym", "🚨・chloe-mym", "🚨・lola-of"])
+cat = af.etat()["categories"]
+verifier("chaque salon dans la categorie de son marche",
+         [j["parent_id"] == cat["OF" if j["name"].endswith("-of") else "MYM"] for _m, _c, j in CREES if j and j.get("parent_id")] == [True] * 4)
 verifier("essai : cache a tout le monde, aucun role n'y a acces",
          all(o["deny"] == str(pt.VIEW) for m, c, j in CREES if j for o in j["permission_overwrites"] if o["id"] == "g")
          and not any(o["type"] == 0 and o["id"] != "g" for m, c, j in CREES if j for o in j["permission_overwrites"]))
@@ -120,6 +124,39 @@ verifier("les deux anciens salons sont notes, pas supprimes",
          af.etat()["anciens_salons"] == {"OF": "vieux1", "MYM": "vieux2"} and not any(m == "DELETE" for m, _c, _j in CREES))
 CREES.clear(); af.installer(C)
 verifier("deuxieme passage : rien de recree", CREES == [])
+
+# de la categorie commune aux deux : renommee pour MYM, les OF deplaces, une seule fois
+d = af.etat(); d.pop("categories"); d["categorie"] = "K"; af._ecrire(d); CREES.clear(); af.installer(C); d = af.etat()
+of = d["salons"]["1"]["id"]
+verifier("ancienne categorie : MYM, et seuls les OF changent de place",
+         [(m, c) for m, c, _j in CREES if m == "PATCH"] == [("PATCH", "/channels/K"), ("PATCH", f"/channels/{of}")]
+         and d["categories"]["MYM"] == "K" and "categorie" not in d and not d["a_ranger"])
+CREES.clear(); af.installer(C)
+verifier("puis plus rien", CREES == [])
+
+# seulement les six models choisies ; le reste est retire sans rien perdre
+verifier("six models suivies, avec chacune son lien", len(af.SUIVIES) == 6 and all(i in af.CODES for i in af.SUIVIES))
+SALONS = {"s1733": [{"author": {"id": "bot"}}], "s679": [{"author": {"id": "bot"}}], "s1141": [{"author": {"id": "bot"}}, {"author": {"id": "77"}}],
+          "vieux1": [], "vieux2": None}
+FAITS = []
+
+
+def faux2(m, c, json=None):
+    sid = c.split("/")[2].split("?")[0]
+    if c == "/users/@me":
+        return 200, {"id": "bot"}
+    if m == "GET":
+        return (200, SALONS[sid]) if SALONS[sid] is not None else (500, None)
+    FAITS.append((m, sid))
+    return 200, {}
+
+
+pt._api = faux2
+d = af.etat(); d["anciens_salons"] = {"OF": "vieux1", "MYM": "vieux2"}; d["messages"] = {"679": {"id": "m"}, "1733": {"id": "n"}}
+d["salons"] = {k: {"marche": "MYM", "nom": k, "id": "s" + k} for k in ("1733", "679", "1141")}; af._ecrire(d)
+af.retirer_en_trop(); d = af.etat()
+verifier("models non suivies : salon retire, Emma gardee", FAITS == [("DELETE", "s679"), ("DELETE", "vieux1")] and "679" not in d["salons"] and "1733" in d["salons"] and list(d["messages"]) == ["1733"])
+verifier("un mot ecrit par quelqu'un, ou un salon illisible : garde", "1141" in d["salons"] and d["anciens_salons"] == {"MYM": "vieux2"})
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:

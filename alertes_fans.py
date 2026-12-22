@@ -6,7 +6,7 @@ leur dire ce fan a envoye un message, quelqu'un doit l'assigner, avec le lien
 [...] attention, il n'y a pas eu de reponse depuis plus de 5 minutes. Ca
 commence a partir de 5 minutes. »
 
-TOUTES LES MINUTES, pour les models travaillees sur le shift en cours :
+TOUTES LES MINUTES, pour les models de SUIVIES travaillees sur le shift en cours :
 - MyPuls donne les conversations sans reponse (`conversations/unanswered`,
   sans contenu de message, prevu pour etre lu toutes les 1 a 5 min) ;
 - son journal d'equipe dit qui a pris le fan (`fan_assigned`) ;
@@ -46,7 +46,7 @@ PALIERS = (5, 10, 15, 20, 30, 60, 120)     # minutes
 OUBLI_MIN = 240          # au-dela : du passif, pas une alerte
 LIGNES_MAX = 20
 MARCHES = {"onlyfans": "OF", "mym": "MYM"}
-CATEGORIE = "🚨 FANS EN ATTENTE"
+CATEGORIES = {"MYM": "🚨 FANS EN ATTENTE · MYM", "OF": "🚨 FANS EN ATTENTE · OF"}
 
 #: Le code de chaque compte dans l'adresse de MyPuls (/c/<code>/chat#<fan>).
 #: L'API ne le donne pas ; releve dans le menu du chat le 22/12/2026.
@@ -56,6 +56,11 @@ CODES = {
     2896: "6eoQjKua8JHd", 3106: "jGKATbTrPixm", 3109: "czBbmBoZrrK7", 3673: "NtAA1iDshq4Y",
     3992: "3Rbtk3PhXRsq", 4561: "M67ZeH5Uu4k4",
 }
+
+#: Les seuls comptes surveilles (proprietaire, 22/12/2026 : « uniquement Emma,
+#: Lola, Alicia [MYM], et sur OF Amelia, Lola et Julia »).
+SUIVIES = {1733: "Emma MYM", 1116: "Lola MYM", 2896: "Alicia MYM",
+           3106: "Amelia OF", 3673: "Lola OF", 3109: "Julia OF"}
 
 _VERROU = threading.RLock()
 _PRIS: Dict[Tuple[int, str], Dict[str, Any]] = {}       # (compte, fan) -> {"at","uid","nom"}
@@ -336,7 +341,8 @@ def nom_salon(compte: Dict[str, Any], marche: str) -> str:
 
 def installer(comptes: List[Dict[str, Any]]) -> None:
     """Un salon PAR MODEL (proprietaire, 22/12/2026 : « creer un truc pour
-    chaque modele »), dans une categorie a eux. Ne cree que ce qui manque."""
+    chaque modele »), une categorie par marche (« un tri entre OF et MYM »). Ne
+    cree que ce qui manque."""
     import pointage_discord as pt
     with _VERROU:
         d = etat()
@@ -347,7 +353,7 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
             d["messages"] = {}
             _ecrire(d)
         manquants = [c for c in comptes if str(c["id"]) not in d["salons"]]
-        if not manquants:
+        if not manquants and not d.get("categorie") and not d.get("a_ranger"):
             return
         gid = pt.guilde()
         if not gid:
@@ -358,9 +364,21 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
             if c not in (200, 201) or not isinstance(s, dict):
                 raise RuntimeError(f"création de {corps['name']} refusée ({c})")
             return str(s["id"])
-        if not d.get("categorie"):
-            d["categorie"] = creer({"name": CATEGORIE, "type": 4, "permission_overwrites": _droits("", "essai")})
+        cats = d.setdefault("categories", {})
+        if d.get("categorie"):                          # l'ancienne, commune : elle devient celle de MYM
+            c, _ = pt._api("PATCH", f"/channels/{d['categorie']}", json={"name": CATEGORIES["MYM"]})
+            if c not in (200, 404):
+                raise RuntimeError(f"catégorie non renommée ({c})")
+            if c == 200:
+                cats["MYM"] = d["categorie"]
+            d["a_ranger"] = [k for k, x in d["salons"].items() if x["marche"] == "OF" or c == 404]
+            d.pop("categorie")
             _ecrire(d)
+        a_ranger = [d["salons"][k]["marche"] for k in d.get("a_ranger") or [] if k in d["salons"]]
+        for m in sorted({MARCHES[c["platform"]] for c in manquants} | set(a_ranger)):
+            if not cats.get(m):
+                cats[m] = creer({"name": CATEGORIES[m], "type": 4, "permission_overwrites": _droits(m, "essai")})
+                _ecrire(d)
         pris = {x.get("nom") for x in d["salons"].values()}
         for c in sorted(manquants, key=lambda c: (MARCHES[c["platform"]], _norm(c["pseudo"]))):
             m = MARCHES[c["platform"]]
@@ -368,11 +386,59 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
             if nom in pris:                             # deux comptes de la meme model
                 nom = f"🚨・{_norm(c['pseudo']) or c['id']}-{m.lower()}"
             d["salons"][str(c["id"])] = {"marche": m, "nom": nom, "id": creer({
-                "name": nom, "type": 0, "parent_id": d["categorie"], "permission_overwrites": _droits(m, d["mode"]),
+                "name": nom, "type": 0, "parent_id": cats[m], "permission_overwrites": _droits(m, d["mode"]),
                 "topic": f"Les fans de {c['pseudo']} qui attendent une réponse depuis plus de 5 minutes. "
                          "Clique sur le fan pour ouvrir sa conversation."[:1000]})}
             pris.add(nom)
             _ecrire(d)
+        for k in list(d.get("a_ranger") or []):
+            if k in d["salons"]:
+                x = d["salons"][k]
+                c, _ = pt._api("PATCH", f"/channels/{x['id']}", json={"parent_id": cats[x["marche"]]})
+                if c != 200:
+                    _dire(f"range{k}", f"{x['nom']} non déplacé ({c})")
+                    continue
+            d["a_ranger"].remove(k)
+            _ecrire(d)
+
+
+def retirer_en_trop() -> List[str]:
+    """Supprime les salons d'alertes qui ne servent plus : models non suivies
+    et les deux anciens salons communs. Seulement ceux que CE module a crees, et
+    seulement s'ils ne contiennent que les messages du bot : un salon supprime
+    ne se recupere pas, donc un mot ecrit par quelqu'un le fait garder."""
+    import pointage_discord as pt
+    with _VERROU:
+        d = etat()
+        en_trop = [("salons", k, s["id"], s["nom"]) for k, s in d["salons"].items()
+                   if k.isdigit() and int(k) not in SUIVIES]
+        en_trop += [("anciens_salons", k, i, f"ancien salon {k}") for k, i in (d.get("anciens_salons") or {}).items()]
+        if not en_trop:
+            return []
+        c, moi = pt._api("GET", "/users/@me")
+        if c != 200 or not isinstance(moi, dict):
+            _dire("menage", f"salons en trop gardés : bot non reconnu ({c})")
+            return []
+        retires = []
+        for ou, k, sid, nom in en_trop:
+            c, msgs = pt._api("GET", f"/channels/{sid}/messages?limit=100")
+            if c != 404:
+                if c != 200 or not isinstance(msgs, list):
+                    _dire(f"menage{sid}", f"{nom} gardé : contenu illisible ({c})")
+                    continue
+                if len(msgs) >= 100 or any(str((m.get("author") or {}).get("id")) != str(moi["id"]) for m in msgs):
+                    _dire(f"menage{sid}", f"{nom} gardé : il contient autre chose que les alertes du bot")
+                    continue
+                c, _ = pt._api("DELETE", f"/channels/{sid}")
+                if c not in (200, 204, 404):
+                    _dire(f"menage{sid}", f"{nom} : suppression refusée ({c})")
+                    continue
+            d[ou].pop(k, None)
+            d["messages"].pop(k, None)
+            _ecrire(d)
+            retires.append(nom)
+            print(f"[alertes-fans] salon retiré : {nom}", flush=True)
+        return retires
 
 
 def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
@@ -411,9 +477,8 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
     for m in MARCHES.values():
         equipes[m] = [{**c, "uid": str(pm._uid_de(c["nom"], c.get("discord") or "", chatters, ids) or "")}
                       for c in equipe_en_shift(m)]
-    # Les models du planning, plus celles qu'une ligne du shift nomme elle-meme.
     comptes = [c for c in mypuls.api_creators_cached() if c.get("active") and c.get("platform") in MARCHES
-               and any(travaille(x, c["pseudo"], MARCHES[c["platform"]])
-                       for x in [""] + [e.get("modele") for e in equipes[MARCHES[c["platform"]]] if e.get("modele")])]
+               and int(c["id"]) in SUIVIES]
     installer(comptes)
+    retirer_en_trop()
     return passage(pt._api, comptes, equipes, datetime.now(ZoneInfo("Europe/Paris")))
