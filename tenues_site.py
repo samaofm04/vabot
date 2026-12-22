@@ -49,6 +49,8 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns>input{position:absolute;opacity:0;pointer-events:none}
 .tns>label{display:inline-flex;gap:8px;align-items:center;height:38px;padding:0 16px;margin:0 6px 18px 0;border:1px solid var(--b);background:var(--c);color:var(--f);cursor:pointer;font-size:14px;font-weight:600;width:auto}
 .tns>label span{font-weight:400}
+.tns-m>label{height:48px;padding:0 16px 0 8px}
+.tns-m>label img{width:34px;height:34px;border-radius:50%;object-fit:cover;display:block}
 .tns>input:checked+label{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
 .tns>input:focus-visible+label{outline:2px solid var(--ui-accent,#3b82f6)}
 .tns>div{display:none}
@@ -58,6 +60,7 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
 .tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--c);margin-bottom:5px}
+body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
 @media(max-width:600px){.tns-p{grid-template-columns:repeat(3,1fr);gap:6px}.tns>label{padding:0 11px;font-size:13px}}
 """
 
@@ -126,7 +129,8 @@ def _categories(m: str, t: Dict[str, str]) -> List[str]:
 
 
 def rendu_html(langue: str = "fr") -> str:
-    """Un bouton par model, comme sur Telegram, et jamais de « All »
+    """Un bouton par model, avec sa tête (la photo de profil du site), comme
+    sur Telegram, et jamais de « All »
     (propriétaire, 22/12/2026 : « il faudrait jamais avoir un all »)."""
     t, ouvert = T["en" if langue == "en" else "fr"], html.escape
     models = sorted(set(MODELS) | set(td._lire_registre()))
@@ -138,7 +142,8 @@ def rendu_html(langue: str = "fr") -> str:
     h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
     for m in models:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
-                 f'<label for="tns-m-{ouvert(m)}"><span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
+                 f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
+                 f'<span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t), "</div></div>"]
     return "".join(h) + "</div>"

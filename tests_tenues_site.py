@@ -88,6 +88,7 @@ check("une tenue y montre son Feed puis son Push, puis « Autre »",
 noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
 check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
 check("avec le cœur de Discord", "💜</span>Emma<" in h and "💛</span>Alicia<" in h)
+check("avec la tête de chaque model", all(f'src="/identity/avatar/{m}"' in h for m in ts.MODELS))
 check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
 check("Emma ouverte d'office, les autres prêtes et vides",
       h.count('name="tns-model"') == 6 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
