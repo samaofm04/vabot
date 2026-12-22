@@ -397,6 +397,8 @@ def _membres_chatting_par_rest(age_max: int = 600):
                     "pseudos": [str(x) for x in (u.get("username"), u.get("global_name"), m.get("nick")) if x],
                     # ses roles sur le serveur (identifiants) : le planning se range dessus
                     "roles": [str(x) for x in (m.get("roles") or [])],
+                    # arrivee sur le serveur : l'anciennete du planning (22/12/2026)
+                    "joined_at": str(m.get("joined_at") or ""),
                     "avatar_url": (f"https://cdn.discordapp.com/avatars/{uid}/{empreinte}.png?size=128" if empreinte
                                    else f"https://cdn.discordapp.com/embed/avatars/{(int(uid) >> 22) % 6}.png"),
                 })
@@ -410,6 +412,34 @@ def _membres_chatting_par_rest(age_max: int = 600):
     with _VERROU_CHATTING:
         _CHATTING_REST["membres"], _CHATTING_REST["membres_ts"] = membres, time.time()
     return membres
+
+
+def _arrivee_chatteur(pseudo: str):
+    """Quand ce pseudo Discord est arrive sur le serveur des chatteurs
+    (datetime UTC), ou None. Le planning range ses lignes dessus : « trie par
+    anciennete sur le serveur, automatique » (proprietaire, 22/12/2026)."""
+    cherche = _norm_handle(pseudo)
+    if not cherche:
+        return None
+    from datetime import datetime as _dt
+    for m in _membres_chatting_par_rest() or []:
+        if cherche in {_norm_handle(x) for x in m["pseudos"]}:
+            try:
+                return _dt.fromisoformat((m.get("joined_at") or "").replace("Z", "+00:00"))
+            except ValueError:
+                return None
+    return None
+
+
+def _anciennete_lisible(jours: int) -> str:
+    """« 5 j », « 2 sem », « 1 mois », « 1 an » : ce que la colonne affiche."""
+    if jours < 7:
+        return f"{max(jours, 0)} j"
+    if jours < 30:
+        return f"{jours // 7} sem"
+    if jours < 365:
+        return f"{jours // 30} mois"
+    return f"{jours // 365} an" + ("s" if jours >= 730 else "")
 
 
 def _chatteur_par_rest(pseudo: str):
@@ -54261,10 +54291,15 @@ def _render_chatplanning_html() -> str:
 
     def _edt_tab_logo(name: str) -> str:
         nm = (name or "").lower()
+        # Les memes pastilles rondes que le Bilan chatting (« change planning
+        # mym par le logo mym bleu rond et of aussi », 22/12/2026).
+        _rond = ("<span class='chat-rond' style='display:inline-flex;align-items:center;justify-content:center;"
+                 "width:22px;height:22px;flex:none;border-radius:50%;background:{f};color:#fff;"
+                 "font-size:{t}px;font-weight:800;letter-spacing:-.2px'>{x}</span>")
         if "mym" in nm:
-            return _MYPULS_LOGO
+            return _rond.format(f="#2a8cf4", t="7.5", x="MYM")
         if "onlyfans" in nm or " of " in f" {nm} " or "edt of" in nm:
-            return _INFLOW_LOGO
+            return _rond.format(f="#00afe8", t="9", x="OF")
         return ""
 
     # Tabs des EDTs : JS-only switch (no page reload) + logo de marque
@@ -54275,13 +54310,16 @@ def _render_chatplanning_html() -> str:
             f"<a href='?tab=chatplanning&edt_id={e['id']}' "
             f"onclick='return chatSwitchTo(this.href)' data-no-loader='1' "
             f"class='chat-tab {'active' if _act else ''}' "
-            f"style='padding:9px 16px;background:{'#1a1a1a' if _act else 'transparent'};"
-            f"border:1px solid {'#3b82f6' if _act else '#262626'};"
-            f"color:{'#fff' if _act else '#888'};"
-            f"text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;"
+            f"style='padding:11px 18px;background:{'#18181b' if _act else '#111114'};"
+            f"border:1px solid #2a2a2f;border-bottom:2px solid {'#f97341' if _act else '#2a2a2f'};"
+            f"color:{'#fff' if _act else '#a1a1aa'};"
+            f"text-decoration:none;border-radius:0;font-size:13px;font-weight:600;"
             f"display:inline-flex;align-items:center;gap:7px'>{_logo}{html_escape(e['name'])}</a>"
         )
-    tabs_html = "".join(_edt_tab(e) for e in edts)
+    # Tout carre sur le planning (« fais quelque chose dans le theme mais
+    # carre », 22/12/2026) ; seuls les logos ronds et les photos gardent leur forme.
+    tabs_html = ("<style>#form-chatplanning *:not(img):not(.chat-rond){border-radius:0!important}</style>"
+                 + "".join(_edt_tab(e) for e in edts))
     # Detecte les presets deja crees (par nom contient OF / MYM)
     has_of = any(("onlyfans" in (e.get("name", "").lower())
                   or " of " in (" " + e.get("name", "").lower() + " ")) for e in edts)
@@ -54319,15 +54357,15 @@ def _render_chatplanning_html() -> str:
         f"onsubmit=\"const n=prompt('Nouveau nom ?', '{active_edt['name']}'); if(!n) return false; this.querySelector('[name=new_name]').value=n;\">"
         f"<input type='hidden' name='edt_id' value='{active_edt['id']}'>"
         f"<input type='hidden' name='new_name' value=''>"
-        f"<button type='submit' style='background:transparent;border:0;color:#888;font-size:13px;cursor:pointer;padding:4px 8px'>✏ renommer</button>"
+        f"<button type='submit' style='background:#18181b;border:1px solid #2a2a2f;color:#e4e4e7;font-size:13px;cursor:pointer;padding:7px 14px;margin-right:6px'>Renommer</button>"
         f"</form>"
         f"<form method='POST' action='/chatting/delete_edt' style='display:inline;margin:0' "
         f"onsubmit=\"return chatConfirmDelEdt(this)\">"
         f"<input type='hidden' name='edt_id' value='{active_edt['id']}'>"
-        f"<button type='submit' style='background:transparent;border:0;color:#ef4444;font-size:13px;cursor:pointer;padding:4px 8px'>⌫ supprimer</button>"
+        f"<button type='submit' style='background:#18181b;border:1px solid #2a2a2f;color:#f87171;font-size:13px;cursor:pointer;padding:7px 14px;margin-right:6px'>Supprimer</button>"
         f"</form>"
         f"<button type='button' onclick='chatOpenImport()' "
-        f"style='background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.3);color:#3b82f6;font-size:13px;font-weight:600;cursor:pointer;padding:5px 12px;border-radius:8px;margin-left:8px'>"
+        f"style='background:#18181b;border:1px solid #2a2a2f;color:#e4e4e7;font-size:13px;cursor:pointer;padding:7px 14px'>"
         f"⧉ Importer (coller Excel)</button>"
     )
 
@@ -54486,14 +54524,51 @@ def _render_chatplanning_html() -> str:
             f"color:#888;font-size:12px;border-bottom:1px solid #1a1a1a'>{_texte_sr}</td></tr>")
     # Ordre de tri par statut : Ancien (N1) -> Nouveau (N2) -> Support (N3)
     _STATUT_ORDER = {"Ancien": 0, "Nouveau": 1, "Support": 2}
+    import datetime as _dtp
+    _maintenant_utc = _dtp.datetime.now(_dtp.timezone.utc)
+
+    def _arrivee(r):
+        try:
+            return _arrivee_chatteur((r.get("discord_username") or "").strip())
+        except Exception:                              # noqa: BLE001
+            return None
+
+    def _cle_anciennete(r):
+        """Les plus anciens sur le serveur en haut ; un Support, puis une ligne
+        sans Discord retrouve, en bas, dans leur ordre d'avant."""
+        if (r.get("statut") or "").strip() == "Support":
+            return (2, 0)
+        a = _arrivee(r)
+        if a is None:
+            return (1, _STATUT_ORDER.get((r.get("statut") or "").strip(), 9))
+        return (0, a.timestamp())
+
+    def _attr_arrivee(r):
+        # lu par chatResortCreneau : le tri du navigateur suit celui du serveur
+        a = None if (r.get("statut") or "").strip() == "Support" else _arrivee(r)
+        return f" data-arrivee='{int(a.timestamp())}'" if a else ""
+
+    def _statut_cell(r):
+        a = None if (r.get("statut") or "").strip() == "Support" else _arrivee(r)
+        if a is None:
+            # sans Discord retrouve (ou Support) : le choix a la main, comme avant
+            sc = statut_colors.get(r.get("statut", "Nouveau"), statut_colors["Nouveau"])
+            _sel = _select_cell(r['id'], 'statut', r.get('statut', 'Nouveau'),
+                                statut_opts(r.get('statut', 'Nouveau')), sc['bg'], sc['fg'], 90)
+            return f"<td style='padding:4px 6px'>{_sel}</td>"
+        jours = (_maintenant_utc - a).days
+        sc = statut_colors["Ancien" if jours >= 30 else "Nouveau"]
+        return (f"<td style='padding:4px 6px' title='Arrivé sur le serveur le {a.strftime('%d/%m/%Y')}'>"
+                f"<span class='chat-anciennete' style='display:inline-block;width:90px;text-align:center;"
+                f"background:{sc['bg']};color:{sc['fg']};padding:6px 4px;font-weight:600;font-size:11.5px'>"
+                f"{_anciennete_lisible(jours)}</span></td>")
 
     def _row_cells_html(r, counts, pres_for_row):
         """Cellules d'une ligne APRES la 1re colonne (créneau OU horaire) —
         identiques pour chatteurs et managers."""
         pseudo_cell = f"<td style='padding:4px 6px'>{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</td>"
         discord_cell = _discord_cell(r)
-        sc = statut_colors.get(r.get("statut", "Nouveau"), statut_colors["Nouveau"])
-        statut_cell = f"<td style='padding:4px 6px'>{_select_cell(r['id'], 'statut', r.get('statut', 'Nouveau'), statut_opts(r.get('statut', 'Nouveau')), sc['bg'], sc['fg'], 90)}</td>"
+        statut_cell = _statut_cell(r)
         current_mod = r.get('modele', '')
         current_set = set([m.strip() for m in current_mod.split('+') if m.strip()])
         chips_html = ""
@@ -54534,7 +54609,7 @@ def _render_chatplanning_html() -> str:
     # === Board MANAGERS : liste plate, 1re colonne = HORAIRE libre (texte) ===
     if is_mgr:
         mgr_rows = sorted(active_edt.get("rows", []),
-                          key=lambda r: _STATUT_ORDER.get((r.get("statut") or "").strip(), 9))
+                          key=_cle_anciennete)
         if not mgr_rows:
             body_rows.append(
                 f"<tr><td colspan='{NB_COLONNES}' style='padding:18px;color:#444;text-align:center;font-size:12px;font-style:italic'>"
@@ -54548,7 +54623,7 @@ def _render_chatplanning_html() -> str:
                 f"{_input_cell(r['id'], 'creneau', r.get('creneau', ''), 'ex 9h-18h')}</td>"
             )
             body_rows.append(
-                f"<tr data-rowid='{r['id']}' data-statut='{html_escape((r.get('statut') or '').strip())}'>"
+                f"<tr data-rowid='{r['id']}' data-statut='{html_escape((r.get('statut') or '').strip())}'{_attr_arrivee(r)}>"
                 f"{horaire_cell}{_row_cells_html(r, counts, pres_for_row)}</tr>"
             )
         body_rows.append(
@@ -54561,7 +54636,7 @@ def _render_chatplanning_html() -> str:
     for creneau in ([] if is_mgr else chatting.CRENEAUX):
         rows_in = rows_by_cre.get(creneau, [])
         # Tri stable par statut (les memes statuts gardent leur ordre d'origine)
-        rows_in = sorted(rows_in, key=lambda r: _STATUT_ORDER.get((r.get("statut") or "").strip(), 9))
+        rows_in = sorted(rows_in, key=_cle_anciennete)
         cre_color = creneau_colors[creneau]
         # Si pas de lignes, ajoute une ligne placeholder avec le creneau cell
         if not rows_in:
@@ -54596,8 +54671,7 @@ def _render_chatplanning_html() -> str:
             pseudo_cell = f"<td style='padding:4px 6px'>{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</td>"
             discord_cell = _discord_cell(r)
             # Statut
-            sc = statut_colors.get(r.get("statut", "Nouveau"), statut_colors["Nouveau"])
-            statut_cell = f"<td style='padding:4px 6px'>{_select_cell(r['id'], 'statut', r.get('statut', 'Nouveau'), statut_opts(r.get('statut', 'Nouveau')), sc['bg'], sc['fg'], 90)}</td>"
+            statut_cell = _statut_cell(r)
             # Modele : multi-select (genere "Amelia+Lola" alpha auto)
             current_mod = r.get('modele', '')
             current_set = set([m.strip() for m in current_mod.split('+') if m.strip()])
@@ -54639,7 +54713,7 @@ def _render_chatplanning_html() -> str:
                 f"</td>"
             )
             body_rows.append(
-                f"<tr data-rowid='{r['id']}' data-creneau='{creneau}' data-statut='{html_escape((r.get('statut') or '').strip())}'>{cre_cell}{pseudo_cell}{discord_cell}{statut_cell}{modele_cell}{off_cell}{day_cells}{retards_cell}{absences_cell}{del_btn}</tr>"
+                f"<tr data-rowid='{r['id']}' data-creneau='{creneau}' data-statut='{html_escape((r.get('statut') or '').strip())}'{_attr_arrivee(r)}>{cre_cell}{pseudo_cell}{discord_cell}{statut_cell}{modele_cell}{off_cell}{day_cells}{retards_cell}{absences_cell}{del_btn}</tr>"
             )
         # Bouton "+ ajouter ligne" sous chaque creneau (AJAX, no reload)
         body_rows.append(
@@ -54988,7 +55062,11 @@ function chatResortCreneau(cre){
   let creCell = null;
   rows.forEach(function(tr){ const cc = tr.querySelector('td.chat-cre-cell'); if(cc){ creCell = cc; cc.parentNode.removeChild(cc); } });
   const anchor = rows[rows.length-1].nextSibling;  // '+ ajouter' ou groupe suivant
-  rows.sort(function(a,b){ return ord(a.dataset.statut) - ord(b.dataset.statut); });  // stable
+  // meme ordre que le serveur : anciennete sur Discord d'abord (les plus
+  // anciens en haut), puis les lignes sans Discord par statut, Support en bas
+  function cle(tr){ if(tr.dataset.statut === 'Support') return [2, 0];
+    if(tr.dataset.arrivee) return [0, +tr.dataset.arrivee]; return [1, ord(tr.dataset.statut)]; }
+  rows.sort(function(a,b){ const x = cle(a), y = cle(b); return (x[0] - y[0]) || (x[1] - y[1]); });  // stable
   rows.forEach(function(tr){ tbody.insertBefore(tr, anchor); });
   // Remet la cellule creneau (rowspan) sur la nouvelle 1ere ligne
   if(creCell){ creCell.setAttribute('rowspan', String(rows.length)); rows[0].insertBefore(creCell, rows[0].firstChild); }

@@ -407,9 +407,11 @@ def installer() -> Dict[str, Any]:
         fait = []
         code, salons = _api("GET", f"/guilds/{gid}/channels")
         existants = {str(c["id"]) for c in salons} if code == 200 and isinstance(salons, list) else set()
-        import verif_discord as _vd
-        bot = _vd.bot_du_serveur(gid)
-        moi = str(bot.get("id") or "")
+        # L'identifiant DISCORD du bot (« siri » est son nom dans le registre :
+        # Discord refusait la categorie, « Value "siri" is not snowflake »).
+        c_moi, moi_u = _api("GET", "/users/@me")
+        moi = str((moi_u or {}).get("id") or "") if c_moi == 200 and isinstance(moi_u, dict) else ""
+        moi = moi if moi.isdigit() else ""
         ids = {k: _id_role(MARCHES[m][k2]) for m in MARCHES for k, k2 in ((f"role_{m}", "role"), (f"manager_{m}", "manager"))}
         lui = [{"id": moi, "type": 1, "allow": str(VIEW | SEND | EMBED | HISTORY), "deny": "0"}] if moi else []
 

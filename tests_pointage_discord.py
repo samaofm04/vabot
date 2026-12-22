@@ -36,6 +36,8 @@ def faux_api(methode, chemin, **kw):
         return 200, [{"id": "11", "name": "CHATTER OF"}, {"id": "12", "name": "CHETTER MYM"},
                      {"id": "21", "name": "MANAGER OF"}, {"id": "22", "name": "MANAGER MYM"},
                      {"id": "31", "name": "20h-02h"}, {"id": "32", "name": "14h-20h"}]
+    if methode == "GET" and chemin == "/users/@me":
+        return 200, {"id": "555"}
     if methode == "GET" and chemin.endswith("/channels"):
         return 200, [{"id": i} for i in SALONS.get("crees", [])]
     if methode == "POST":
@@ -69,6 +71,7 @@ of = next(j for j in crees if j["name"] == "🕐・pointage-of")
 verifier("pointage-of : cache a @everyone", any(o["id"] == "999" and int(o["deny"]) & pd.VIEW for o in of["permission_overwrites"]))
 verifier("pointage-of : vu par CHATTER OF, sans ecrire", any(o["id"] == "11" and int(o["allow"]) & pd.VIEW and int(o["deny"]) & pd.SEND
                                                            for o in of["permission_overwrites"]))
+verifier("le bot s'ajoute par son identifiant Discord", any(o["id"] == "555" and o["type"] == 1 for o in of["permission_overwrites"]))
 verifier("pointage-of : pas vu par CHETTER MYM", not any(o["id"] == "12" for o in of["permission_overwrites"]))
 suivi = next(j for j in crees if j["name"] == "📡・suivi-of")
 verifier("suivi-of : chatteurs exclus, managers OF admis",
