@@ -203,6 +203,13 @@ def _echappe(t: str) -> str:
     return re.sub(r"([\\*_~`|\[\]()<>])", r"\\\1", t)[:60]
 
 
+def _dans_lien(t: str) -> str:
+    """Le nom d'un fan, comme texte d'un lien. Discord y AFFICHE les barres
+    d'echappement (« Pinkman\\_\\_ », vu le 22/12) : on ne protege donc pas, on
+    retire les seuls signes qui casseraient le lien ou sa mise en forme."""
+    return re.sub(r"[\\*~`|\[\]()<>]", "", t).strip()[:60] or "fan"
+
+
 def composer(compte: Dict[str, Any], fans: List[Dict[str, Any]], equipe: List[Dict[str, Any]],
              pris: Dict[Tuple[int, str], Dict[str, Any]], paliers_dits: Dict[str, Any], mode: str) -> Dict[str, Any]:
     """{"corps", "ping": bool, "paliers"} pour une model."""
@@ -225,7 +232,7 @@ def composer(compte: Dict[str, Any], fans: List[Dict[str, Any]], equipe: List[Di
             libres += 1
             qui = "**à prendre**" + (f" ({_echappe(p['nom'])} n’est plus en shift)" if p.get("uid") else "")
         lignes.append(f"{'🔴' if f['age'] >= 15 else '🟠'} **{_duree(f['age'])}** · "
-                      f"[{_echappe(f['nom'])}]({lien(compte['id'], compte['platform'], f['fan'])}) · {qui}")
+                      f"[{_dans_lien(f['nom'])}]({lien(compte['id'], compte['platform'], f['fan'])}) · {qui}")
     reste = len(lignes) - LIGNES_MAX
     if reste > 0:
         lignes = lignes[:LIGNES_MAX] + [f"… et {reste} autre{'s' if reste > 1 else ''} fan{'s' if reste > 1 else ''} qui attend{'ent' if reste > 1 else ''}"]
