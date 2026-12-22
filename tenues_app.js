@@ -213,11 +213,9 @@
       // l'envoi fini d'une autre fois ne se remontre pas
       if (arrive && !actif(d.envoi)) { window.TNS.vu = d.envoi && d.envoi.id; }
       arrive = false;
-      var avant = JSON.stringify(etat), finit = actif(etat && etat.envoi) && !actif(d.envoi);
+      var avant = JSON.stringify(etat);
       etat = { envoi: d.envoi, envoyes: d.envoyes };
       if (JSON.stringify(etat) !== avant) { dessiner(); }
-      // les dossiers disent combien de photos ils ont : ce nombre vient de changer
-      if (finit) { lister(); }
       if (d.envoi && d.envoi.etat === 'en_cours') { timer = setTimeout(suivre, 1500); }
     }, function (e) {
       // une lecture ratée n'arrête pas l'envoi : on relit plus tard
@@ -233,7 +231,7 @@
     occupe = true; erreur = ''; dessiner();
     api('envoyer', { model: model, photos: choix(), dossier: garde.dossier === '+' ? '' : garde.dossier,
       nouveau: garde.dossier === '+' ? garde.nom : '' }).then(function (d) {
-      if (garde.dossier === '+') { dossiers.unshift({ id: d.dossier.id, nom: d.dossier.nom, n: 0 }); }
+      if (garde.dossier === '+') { dossiers.unshift({ id: d.dossier.id, nom: d.dossier.nom }); }
       garde = { dossier: d.dossier.id, nom: '' };
       vider(); occupe = false; etat = null;
       return suivre();
@@ -246,7 +244,8 @@
     e.photos.forEach(function (p) { compte[p.etat] = (compte[p.etat] || 0) + 1; });
     var faites = compte.fait || 0, total = e.photos.length - (compte.deja || 0) - (compte.laisse || 0);
     var courante = e.photos.filter(function (p) { return p.etat === 'envoi'; })[0];
-    var bilan = [faites + ' / ' + total];
+    // la photo EN COURS : « 2 sur 5 » pendant que la deuxième part
+    var bilan = [Math.min(total, faites + (actif(e) ? 1 : 0)) + ' ' + T.sur + ' ' + total];
     if (compte.deja) { bilan.push(compte.deja + ' ' + T.dejala); }
     if (compte.laisse) { bilan.push(compte.laisse + ' ' + T.laissees); }
     var h = [el('b', {}, e.dossier.nom), el('span', {}, bilan.join(' · '))];

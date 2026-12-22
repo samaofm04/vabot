@@ -22,7 +22,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import quote
 
-from tenues_envoi import Perdu, Refus
+from tenues_envoi import Incertain, Perdu, Refus
 
 BASE = "https://mypuls.app"
 _CLE = r"[1-9A-HJ-NP-Za-km-z]{12}"
@@ -119,13 +119,17 @@ class MyPuls:
         return [{"id": int(x["id"]), "type": x.get("type"), "quand": x.get("posted_at")}
                 for x in j.get("items") or []]
 
+    def repere(self, compte: int, dossier: str) -> int:
+        """Le plus récent média du dossier : ce qui le dépasse est arrivé après."""
+        return max([x["id"] for x in self.contenu(compte, dossier)] or [0])
+
     # --- dépôt
 
     def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes) -> str:
         """Dépose le fichier et rend son suivi. Le traitement se lit avec visible()."""
         if str(dossier) not in {x["id"] for x in self.dossiers(compte)}:
             raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
-        repere = max([x["id"] for x in self.contenu(compte, dossier)] or [0])
+        repere = self.repere(compte, dossier)
         genre = mimetypes.guess_type(nom)[0] or "application/octet-stream"
         fiche = {"fileName": nom, "fileSize": len(octets), "fileType": genre}
         s = self._session()
@@ -159,7 +163,10 @@ class MyPuls:
             if recu <= fait:
                 raise Refus("L'envoi du fichier n'avance plus.")
             fait = recu
-        self._json(self._appel("POST", f"{adresse}/commit", u, json={}), "Fin de l'envoi")
+        try:
+            self._json(self._appel("POST", f"{adresse}/commit", u, json={}), "Fin de l'envoi")
+        except Refus as x:
+            raise Incertain(str(x)) from x      # la réponse perdue, pas forcément la photo
         suivi = f"{cle}|{repere}"
         self._suivis[suivi] = (adresse, jeton)
         return suivi

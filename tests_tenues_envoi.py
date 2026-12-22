@@ -31,7 +31,7 @@ td.REGISTRE.write_text(json.dumps({"emma": {"sources": SRC}, "lola": {"sources":
 class FauxMyPuls:
     def __init__(self):
         self.d, self.recu, self.rate = [{"id": 7, "nom": "FEED", "n": 2}], [], set()
-        self.lent, self.jamais, self.journal = {}, set(), []
+        self.lent, self.jamais, self.journal, self.perdue = {}, set(), [], set()
 
     def dossiers(self, compte):
         return self.d
@@ -44,11 +44,20 @@ class FauxMyPuls:
         if nom in self.rate:
             self.rate.discard(nom)
             raise envoi.Refus("coupure")
+        if nom in self.perdue:                     # arrivée, mais la réponse s'est perdue
+            self.perdue.discard(nom)
+            self.recu.append((compte, str(dossier), nom))
+            raise envoi.Incertain("réponse perdue")
         self.recu.append((compte, str(dossier), nom))
         self.journal.append("part " + nom)
         return f"m{len(self.recu)}"
 
+    def repere(self, compte, dossier):
+        return len(self.recu)
+
     def visible(self, compte, dossier, media):
+        if media.startswith("|"):
+            return len(self.recu) > int(media[1:])
         nom = self.recu[int(media[1:]) - 1][2]
         self.lent[nom] = self.lent.get(nom, 0) - 1
         if nom in self.jamais or self.lent[nom] > 0:
@@ -57,6 +66,7 @@ class FauxMyPuls:
         return True
 
 
+envoi.DOUTE_S, envoi.DOUTE_DEFAUT_S = {}, 0.05
 envoi.REGARD_S, envoi.VISIBLE_DEFAUT_S, envoi.VISIBLE_S = 0.01, 0.05, {"mp4": 5}
 mp, role = FauxMyPuls(), {"auth": True, "admin": True}
 app = Flask("essai")
@@ -120,7 +130,7 @@ envoi.FICHIER.write_text(json.dumps(d))
 envoi.au_demarrage()
 passe()
 e = c.get("/tenues/mypuls/etat?model=emma").json["envoi"]
-check("site coupé pendant une photo : il demande, il ne renvoie pas seul", e["etat"] == "arrete" and len(mp.recu) == n)
+check("site coupé pendant une photo, sans repère : il demande, il ne renvoie pas seul", e["etat"] == "arrete" and len(mp.recu) == n)
 
 # une vidéo lente au milieu : la photo d'après attend qu'elle soit visible
 SRC["idV"] = {"cat": "Feed", "tenue": "Blanc 1", "nom": "Blanc 1 - Feed 05.mp4"}
@@ -154,6 +164,32 @@ envoi.au_demarrage()
 passe()
 check("coupure après réception : il reprend seul, sans double",
       c.get("/tenues/mypuls/etat?model=emma").json["envoi"]["etat"] == "fini" and len(mp.recu) == n)
+
+def coupe(**k):
+    d = json.loads(envoi.FICHIER.read_text())
+    d["envoyes"]["emma"].pop("7", None)
+    d["envois"][-1].update(etat="en_cours", dossier={"id": "7", "nom": "FEED"}, photos=[
+        dict({"id": "id3", "nom": noms[0], "etat": "envoi"}, **k), {"id": "id2", "nom": noms[2], "etat": "attente"}])
+    envoi.FICHIER.write_text(json.dumps(d))
+    n = len(mp.recu)
+    envoi.au_demarrage()
+    passe()
+    return c.get("/tenues/mypuls/etat?model=emma").json["envoi"]["etat"], [x[2] for x in mp.recu[n:]]
+
+
+check("site coupé, photo arrivée quand même : pas renvoyée, la suite part seule", coupe(repere=len(mp.recu) - 1) == ("fini", [noms[2]]))
+check("site coupé, photo pas arrivée : elle repart, puis la suite", coupe(repere=len(mp.recu)) == ("fini", [noms[0], noms[2]]))
+
+mp.d.append({"id": 20, "nom": "DOUTE", "n": 0})
+mp.perdue, n = {noms[0]}, len(mp.recu)
+envoyer(dossier="20", photos=["id3", "id2"])
+passe()
+e = c.get("/tenues/mypuls/etat?model=emma").json["envoi"]
+arret = e["etat"] == "arrete" and noms[0] in e["raison"]
+c.post("/tenues/mypuls/agir", json={"model": "emma", "envoi": e["id"], "action": "reprendre"})
+passe()
+check("réponse perdue à la fin : arrêt, puis « Réessayer » ne fait pas de double",
+      arret and [x[2] for x in mp.recu[n:]] == [noms[0], noms[2]])
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

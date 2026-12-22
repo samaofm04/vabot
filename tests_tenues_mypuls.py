@@ -43,7 +43,7 @@ class Faux:
     def __init__(self):
         self.appels, self.compte, self.uploader = [], 1733, "https://up.mypuls.app"
         self.cols, self.medias, self.cloud, self.phase = [{"id": "7", "name": "FEED"}], [{"id": 50, "type": "photo"}], [], "ready"
-        self.recu, self.code, self.register, self.suite, self.panne = b"", False, 200, 100, 0
+        self.recu, self.code, self.register, self.suite, self.panne, self.muet = b"", False, 200, 100, 0, False
 
     def request(self, m, url, **k):
         self.appels.append((m, url, k, getattr(self, "qui", "")))
@@ -75,6 +75,8 @@ class Faux:
             return Rep({"ok": True, "received": len(self.recu)}, url=url)
         if url.endswith("/commit"):
             self.cloud.insert(0, {"id": self.suite, "type": "photo"})
+            if self.muet:
+                return Rep("coupure", 502, url)
             return Rep({"ok": True}, url=url)
         if "refresh-collection" in url:
             self.medias = self.cloud + self.medias
@@ -125,6 +127,11 @@ f.recu = b""
 s = mp.envoyer(1733, "7", "b.jpg", b"abc")
 neuf = tm.MyPuls(lambda: f)
 check("après un redémarrage, le suivi se retrouve par le dossier", neuf.visible(1733, "7", s) is False and neuf.visible(1733, "7", s) is True)
+f.recu, f.muet, f.suite, r = b"", True, 300, mp.repere(1733, "7")
+x = refus(lambda: mp.envoyer(1733, "7", "m.jpg", b"abc"))
+f.muet, neuf = False, tm.MyPuls(lambda: f)
+check("réponse perdue à la fin : dit incertain, et le dossier montre qu'elle est là",
+      isinstance(x, te.Incertain) and [neuf.visible(1733, "7", f"|{r}") for _ in (1, 2)] == [False, True])
 f.recu = b""
 s = mp.envoyer(1733, "7", "c.jpg", b"abc")
 f.phase = "error"

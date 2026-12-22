@@ -60,7 +60,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "photo": "photo", "photos": "photos", "envoyer": "Envoyer sur MyPuls", "annuler": "Annuler", "tout": "☑ Tout", "verif": "MyPuls la range…",
                "code": "MyPuls attend le code reçu par e-mail.", "regler": "Entrer le code", "essai": "L’envoi s’allume après l’essai dans le dossier TEST.",
                "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
-               "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
+               "laissees": "laissées", "sur": "sur", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
                "fini": "Terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
                "floue": "le Drive ne rend pas la photo entière", "langue": "fr",
                "dates": "Toutes les dates", "sansdate": "Sans date", "semaine": "Semaine ", "periode": "Période", "reseau": "Le site ne répond pas."},
@@ -68,7 +68,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
                "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
-               "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
+               "laissees": "skipped", "sur": "of", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
                "fini": "Done", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
                "floue": "Drive did not return the full photo", "langue": "en",
                "dates": "Any date", "sansdate": "No date", "semaine": "Week ", "periode": "Period", "reseau": "The site is not responding."}}

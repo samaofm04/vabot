@@ -12,7 +12,8 @@ qui rate, l'envoi S'ARRÊTE, le dit, et reprend au même endroit.
 
 JAMAIS DEUX FOIS LA MÊME dans un même dossier : `envoyes` garde ce qui y est
 déjà parti. Une coupure en plein envoi ne dit pas si la photo est arrivée :
-l'envoi s'arrête et demande, au lieu de renvoyer à l'aveugle.
+`repere` (le dernier média du dossier, noté juste avant) permet de regarder,
+au lieu de renvoyer à l'aveugle.
 
 Ce module ne publie rien et n'écrit à aucun fan : il range dans la
 médiathèque, et ne sait rien faire d'autre.
@@ -36,6 +37,10 @@ PHOTOS_MAX = 200
 VISIBLE_S = {"mp4": 900}
 VISIBLE_DEFAUT_S = 180
 REGARD_S = 3
+#: Après une coupure, le temps de voir si la photo était quand même arrivée
+#: (MYM met une vingtaine de secondes à montrer une image).
+DOUTE_S = {"mp4": 300}
+DOUTE_DEFAUT_S = 90
 
 _VERROU = threading.RLock()
 _REVEIL = threading.Event()
@@ -48,6 +53,10 @@ class Refus(Exception):
 
 class Perdu(Refus):
     """MyPuls a reçu le fichier mais ne l'a pas gardé : il faut le renvoyer."""
+
+
+class Incertain(Refus):
+    """La réponse s'est perdue à la fin : la photo est peut-être arrivée."""
 
 
 def _lire() -> Dict[str, Any]:
@@ -166,7 +175,8 @@ def _suivante(d: Dict[str, Any]):
 
 def au_demarrage() -> None:
     """Un fichier « en route » quand le site s'est arrêté. Reçu par MyPuls : on
-    reprend à l'attente. Sinon on ne sait pas s'il est arrivé : on demande."""
+    reprend à l'attente. Sinon on ne sait pas s'il est arrivé : le dossier est
+    regardé avant de renvoyer ; sans repère pour le faire, on demande."""
     with _VERROU:
         d = _lire()
         touche = False
@@ -174,6 +184,8 @@ def au_demarrage() -> None:
             for p in e["photos"]:
                 if p["etat"] == "envoi" and p.get("media"):
                     p["etat"], touche = "attente", True
+                elif p["etat"] == "envoi" and p.get("repere") is not None:
+                    p["etat"], p["doute"], touche = "attente", True, True
                 elif p["etat"] == "envoi":
                     p["etat"], e["etat"], touche = "rate", "arrete", True
                     e["raison"] = f"Coupure pendant « {p['nom']} ». Regarde dans MyPuls si elle y est."
@@ -190,6 +202,19 @@ def _attendre(mp, compte: int, dossier: str, media: str, nom: str) -> None:
         time.sleep(REGARD_S)
 
 
+def _arrivee(mp, compte: int, dossier: str, p: Dict[str, Any]) -> str:
+    """Après une coupure : le suivi de la photo si le dossier la montre, sinon
+    vide. Un seul fichier part à la fois : un média plus récent est celui-ci."""
+    suivi = f"|{p['repere']}"
+    fin = time.time() + DOUTE_S.get(p["nom"].rsplit(".", 1)[-1].lower(), DOUTE_DEFAUT_S)
+    while not mp.visible(compte, dossier, suivi):
+        if time.time() >= fin:
+            return ""
+        time.sleep(REGARD_S)
+    print(f"[tenues] {p['nom']} etait deja arrivee : pas renvoyee", flush=True)
+    return suivi
+
+
 def une(mp, lire: Callable[[str], bytes]) -> bool:
     """Envoie UN fichier et attend de le voir. False quand la file est vide."""
     with _VERROU:
@@ -202,22 +227,28 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         return False
     raison, media, compte, dossier = "", p.get("media") or "", _compte(e["model"]), e["dossier"]["id"]
 
-    def noter(m: str) -> None:
+    def noter(**k) -> None:
         """Écrit tout de suite : après une coupure, un fichier reçu ne repart pas."""
         with _VERROU:
             d = _lire()
-            next(x for x in next(x for x in d["envois"] if x["id"] == e["id"])["photos"] if x["id"] == p["id"])["media"] = m
+            next(x for x in next(x for x in d["envois"] if x["id"] == e["id"])["photos"] if x["id"] == p["id"]).update(k)
             safe_json.write(FICHIER, d)
     try:
+        if not media and p.get("doute"):
+            media = _arrivee(mp, compte, dossier, p)
+            noter(media=media, doute=False)
         if not media:
+            noter(repere=mp.repere(compte, dossier))
             media = str(mp.envoyer(compte, dossier, p["nom"], lire(p["id"])) or "")
             if not media:
                 raise Refus("MyPuls n'a pas confirmé la réception.")
-            noter(media)
+            noter(media=media)
         _attendre(mp, compte, dossier, media, p["nom"])
     except Exception as x:                                        # noqa: BLE001
         if isinstance(x, Perdu):
-            noter("")
+            noter(media="")
+        if isinstance(x, Incertain):
+            noter(doute=True)
         raison = str(x) if isinstance(x, Refus) else f"{type(x).__name__} {x}"[:160]
         print(f"[tenues] envoi de {p['nom']} rate : {raison}", flush=True)
     with _VERROU:
