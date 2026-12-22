@@ -268,6 +268,14 @@ als.tour()
 verifier("ancien tracking d'un VA : son passe non plus", len(POSTES) == k + 1)
 
 print("— le fan")
+d = als._etat()
+d.pop("rangs", None)
+als._ecrire(d)
+als.tour()
+verifier("repere des fans ecrit des le premier passage, meme sans sub", "rangs" in json.loads(als.ETAT_FICHIER.read_text()))
+d = als._etat()
+d["rangs"]["liasxcret/c20"] = [1, time.time()]     # son premier sub, annonce plus haut sans nom
+als._ecrire(d)
 LUS.clear()
 k = len(POSTES)
 n20 = MP["liasxcret/c20"]["subs_total"]

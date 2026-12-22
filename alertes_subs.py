@@ -304,11 +304,13 @@ def _tour() -> Dict[str, Any]:
         _dire("prive", f"salon privé : {type(e).__name__}: {e}")
     with _VERROU:
         d, m, avec_fan = _etat(), mode(), fans_montres()
-        if fans is not None:
+        bilan["ok"], bilan["premier"] = True, not d["depuis"]
+        # ecrit meme sans rien de neuf : refait au passage suivant, le repere
+        # aurait saute les fans arrives entre les deux
+        vus, change = d["vus"], fans is not None and "rangs" not in d
+        if change:
             fans_subs.ouvrir_rangs(d, fans)
         fans = fans or {}
-        bilan["ok"], bilan["premier"] = True, not d["depuis"]
-        vus, change = d["vus"], False
         for va in r["vas"]:
             for t in va["autres"]:
                 # suivi sans etre annonce : renomme a son nom demain, il ne
