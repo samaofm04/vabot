@@ -108,6 +108,10 @@ class FauxDiscord:
             lignes.append({"id": oid, **corps})
             self.salons[cid]["permission_overwrites"] = lignes
             return 204, {}
+        if methode == "DELETE" and "/permissions/" in chemin:
+            cid, oid = chemin.split("/")[2], chemin.split("/")[4]
+            self.salons[cid]["permission_overwrites"] = [o for o in self.salons[cid]["permission_overwrites"] if o["id"] != oid]
+            return 204, {}
         if methode == "POST" and chemin == f"/guilds/{G}/channels":
             return 201, {"id": "neuf", **corps}
         if methode == "GET" and chemin == f"/guilds/{G}/members":
@@ -193,6 +197,19 @@ try:
     b = tk.aligner_helper(G)
     check("Helper déjà là : repris, pas doublé",
           not b["cree"] and f.cree == 0 and (f.ligne("va1", "950") or {}).get("allow") == str(tk.MANAGER), b)
+
+    # ── le salon des subs : boss et managers seulement ───────────────────
+    f = monde(avec_helper=True)
+    f.salons["subs"] = {"id": "subs", "type": 0, "name": "🔒・subs-de-tous", "permission_overwrites": [
+        {"id": ROLE_MGR, "type": 0, "allow": "1024", "deny": "2048"},
+        {"id": "950", "type": 0, "allow": "1024", "deny": "2048"}]}
+    b = tk.aligner_helper(G)
+    check("salon des subs : l'accès du Helper est retiré, celui du Manager reste",
+          f.ligne("subs", "950") is None and f.ligne("subs", ROLE_MGR) and not b["rates"], b)
+    f.appels.clear()
+    tk.aligner_helper(G)
+    check("… et n'est pas remis au tour suivant", not any("/channels/subs/" in c for _m, c in f.appels), f.appels)
+    check("… les autres salons du staff restent ouverts au Helper", f.ligne("staff", "950") is not None)
 
     # ── jamais pris pour le Manager ──────────────────────────────────────
     f = monde()

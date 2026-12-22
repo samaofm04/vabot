@@ -124,6 +124,10 @@ _CACHE_HELPER: Dict[str, Dict[str, Any]] = {}
 # Droits recopiés par tour : ~200 salons de VA au premier passage, sans
 # monopoliser le débit de Discord ; le reste attend le tour suivant.
 MAX_HELPER_PAR_TOUR = 40
+# Les salons que le Manager voit et PAS le Helper : les subs de tous les VA,
+# « uniquement les boss et les managers » (propriétaire, 22/12/2026). Sans ça
+# la recopie l'y ajoutait deux minutes après la création du salon.
+SALONS_SANS_HELPER = {"🔒・subs-de-tous"}
 
 
 def _api(methode: str, chemin: str, **kw):
@@ -293,6 +297,14 @@ def aligner_helper(gid: str) -> Dict[str, Any]:
             continue
         voulu = (str(m.get("allow") or "0"), str(m.get("deny") or "0"))
         h = lignes.get(hid)
+        if c.get("name") in SALONS_SANS_HELPER:
+            if h:
+                code, rep = _api("DELETE", f"/channels/{c['id']}/permissions/{hid}")
+                if code in (200, 204, 404):
+                    print(f"[helper] {gid} : {c.get('name')} fermé au Helper", flush=True)
+                else:
+                    bilan["rates"].append(f"{c.get('name')} non fermé (HTTP {code})")
+            continue
         if h and (str(h.get("allow") or "0"), str(h.get("deny") or "0")) == voulu:
             bilan["deja"] += 1
             continue
