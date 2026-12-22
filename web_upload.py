@@ -431,6 +431,59 @@ def _arrivee_chatteur(pseudo: str):
     return None
 
 
+def _membre_chatting(pseudo: str):
+    """Le membre du serveur des chatteurs (avec ses roles), ou None."""
+    cherche = _norm_handle(pseudo)
+    if not cherche:
+        return None
+    for m in _membres_chatting_par_rest() or []:
+        if cherche in {_norm_handle(x) for x in m["pseudos"]}:
+            return m
+    return None
+
+
+def _poser_niveau_chatteur(pseudo: str, cle: str) -> dict:
+    """Donne sur Discord le role du niveau choisi dans le planning
+    (niveau_chatteur). {"ok", "erreur"}."""
+    import niveau_chatteur
+    import verif_discord
+    serveur, roles = _chatting_par_rest(), _roles_chatting_par_rest()
+    if not serveur or roles is None:
+        return {"ok": False, "erreur": "Le serveur Discord des chatteurs n'est pas lisible pour l'instant."}
+    m = _membre_chatting(pseudo)
+    if not m:
+        return {"ok": False, "erreur": "Mets d'abord son Discord : je ne le trouve pas sur le serveur."}
+    r = niveau_chatteur.poser(lambda meth, ch, **kw: verif_discord._http(serveur["bot"], meth, ch, **kw),
+                              serveur["gid"], m["id"], cle, roles)
+    if r.get("roles") is not None:
+        # la liste gardee en cache suit tout de suite, sinon la page rechargee
+        # remontrerait l'ancien niveau
+        with _VERROU_CHATTING:
+            for x in _CHATTING_REST["membres"] or []:
+                if x["id"] == m["id"]:
+                    x["roles"] = list(r["roles"])
+    return r
+
+
+def _rafraichir_membres_chatting_en_fond(age_min: int = 45):
+    """Relit les membres dans un fil a part s'ils datent : un role pose sur
+    Discord apparait au chargement suivant, sans faire attendre la page."""
+    try:
+        with _VERROU_CHATTING:
+            if time.time() - max(_CHATTING_REST["membres_ts"], _CHATTING_REST.get("fond_ts") or 0) < age_min:
+                return
+            _CHATTING_REST["fond_ts"] = time.time()
+
+        def _f():
+            try:
+                _membres_chatting_par_rest(age_max=0)
+            except Exception as e:                      # noqa: BLE001
+                print(f"[planning] membres Discord illisibles : {type(e).__name__}: {e}", flush=True)
+        threading.Thread(target=_f, daemon=True, name="membres-chatting").start()
+    except Exception as e:                              # noqa: BLE001
+        print(f"[planning] relecture des membres non lancee : {e}", flush=True)
+
+
 def _anciennete_lisible(jours: int) -> str:
     """« 5 j », « 2 sem », « 1 mois », « 1 an » : ce que la colonne affiche."""
     if jours < 7:
@@ -54193,6 +54246,7 @@ def _render_chatplanning_html() -> str:
     #   creneau/horaire, pseudo, discord, statut, modele, off  -> 6
     #   les jours de la semaine                                 -> 7
     #   retards, absences, actions                              -> 3
+    #   niveau de chatting (pas sur le planning des managers)    -> 1, plus bas
     NB_COLONNES = 6 + len(chatting.DAYS) + 3
 
     # Les membres du serveur, releves UNE fois pour tout le tableau : un
@@ -54246,6 +54300,7 @@ def _render_chatplanning_html() -> str:
     if not active_edt:
         active_edt = edts[0]
     is_mgr = active_edt.get("kind") == "manager"  # board managers = horaire libre
+    NB_COLONNES += 0 if is_mgr else 1             # la colonne Niveau
 
     # Couleurs statuts (matche le xlsx)
     statut_colors = {
@@ -54563,6 +54618,32 @@ def _render_chatplanning_html() -> str:
                 f"background:{sc['bg']};color:{sc['fg']};padding:6px 4px;font-weight:600;font-size:11.5px'>"
                 f"{_anciennete_lisible(jours)}</span></td>")
 
+    # Le niveau de chatting : lu sur le ROLE Discord, et le choix pose le role
+    # (niveau_chatteur, proprietaire 22/12/2026).
+    import niveau_chatteur as _nvc
+    if not is_mgr:
+        _rafraichir_membres_chatting_en_fond()
+    try:
+        _roles_niv = _roles_chatting_par_rest()
+    except Exception:                                  # noqa: BLE001
+        _roles_niv = None
+
+    def _niveau_cell(r):
+        try:
+            m = _membre_chatting((r.get("discord_username") or "").strip())
+        except Exception:                              # noqa: BLE001
+            m = None
+        niv = _nvc.niveau_de((m or {}).get("roles"), _roles_niv) if m else ""
+        fond, texte = next(((n[3], n[4]) for n in _nvc.NIVEAUX if n[0] == niv), ("#1a1a1a", "#888"))
+        opts = "<option value='' style='background:#1a1a1a;color:#888'>—</option>" + "".join(
+            f"<option value='{k}' style='background:{f};color:{t}'{' selected' if k == niv else ''}>{lib}</option>"
+            for k, lib, _mot, f, t in _nvc.NIVEAUX)
+        titre = ("Son niveau : donne le rôle sur Discord, et suit le rôle si tu le changes là-bas" if m
+                 else "Mets d'abord son Discord : le niveau est un rôle du serveur")
+        return (f"<td style='padding:4px 6px' title=\"{titre}\">"
+                + _select_cell(r['id'], 'niveau', niv, opts, fond, texte, 118).replace(
+                    "<select ", f"<select data-avant='{niv}' " + ("" if m else "disabled "), 1) + "</td>")
+
     def _row_cells_html(r, counts, pres_for_row):
         """Cellules d'une ligne APRES la 1re colonne (créneau OU horaire) —
         identiques pour chatteurs et managers."""
@@ -54671,7 +54752,7 @@ def _render_chatplanning_html() -> str:
             pseudo_cell = f"<td style='padding:4px 6px'>{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</td>"
             discord_cell = _discord_cell(r)
             # Statut
-            statut_cell = _statut_cell(r)
+            statut_cell = _statut_cell(r) + _niveau_cell(r)
             # Modele : multi-select (genere "Amelia+Lola" alpha auto)
             current_mod = r.get('modele', '')
             current_set = set([m.strip() for m in current_mod.split('+') if m.strip()])
@@ -54740,6 +54821,7 @@ def _render_chatplanning_html() -> str:
         f"<th style='background:#1a1a1a;color:#5865f2;font-weight:700;padding:10px 6px;font-size:12px' "
         f"title='{html_escape(_titre_colonne_discord(_dl_nb, _dl_tronque))}'>Discord</th>"
         "<th style='background:#1a1a1a;color:#3b82f6;font-weight:700;padding:10px 6px;font-size:12px'>Statut</th>"
+        + ("" if is_mgr else "<th style='background:#1a1a1a;color:#3b82f6;font-weight:700;padding:10px 6px;font-size:12px'>Niveau</th>") +
         "<th style='background:#1a1a1a;color:#3b82f6;font-weight:700;padding:10px 6px;font-size:12px'>Modele</th>"
         "<th style='background:#1a1a1a;color:#3b82f6;font-weight:700;padding:10px 6px;font-size:12px'>OFF</th>"
         + day_headers +
@@ -54998,7 +55080,27 @@ window.chatSwitchTo = async function(url){
 // Restaure le scroll vers le tableau apres un switch
 window.addEventListener('popstate', ()=>{ window.chatSwitchTo(window.location.href); });
 
+const NIV_COL = """ + json.dumps({n[0]: [n[3], n[4]] for n in _nvc.NIVEAUX}) + """;
+async function saveNiveau(el){
+  const fd = new FormData();
+  fd.set('edt_id', '""" + active_edt['id'] + """');
+  fd.set('row_id', el.dataset.row); fd.set('field', 'niveau'); fd.set('value', el.value);
+  const peindre = function(s, v){ const c = NIV_COL[v] || ['#1a1a1a', '#888']; s.value = v; s.dataset.avant = v; s.style.background = c[0]; s.style.color = c[1]; };
+  const avant = el.dataset.avant || '';
+  el.disabled = true;
+  let j = null;
+  try{ j = await (await fetch('/chatting/update_cell', {method:'POST', body:fd})).json(); }catch(e){ j = null; }
+  el.disabled = false;
+  const dit = function(t, k){ if(typeof showToast === 'function'){ showToast(t, k); } else { alert(t); } };
+  if(!j || !j.ok){ peindre(el, avant); dit((j && j.erreur) || 'Niveau non enregistré, réessaie.', 'error'); return; }
+  // la meme personne sur deux shifts : ses autres lignes suivent
+  const dc = function(s){ const i = s.closest('tr').querySelector("input[data-field='discord_username']"); return i ? i.value : ''; };
+  const moi = dc(el), v = el.value;
+  document.querySelectorAll("#form-chatplanning select[data-field='niveau']").forEach(function(s){ if(s === el || (moi && dc(s) === moi)) peindre(s, v); });
+  dit('Rôle mis à jour sur Discord', 'success');
+}
 async function saveCell(el){
+  if(el.dataset.field === 'niveau'){ return saveNiveau(el); }
   if(el.value === '__split__' && ['lun','mar','mer','jeu','ven','sam','dim'].includes(el.dataset.field)){ chatSplitCell(el); return; }
   const fd = new FormData();
   fd.set('edt_id', '""" + active_edt['id'] + """');
@@ -55339,6 +55441,7 @@ async function addChatRow(creneau){
     + '<td style=padding:4px><input type=text class=chat-cell data-row='+rid+' data-field=pseudo value=\"\" placeholder=Pseudo onchange=saveCell(this) style=\"background:#1a1a1a;color:#fff;border:1px solid #2a2a2a;padding:6px 8px;border-radius:6px;font-size:12px;width:120px\"></td>'
     + '<td style=padding:4px><input type=text class=chat-cell data-row='+rid+' data-field=discord_username value=\"\" placeholder=@discord onchange=saveCell(this) style=\"background:#1a1a1a;color:#fff;border:1px solid #2a2a2a;padding:6px 8px;border-radius:6px;font-size:12px;width:120px\"></td>'
     + '<td style=padding:4px>'+statutSel+'</td>'
+    + '<td style=padding:4px><select class=chat-cell data-row='+rid+' data-field=niveau data-avant disabled title=\"Mets son Discord puis recharge la page\" style=\"width:118px;background:#1a1a1a;color:#888;border:0;padding:6px 4px;font-weight:600;font-size:11.5px;font-family:inherit;text-align:center\"><option value>—</option></select></td>'
     + '<td style=padding:4px>'+modeleSel+'</td>'
     + '<td style=padding:4px>'+offSel+'</td>'
     + dayCells
@@ -81818,6 +81921,16 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         row_id = (request.form.get("row_id") or "").strip()
         field = (request.form.get("field") or "").strip()
         value = (request.form.get("value") or "").strip()
+        if field == "niveau":
+            # Le niveau est un ROLE Discord, pas une case du planning. « C'est a
+            # moi de le definir » : reserve aux acces complets.
+            if _role_allowed_tabs(_live_role()) is not None:
+                return jsonify({"ok": False, "erreur": "Seule la direction peut changer le niveau."})
+            _ligne_n = next((r for r in (chatting.get_edt(edt_id) or {}).get("rows", []) if r.get("id") == row_id), None)
+            if not _ligne_n:
+                return jsonify({"ok": False, "erreur": "Ligne introuvable, recharge la page."})
+            r_n = _poser_niveau_chatteur(_ligne_n.get("discord_username") or "", value)
+            return jsonify({"ok": bool(r_n.get("ok")), "erreur": r_n.get("erreur") or ""})
         ok = chatting.update_cell(
             edt_id, row_id, field, value,
             week_start=(request.form.get("week_start") or "").strip(),
