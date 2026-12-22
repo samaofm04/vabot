@@ -64562,6 +64562,19 @@ def create_app():
     def _discord_repondre(charge):
         from flask import jsonify
         import verif_discord as _vd
+        # Le pointage des chatteurs sur YouLab AGENCY (pointage_discord,
+        # 22/12/2026) : Arrivee / Pause / Reprise / Depart. Importe pour SES
+        # clics seulement.
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("ptg:"):
+            try:
+                import pointage_discord as _ptg
+                _rep_ptg = _ptg.traiter(charge)
+                if _rep_ptg is not None:
+                    return jsonify(_rep_ptg)
+            except Exception as _e_ptg:
+                print(f"[pointage-discord] route : {type(_e_ptg).__name__}: {_e_ptg}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Les quêtes ont leurs propres boutons et la commande /quetes. Elles
         # répondent en premier et rendent None quand ce n'est pas pour elles :
         # une seule route Discord, deux modules, aucun mélange. Sous
@@ -73655,6 +73668,12 @@ def create_app():
                     _rm_pointer_en_fond(age_min=240)
                 except Exception as e:                  # noqa: BLE001
                     print(f"[pointage] boucle : {e}", flush=True)
+                # les salons de pointage Discord : crees des que Siri en a le droit
+                try:
+                    import pointage_discord as _ptg
+                    _ptg.installer_si_possible()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[pointage-discord] installation : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
     _rm_demarrer_pointage()

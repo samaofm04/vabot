@@ -1,0 +1,471 @@
+# -*- coding: utf-8 -*-
+"""pointage_discord.py — Le pointage des chatteurs sur YouLab AGENCY.
+
+Proprietaire, 22/12/2026 : « cree sur le serveur un salon OF et un salon MYM
+pointage, avec plusieurs boutons, et un salon suivi OF et un autre MYM [...] un
+truc suivi qui me montre en direct l'arrivee du chatteur, sa pause et quand il
+part. »
+
+- 🕐・pointage-of / 🕐・pointage-mym : un message avec quatre boutons
+  (Arrivee, Pause, Reprise, Depart). Visible des chatteurs du marche (role
+  CHATTER OF / CHETTER MYM) et de ses managers ; personne n'y ecrit.
+- 📡・suivi-of / 📡・suivi-mym : chaque clic y tombe en direct, et un tableau
+  « en poste / en pause » est reposte en bas a chaque fois, pour rester sous
+  les yeux. Visible des managers du marche (et des admins).
+
+C'EST SIRI QUI FAIT TOUT, SANS PROGRAMME BRANCHE SUR DISCORD. Les clics
+arrivent sur /discord/interactions (web_upload), comme ceux des autres
+modules : aucun bot de plus sur le serveur des chatteurs. Le bot principal n'y
+est pas, volontairement : il y lancerait toute la machinerie des VA.
+
+Les salons ne se creent que si Siri a « Gerer les salons » sur le serveur : il
+n'y a ete invite qu'avec « Gerer les roles ». installer() le dit au lieu
+d'echouer en silence, et le site reessaie tout seul toutes les 5 minutes.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import safe_json
+
+PREFIXE = "ptg:"
+NOMS_GUILDE = ("youlab agency", "youl4b agency", "youlab chatting", "youl4b chatting")
+FUSEAU = "Europe/Paris"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+FICHIER_ETAT = DATA_DIR / "pointage_discord.json"
+DOSSIER_JOURNAL = DATA_DIR / "pointage"
+
+MARCHES: Dict[str, Dict[str, Any]] = {
+    "OF": {"lib": "OnlyFans", "role": "CHATTER OF", "manager": "MANAGER OF", "couleur": 0x00AFE8,
+           "pointage": "🕐・pointage-of", "suivi": "📡・suivi-of"},
+    "MYM": {"lib": "MYM", "role": "CHETTER MYM", "manager": "MANAGER MYM", "couleur": 0x2A8CF4,
+            "pointage": "🕐・pointage-mym", "suivi": "📡・suivi-mym"},
+}
+CATEGORIE = "⏱️ POINTAGE"
+SHIFTS = ("2-8", "8-14", "14-20", "20-2")
+AVANT_SHIFT_MIN = 45     # pointer jusqu'a 45 min avant, c'est pointer pour ce shift
+TOLERANCE_MIN = 5        # au-dela : en retard
+OUBLI_H = 2              # un depart oublie se clot tout seul 2 h apres la fin du shift
+
+ACTIONS = {
+    "arrivee": ("🟢", "Arrivée", 3, 0x22C55E),
+    "pause": ("⏸️", "Pause", 2, 0xF59E0B),
+    "reprise": ("▶️", "Reprise", 1, 0x3B82F6),
+    "depart": ("🔴", "Départ", 4, 0xEF4444),
+}
+
+# permissions Discord
+VIEW, SEND, EMBED, HISTORY, MANAGE_CHANNELS, ADMIN = 1 << 10, 1 << 11, 1 << 14, 1 << 16, 1 << 4, 1 << 3
+
+_VERROU = threading.RLock()
+_CACHE: Dict[str, Any] = {"gid": None, "gid_ts": 0.0, "roles": None, "roles_ts": 0.0}
+
+
+def _zone():
+    from zoneinfo import ZoneInfo
+    return ZoneInfo(FUSEAU)
+
+
+def _maintenant(m: Optional[datetime] = None) -> datetime:
+    return (m or datetime.now(_zone())).astimezone(_zone())
+
+
+def _hm(dt: datetime) -> str:
+    return dt.astimezone(_zone()).strftime("%Hh%M")
+
+
+def _duree(s: float) -> str:
+    m = int(max(0, s) // 60)
+    return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
+
+
+def _api(methode: str, chemin: str, **kw):
+    import verif_discord as _vd
+    gid = guilde()
+    return _vd.api(methode, chemin, gid=gid, **kw)
+
+
+# ─── le serveur et ses roles ─────────────────────────────────────────────────
+
+def guilde() -> Optional[str]:
+    """L'identifiant de YouLab AGENCY, vu par un des bots sans programme."""
+    with _VERROU:
+        if _CACHE["gid"] and time.time() - _CACHE["gid_ts"] < 3600:
+            return _CACHE["gid"]
+    try:
+        import verif_discord as _vd
+        for b in _vd.bots():
+            if not b.get("pret"):
+                continue
+            code, gs = _vd._http(b, "GET", "/users/@me/guilds")
+            if code != 200 or not isinstance(gs, list):
+                continue
+            for g in gs:
+                if " ".join(str(g.get("name") or "").lower().split()) in NOMS_GUILDE:
+                    with _VERROU:
+                        _CACHE.update(gid=str(g["id"]), gid_ts=time.time(), perms=int(g.get("permissions") or 0))
+                    return str(g["id"])
+    except Exception:                                   # noqa: BLE001
+        pass
+    return None
+
+
+def roles(force: bool = False) -> Dict[str, str]:
+    """{id: nom} des roles du serveur (garde 10 min)."""
+    with _VERROU:
+        if not force and _CACHE["roles"] is not None and time.time() - _CACHE["roles_ts"] < 600:
+            return _CACHE["roles"]
+    gid = guilde()
+    code, lot = _api("GET", f"/guilds/{gid}/roles") if gid else (0, None)
+    if code != 200 or not isinstance(lot, list):
+        return _CACHE["roles"] or {}
+    res = {str(r["id"]): str(r.get("name") or "") for r in lot}
+    with _VERROU:
+        _CACHE.update(roles=res, roles_ts=time.time())
+    return res
+
+
+def _id_role(nom: str) -> Optional[str]:
+    for i, n in roles().items():
+        if n.strip().upper() == nom.upper():
+            return i
+    return None
+
+
+def shift_du_role(nom: str) -> Optional[str]:
+    """« 20h-02h » -> « 20-2 » ; None pour un role qui n'est pas un shift."""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*h?\s*[-–]\s*(\d{1,2})\s*h?\s*", str(nom or ""), re.I)
+    if not m:
+        return None
+    s = f"{int(m.group(1))}-{int(m.group(2))}"
+    return s if s in SHIFTS else None
+
+
+def bornes(jour: str, shift: str) -> Tuple[datetime, datetime]:
+    h1, h2 = [int(x) for x in shift.split("-")]
+    debut = datetime.fromisoformat(jour).replace(hour=h1, tzinfo=_zone())
+    return debut, debut + timedelta(hours=((h2 - h1) % 24) or 24)
+
+
+def shift_de(maintenant: datetime, shifts_roles: List[str]) -> Tuple[str, str]:
+    """(jour, shift) que ce pointage ouvre. Les shifts de ses roles d'abord ;
+    un shift qui commence dans moins de AVANT_SHIFT_MIN passe avant celui qui
+    se termine (19h30 : on pointe pour 20h-2h, pas pour 14h-20h)."""
+    candidats = []
+    for sh in (shifts_roles or SHIFTS):
+        for decal in (-1, 0, 1):
+            jour = (maintenant.date() + timedelta(days=decal)).isoformat()
+            debut, fin = bornes(jour, sh)
+            if debut - timedelta(minutes=AVANT_SHIFT_MIN) <= maintenant < fin:
+                candidats.append((debut, jour, sh))
+    if not candidats and shifts_roles:
+        return shift_de(maintenant, [])
+    if not candidats:
+        import rapport_managers as _rp
+        return _rp.shift_courant(maintenant)
+    # le plus recent a commencer (ou sur le point de commencer)
+    candidats.sort(key=lambda c: c[0])
+    return candidats[-1][1], candidats[-1][2]
+
+
+# ─── l'etat ──────────────────────────────────────────────────────────────────
+
+def etat() -> Dict[str, Any]:
+    d = safe_json.load(str(FICHIER_ETAT), default=None)
+    d = d if isinstance(d, dict) else {}
+    d.setdefault("salons", {})
+    d.setdefault("messages", {})
+    d.setdefault("presences", {"OF": {}, "MYM": {}})
+    for m in MARCHES:
+        d["presences"].setdefault(m, {})
+    return d
+
+
+def _ecrire_etat(d: Dict[str, Any]) -> None:
+    safe_json.write(str(FICHIER_ETAT), d)
+
+
+def _journal(jour: str, evt: Dict[str, Any]) -> None:
+    p = DOSSIER_JOURNAL / f"{jour}.json"
+    d = safe_json.load(str(p), default=None)
+    d = d if isinstance(d, dict) else {"jour": jour, "evenements": []}
+    d.setdefault("evenements", []).append(evt)
+    DOSSIER_JOURNAL.mkdir(parents=True, exist_ok=True)
+    safe_json.write(str(p), d)
+
+
+def journal(jour: str) -> List[Dict[str, Any]]:
+    d = safe_json.load(str(DOSSIER_JOURNAL / f"{jour}.json"), default=None)
+    return list((d or {}).get("evenements") or []) if isinstance(d, dict) else []
+
+
+# ─── un clic ─────────────────────────────────────────────────────────────────
+
+def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str],
+            maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+    """Applique un clic. Rend {"ok", "texte" (pour le chatteur), "evt" (pour
+    le suivi, si ok)}. Pur : aucune lecture de Discord ici, testable tel quel."""
+    now = _maintenant(maintenant)
+    shifts_roles = sorted({s for s in (shift_du_role(r) for r in roles_membre) if s},
+                          key=SHIFTS.index)
+    with _VERROU:
+        d = etat()
+        p = d["presences"][marche].get(uid) or {}
+        # un depart oublie : le shift est fini depuis OUBLI_H, on le clot
+        if p.get("statut") in ("en_poste", "pause") and p.get("jour") and p.get("shift"):
+            _, fin = bornes(p["jour"], p["shift"])
+            if now >= fin + timedelta(hours=OUBLI_H):
+                p = dict(p, statut="parti", depart=None, oubli=True)
+        statut = p.get("statut") or "parti"
+        evt = {"ts": now.timestamp(), "uid": uid, "nom": nom, "marche": marche, "action": action}
+
+        if action == "arrivee":
+            if statut in ("en_poste", "pause"):
+                return {"ok": False, "texte": f"Tu es déjà pointé depuis **{_hm(datetime.fromtimestamp(p['arrivee'], _zone()))}**."}
+            jour, shift = shift_de(now, shifts_roles)
+            debut, _ = bornes(jour, shift)
+            retard = int((now - debut).total_seconds() // 60)
+            p = {"nom": nom, "statut": "en_poste", "jour": jour, "shift": shift,
+                 "arrivee": now.timestamp(), "pauses_s": 0, "retard_min": max(0, retard)}
+            evt.update(jour=jour, shift=shift, retard_min=max(0, retard))
+            ret = (f"⏰ **{retard} min de retard**" if retard > TOLERANCE_MIN else "à l’heure")
+            texte = f"🟢 Arrivée notée à **{_hm(now)}** (shift {shift.replace('-', 'h–')}h) · {ret}. Bon shift !"
+        elif action == "pause":
+            if statut != "en_poste":
+                return {"ok": False, "texte": "Tu n’es pas pointé en poste : clique d’abord sur **Arrivée**."
+                        if statut == "parti" else "Tu es déjà en pause : clique sur **Reprise** en revenant."}
+            p = dict(p, statut="pause", pause_debut=now.timestamp())
+            evt.update(jour=p["jour"], shift=p["shift"])
+            texte = f"⏸️ Pause notée à **{_hm(now)}**. Clique sur **Reprise** en revenant."
+        elif action == "reprise":
+            if statut != "pause":
+                return {"ok": False, "texte": "Tu n’es pas en pause."}
+            duree = now.timestamp() - float(p.get("pause_debut") or now.timestamp())
+            p = dict(p, statut="en_poste", pauses_s=int(p.get("pauses_s") or 0) + int(duree))
+            p.pop("pause_debut", None)
+            evt.update(jour=p["jour"], shift=p["shift"], pause_s=int(duree))
+            texte = f"▶️ Reprise notée à **{_hm(now)}** (pause de {_duree(duree)})."
+        elif action == "depart":
+            if statut == "parti":
+                return {"ok": False, "texte": "Tu n’es pas pointé : rien à clôturer."}
+            pauses = int(p.get("pauses_s") or 0)
+            if statut == "pause":
+                pauses += int(now.timestamp() - float(p.get("pause_debut") or now.timestamp()))
+            travail = now.timestamp() - float(p["arrivee"]) - pauses
+            _, fin = bornes(p["jour"], p["shift"])
+            tot = int((fin - now).total_seconds() // 60)
+            p = dict(p, statut="parti", depart=now.timestamp(), pauses_s=pauses, travail_s=int(travail))
+            p.pop("pause_debut", None)
+            evt.update(jour=p["jour"], shift=p["shift"], travail_s=int(travail), pauses_s=pauses,
+                       avance_min=max(0, tot))
+            texte = (f"🔴 Départ noté à **{_hm(now)}** · {_duree(travail)} de travail"
+                     + (f", {_duree(pauses)} de pause" if pauses >= 60 else "")
+                     + (f" · ⚠️ {tot} min avant la fin du shift" if tot > TOLERANCE_MIN else "") + ". Merci !")
+        else:
+            return {"ok": False, "texte": "Action inconnue."}
+        d["presences"][marche][uid] = p
+        _ecrire_etat(d)
+        _journal(evt["jour"], evt)
+    return {"ok": True, "texte": texte, "evt": evt}
+
+
+def ligne_suivi(evt: Dict[str, Any]) -> str:
+    """Le texte d'un evenement dans le salon de suivi."""
+    em, lib, _, _ = ACTIONS[evt["action"]]
+    t = _hm(datetime.fromtimestamp(evt["ts"], _zone()))
+    qui = f"<@{evt['uid']}>" if str(evt.get("uid") or "").isdigit() else f"**{evt.get('nom')}**"
+    sh = str(evt.get("shift") or "").replace("-", "h–") + "h" if evt.get("shift") else ""
+    if evt["action"] == "arrivee":
+        r = int(evt.get("retard_min") or 0)
+        suite = f" · shift {sh} · " + (f"⏰ **{r} min de retard**" if r > TOLERANCE_MIN else "à l’heure")
+        verbe = "arrive"
+    elif evt["action"] == "pause":
+        suite, verbe = "", "part en pause"
+    elif evt["action"] == "reprise":
+        suite, verbe = f" · pause de {_duree(evt.get('pause_s') or 0)}", "reprend"
+    else:
+        a = int(evt.get("avance_min") or 0)
+        suite = (f" · {_duree(evt.get('travail_s') or 0)} de travail"
+                 + (f", {_duree(evt.get('pauses_s') or 0)} de pause" if int(evt.get("pauses_s") or 0) >= 60 else "")
+                 + (f" · ⚠️ part **{a} min avant la fin**" if a > TOLERANCE_MIN else ""))
+        verbe = "part"
+    return f"{em} {qui} {verbe} à **{t}**{suite}"
+
+
+def tableau(marche: str, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+    """L'embed « en direct » : qui est en poste, qui est en pause."""
+    now = _maintenant(maintenant)
+    d = etat()
+    en_poste, en_pause = [], []
+    for uid, p in sorted(d["presences"][marche].items(), key=lambda kv: kv[1].get("arrivee") or 0):
+        if p.get("statut") not in ("en_poste", "pause") or not p.get("jour"):
+            continue
+        _, fin = bornes(p["jour"], p["shift"])
+        if now >= fin + timedelta(hours=OUBLI_H):
+            continue
+        qui = f"<@{uid}>" if str(uid).isdigit() else str(p.get("nom") or "?")
+        if p["statut"] == "pause":
+            en_pause.append(f"{qui} depuis {_hm(datetime.fromtimestamp(p['pause_debut'], _zone()))}")
+        else:
+            r = int(p.get("retard_min") or 0)
+            en_poste.append(f"{qui} depuis {_hm(datetime.fromtimestamp(p['arrivee'], _zone()))}"
+                            + (f" (⏰ +{r} min)" if r > TOLERANCE_MIN else ""))
+    champs = [{"name": f"🟢 En poste ({len(en_poste)})", "value": "\n".join(en_poste)[:1024] or "Personne", "inline": False},
+              {"name": f"⏸️ En pause ({len(en_pause)})", "value": "\n".join(en_pause)[:1024] or "Personne", "inline": False}]
+    return {"title": f"📡 En direct · {MARCHES[marche]['lib']}", "color": MARCHES[marche]["couleur"],
+            "fields": champs, "footer": {"text": f"Mis à jour à {_hm(now)}"}}
+
+
+def _publier_suivi(marche: str, evt: Dict[str, Any]) -> None:
+    """La ligne de l'evenement, puis le tableau reposte en bas du salon."""
+    with _VERROU:
+        d = etat()
+        sid = d["salons"].get(f"suivi_{marche}")
+        if not sid:
+            return
+        _api("POST", f"/channels/{sid}/messages",
+             json={"embeds": [{"description": ligne_suivi(evt), "color": ACTIONS[evt["action"]][3]}],
+                   "allowed_mentions": {"parse": []}})
+        ancien = d["messages"].get(f"tableau_{marche}")
+        if ancien:
+            _api("DELETE", f"/channels/{sid}/messages/{ancien}")
+        code, m = _api("POST", f"/channels/{sid}/messages",
+                       json={"embeds": [tableau(marche)], "allowed_mentions": {"parse": []}})
+        if code in (200, 201) and isinstance(m, dict):
+            d = etat()
+            d["messages"][f"tableau_{marche}"] = str(m.get("id"))
+            _ecrire_etat(d)
+
+
+def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Un clic sur un bouton de pointage ; None si ce n'est pas le sien."""
+    cid = str((charge.get("data") or {}).get("custom_id") or "")
+    if charge.get("type") != 3 or not cid.startswith(PREFIXE):
+        return None
+
+    def rep(texte):
+        return {"type": 4, "data": {"content": texte, "flags": 64}}
+
+    try:
+        _, action, marche = cid.split(":")[:3]
+    except ValueError:
+        return rep("Bouton inconnu.")
+    if marche not in MARCHES or action not in ACTIONS:
+        return rep("Bouton inconnu.")
+    membre = charge.get("member") or {}
+    u = membre.get("user") or {}
+    uid = str(u.get("id") or "")
+    nom = str(membre.get("nick") or u.get("global_name") or u.get("username") or "?")
+    noms_roles = [roles().get(str(r), "") for r in membre.get("roles") or []]
+    try:
+        admin = bool(int(membre.get("permissions") or 0) & ADMIN)
+    except (TypeError, ValueError):
+        admin = False
+    cfg = MARCHES[marche]
+    autorise = admin or any(n.strip().upper() in (cfg["role"], cfg["manager"]) for n in noms_roles)
+    if not uid or not autorise:
+        return rep(f"Ce pointage est pour les chatteurs **{cfg['lib']}** (rôle {cfg['role']}).")
+    r = pointer(marche, action, uid, nom, noms_roles)
+    if r.get("ok"):
+        import verif_discord as _vd
+        _vd._EN_FOND(lambda: _publier_suivi(marche, r["evt"]))
+    return rep(r["texte"])
+
+
+# ─── l'installation des salons ───────────────────────────────────────────────
+
+def _message_pointage(marche: str) -> Dict[str, Any]:
+    cfg = MARCHES[marche]
+    boutons = [{"type": 2, "style": style, "label": lib, "emoji": {"name": em},
+                "custom_id": f"{PREFIXE}{action}:{marche}"}
+               for action, (em, lib, style, _) in ACTIONS.items()]
+    return {"embeds": [{"title": f"🕐 Pointage · {cfg['lib']}", "color": cfg["couleur"],
+                        "description": ("**🟢 Arrivée** en commençant ton shift\n"
+                                        "**⏸️ Pause** quand tu t’absentes\n"
+                                        "**▶️ Reprise** en revenant\n"
+                                        "**🔴 Départ** à la fin de ton shift\n\n"
+                                        "Ton manager voit tes pointages en direct.")}],
+            "components": [{"type": 1, "components": boutons}]}
+
+
+def installer() -> Dict[str, Any]:
+    """Cree la categorie et les quatre salons s'ils manquent, et y pose les
+    messages. Rend {"ok", "fait": [...], "manque": "..."}."""
+    gid = guilde()
+    if not gid:
+        return {"ok": False, "manque": "serveur YouLab AGENCY introuvable"}
+    perms = int(_CACHE.get("perms") or 0)
+    if not (perms & (MANAGE_CHANNELS | ADMIN)):
+        return {"ok": False, "manque": "Siri n’a pas « Gérer les salons » sur YouLab AGENCY"}
+    with _VERROU:
+        d = etat()
+        fait = []
+        code, salons = _api("GET", f"/guilds/{gid}/channels")
+        existants = {str(c["id"]) for c in salons} if code == 200 and isinstance(salons, list) else set()
+        import verif_discord as _vd
+        bot = _vd.bot_du_serveur(gid)
+        moi = str(bot.get("id") or "")
+        ids = {k: _id_role(MARCHES[m][k2]) for m in MARCHES for k, k2 in ((f"role_{m}", "role"), (f"manager_{m}", "manager"))}
+        lui = [{"id": moi, "type": 1, "allow": str(VIEW | SEND | EMBED | HISTORY), "deny": "0"}] if moi else []
+
+        def creer(cle, corps):
+            if d["salons"].get(cle) in existants:
+                return d["salons"][cle]
+            c, s = _api("POST", f"/guilds/{gid}/channels", json=corps)
+            if c not in (200, 201) or not isinstance(s, dict):
+                raise RuntimeError(f"création de {corps.get('name')} refusée : {c} {s}")
+            d["salons"][cle] = str(s["id"])
+            fait.append(corps["name"])
+            _ecrire_etat(d)
+            return d["salons"][cle]
+
+        cat = creer("categorie", {"name": CATEGORIE, "type": 4, "permission_overwrites":
+                                  [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}] + lui})
+        for m, cfg in MARCHES.items():
+            lecteurs = [i for i in (ids[f"role_{m}"], ids[f"manager_{m}"]) if i]
+            creer(f"pointage_{m}", {"name": cfg["pointage"], "type": 0, "parent_id": cat, "permission_overwrites":
+                                     [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
+                                     + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)} for i in lecteurs]
+                                     + lui})
+            gerants = [i for i in (ids[f"manager_{m}"],) if i]
+            creer(f"suivi_{m}", {"name": cfg["suivi"], "type": 0, "parent_id": cat, "permission_overwrites":
+                                  [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
+                                  + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)} for i in gerants]
+                                  + lui})
+            if not d["messages"].get(f"pointage_{m}"):
+                c, msg = _api("POST", f"/channels/{d['salons'][f'pointage_{m}']}/messages", json=_message_pointage(m))
+                if c in (200, 201) and isinstance(msg, dict):
+                    d["messages"][f"pointage_{m}"] = str(msg["id"])
+                    fait.append(f"boutons {m}")
+            if not d["messages"].get(f"tableau_{m}"):
+                c, msg = _api("POST", f"/channels/{d['salons'][f'suivi_{m}']}/messages",
+                              json={"embeds": [tableau(m)], "allowed_mentions": {"parse": []}})
+                if c in (200, 201) and isinstance(msg, dict):
+                    d["messages"][f"tableau_{m}"] = str(msg["id"])
+        _ecrire_etat(d)
+    return {"ok": True, "fait": fait}
+
+
+_DERNIER_ESSAI = {"ts": 0.0, "dit": ""}
+
+
+def installer_si_possible() -> Optional[Dict[str, Any]]:
+    """Appele toutes les 5 minutes par le site : installe des que Siri en a
+    le droit, et ne dit le manque qu'une fois dans le journal."""
+    d = etat()
+    if all(d["salons"].get(k) for k in ("pointage_OF", "pointage_MYM", "suivi_OF", "suivi_MYM")) \
+            and all(d["messages"].get(f"pointage_{m}") for m in MARCHES):
+        return None
+    with _VERROU:
+        _CACHE["gid_ts"] = 0.0          # relire les permissions : elles ont pu changer
+    r = installer()
+    texte = ("[pointage-discord] " + (f"installé : {', '.join(r['fait'])}" if r.get("ok") else f"en attente : {r.get('manque')}"))
+    if texte != _DERNIER_ESSAI["dit"]:
+        print(texte, flush=True)
+        _DERNIER_ESSAI["dit"] = texte
+    return r
