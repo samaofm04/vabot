@@ -267,6 +267,17 @@ async def main_async():
     async def _mypuls_keepalive():
         # Attendre 60s au démarrage pour laisser tout se stabiliser
         await asyncio.sleep(60)
+        # Un redemarrage ne renouvelle PAS un cookie renouvele il y a moins de
+        # 12 h : chaque renouvellement ouvre une session neuve, et MyPuls envoie
+        # alors un code par e-mail au proprietaire. Le 22/12/2026, il en recevait
+        # un a chaque mise a jour du site, pour rien.
+        try:
+            import mypuls
+            age = mypuls.last_refresh_age_hours()
+            if age is not None and 0 <= age < 12 and not mypuls.load_config().get("cookies_refuses"):
+                await asyncio.sleep((12 - age) * 3600)
+        except Exception as e:
+            log.warning(f"[mypuls] Age des cookies illisible : {e}")
         while True:
             try:
                 import mypuls
