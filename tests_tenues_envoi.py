@@ -31,22 +31,33 @@ td.REGISTRE.write_text(json.dumps({"emma": {"sources": SRC}, "lola": {"sources":
 class FauxMyPuls:
     def __init__(self):
         self.d, self.recu, self.rate = [{"id": 7, "nom": "FEED", "n": 2}], [], set()
+        self.lent, self.jamais, self.journal = {}, set(), []
 
     def dossiers(self, compte):
         return self.d
 
     def creer(self, compte, nom):
-        self.d.append({"id": 8, "nom": nom, "n": 0})
-        return 8
+        self.d.append({"id": 7 + len(self.d), "nom": nom, "n": 0})
+        return self.d[-1]["id"]
 
     def envoyer(self, compte, dossier, nom, octets):
         if nom in self.rate:
             self.rate.discard(nom)
             raise envoi.Refus("coupure")
         self.recu.append((compte, str(dossier), nom))
+        self.journal.append("part " + nom)
         return f"m{len(self.recu)}"
 
+    def visible(self, compte, dossier, media):
+        nom = self.recu[int(media[1:]) - 1][2]
+        self.lent[nom] = self.lent.get(nom, 0) - 1
+        if nom in self.jamais or self.lent[nom] > 0:
+            return False
+        self.journal.append("vu " + nom)
+        return True
 
+
+envoi.REGARD_S, envoi.VISIBLE_DEFAUT_S, envoi.VISIBLE_S = 0.01, 0.05, {"mp4": 5}
 mp, role = FauxMyPuls(), {"auth": True, "admin": True}
 app = Flask("essai")
 ts.register(app, {"is_auth": lambda: role["auth"], "is_admin": lambda: role["admin"], "onglets": lambda: None, "mypuls": mp})
@@ -68,7 +79,7 @@ ronds = re.findall(r'<label class="sel-circle-wrap"><input type="checkbox" class
 check("le rond de la Bibliothèque sur chaque photo d'Emma, dans l'ordre affiché", ronds[:4] == ["id1", "id2", "id3", "id4"])
 check("l'envoi ne se propose que pour les models branchées", '"envoi": ["emma"]' in h)
 check("un « ☑ Tout » par tenue (Feed et Personnalisé d'Emma et de Lola)", h.count('class="tns-t"') == 4)
-check("les autres rôles : ni rond ni script", "sel-cb" not in ts.rendu_html("fr") and "<script" not in ts.rendu_html("fr"))
+check("les autres rôles : ni rond ni envoi", "sel-cb" not in ts.rendu_html("fr") and '"envoi": []' in ts.rendu_html("fr"))
 
 role["admin"] = False
 check("rôle restreint : ni lecture des dossiers, ni envoi",
@@ -110,6 +121,39 @@ envoi.au_demarrage()
 passe()
 e = c.get("/tenues/mypuls/etat?model=emma").json["envoi"]
 check("site coupé pendant une photo : il demande, il ne renvoie pas seul", e["etat"] == "arrete" and len(mp.recu) == n)
+
+# une vidéo lente au milieu : la photo d'après attend qu'elle soit visible
+SRC["idV"] = {"cat": "Feed", "tenue": "Blanc 1", "nom": "Blanc 1 - Feed 05.mp4"}
+td.REGISTRE.write_text(json.dumps({"emma": {"sources": SRC}}))
+c.post("/tenues/mypuls/agir", json={"model": "emma", "envoi": e["id"], "action": "arreter"})
+noms = [SRC[i]["nom"] for i in ("id3", "idV", "id2")]
+mp.journal, mp.lent = [], {noms[1]: 40}
+envoyer(nouveau="ORDRE", photos=["id3", "idV", "id2"])
+passe()
+check("le suivant ne part qu'une fois le précédent visible, même derrière une vidéo lente",
+      mp.journal == [m + n for n in noms for m in ("part ", "vu ")])
+
+mp.d.append({"id": 19, "nom": "LENT", "n": 0})
+mp.jamais, mp.journal, n = {noms[0]}, [], len(mp.recu)
+envoyer(dossier="19", photos=["id3", "id2"])
+passe()
+e = c.get("/tenues/mypuls/etat?model=emma").json["envoi"]
+check("reçue mais jamais montrée : arrêt, elle est nommée, la suivante ne part pas",
+      e["etat"] == "arrete" and noms[0] in e["raison"] and len(mp.recu) == n + 1)
+mp.jamais = set()
+c.post("/tenues/mypuls/agir", json={"model": "emma", "envoi": e["id"], "action": "reprendre"})
+passe()
+check("« Réessayer » reprend au même endroit, sans la renvoyer", [x[2] for x in mp.recu[n:]] == [noms[0], noms[2]])
+
+d = json.loads(envoi.FICHIER.read_text())
+d["envoyes"]["emma"].pop("19")
+d["envois"][-1].update(etat="en_cours", photos=[{"id": "id3", "nom": noms[0], "etat": "envoi", "media": f"m{n + 1}"}])
+envoi.FICHIER.write_text(json.dumps(d))
+n = len(mp.recu)
+envoi.au_demarrage()
+passe()
+check("coupure après réception : il reprend seul, sans double",
+      c.get("/tenues/mypuls/etat?model=emma").json["envoi"]["etat"] == "fini" and len(mp.recu) == n)
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

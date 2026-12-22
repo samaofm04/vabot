@@ -5,9 +5,10 @@ la médiathèque MyPuls, une par une, dans l'ordre choisi.
 Propriétaire, 22/12/2026 : « avoir accès au folder qu'il y a sur MyPuls ou
 pouvoir en créer, et envoyer un par un dans l'ordre, que tout soit nickel ».
 
-L'ORDRE PASSE AVANT LA VITESSE. Une photo ne part que si la précédente est
-arrivée ; à la première qui rate, l'envoi S'ARRÊTE et le dit. Continuer
-laisserait un trou au milieu d'une tenue.
+L'ORDRE PASSE AVANT LA VITESSE. Un fichier ne part que si le précédent est
+arrivé ET visible dans le dossier, traitement compris : une vidéo, plus lente,
+serait sinon doublée par la photo d'après (« prendre ascendance »). Au premier
+qui rate, l'envoi S'ARRÊTE, le dit, et reprend au même endroit.
 
 JAMAIS DEUX FOIS LA MÊME dans un même dossier : `envoyes` garde ce qui y est
 déjà parti. Une coupure en plein envoi ne dit pas si la photo est arrivée :
@@ -31,6 +32,10 @@ FICHIER = td.BOT_DIR / "data" / "tenues_envois.json"
 COMPTES = {"emma": 1733}
 GARDES = 30          # envois finis gardés pour l'écran
 PHOTOS_MAX = 200
+#: Le temps laissé à MyPuls pour montrer un fichier reçu, puis on s'arrête.
+VISIBLE_S = {"mp4": 900}
+VISIBLE_DEFAUT_S = 180
+REGARD_S = 3
 
 _VERROU = threading.RLock()
 _REVEIL = threading.Event()
@@ -39,6 +44,10 @@ _FIL: Optional[threading.Thread] = None
 
 class Refus(Exception):
     """Ce qui est dit tel quel à l'écran."""
+
+
+class Perdu(Refus):
+    """MyPuls a reçu le fichier mais ne l'a pas gardé : il faut le renvoyer."""
 
 
 def _lire() -> Dict[str, Any]:
@@ -128,6 +137,10 @@ def agir(model: str, envoi: str, action: str) -> None:
                 if p["etat"] == "rate":
                     p["etat"] = "attente" if action == "reprendre" else "laisse"
             e["etat"] = "en_cours" if any(p["etat"] == "attente" for p in e["photos"]) else "fini"
+        for p in e["photos"]:
+            if p["etat"] == "laisse" and p.get("media"):
+                # reçue par MyPuls : la renvoyer un jour ferait un double
+                _deja(d, model, e["dossier"]["id"])[p["id"]] = {"media": p["media"], "quand": int(time.time())}
         e["raison"] = "" if e["etat"] != "arrete" else e["raison"]
         safe_json.write(FICHIER, d)
     _REVEIL.set()
@@ -152,22 +165,33 @@ def _suivante(d: Dict[str, Any]):
 
 
 def au_demarrage() -> None:
-    """Une photo « en route » quand le site s'est arrêté : on ne sait pas si
-    elle est arrivée. On demande."""
+    """Un fichier « en route » quand le site s'est arrêté. Reçu par MyPuls : on
+    reprend à l'attente. Sinon on ne sait pas s'il est arrivé : on demande."""
     with _VERROU:
         d = _lire()
         touche = False
         for e in d["envois"]:
             for p in e["photos"]:
-                if p["etat"] == "envoi":
+                if p["etat"] == "envoi" and p.get("media"):
+                    p["etat"], touche = "attente", True
+                elif p["etat"] == "envoi":
                     p["etat"], e["etat"], touche = "rate", "arrete", True
                     e["raison"] = f"Coupure pendant « {p['nom']} ». Regarde dans MyPuls si elle y est."
         if touche:
             safe_json.write(FICHIER, d)
 
 
+def _attendre(mp, compte: int, dossier: str, media: str, nom: str) -> None:
+    """Rend la main quand le fichier est visible dans le dossier."""
+    fin = time.time() + VISIBLE_S.get(nom.rsplit(".", 1)[-1].lower(), VISIBLE_DEFAUT_S)
+    while not mp.visible(compte, dossier, media):
+        if time.time() >= fin:
+            raise Refus("MyPuls l'a reçue mais ne la montre pas encore dans le dossier.")
+        time.sleep(REGARD_S)
+
+
 def une(mp, lire: Callable[[str], bytes]) -> bool:
-    """Envoie UNE photo. False quand la file est vide."""
+    """Envoie UN fichier et attend de le voir. False quand la file est vide."""
     with _VERROU:
         d = _lire()
         e, p = _suivante(d)
@@ -176,10 +200,24 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         safe_json.write(FICHIER, d)
     if not p:
         return False
-    raison = media = ""
+    raison, media, compte, dossier = "", p.get("media") or "", _compte(e["model"]), e["dossier"]["id"]
+
+    def noter(m: str) -> None:
+        """Écrit tout de suite : après une coupure, un fichier reçu ne repart pas."""
+        with _VERROU:
+            d = _lire()
+            next(x for x in next(x for x in d["envois"] if x["id"] == e["id"])["photos"] if x["id"] == p["id"])["media"] = m
+            safe_json.write(FICHIER, d)
     try:
-        media = str(mp.envoyer(_compte(e["model"]), e["dossier"]["id"], p["nom"], lire(p["id"])) or "")
+        if not media:
+            media = str(mp.envoyer(compte, dossier, p["nom"], lire(p["id"])) or "")
+            if not media:
+                raise Refus("MyPuls n'a pas confirmé la réception.")
+            noter(media)
+        _attendre(mp, compte, dossier, media, p["nom"])
     except Exception as x:                                        # noqa: BLE001
+        if isinstance(x, Perdu):
+            noter("")
         raison = str(x) if isinstance(x, Refus) else f"{type(x).__name__} {x}"[:160]
         print(f"[tenues] envoi de {p['nom']} rate : {raison}", flush=True)
     with _VERROU:
@@ -187,7 +225,7 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         e = next(x for x in d["envois"] if x["id"] == e["id"])
         q = next(x for x in e["photos"] if x["id"] == p["id"])
         if raison:
-            q["etat"], e["etat"], e["raison"] = "rate", "arrete", f"« {p['nom']} » n'est pas partie : {raison}"
+            q["etat"], e["etat"], e["raison"] = "rate", "arrete", f"Arrêt à « {p['nom']} » : {raison}"
         else:
             q["etat"] = "fait"
             _deja(d, e["model"], e["dossier"]["id"])[p["id"]] = {"media": media, "quand": int(time.time())}

@@ -85094,10 +85094,12 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         log.error(f"studio_ia register échoué: {_sia_e}")
 
     # Onglet « Tenues » : les photos rangées par tenues_drive.py. L'envoi vers
-    # MyPuls attend sa clé « mypuls » : sans elle, il ne se montre pas.
+    # MyPuls attend sa clé « mypuls » : sans elle, le bouton dit quoi faire.
     try:
+        import mypuls as _mp_tenues
         import tenues_site
         tenues_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
+                                   "mypuls_code": lambda: bool(_mp_tenues.cookies_etat()["code_depuis"]),
                                    "onglets": lambda: _role_allowed_tabs(_live_role())})
     except Exception as _ts_e:
         log.error(f"tenues_site register échoué: {_ts_e}")

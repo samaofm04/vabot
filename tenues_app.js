@@ -1,18 +1,18 @@
 /* tenues_app.js — écran Tenues : cocher des photos, les voir en grand à gauche
-   et à droite, les télécharger ou les envoyer, dans l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
+   et à droite, les envoyer, dans l'ordre affiché, dans un dossier MyPuls. Les ronds et l'envoi : accès complets seulement.
    Les photos et les onglets sont rendus par le serveur ; ici, seulement la
    barre du bas et le suivi. */
 (function () {
   'use strict';
   var root = document.querySelector('.tns-m');
   if (!root || !window.TNS) { return; }
-  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, avance = '', erreur = '', arrive = false;
+  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, bloque = '', erreur = '', arrive = false;
   var garde = { dossier: '', nom: '' };
 
   function el(tag, attrs, enfants) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
-      if (k === 'clic') { n.addEventListener('click', attrs[k]); }
+      if (k === 'clic') { if (attrs[k]) { n.addEventListener('click', attrs[k]); } }
       else if (attrs[k] !== null && attrs[k] !== false) { n.setAttribute(k, attrs[k]); }
     });
     [].concat(enfants || []).forEach(function (x) {
@@ -24,7 +24,7 @@
     return fetch('/tenues/mypuls/' + chemin, corps ? { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin' })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.reseau); })
-      .then(function (d) { if (!d.ok) { throw new Error(d.erreur || T.reseau); } return d; });
+      .then(function (d) { if (!d.ok) { bloque = d.bloque || ''; throw new Error(d.bloque ? '' : d.erreur || T.reseau); } bloque = ''; return d; });
   }
   function envoi() { return (window.TNS.envoi || []).indexOf(model) >= 0; }
   function actif(e) { return e && e.etat !== 'fini'; }
@@ -89,14 +89,14 @@
     var suiv = el('button', { type: 'button', 'class': 'lb-nav lb-next', title: T.suiv, 'aria-label': T.suiv, clic: function () { aller(1); } }, icone('M9 18l6-6-6-6'));
     var croix = el('button', { type: 'button', 'class': 'lb-close-btn', title: T.fermer, 'aria-label': T.fermer, clic: fermer }, icone('M18 6L6 18M6 6l12 12'));
     var vue = el('div', { 'class': 'tns-g', role: 'dialog', 'aria-modal': 'true' }, [
-      el('div', { 'class': 'lb-header' }, [compte, el('label', { 'class': 'lb-sel-wrap sel-circle-wrap', title: T.cocher }, [rond, el('span', { 'class': 'sel-circle' })]), croix]),
+      el('div', { 'class': 'lb-header' }, [compte, caseDe() && el('label', { 'class': 'lb-sel-wrap sel-circle-wrap', title: T.cocher }, [rond, el('span', { 'class': 'sel-circle' })]), croix]),
       prec, el('div', { 'class': 'lb-stage' }, el('div', { 'class': 'lb-content-wrap' }, img)), suiv]);
 
     function caseDe() { return l[i].parentNode.querySelector('.sel-cb'); }
     function montrer() {
       var a = l[i], ici = i, grande = new Image();
       compte.textContent = (i + 1) + ' / ' + l.length;
-      rond.checked = caseDe().checked;
+      if (caseDe()) { rond.checked = caseDe().checked; }
       prec.disabled = i === 0; suiv.disabled = i === l.length - 1;
       // la vignette, déjà là, tient la place pendant que le Drive rend la photo
       img.alt = a.querySelector('img').alt;
@@ -187,39 +187,6 @@
     }).catch(function (e) { occupe = false; erreur = e.message; dessiner(); });
   }
 
-  /* le serveur va d'abord chercher chaque photo sur le Drive (HEAD), 4 à la
-     fois, puis tout descend d'un coup ; une photo illisible arrête et se dit */
-  function telecharger() {
-    if (occupe) { return; }
-    var m = model, l = cases().filter(function (c) { return c.checked; }).map(function (c) {
-      return { id: c.getAttribute('data-id'), nom: c.getAttribute('aria-label') }; });
-    var file = l.slice(), fait = 0, rate = [];
-    function dire() { avance = fait + ' / ' + l.length; dessiner(); }
-    function suivante() {
-      var p = file.shift();
-      if (!p) { return Promise.resolve(); }
-      return fetch('/tenues/photo/' + m + '/' + p.id, { method: 'HEAD', credentials: 'same-origin' })
-        .then(function (r) { if (!r.ok) { rate.push(p.nom); } }, function () { rate.push(p.nom); })
-        .then(function () { fait += 1; dire(); return suivante(); });
-    }
-    occupe = true; erreur = ''; dire();
-    Promise.all([suivante(), suivante(), suivante(), suivante()]).then(function () {
-      occupe = false; avance = '';
-      if (rate.length) { erreur = T.illisible + rate.join(', '); dessiner(); return; }
-      dessiner();
-      var f;
-      if (l.length === 1) {
-        f = el('a', { href: '/tenues/photo/' + m + '/' + l[0].id, download: '' });
-        document.body.appendChild(f); f.click();
-      } else {
-        f = el('form', { method: 'post', action: '/tenues/telecharger', style: 'display:none' },
-          [el('input', { name: 'model', value: m })].concat(l.map(function (p) { return el('input', { name: 'photo', value: p.id }); })));
-        document.body.appendChild(f); f.submit();
-      }
-      f.remove();
-    });
-  }
-
   function bouton(txt, clic, fort) { return el('button', { type: 'button', 'class': fort ? 'fort' : null, clic: clic, disabled: occupe ? '' : null }, txt); }
   function suivi(e) {
     var compte = {};
@@ -231,18 +198,22 @@
     if (compte.laisse) { bilan.push(compte.laisse + ' ' + T.laissees); }
     var h = [el('b', {}, e.dossier.nom), el('span', {}, bilan.join(' · '))];
     if (e.etat === 'arrete') { h.push(el('span', { 'class': 'mal' }, e.raison), bouton(T.reprendre, function () { agir('reprendre'); }, true), bouton(T.sauter, function () { agir('sauter'); })); }
-    else if (courante) { h.push(el('span', { 'class': 'gris' }, courante.nom)); }
+    else if (courante) { h.push(el('span', { 'class': 'gris' }, courante.nom + (courante.media ? ' · ' + T.verif : ''))); }
     if (actif(e)) { h.push(bouton(T.arreter, function () { agir('arreter'); })); }
     else { h.push(el('span', { 'class': 'bon' }, T.fini), bouton(T.fermer, function () { etat.envoi = null; dessiner(); })); }
     return [el('i', { 'class': 'jauge' }, el('i', { style: 'width:' + (total ? 100 * faites / total : 100) + '%' }))].concat(h);
   }
   function choisir(n) {
-    var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); }),
-      bouton(avance || T.telecharger, telecharger, !envoi())];
+    var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
     if (envoi()) { h = h.concat(envoyable()); }
     return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
   }
   function envoyable() {
+    if (bloque) {
+      var non = bouton(T.envoyer, null, true);
+      non.disabled = true;
+      return [non, el('span', {}, T[bloque])].concat(bloque === 'code' ? el('a', { href: '/?tab=smypuls' }, T.regler) : []);
+    }
     var s = el('select', { 'aria-label': T.dossier }, [el('option', { value: '' }, dossiers ? T.dossier : T.charge)]
       .concat(dossiers ? [el('option', { value: '+' }, T.nouveau)] : [], (dossiers || []).map(function (d) {
         return el('option', { value: d.id }, d.nom + ' (' + d.n + ')');
@@ -258,7 +229,7 @@
       h.push(i);
       setTimeout(function () { if (!garde.nom) { i.focus(); } }, 0);
     }
-    h.push(bouton(occupe && !avance ? T.charge : T.envoyer, envoyer, true));
+    h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true));
     return h;
   }
   function dessiner() {

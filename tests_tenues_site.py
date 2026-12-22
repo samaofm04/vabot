@@ -6,7 +6,6 @@
 import io
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 
 import safe_json
@@ -101,8 +100,9 @@ check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",
       h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t"') == h.count("<section>") > 0)
-check("l'envoi vers MyPuls ne se montre pas et ne répond pas", '"envoi": []' in h
-      and adm.get("/tenues/mypuls/dossiers?model=emma").status_code == 503
+r = adm.get("/tenues/mypuls/dossiers?model=emma")
+check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["emma"]' in h
+      and r.status_code == 503 and r.json["bloque"] in ("code", "essai")
       and adm.post("/tenues/mypuls/envoyer", json={"model": "emma", "photos": ["idB"], "nouveau": "X"}).status_code == 503)
 js = adm.get("/tenues/app.js")
 check("le script est servi", js.status_code == 200)
@@ -110,7 +110,9 @@ import re
 cles = set(re.findall(r"\bT\.(\w+)", js.get_data(as_text=True)))
 check("chaque texte du script existe dans les deux langues", cles and all(cles <= set(ts.T_JS[x]) for x in ("fr", "en")))
 v = lazy(client("va1", "va"))
-check("un rôle restreint regarde seulement : ni rond ni script", "/tenues/photo/emma/idB" in v and "sel-cb" not in v and "<script" not in v)
+check("un rôle restreint regarde seulement : la vue en grand, ni rond ni envoi", "/tenues/photo/emma/idB" in v
+      and "sel-cb" not in v and '"envoi": []' in v and client("va1", "va").get("/tenues/app.js").status_code == 200)
+check("un clic n'ouvre jamais un autre onglet", 'target="_blank"' not in h + v)
 page = adm.get("/").get_data(as_text=True)
 check("l'entrée est dans le menu, une fois", page.count('id="tab-tenues"') == 1)
 pos = [page.find(x) for x in ('id="grp-cloud"', 'id="tab-clouddrive"', '<div class="group" id="grp-vault">', 'id="tab-tenues"', 'id="grp-provault"')]
@@ -136,18 +138,8 @@ check("sans session : refusé", client().get("/tenues/photo/emma/idB").status_co
 check("rôle sans l'onglet : refusé", client("chat1", "chatter").get("/tenues/photo/emma/idB").status_code == 403)
 check("rôle avec l'onglet : permis", client("va1", "va").get("/tenues/photo/emma/idB").status_code == 200)
 
-check("la lecture d'avance (HEAD) ne descend rien", adm.head("/tenues/photo/emma/idC").data == b"" and (ts.CACHE / "idC").is_file())
-zip_ = lambda c, *ids: c.post("/tenues/telecharger", data={"model": "emma", "photo": list(ids)})
-r = zip_(adm, "idC", "idB", "idD", "idB")
-z = zipfile.ZipFile(io.BytesIO(r.data))
-check("les photos cochées en un .zip, dans l'ordre affiché, sans double",
-      z.namelist() == ["Rouge 1 - Feed 02.jpg", "Rouge 1 - Feed 10.jpg", "Rouge 1 - Push 01.jpg"] and z.testzip() is None)
-check("ce sont les originaux", z.read("Rouge 1 - Feed 10.jpg") == _jpg(900))
-check("le .zip porte un nom clair", "Emma - 3 photos.zip" in r.headers["Content-Disposition"])
-check("photo inconnue, doublon écarté ou rien de coché : refusé",
-      [zip_(adm, *i).status_code for i in (("idB", "autre"), ("idE",), ())] == [404] * 3)
-check("rôle restreint : pas de .zip", zip_(client("va1", "va"), "idB").status_code == 403)
-check("sans session : pas de .zip", zip_(client(), "idB").status_code in (302, 401, 403))
+check("plus de téléchargement", adm.post("/tenues/telecharger", data={"model": "emma", "photo": "idB"}).status_code in (404, 405)
+      and "telecharger" not in js.get_data(as_text=True))
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
