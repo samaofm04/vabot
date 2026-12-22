@@ -8,8 +8,10 @@ tracking link, c'est la que tu leur envoies ».
 
 TOUTES LES CINQ MINUTES : une lecture de MyPuls (la meme que la paie,
 podium_discord._lire_mypuls) donne le cumul d'abonnes de chaque tracking. Le
-cumul a monte depuis la derniere annonce : un message, un seul, meme pour
-plusieurs subs (« +3 subs »).
+cumul a monte depuis la derniere annonce : UN MESSAGE PAR SUB (« genre, tu
+viens de gagner de l'argent […] un dollar, un dollar, un dollar », 22/12/2026).
+Au-dela de SEPARES_MAX d'un coup, un seul message pour tous : Discord bride un
+salon qui recoit trop de messages a la suite.
 
 PAS INSTANTANE : MyPuls ne voit pas l'abonne arriver, il releve les compteurs
 d'OnlyFans de temps en temps. Lire plus souvent n'y changerait rien.
@@ -45,7 +47,8 @@ CONFIG_FICHIER = DATA_DIR / "alertes_subs_config.json"
 
 GID = "1488331963575177247"         # TRUST INSTAGRAM
 PERIODE_S = 300
-PAUSE_ENVOI_S = 0.5
+PAUSE_ENVOI_S = 1.0                 # Discord : 5 messages par 5 s et par salon
+SEPARES_MAX = 5                     # au-dela, un seul message pour tous
 JOURNAL_MAX = 200                   # dernieres annonces gardees dans l'etat
 VOIR = 1 << 10                      # VIEW_CHANNEL
 
@@ -97,9 +100,28 @@ def montant(x: float) -> str:
 
 
 def composer(uid: str, k: int, prix: float) -> Dict[str, Any]:
-    return {"content": f"💸 <@{uid}> **+{k} sub{'s' if k > 1 else ''}** ! "
-                       f"Tu viens de gagner **{montant(k * prix)}** 🔥",
+    """k subs dans ce message (1, sauf quand ils sont groupes)."""
+    return {"content": f"💸 <@{uid}> Tu viens de gagner **{montant(k * prix)}**"
+                       + (f" · +{k} subs" if k > 1 else ""),
             "allowed_mentions": {"parse": [], "users": [str(uid)]}}
+
+
+def lots(k: int) -> List[int]:
+    return [1] * k if k <= SEPARES_MAX else [k]
+
+
+def _avancer(vus: Dict[str, int], restes: Dict[str, int], n: int) -> Dict[str, int]:
+    """Avance les compteurs de n subs, pris dans `restes`. Rend ce qui a ete
+    pris par tracking, pour pouvoir le rendre."""
+    pris: Dict[str, int] = {}
+    for t in restes:
+        x = min(n, restes[t])
+        if x:
+            vus[t] += x
+            restes[t] -= x
+            pris[t] = x
+            n -= x
+    return pris
 
 
 # ─── qui, ou, combien ────────────────────────────────────────────────────
@@ -212,8 +234,7 @@ def tour() -> Dict[str, Any]:
                 total = int(vus_mp[t].get("subs_total") or 0)
                 if total > int(vus.get(t, -1)):
                     vus[t], change = total, True
-            avant: Dict[str, int] = {}
-            k = 0
+            restes: Dict[str, int] = {}
             for t in va["trackings"]:
                 total = vus_mp[t].get("subs_total")
                 if total is None:
@@ -227,39 +248,49 @@ def tour() -> Dict[str, Any]:
                     vus[t] = 0 if neuf else total
                     change = True
                 if total > int(vus[t]):
-                    avant[t] = int(vus[t])
-                    k += total - int(vus[t])
-                    vus[t] = total
-                    change = True
+                    restes[t] = total - int(vus[t])
+            k = sum(restes.values())
             if not k:
                 continue
             if va["parti"] or va["probleme"]:
                 # compte et dit, pas garde : relie dans dix jours, il
                 # recevrait « +40 subs » d'un coup
                 bilan["perdus"] += k
+                _avancer(vus, restes, k)
+                change = True
                 continue
             prix = stats_va.prix_du_sub(max(va["quinzaine"], k), GID, q0)
-            if m == "en_ligne":
-                _ecrire(d)
+            dits = 0
+            for n in lots(k):
+                pris = _avancer(vus, restes, n)
+                change = True
+                if m != "en_ligne":
+                    dits += n
+                    continue
+                _ecrire(d)                      # un message a la fois : coupe au 2e, seul le 3e reste a dire
                 change = False
-                code, _ = _envoyer(va["salon"], composer(va["uid"], k, prix))
+                code, _ = _envoyer(va["salon"], composer(va["uid"], n, prix))
                 if code == 429:                 # refuse a coup sur : au prochain passage
-                    vus.update(avant)
+                    for t, x in pris.items():
+                        vus[t] -= x
                     change = True
                     _dire(f"envoi:{va['uid']}", f"{va['pseudo']} : Discord limite les envois, repris plus tard")
-                    continue
+                    break
                 if code not in (200, 201):
                     # peut-etre parti (delai depasse) : pas renvoye
-                    bilan["perdus"] += k
+                    bilan["perdus"] += n
                     _dire(f"envoi:{va['uid']}", f"{va['pseudo']} : message non confirmé par Discord ({code})")
                     continue
                 _dire(f"envoi:{va['uid']}", "")
+                dits += n
                 time.sleep(PAUSE_ENVOI_S)
+            if not dits:
+                continue
             bilan["annonces"] += 1
-            bilan["subs"] += k
+            bilan["subs"] += dits
             d["journal"] = (d["journal"] + [{"t": int(time.time()), "mode": m, "va": va["numero"],
-                                             "pseudo": va["pseudo"], "subs": k,
-                                             "gagne": round(k * prix, 2)}])[-JOURNAL_MAX:]
+                                             "pseudo": va["pseudo"], "subs": dits,
+                                             "gagne": round(dits * prix, 2)}])[-JOURNAL_MAX:]
             change = True
         casses = [{"va": v["numero"], "pseudo": v["pseudo"], "pourquoi": v["probleme"]} for v in non_relies(r)]
         bilan["non_relies"] = len(casses)

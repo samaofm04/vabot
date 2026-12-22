@@ -91,21 +91,27 @@ compteur(1, 42, "Instagram VA 101 @alpha", 14)
 als.tour()
 verifier("un sub : un message, dans SON salon", len(POSTES) == 1 and POSTES[0][0] == "/channels/9101/messages", POSTES)
 texte = POSTES[0][1]["content"]
-verifier("le texte", texte == "💸 <@101> **+1 sub** ! Tu viens de gagner **1 $** 🔥", texte)
+verifier("le texte", texte == "💸 <@101> Tu viens de gagner **1 $**", texte)
 verifier("seul le VA est mentionne", POSTES[0][1]["allowed_mentions"] == {"parse": [], "users": ["101"]})
 verifier("compteur ecrit AVANT l'envoi (un redemarrage ne double pas)", POSTES[0][2]["liasxcret/c1"] == 42)
 als.tour()
 verifier("relu : pas deux fois le meme sub", len(POSTES) == 1)
 compteur(1, 45, "Instagram VA 101 @alpha", 17)
 als.tour()
-verifier("trois d'un coup : un seul message, +3 subs, 3 $",
-         len(POSTES) == 2 and "**+3 subs**" in POSTES[1][1]["content"] and "**3 $**" in POSTES[1][1]["content"], POSTES[-1])
+verifier("trois d'un coup : trois messages d'un dollar",
+         [p[1]["content"] for p in POSTES[1:]] == ["💸 <@101> Tu viens de gagner **1 $**"] * 3, POSTES[1:])
+verifier("chacun compte avant de partir", [p[2]["liasxcret/c1"] for p in POSTES[1:]] == [43, 44, 45])
+compteur(1, 51, "Instagram VA 101 @alpha", 23)
+als.tour()
+verifier("six d'un coup : un seul message", len(POSTES) == 5
+         and POSTES[-1][1]["content"] == "💸 <@101> Tu viens de gagner **6 $** · +6 subs", POSTES[-1])
+verifier("palier superieur", als.composer("1", 1, 1.1)["content"] == "💸 <@1> Tu viens de gagner **1,10 $**")
 
 print("— le prix vient de la grille")
 q0 = pod.saison_en_cours()[0].isoformat()
 compteur(1, 1246, "Instagram VA 101 @alpha", 1201)
 als.tour()
-attendu = als.montant(1201 * stats_va.prix_du_sub(1201, G, q0))
+attendu = als.montant(1195 * stats_va.prix_du_sub(1201, G, q0))
 verifier("au palier de sa quinzaine", f"**{attendu}**" in POSTES[-1][1]["content"], POSTES[-1][1]["content"])
 verifier("montants a la francaise", [als.montant(x) for x in (1.0, 1.1, 3.3000000000000003, 2)] == ["1 $", "1,10 $", "3,30 $", "2 $"])
 
@@ -123,17 +129,17 @@ PANNE["mypuls"], PANNE["salons"] = False, 503
 verifier("Discord en panne", not als.tour()["ok"] and len(POSTES) == n)
 PANNE["salons"] = 200
 als.tour()
-verifier("la panne passee, les subs sont annonces", len(POSTES) == n + 1 and "+2 subs" in POSTES[-1][1]["content"])
+verifier("la panne passee, les subs sont annonces", len(POSTES) == n + 2 and "<@102>" in POSTES[-1][1]["content"])
 garde = MP.pop("liasxcret/c2")
 als.tour()
 MP["liasxcret/c2"] = garde
 als.tour()
-verifier("tracking absent d'une lecture puis revenu", len(POSTES) == n + 1)
+verifier("tracking absent d'une lecture puis revenu", len(POSTES) == n + 2)
 MP["liasxcret/c2"]["subs_total"] = None
 als.tour()
 MP["liasxcret/c2"] = garde
 als.tour()
-verifier("compteur illisible n'est pas zero", len(POSTES) == n + 1)
+verifier("compteur illisible n'est pas zero", len(POSTES) == n + 2)
 
 print("— envoi refuse")
 PANNE["post"] = 429
@@ -142,9 +148,16 @@ als.tour()
 PANNE["post"] = 200
 k = len(POSTES)
 als.tour()
-verifier("limite Discord : repris au passage suivant", len(POSTES) == k + 1 and "+1 sub**" in POSTES[-1][1]["content"])
+verifier("limite Discord : repris au passage suivant", len(POSTES) == k + 1)
+PANNE["post"], k = 429, len(POSTES)
+compteur(2, 12, "Instagram VA 102 @beta")
+als.tour()
+verifier("bloque au premier des deux : l'autre n'est pas tente", len(POSTES) == k + 1)
+PANNE["post"] = 200
+als.tour()
+verifier("... et les deux partent ensuite", len(POSTES) == k + 3 and als._etat()["vus"]["liasxcret/c2"] == 12)
 PANNE["post"] = 0
-compteur(2, 11, "Instagram VA 102 @beta")
+compteur(2, 13, "Instagram VA 102 @beta")
 b = als.tour()
 PANNE["post"] = 200
 k = len(POSTES)
@@ -185,7 +198,7 @@ als.tour()
 verifier("tracking renomme a son nom : ses anciens subs ne partent pas", len(POSTES) == k)
 compteur(6, 51, "Instagram VA 106 @zeta")
 als.tour()
-verifier("… mais le suivant oui", len(POSTES) == k + 1 and "+1 sub**" in POSTES[-1][1]["content"])
+verifier("… mais le suivant oui", len(POSTES) == k + 1)
 TICKETS[f"{G}:101"]["parti"] = {"quand": 1}
 compteur(1, 1300, "Instagram VA 101 @alpha")
 b = als.tour()
@@ -198,7 +211,7 @@ compteur(20, 1, "Instagram VA 120 @nouveau")
 k = len(POSTES)
 als.tour()
 verifier("lien cree apres le demarrage : son tout premier sub est annonce",
-         len(POSTES) == k + 1 and "<@120> **+1 sub**" in POSTES[-1][1]["content"])
+         len(POSTES) == k + 1 and "<@120> Tu viens" in POSTES[-1][1]["content"])
 va("121", 21, "ancien")
 compteur(21, 80, "Instagram VA 121 @ancien")
 als.tour()
