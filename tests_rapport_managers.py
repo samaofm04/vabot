@@ -164,6 +164,13 @@ def main() -> int:
         verifier("name='chatteur' placeholder='Nom du chatteur'" in h0, "champ d'ajout à la main")
         verifier("0 / 0 fiches complètes" in h0, "avancement vide affiché")
 
+        # ── Le dernier message MyPuls du shift ──
+        verifier(rm.poser_derniers(J, "MYM", "8-14", {"Zed": {"heure": "01h42", "total": 3}}, racine=R) == 1, "dernier message rangé")
+        verifier(rm.poser_derniers(J, "MYM", "8-14", {"Zed": {"heure": "01h42", "total": 3}}, racine=R) == 0, "rien réécrit si rien ne change")
+        dz = rm.charger(J, "MYM", "8-14", racine=R)
+        hz = rm.page(jour=J, marche="MYM", shift="8-14", chatteurs=[{"nom": "Zed"}], donnees=dz)
+        verifier("Dernier message</span>" in hz and "01h42" in hz, "dernier message affiché")
+
         # ── Le JS de la page passe node --check ──
         scripts = re.findall(r"<script>(.*?)</script>", h, re.S)
         verifier(len(scripts) == 1, "un seul script")

@@ -244,6 +244,12 @@ def _normaliser(d: Any, jour: str, marche: str, shift: str) -> Dict[str, Any]:
                     entree[k] = str(c[k])
             if c.get("auto_final"):
                 entree["auto_final"] = True
+            # Le dernier message MyPuls du shift : l'heure, et le nombre de
+            # messages deja comptes (sert a ne pas relire MyPuls pour rien).
+            if c.get("dernier_msg"):
+                entree["dernier_msg"] = str(c["dernier_msg"])
+                if isinstance(c.get("dernier_total"), int):
+                    entree["dernier_total"] = c["dernier_total"]
         chatteurs[str(nom)] = entree
     g = d.get("general") if isinstance(d.get("general"), dict) else {}
     general = {"texte": str(g.get("texte") or ""), "auteur": str(g.get("auteur") or ""), "maj": str(g.get("maj") or "")}
@@ -404,6 +410,36 @@ def poser_auto(jour, marche, shift, verdicts: Dict[str, Dict[str, Any]],
         return changes
 
 
+def poser_derniers(jour, marche, shift, derniers: Dict[str, Dict[str, Any]],
+                   *, racine=None, maintenant: Optional[datetime] = None) -> int:
+    """Range {nom: {"heure": "01h42", "total": n}} : le dernier message MyPuls
+    du shift. N'ecrit que si quelque chose a change."""
+    _verifier_cles(jour, marche, shift)
+    if not derniers:
+        return 0
+    p = chemin_json(jour, marche, shift, racine)
+    with _VERROU:
+        d = _normaliser(safe_json.load(p, {}), jour, marche, shift)
+        changes = 0
+        for nom, v in derniers.items():
+            nom = nettoyer_nom(nom)
+            heure = _texte((v or {}).get("heure"))
+            if not nom or not heure:
+                continue
+            cle = _cle_chatteur(d["chatteurs"], nom)
+            c = d["chatteurs"].get(cle)
+            if c is None:
+                c = d["chatteurs"][cle] = {"fiches": [fiche_vide() for _ in range(NB_FICHES)]}
+            total = int((v or {}).get("total") or 0)
+            if (c.get("dernier_msg"), c.get("dernier_total")) == (heure, total):
+                continue
+            c["dernier_msg"], c["dernier_total"] = heure, total
+            changes += 1
+        if changes:
+            _ecrire(p, d, maintenant)
+        return changes
+
+
 def resume_statuts(donnees: Optional[Dict[str, Any]], chatteurs) -> Dict[str, List[str]]:
     """{etat ou partage: [noms]} pour les chatteurs du shift, plus "non_renseigne"."""
     res: Dict[str, List[str]] = {k: [] for k, _ in ETATS + PARTAGES}
@@ -522,7 +558,7 @@ def _noms_planning(chatteurs) -> Tuple[List[Dict[str, str]], int]:
     return res, ecartes
 
 
-_CLES_STATUT = ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "etat_auto", "auto_motif")
+_CLES_STATUT = ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "etat_auto", "auto_motif", "dernier_msg")
 
 
 def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1079,6 +1115,12 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                 + (f"<b>{_e(lib)}</b> · " if lib else "")
                 + f"{_e(st.get('auto_motif') or '')}{prime}</span></div>")
 
+    def _dernier_html(st) -> str:
+        if not st.get("dernier_msg"):
+            return ""
+        return ("<div class='rm-ligne-choix rm-auto'><span class='lib'>Dernier message</span>"
+                f"<span>💬 <b>{_e(st['dernier_msg'])}</b> · sur MyPuls</span></div>")
+
     def _statuts_html(c) -> str:
         st = c.get("statut") or {}
         def groupe(nom_champ, choix, actuel, auto=""):
@@ -1090,7 +1132,7 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
         return (f"<form class='rm-statuts rm-simple' method='POST' action='/rapport-managers/statut' data-auto='{auto_k}'>"
                 + caches + f"<input type='hidden' name='chatteur' value='{_e(c['nom'])}'>"
                 "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS, st.get("etat"), st.get("etat_auto") or "") + "</div>"
-                + _auto_html(st)
+                + _auto_html(st) + _dernier_html(st)
                 + "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
                 "<div class='rm-ligne-choix'><span class='lib'>Pourquoi ?</span>"
                 f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Explique (retard, panne, pas de partage…)'>"

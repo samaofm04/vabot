@@ -73703,7 +73703,15 @@ def create_app():
         deja = {k: {"final": True} for k, v in (don.get("chatteurs") or {}).items() if v.get("auto_final")}
         lignes = [{"nom": c["nom"], "discord": c.get("discord") or ""} for c in _rm_chatteurs(jour, marche, shift)]
         v = _pm.verdicts(jour, shift, lignes, deja=deja)
-        return _rp.poser_auto(jour, marche, shift, v)
+        n = _rp.poser_auto(jour, marche, shift, v)
+        # Et l'heure de leur dernier message. A part : une lecture ratee ici ne
+        # doit pas faire perdre le pointage.
+        try:
+            lus = {k: c.get("dernier_total") for k, c in (don.get("chatteurs") or {}).items() if c.get("dernier_msg")}
+            _rp.poser_derniers(jour, marche, shift, _pm.derniers(jour, shift, lignes, deja=lus))
+        except Exception as e:                          # noqa: BLE001
+            print(f"[pointage] derniers messages {marche} {shift} {jour} : {type(e).__name__}: {e}", flush=True)
+        return n
 
     def _rm_pointer_tout():
         """Le shift en cours et le precedent, OF et MYM. Une erreur MyPuls ne
@@ -73951,7 +73959,9 @@ def create_app():
                     st = c.get("statut") or {}
                     _auto = ("🤖 " + _st_lib.get(st.get("etat_auto"), "") + " (" + (st.get("auto_motif") or "") + ")"
                              if st.get("etat_auto") and not st.get("etat") else "")
-                    morceaux = [_st_lib.get(st.get("etat"), "") or _auto, _st_lib.get(st.get("partage"), ""),
+                    morceaux = [_st_lib.get(st.get("etat"), "") or _auto,
+                                f"dernier message {st['dernier_msg']}" if st.get("dernier_msg") else "",
+                                _st_lib.get(st.get("partage"), ""),
                                 st.get("pourquoi") or "", st.get("commentaire") or ""]
                     return _h.escape(" · ".join(x for x in morceaux if x), quote=True)
                 puces = "".join(

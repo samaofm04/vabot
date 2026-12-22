@@ -85,6 +85,18 @@ v = pm.verdicts("2026-12-21", "20-2", LIGNES, maintenant=DEBUT + timedelta(hours
                 deja={"Yelian": {"final": True}})
 verifier("un verdict final n est pas relu", "Yelian" not in v)
 
+# le dernier message du shift
+MESSAGES["1"] += [DEBUT + timedelta(hours=5, minutes=42), DEBUT + timedelta(hours=7)]   # 01h42, puis hors shift
+pm._CACHE_COMPTES.clear()
+d = pm.derniers("2026-12-21", "20-2", LIGNES, maintenant=DEBUT + timedelta(hours=8), pause_s=0)
+verifier("dernier message : l heure, celui d apres le shift ignore", d["Yelian"] == {"heure": "01h42", "total": 2})
+verifier("dernier message : relie par son Discord", d["Lamar"]["heure"] == "22h06")
+verifier("dernier message : rien pour qui n a pas ecrit", set(d) == {"Yelian", "Lamar"})
+d = pm.derniers("2026-12-21", "20-2", LIGNES, maintenant=DEBUT + timedelta(hours=8), deja={"Yelian": 2}, pause_s=0)
+verifier("dernier message : pas relu sans nouveau message", set(d) == {"Lamar"})
+verifier("dernier message : rien avant le shift",
+         pm.derniers("2026-12-21", "20-2", LIGNES, maintenant=DEBUT - timedelta(hours=1), pause_s=0) == {})
+
 pm._CACHE_COMPTES.clear()
 ECHEC["on"] = True
 try:

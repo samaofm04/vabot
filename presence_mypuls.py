@@ -154,6 +154,13 @@ def nom_mypuls(pseudo: str, discord: str, chatters: Dict[str, Any]) -> str:
     return ""
 
 
+def _uid_de(nom: str, discord: str, chatters: Dict[str, Any], ids: Dict[str, Any]):
+    """L'identifiant MyPuls d'une ligne du planning, ou None."""
+    nm = nom_mypuls(nom, discord, chatters)
+    uid = ids.get(_norm(nm)) if nm else None
+    return ids.get(_norm(nom)) if uid is None else uid
+
+
 # ─── messages ────────────────────────────────────────────────────────────────
 
 def compter(debut: datetime, fin: datetime) -> Dict[str, int]:
@@ -216,6 +223,65 @@ def premier_message(uid, debut: datetime, fin: datetime) -> Optional[datetime]:
     return min(quand) if quand else None
 
 
+def dernier_message(uid, debut: datetime, fin: datetime) -> Optional[datetime]:
+    """L'heure du dernier message de ce chatteur dans la fenetre (premiere page,
+    la liste arrive du plus recent au plus ancien). Leve si MyPuls est
+    illisible : « pas lu » n'est pas « rien envoye »."""
+    import mypuls
+    r = mypuls.api_get("team/messages", {"start": _iso(debut), "end": _iso(fin), "creator": "all",
+                                         "chatter": uid, "type": "all"})
+    if not r.get("ok"):
+        raise RuntimeError("messages MyPuls illisibles : %s" % r.get("error"))
+    quand = []
+    for m in (r.get("data") or {}).get("data") or []:
+        if str((m or {}).get("sender_user_id")) != str(uid):
+            continue
+        try:
+            quand.append(datetime.fromisoformat(str(m.get("sent_at")).replace("Z", "+00:00")))
+        except Exception:
+            pass
+    return max(quand) if quand else None
+
+
+def derniers(jour: str, shift: str, lignes: List[Dict[str, str]],
+             maintenant: Optional[datetime] = None, deja: Optional[Dict[str, int]] = None,
+             pause_s: float = 0.4) -> Dict[str, Dict[str, Any]]:
+    """{nom: {"heure": "01h42", "total": n}} : le dernier message envoye PENDANT
+    le shift (« ecris aussi le dernier message envoye, a quelle heure »,
+    proprietaire, 22/12/2026).
+
+    `deja` : {nom: total deja lu}. Un seul appel compte les messages de tout le
+    monde ; on ne relit l'heure que de ceux qui ont ecrit depuis (MyPuls repond
+    429 si on l'appelle trop vite). Une lecture ratee pour un chatteur le laisse
+    a relire au passage suivant, sans bloquer les autres."""
+    b = bornes(jour, shift)
+    maintenant = maintenant or datetime.now(_zone())
+    if not b or maintenant < b["avance"]:
+        return {}
+    import mypuls
+    chatters = mypuls._load_chatters()
+    ids = ids_par_nom().get("ids") or {}
+    fin = min(maintenant, b["fin"])
+    totaux = compter(b["avance"], fin)
+    sortie: Dict[str, Dict[str, Any]] = {}
+    for l in lignes:
+        nom = str(l.get("nom") or "")
+        uid = _uid_de(nom, l.get("discord") or "", chatters, ids) if nom else None
+        n = totaux.get(str(uid), 0) if uid is not None else 0
+        if not n or (deja or {}).get(nom) == n:
+            continue
+        if sortie and pause_s:
+            time.sleep(pause_s)
+        try:
+            q = dernier_message(uid, b["avance"], fin)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[pointage] dernier message de {nom} illisible : {type(e).__name__}: {e}", flush=True)
+            continue
+        if q:
+            sortie[nom] = {"heure": _hm(q), "total": n}
+    return sortie
+
+
 # ─── le verdict ──────────────────────────────────────────────────────────────
 
 def verdicts(jour: str, shift: str, lignes: List[Dict[str, str]],
@@ -240,10 +306,7 @@ def verdicts(jour: str, shift: str, lignes: List[Dict[str, str]],
             continue
         if (deja or {}).get(nom, {}).get("final"):
             continue
-        nm = nom_mypuls(nom, l.get("discord") or "", chatters)
-        uid = ids.get(_norm(nm)) if nm else None
-        if uid is None:
-            uid = ids.get(_norm(nom))
+        uid = _uid_de(nom, l.get("discord") or "", chatters, ids)
         if uid is None:
             sortie[nom] = {"etat": "", "final": False,
                            "motif": "non vérifiable : pas relié à un compte MyPuls"}
