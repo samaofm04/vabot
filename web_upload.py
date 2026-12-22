@@ -64557,6 +64557,14 @@ def create_app():
             _pe_boot.demarrer()
     except Exception as _e:
         log.warning(f"salons ProxEasy non démarrés: {_e}")
+    # TRUST INSTAGRAM : chaque nouveau sub annoncé au VA dans son salon privé
+    # (alertes_subs), toutes les 5 minutes. Même garde que l'accueil d'Agency.
+    try:
+        if not os.environ.get("VABOT_BANC_ESSAI") and _machine_proprietaire("alertes-subs"):
+            import alertes_subs as _as_boot
+            _as_boot.demarrer()
+    except Exception as _e:
+        log.warning(f"annonce des nouveaux subs non démarrée: {_e}")
     # Les liens de suivi de Jessye par personne : clics US relevés une fois
     # par jour ; le salon « inflow-resultat » (Bixby) reste coupé tant que
     # data/infloww_liens_config.json ne l'active pas.

@@ -1,0 +1,307 @@
+# -*- coding: utf-8 -*-
+"""alertes_subs.py — « Tu viens de gagner 1 $ » : chaque nouveau sub d'un VA
+de TRUST INSTAGRAM est annonce dans son salon prive.
+
+Proprietaire, 22/12/2026 : « est-ce que tu peux essayer de faire ca au niveau
+de Trust Instagram ? », puis « dans leur salon prive, vu qu'ils ont chacun un
+tracking link, c'est la que tu leur envoies ».
+
+TOUTES LES CINQ MINUTES : une lecture de MyPuls (la meme que la paie,
+podium_discord._lire_mypuls) donne le cumul d'abonnes de chaque tracking. Le
+cumul a monte depuis la derniere annonce : un message, un seul, meme pour
+plusieurs subs (« +3 subs »).
+
+PAS INSTANTANE : MyPuls ne voit pas l'abonne arriver, il releve les compteurs
+d'OnlyFans de temps en temps. Lire plus souvent n'y changerait rien.
+
+UN SUB N'EST ANNONCE QU'UNE FOIS. Le dernier cumul annonce de chaque tracking
+est ecrit AVANT l'envoi : un redemarrage entre les deux perd au pire un
+message, il n'en double jamais un. Il ne redescend jamais : un compteur corrige
+a la baisse puis remonte (10, 8, 10) n'annonce rien. Tenu par tracking et non
+par VA : la page Emy muette une minute aurait fait baisser puis « gagner »
+tous ses anciens subs.
+
+LE MONTANT est la paie du VA (stats_va.prix_du_sub, au palier de sa
+quinzaine), jamais le revenu de l'agence.
+
+DEUX MODES (data/alertes_subs_config.json, {"mode": …}) : « essai », le defaut,
+suit les compteurs et note ce qui serait parti, sans rien envoyer ;
+« en_ligne » envoie. Dans un fichier a part : la boucle reecrit son etat en
+continu, un mode change a cote aurait ete efface.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from collections import Counter
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import safe_json
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+ETAT_FICHIER = DATA_DIR / "alertes_subs.json"
+CONFIG_FICHIER = DATA_DIR / "alertes_subs_config.json"
+
+GID = "1488331963575177247"         # TRUST INSTAGRAM
+PERIODE_S = 300
+PAUSE_ENVOI_S = 0.5
+JOURNAL_MAX = 200                   # dernieres annonces gardees dans l'etat
+VOIR = 1 << 10                      # VIEW_CHANNEL
+
+_VERROU = threading.RLock()
+_DEMARRE = False
+_DIT: Dict[str, str] = {}
+
+
+def _dire(cle: str, texte: str) -> None:
+    """Une panne se dit une fois, pas toutes les cinq minutes."""
+    if _DIT.get(cle, "") != texte:
+        _DIT[cle] = texte
+        if texte:
+            print(f"[alertes-subs] {texte}", flush=True)
+
+
+def mode() -> str:
+    d = safe_json.load(CONFIG_FICHIER, default=None)
+    return "en_ligne" if isinstance(d, dict) and d.get("mode") == "en_ligne" else "essai"
+
+
+def ouvrir(m: str = "en_ligne") -> str:
+    if m not in ("essai", "en_ligne"):
+        raise ValueError(m)
+    safe_json.write(CONFIG_FICHIER, {"mode": m})
+    return m
+
+
+def _etat() -> Dict[str, Any]:
+    d = safe_json.load(ETAT_FICHIER, default=None)
+    d = d if isinstance(d, dict) else {}
+    d.setdefault("depuis", 0)       # 0 : aucun passage reussi
+    d.setdefault("vus", {})         # {tracking : dernier cumul annonce}
+    d.setdefault("journal", [])
+    return d
+
+
+def _ecrire(d: Dict[str, Any]) -> None:
+    # sans ecriture, pas d'envoi : le meme sub repartirait toutes les 5 minutes
+    if not safe_json.write(ETAT_FICHIER, d):
+        raise RuntimeError(f"{ETAT_FICHIER.name} non ecrit")
+
+
+# ─── le message ──────────────────────────────────────────────────────────
+def montant(x: float) -> str:
+    """1.0 -> « 1 $ » ; 1.1 -> « 1,10 $ »."""
+    x = round(float(x), 2)
+    return (str(int(x)) if x == int(x) else f"{x:.2f}".replace(".", ",")) + " $"
+
+
+def composer(uid: str, k: int, prix: float) -> Dict[str, Any]:
+    return {"content": f"💸 <@{uid}> **+{k} sub{'s' if k > 1 else ''}** ! "
+                       f"Tu viens de gagner **{montant(k * prix)}** 🔥",
+            "allowed_mentions": {"parse": [], "users": [str(uid)]}}
+
+
+# ─── qui, ou, combien ────────────────────────────────────────────────────
+def _probleme_salon(salon: str, uid: str, salons: Dict[str, Dict[str, Any]]) -> str:
+    if not salon:
+        return "pas de salon privé"
+    c = salons.get(salon)
+    if c is None:
+        return "salon privé supprimé"
+    for o in c.get("permission_overwrites") or []:
+        if str(o.get("id")) == uid and int(str(o.get("allow") or 0)) & VOIR:
+            return ""
+    # le VA a quitte le serveur ou change de compte : le montant serait lu par
+    # quelqu'un d'autre (VA 338, 22/12/2026 : le salon est ouvert a un autre compte)
+    return "le VA n'a pas accès à son salon"
+
+
+def releve(vus_mp: Dict[str, Dict[str, Any]], salons: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """{"vas": [une ligne par fiche de lien], "sans_lien": [uid des tickets sans
+    lien]}. Une ligne : uid, numero, pseudo, salon, salon_nom, parti, actif,
+    quand, trackings (les siens, lus chez MyPuls), autres (ceux de sa fiche qui
+    ne sont pas a lui), actuel (celui de son lien), subs (cumul), quinzaine, probleme (« » : relie)."""
+    import liens_va
+    import podium_discord as pod
+    import subs_va
+    import tickets_discord as tk
+    pre = GID + ":"
+    fiches = {k[len(pre):]: f for k, f in (liens_va._etat().get("liens") or {}).items()
+              if str(k).startswith(pre) and isinstance(f, dict)}
+    tickets = {k[len(pre):]: t for k, t in (tk._etat().get("tickets") or {}).items()
+               if str(k).startswith(pre) and isinstance(t, dict)}
+    codes = {u: [t for t in map(pod.tracking_de, liens_va.trackings_de_fiche(f)) if t]
+             for u, f in fiches.items()}
+    porteurs = Counter(t for ts in codes.values() for t in set(ts))
+    vas: List[Dict[str, Any]] = []
+    for uid, f in fiches.items():
+        ticket = tickets.get(uid) or {}
+        salon, pseudo = str(ticket.get("salon") or ""), str(f.get("pseudo") or "")
+        # les siens : connus de MyPuls, a son nom (la regle de la paie,
+        # subs_va._communs), et d'une seule fiche
+        siens = [t for t in codes[uid] if t in vus_mp and porteurs[t] == 1
+                 and subs_va._a_lui(str(vus_mp[t].get("nom") or ""), pseudo)]
+        actuel = pod.tracking_de(f.get("tracking"))
+        pb = _probleme_salon(salon, uid, salons)
+        if not pb and actuel not in siens:
+            pb = ("pas de tracking" if not actuel
+                  else "tracking inconnu de MyPuls" if actuel not in vus_mp
+                  else "tracking partagé entre plusieurs VA" if porteurs[actuel] > 1
+                  else "tracking au nom de quelqu'un d'autre")
+        vas.append({"uid": uid, "numero": f.get("numero"), "pseudo": pseudo, "salon": salon,
+                    "salon_nom": str((salons.get(salon) or {}).get("name") or ""),
+                    "parti": bool(ticket.get("parti")), "actif": f.get("actif") is not False,
+                    "quand": float(f.get("quand") or 0), "trackings": siens, "actuel": actuel,
+                    "autres": [t for t in codes[uid] if t in vus_mp and t not in siens],
+                    "subs": sum(int(vus_mp[t].get("subs_total") or 0) for t in siens),
+                    "quinzaine": sum(int(vus_mp[t].get("subs") or 0) for t in siens),
+                    "probleme": pb})
+    vas.sort(key=lambda v: (int(v["numero"] or 0), v["uid"]))
+    return {"vas": vas, "sans_lien": sorted(u for u, t in tickets.items()
+                                            if u not in fiches and not t.get("parti"))}
+
+
+def non_relies(r: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Les VA en service a qui on ne peut rien annoncer. Un VA parti ou au lien
+    coupe n'en est pas : c'est voulu."""
+    return [v for v in r["vas"] if v["probleme"] and v["actif"] and not v["parti"]]
+
+
+# ─── un passage ──────────────────────────────────────────────────────────
+def _lire_salons() -> Optional[Dict[str, Dict[str, Any]]]:
+    from verif_discord import api
+    code, s = api("GET", f"/guilds/{GID}/channels", gid=GID)
+    if code != 200 or not isinstance(s, list):
+        _dire("salons", f"salons illisibles (HTTP {code}) : rien d'annoncé, repris au prochain passage")
+        return None
+    _dire("salons", "")
+    return {str(c.get("id")): c for c in s if isinstance(c, dict)}
+
+
+def _envoyer(salon: str, corps: Dict[str, Any]) -> Tuple[int, Any]:
+    from verif_discord import api
+    return api("POST", f"/channels/{salon}/messages", gid=GID, json=corps)
+
+
+def tour() -> Dict[str, Any]:
+    """{ok, premier, annonces, subs, perdus, non_relies}. Une lecture ratee
+    (MyPuls ou Discord) ne change rien : ni envoi, ni compteur."""
+    import podium_discord as pod
+    import stats_va
+    bilan: Dict[str, Any] = {"ok": False, "premier": False, "annonces": 0, "subs": 0,
+                             "perdus": 0, "non_relies": 0}
+    q0 = pod.saison_en_cours()[0].isoformat()
+    vus_mp, raison = pod._lire_mypuls(q0, pod._aujourdhui().isoformat())
+    if not vus_mp:
+        _dire("mypuls", f"MyPuls illisible ({raison or 'aucun tracking'}) : rien d'annoncé")
+        return bilan
+    _dire("mypuls", "")
+    salons = _lire_salons()
+    if salons is None:
+        return bilan
+    with _VERROU:
+        d, m = _etat(), mode()
+        r = releve(vus_mp, salons)
+        bilan["ok"], bilan["premier"] = True, not d["depuis"]
+        vus, change = d["vus"], False
+        for va in r["vas"]:
+            for t in va["autres"]:
+                # suivi sans etre annonce : renomme a son nom demain, il ne
+                # doit pas annoncer d'un coup les subs d'avant
+                total = int(vus_mp[t].get("subs_total") or 0)
+                if total > int(vus.get(t, -1)):
+                    vus[t], change = total, True
+            avant: Dict[str, int] = {}
+            k = 0
+            for t in va["trackings"]:
+                total = vus_mp[t].get("subs_total")
+                if total is None:
+                    continue
+                total = int(total)
+                if t not in vus:
+                    # premier passage, ou tracking jamais vu : son passe n'est
+                    # pas une nouvelle. Sauf le tracking d'un lien cree depuis :
+                    # il part de zero, et le tout premier sub d'un VA compte.
+                    neuf = bool(d["depuis"]) and t == va["actuel"] and va["quand"] >= d["depuis"]
+                    vus[t] = 0 if neuf else total
+                    change = True
+                if total > int(vus[t]):
+                    avant[t] = int(vus[t])
+                    k += total - int(vus[t])
+                    vus[t] = total
+                    change = True
+            if not k:
+                continue
+            if va["parti"] or va["probleme"]:
+                # compte et dit, pas garde : relie dans dix jours, il
+                # recevrait « +40 subs » d'un coup
+                bilan["perdus"] += k
+                continue
+            prix = stats_va.prix_du_sub(max(va["quinzaine"], k), GID, q0)
+            if m == "en_ligne":
+                _ecrire(d)
+                change = False
+                code, _ = _envoyer(va["salon"], composer(va["uid"], k, prix))
+                if code == 429:                 # refuse a coup sur : au prochain passage
+                    vus.update(avant)
+                    change = True
+                    _dire(f"envoi:{va['uid']}", f"{va['pseudo']} : Discord limite les envois, repris plus tard")
+                    continue
+                if code not in (200, 201):
+                    # peut-etre parti (delai depasse) : pas renvoye
+                    bilan["perdus"] += k
+                    _dire(f"envoi:{va['uid']}", f"{va['pseudo']} : message non confirmé par Discord ({code})")
+                    continue
+                _dire(f"envoi:{va['uid']}", "")
+                time.sleep(PAUSE_ENVOI_S)
+            bilan["annonces"] += 1
+            bilan["subs"] += k
+            d["journal"] = (d["journal"] + [{"t": int(time.time()), "mode": m, "va": va["numero"],
+                                             "pseudo": va["pseudo"], "subs": k,
+                                             "gagne": round(k * prix, 2)}])[-JOURNAL_MAX:]
+            change = True
+        casses = [{"va": v["numero"], "pseudo": v["pseudo"], "pourquoi": v["probleme"]} for v in non_relies(r)]
+        bilan["non_relies"] = len(casses)
+        if casses != d.get("non_relies") or len(r["sans_lien"]) != d.get("sans_lien"):
+            d["non_relies"], d["sans_lien"] = casses, len(r["sans_lien"])
+            change = True
+        if not d["depuis"]:
+            d["depuis"], change = int(time.time()), True
+        if change:
+            _ecrire(d)
+    par = Counter(c["pourquoi"] for c in casses)
+    _dire("relies", f"{len(casses)} VA non relié(s) : " + ", ".join(f"{n} {p}" for p, n in par.most_common())
+          if casses else "")
+    if bilan["premier"]:
+        print(f"[alertes-subs] premier passage : {len(vus)} compteurs enregistrés, rien d'envoyé", flush=True)
+    elif bilan["annonces"] or bilan["perdus"]:
+        print(f"[alertes-subs] {'annoncé' if m == 'en_ligne' else 'essai, rien envoyé'} : "
+              f"{bilan['subs']} sub(s) à {bilan['annonces']} VA"
+              + (f", {bilan['perdus']} sub(s) sans annonce (VA parti, non relié ou envoi raté)"
+                 if bilan["perdus"] else ""), flush=True)
+    return bilan
+
+
+def demarrer() -> bool:
+    """La boucle, dans son fil (web_upload, sur la machine de production
+    seulement). Une fois par processus."""
+    global _DEMARRE
+    with _VERROU:
+        if _DEMARRE:
+            return False
+        _DEMARRE = True
+
+    def boucle():
+        time.sleep(150)                 # laisser le site et les autres releves se lever
+        while True:
+            try:
+                tour()
+                _dire("tour", "")
+            except Exception as e:                           # noqa: BLE001
+                _dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+            time.sleep(PERIODE_S)
+
+    threading.Thread(target=boucle, daemon=True, name="alertes-subs").start()
+    print(f"[alertes-subs] nouveaux subs de TRUST INSTAGRAM : armé (mode {mode()}, toutes les 5 min)", flush=True)
+    return True
