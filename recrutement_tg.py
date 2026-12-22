@@ -75,10 +75,25 @@ VOIR, ECRIRE, LIENS, HISTORIQUE = 1 << 10, 1 << 11, 1 << 14, 1 << 16
 MENTIONNER, GERER_ROLES = 1 << 17, 1 << 28
 
 ACCUEIL_DEFAUT = (
-    "👋 Salut et merci de ton intérêt !\n\n"
-    "Le recrutement se passe sur notre serveur Discord. Clique sur le bouton "
-    "ci-dessous, puis présente-toi dans le salon de recrutement : un "
-    "responsable te répond là-bas."
+    "👋 Salut et bienvenue chez YouLab Agency !\n\n"
+    "Merci de l'intérêt que tu portes à notre annonce. Nous sommes une agence, "
+    "et nous recrutons en ce moment pour agrandir notre équipe.\n\n"
+    "💰 Rémunération : 14 %\n"
+    "🪙 Paiement : en crypto\n\n"
+    "👉 Pour postuler, rejoins notre serveur Discord et présente-toi dans le "
+    "salon de recrutement. Un responsable te répondra là-bas :\n{lien}"
+)
+#: Dictees par le proprietaire le 22/12/2026 : ce que les candidats demandent.
+INFOS_DEFAUT = (
+    {"titre": "💰 Combien et comment ça paye ?",
+     "texte": "💰 La rémunération est de 14 %.\n🪙 Le paiement se fait en crypto.\n\n"
+              "Une question sur le calcul ou les dates de paiement ? Pose-la à un "
+              "responsable sur notre Discord :\n{lien}"},
+    {"titre": "ℹ️ Je veux d'autres informations",
+     "texte": "Pour plus d'informations, rejoins notre serveur Discord avec le lien "
+              "du message d'accueil. Le voici à nouveau :\n{lien}\n\n"
+              "Présente-toi dans le salon de recrutement et pose tes questions : un "
+              "responsable te répondra."},
 )
 BOUTON = "🎯 Rejoindre le recrutement"
 #: Les informations que le proprietaire fait envoyer par le bot : un bouton chacune.
@@ -431,8 +446,45 @@ def _tg(token: str, methode: str, **params):
     return j.get("result")
 
 
+def accueil(reglages: Dict[str, Any]) -> str:
+    return reglages.get("accueil") or ACCUEIL_DEFAUT
+
+
 def infos(reglages: Dict[str, Any]) -> List[Dict[str, str]]:
+    # Ni accueil ni information : la page n'a servi qu'a coller le token. Une
+    # fois l'accueil enregistre, une liste vide est un choix.
+    if not reglages.get("accueil") and not reglages.get("infos"):
+        return [dict(i) for i in INFOS_DEFAUT]
     return [i for i in reglages.get("infos") or [] if i.get("titre") and i.get("texte")]
+
+
+def lien_discord(reglages: Dict[str, Any], d: Dict[str, Any]) -> str:
+    """Celui que le proprietaire a colle, sinon celui que Siri a cree."""
+    if reglages.get("lien"):
+        return str(reglages["lien"])
+    return f"https://discord.gg/{d['invitation']}" if d.get("invitation") else ""
+
+
+def verifier_lien(brut: str) -> tuple:
+    """(lien propre, remarque) ; RuntimeError si le lien ne mene pas chez nous."""
+    x = re.fullmatch(r"(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/([\w-]+)/?(?:\?.*)?", brut)
+    if not x:
+        raise RuntimeError("ce n'est pas un lien d'invitation Discord (discord.gg/…)")
+    code, inv = _api("GET", f"/invites/{x[1]}")
+    if code == 404:
+        raise RuntimeError("cette invitation Discord n'existe pas ou a expiré")
+    _exiger("lecture de l'invitation", code, inv)
+    if str((inv.get("guild") or {}).get("id") or "") != str(_guilde()):
+        raise RuntimeError("cette invitation mène à un autre serveur que YouLab AGENCY")
+    note = ""
+    if inv.get("expires_at"):
+        note = (f" ⚠️ Ce lien Discord expire le {str(inv['expires_at'])[:10]} : "
+                "choisis « Expire après : jamais » pour qu'il reste valable.")
+    return f"https://discord.gg/{x[1]}", note
+
+
+def _avec_lien(texte: str, lien: str) -> str:
+    return texte.replace("{lien}", lien)
 
 
 def _cle(titre: str) -> str:
@@ -489,11 +541,14 @@ def traiter(token: str, reglages: Dict[str, Any], up: Dict[str, Any], lien: str,
         # le titre ecrit a la main vaut un appui sur le bouton
         choix = next((i for i in infos(reglages) if _norm(i["titre"]) and _norm(i["titre"]) == _norm(texte)), None)
     if choix:
-        envoyer(choix["texte"], reply_markup=_clavier(reglages, lien))
+        envoyer(_avec_lien(choix["texte"], lien), reply_markup=_clavier(reglages, lien))
     else:
         if time.time() - _ACCUEILLIS.get(uid, 0) < REPOS_ACCUEIL_S:
             return
-        envoyer((reglages.get("accueil") or ACCUEIL_DEFAUT) + "\n\n" + lien, reply_markup=_clavier(reglages, lien))
+        texte = accueil(reglages)
+        if "{lien}" not in texte:                        # l'accueil donne toujours le lien
+            texte += "\n\n{lien}"
+        envoyer(_avec_lien(texte, lien), reply_markup=_clavier(reglages, lien))
         if len(_ACCUEILLIS) > 5000:
             _ACCUEILLIS.clear()
         _ACCUEILLIS[uid] = time.time()
@@ -507,8 +562,8 @@ def tour_telegram() -> float:
     """Un passage ; rend l'attente avant le suivant."""
     reglages = _lire(F_REGLAGES)
     token = str(reglages.get("token") or "")
-    code = _lire(F_DISCORD).get("invitation")
-    if not token or not reglages.get("actif") or not code:
+    lien = lien_discord(reglages, _lire(F_DISCORD))
+    if not token or not reglages.get("actif") or not lien:
         # Sans lien a donner on ne lit pas : Telegram garde les messages 24 h,
         # chacun aura sa reponse des que l'invitation existe.
         _dire("telegram", "" if not token else "en attente de l'activation et du lien Discord")
@@ -524,7 +579,7 @@ def tour_telegram() -> float:
     _dire("telegram", "en ligne")
     for up in maj or []:
         try:
-            traiter(token, reglages, up, f"https://discord.gg/{code}", t.setdefault("personnes", {}))
+            traiter(token, reglages, up, lien, t.setdefault("personnes", {}))
         except TropVite as e:
             # On attend le delai demande, puis on reprend a CE message : la
             # personne aura sa reponse.
@@ -601,6 +656,12 @@ def enregistrer(form) -> str:
             _tg(token, "getMe")
         except RuntimeError as e:
             return f"❌ Telegram refuse ce token ({e}) : rien n'est enregistré."
+    lien, note = str(form.get("lien") or "").strip(), ""
+    if lien:
+        try:
+            lien, note = verifier_lien(lien)
+        except RuntimeError as e:
+            return f"❌ Lien Discord : {e}. Rien n'est enregistré."
     fiches = []
     for n in range(MAX_INFOS):
         titre = " ".join(str(form.get(f"titre{n}") or "").split())[:60]
@@ -613,12 +674,12 @@ def enregistrer(form) -> str:
             fiches.append({"titre": titre, "texte": texte})
     with _VERROU_REGLAGES:
         r = _lire(F_REGLAGES)
-        r["infos"] = fiches
+        r["infos"], r["lien"] = fiches, lien
         if token:
             r["token"] = token
         r["accueil"] = str(form.get("accueil") or "").replace("\r\n", "\n").strip()[:3000]
         _ecrire(F_REGLAGES, r)
-    return "✅ Enregistré."
+    return "✅ Enregistré." + note
 
 
 def activer(oui: bool) -> str:
@@ -663,7 +724,7 @@ def page_html(message: str = "", diag: Optional[Dict[str, Any]] = None, erreur: 
                    f'placeholder="💰 Combien ça paie ?" value="{e(f["titre"])}">'
                    f'<label for="texte{n}">Réponse du bot</label><textarea id="texte{n}" name="texte{n}" '
                    f'maxlength="3500">{e(f["texte"])}</textarea></details>')
-    invit = f"https://discord.gg/{d['invitation']}" if d.get("invitation") else ""
+    invit = lien_discord(r, d)
     return f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Recrutement Telegram</title><style>
 :root{{--bg:#0f1115;--card:#181b22;--txt:#e8e8ea;--mut:#9aa0aa;--bord:#2a2f3a;--acc:#2563eb}}
@@ -687,8 +748,12 @@ button{{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px
 <form class="card" method="post" action="/recrutement-tg/save"><h2>Le bot Telegram</h2>
 <label for="token">Token (@BotFather → /newbot)</label>
 <input id="token" name="token" type="password" autocomplete="off" placeholder="{'enregistré : laisser vide pour le garder' if r.get('token') else '123456:ABC…'}">
-<label for="accueil">Message d'accueil (le lien et le bouton s'ajoutent tout seuls)</label>
-<textarea id="accueil" name="accueil" placeholder="{e(ACCUEIL_DEFAUT)}">{e(r.get('accueil') or '')}</textarea>
+<label for="lien">Ton lien du salon Discord de recrutement</label>
+<input id="lien" name="lien" type="text" autocomplete="off" placeholder="https://discord.gg/…" value="{e(r.get('lien') or '')}">
+<p class="mut">Vide : le bot donne le lien créé à l'activation, qui limite l'arrivant au salon de recrutement dès son entrée. Avec ton propre lien, il peut voir les autres salons ouverts pendant une quinzaine de secondes.</p>
+<label for="accueil">Message d'accueil</label>
+<textarea id="accueil" name="accueil" style="min-height:270px">{e(accueil(r))}</textarea>
+<p class="mut"><code>{{lien}}</code> est remplacé par le lien Discord, ici et dans les réponses.</p>
 <h2 style="margin-top:22px">Les autres informations</h2>
 <p class="mut">Chacune devient un bouton sous l'accueil. Vide les deux champs pour en retirer une.</p>
 {champs}

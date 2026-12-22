@@ -86,7 +86,11 @@ class Discord:
             self.invitations[code] = j
             return 200, {"code": code}
         if ch.startswith("/invites/"):
-            return (200, {}) if ch.split("/")[-1] in self.invitations else (404, {})
+            c = ch.split("/")[-1]
+            if c in ("MonLien", "Ailleurs", "Court"):
+                return 200, {"guild": {"id": "5" if c == "Ailleurs" else "999"},
+                             "expires_at": "2026-12-29T00:00:00" if c == "Court" else None}
+            return (200, {}) if c in self.invitations else (404, {})
         x = re.fullmatch(r"/guilds/999/members/(\d+)/roles/(\d+)", ch)
         if x:
             m = next(m for m in self.membres if m["user"]["id"] == x[1])
@@ -330,6 +334,34 @@ except rt.TropVite as e:
     verifier("429 : delai de Telegram lu", e.attente == 12)
 _tp._HTTP = _g
 
+# textes d'origine : page servie une seule fois, pour coller le token
+neuf = {"token": TOKEN, "accueil": "", "infos": []}
+verifier("textes d'origine : deux boutons", [i["titre"] for i in rt.infos(neuf)] == [i["titre"] for i in rt.INFOS_DEFAUT])
+verifier("accueil enregistre sans information : respecte", rt.infos({"accueil": "x", "infos": []}) == [])
+garde_reglages = rt._lire(rt.F_REGLAGES)
+rt._ecrire(rt.F_REGLAGES, dict(neuf, actif=True))
+rt._ACCUEILLIS.clear()
+L = "https://discord.gg/" + rt._lire(rt.F_DISCORD)["invitation"]
+t0 = passer(ecrit(40, 50, "/start"))[0]
+verifier("accueil d'origine : agence, 14 %, crypto, lien une fois",
+         all(x in t0 for x in ("YouLab Agency", "14 %", "crypto")) and t0.count(L) == 1 and "{lien}" not in t0)
+b = ENVOIS[0]["reply_markup"]["inline_keyboard"][2][0]
+t0 = passer(appui(41, 50, b["callback_data"]))[0]
+verifier("autres informations : renvoie au Discord", "autres informations" in b["text"] and L in t0 and "{lien}" not in t0)
+
+# le lien du proprietaire
+f = {"accueil": "Salut"}
+verifier("lien : pas Discord, autre serveur, perime : refuses", all(
+    rt.enregistrer(dict(f, lien=x)).startswith("❌") for x in ("https://t.me/x", "discord.gg/Ailleurs", "discord.gg/Mort")))
+verifier("lien refuse : rien d'enregistre", not rt._lire(rt.F_REGLAGES).get("lien"))
+verifier("lien qui expire : signale", "2026-12-29" in rt.enregistrer(dict(f, lien="discord.gg/Court")))
+verifier("lien accepte", rt.enregistrer(dict(f, lien="https://discord.com/invite/MonLien")) == "✅ Enregistré.")
+rt._ACCUEILLIS.clear()
+t0 = passer(ecrit(42, 51, "/start"))[0]
+verifier("le bot donne le lien du proprietaire", t0 == "Salut\n\nhttps://discord.gg/MonLien"
+         and ENVOIS[0]["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://discord.gg/MonLien")
+rt._ecrire(rt.F_REGLAGES, garde_reglages)
+
 # le token ne sort jamais dans une erreur
 import requests
 import tg_perso
@@ -360,6 +392,9 @@ h = c.get("/recrutement-tg?ok=<script>x").get_data(as_text=True)
 verifier("page : rendue, echappee, sans token", "Recrutement Telegram" in h and "<script>" not in h and TOKEN not in h)
 verifier("page : lien a mettre dans les annonces", "https://t.me/recrut_bot?start=recrutement" in h)
 verifier("page : informations et conseils", 'value="💰 Paie"' in h and "@SpamBot" in h)
+rt._ecrire(rt.F_REGLAGES, neuf)
+h = c.get("/recrutement-tg").get_data(as_text=True)
+verifier("page : textes d'origine deja remplis", "14 %" in h and 'name="lien"' in h and "autres informations" in h and "{lien}" in h)
 Path(tmp / "page.html").write_text(h, encoding="utf-8")
 
 print(f"{OK} ok, {len(KO)} en échec")
