@@ -3,7 +3,7 @@
 tenues_drive.py a rangées, en Feed / Push / Stories / Día a día.
 
 Propriétaire, 22/12/2026 : « pas dans un drive, ouvre-moi dans le site ».
-Un écran pour REGARDER : quatre onglets, une même tenue à la suite, un clic
+Un écran pour REGARDER : un bouton par model, quatre onglets, une même tenue à la suite, un clic
 ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
 quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
@@ -31,14 +31,16 @@ COTE = 480
 #: même temps, les autres attendent.
 _PLACES = threading.BoundedSemaphore(4)
 
-T = {"fr": {"photos": "photos", "tenue": "Tenue", "vide": "Rien de rangé pour l’instant."},
-     "en": {"photos": "photos", "tenue": "Outfit", "vide": "Nothing sorted yet."}}
+#: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
+MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
+
+T = {"fr": {"vide": "Rien de rangé pour l’instant."},
+     "en": {"vide": "Nothing sorted yet."}}
 
 _CSS = """
 .tns{--b:#2a2a2a;--f:#9a9a9a;--c:#1a1a1a;--x:#eee;color:var(--x);margin-bottom:40px}
 body.infloww .tns{--b:#444;--c:#242424;--x:#f2f2f2}
 body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
-.tns h2{font-size:20px;margin:0 0 14px;color:var(--x)}
 .tns>input{position:absolute;opacity:0;pointer-events:none}
 .tns>label{display:inline-flex;gap:8px;align-items:center;height:38px;padding:0 16px;margin:0 6px 18px 0;border:1px solid var(--b);background:var(--c);color:var(--f);cursor:pointer;font-size:14px;font-weight:600;width:auto}
 .tns>label span{font-weight:400}
@@ -73,41 +75,61 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
     return out
 
 
-def rendu_html(langue: str = "fr") -> str:
-    t, h, ouvert = T["en" if langue == "en" else "fr"], [f"<style>{_CSS}"], html.escape
-    models = sorted(td._lire_registre())
-    for k in range(len(td.CATEGORIES)):
-        h.append(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}")
-    h.append("</style>")
-    n = 0
-    for m in models:
-        cats = photos(m)
-        if not any(cats.values()):
-            continue
-        n += 1
-        h.append(f'<div class="tns"><h2>{ouvert(m.capitalize())}</h2>')
-        for k, (c, l) in enumerate(cats.items()):
-            i = f"tns-{ouvert(m)}-{k}"
-            h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
-                     f'<label for="{i}">{ouvert(c)} <span>{len(l)}</span></label>')
-        for l in cats.values():
-            h.append("<div>")
-            tenues: Dict[str, list] = {}
-            for p in l:
-                tenues.setdefault(p["tenue"], []).append(p)
-            for nom, ph in tenues.items():
-                h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span></h3><div class="tns-p">')
-                for p in ph:
-                    u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
-                    court = ouvert(p["nom"].rsplit(".", 1)[0])
-                    h.append(f'<a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
-                             f'loading="lazy" decoding="async" alt="{court}">{court}</a>')
-                h.append("</div></section>")
-            if not l:
-                h.append(f"<p>{t['vide']}</p>")
-            h.append("</div>")
+def _emoji(model: str) -> str:
+    """Le cœur de la model, celui de Discord : une seule table pour les deux."""
+    try:
+        import repartition_va
+        return repartition_va.EMOJIS.get(model, "")
+    except Exception as e:                                        # noqa: BLE001
+        print(f"[tenues] emoji illisible : {type(e).__name__}", flush=True)
+        return ""
+
+
+def _categories(m: str, t: Dict[str, str]) -> List[str]:
+    """Les quatre dossiers d'une model."""
+    h, ouvert, cats = [], html.escape, photos(m)
+    if not any(cats.values()):
+        return [f"<p>{t['vide']}</p>"]
+    for k, (c, l) in enumerate(cats.items()):
+        i = f"tns-{ouvert(m)}-{k}"
+        h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
+                 f'<label for="{i}">{ouvert(c)} <span>{len(l)}</span></label>')
+    for l in cats.values():
+        h.append("<div>")
+        tenues: Dict[str, list] = {}
+        for p in l:
+            tenues.setdefault(p["tenue"], []).append(p)
+        for nom, ph in tenues.items():
+            h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span></h3><div class="tns-p">')
+            for p in ph:
+                u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
+                court = ouvert(p["nom"].rsplit(".", 1)[0])
+                h.append(f'<a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
+                         f'loading="lazy" decoding="async" alt="{court}">{court}</a>')
+            h.append("</div></section>")
+        if not l:
+            h.append(f"<p>{t['vide']}</p>")
         h.append("</div>")
-    return "".join(h) if n else f"<p style='padding:30px'>{t['vide']}</p>"
+    return h
+
+
+def rendu_html(langue: str = "fr") -> str:
+    """Un bouton par model, comme sur Telegram, et jamais de « All »
+    (propriétaire, 22/12/2026 : « il faudrait jamais avoir un all »)."""
+    t, ouvert = T["en" if langue == "en" else "fr"], html.escape
+    models = sorted(set(MODELS) | set(td._lire_registre()))
+    pleines = [m for m in models if any(photos(m).values())]
+    ouverte = (pleines or models)[0]
+    # la règle « le n-ième bouton ouvre le n-ième bloc » sert aux deux rangées
+    regles = "".join(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}"
+                     for k in range(max(len(models), len(td.CATEGORIES))))
+    h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
+    for m in models:
+        h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
+                 f'<label for="tns-m-{ouvert(m)}">{_emoji(m)} {ouvert(m.capitalize())}</label>')
+    for m in models:
+        h += ['<div><div class="tns">', *_categories(m, t), "</div></div>"]
+    return "".join(h) + "</div>"
 
 
 def fichier(source: str, vignette: bool) -> Path:

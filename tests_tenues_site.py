@@ -79,6 +79,13 @@ check("quatre onglets, dans l'ordre, avec leur nombre",
       [x in h for x in ("Feed <span>3<", "Push <span>1<", "Stories <span>0<", "Día a día <span>0<")] == [True] * 4)
 rang = [h.index(f"/tenues/photo/emma/{i}?") for i in ("idC", "idB", "idA", "idD")]
 check("une tenue à la suite, 2 avant 10, « Autre » à la fin", rang == sorted(rang))
+noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
+check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
+check("avec le cœur de Discord", "💜 Emma<" in h and "💛 Alicia<" in h)
+check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
+check("Emma ouverte d'office, les autres prêtes et vides",
+      h.count('name="tns-model"') == 6 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
+      and h.count(ts.T["en"]["vide"]) + h.count(ts.T["fr"]["vide"]) == 5 + 2)
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucun script, aucune adresse du Drive", "<script" not in h and "google" not in h)
 page = adm.get("/").get_data(as_text=True)
