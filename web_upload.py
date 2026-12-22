@@ -46147,26 +46147,40 @@ def _render_tenues_html() -> str:
                 f"Tenues indisponible : {type(e).__name__}: {e}</div>")
 
 
-#: Entrée « Tenues », posée AU RENDU en fin du groupe Bibliothèque : écrite
-#: dans UPLOAD_HTML, elle ferait tomber les patchs du VPS (voir
-#: _menu_avec_equipe).
-_MENU_TENUES_BTN = """    <button class="item" id="tab-tenues" onclick="showTab('cloud','tenues','Tenues','')">
+#: Groupe « Vault », juste sous la Bibliothèque. Propriétaire, 22/12/2026 :
+#: « c'est pas une bonne idée de mettre ça au niveau de librairie […] tu peux
+#: créer un truc juste en bas, Vault ». Posé AU RENDU : écrit dans UPLOAD_HTML,
+#: il ferait tomber les patchs du VPS (voir _menu_avec_equipe). Rien à voir
+#: avec l'ancien « Vault PRO » (grp-provault), masqué.
+_MENU_VAULT = """
+<div class="group" id="grp-vault">
+  <button class="group-head" onclick="toggleGroup('vault')">
+    <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="16" x="3" y="3"/><circle cx="12" cy="11" r="3.5"/><path d="M12 7.5V6M12 16v-1.5M15.5 11H17M7 11h1.5M7 19v2M17 19v2"/></svg>
+    <span class="label">Vault</span>
+    <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+  </button>
+  <div class="items">
+    <button class="item" id="tab-tenues" onclick="showTab('vault','tenues','Tenues','')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 8.6 16 3h-1.5a2.5 2.5 0 0 1-5 0H8L3.6 8.6 7 11v10h10V11z"/></svg>
       Tenues
     </button>
+  </div>
+</div>
 """
 
 
-def _tenues_dans_le_menu(page: str) -> str:
-    if 'id="tab-tenues"' in page:
+def _vault_dans_le_menu(page: str) -> str:
+    if 'id="grp-vault"' in page:
         return page
+    fin = "\n  </div>\n</div>"
     i = page.find('<div class="group" id="grp-cloud">')
-    j = page.find("\n  </div>\n</div>", i) if i >= 0 else -1
+    j = page.find(fin, i) if i >= 0 else -1
     if j < 0:
         print("[tenues] groupe Bibliotheque introuvable dans le menu : "
-              "entree Tenues non ajoutee", flush=True)
+              "menu Vault non ajoute", flush=True)
         return page
-    return page[:j + 1] + _MENU_TENUES_BTN + page[j + 1:]
+    j += len(fin)
+    return page[:j] + "\n" + _MENU_VAULT + page[j:]
 
 
 def _render_veille_feed_html() -> str:
@@ -61072,6 +61086,8 @@ ROLE_MENU_STRUCTURE = [
         {"key": "cloud", "name": "Cloud (stockage par type)", "perms": ["view", "delete"]},
         {"key": "clouddrive", "name": "Drive (tout le contenu par identité, lecture seule)", "perms": ["view"]},
         {"key": "textpool", "name": "Bibliothèque texte (Bios + CTA)", "perms": ["view", "edit"]},
+    ]},
+    {"section": "Contenu — Vault", "items": [
         {"key": "tenues", "name": "Tenues (photos rangées par tenue)", "perms": ["view"]},
     ]},
     {"section": "Contenu — Vault PRO", "items": [
@@ -62480,7 +62496,7 @@ def _render_upload_inner(msg=None, error=None):
         # et le navigateur qui se fige. showTab va la chercher au 1er open.
         .replace("{insta_trends_html_or_empty}", _lazy("igtrends"))
     )
-    html = _tenues_dans_le_menu(_studio_ia_dans_la_page(html))
+    html = _vault_dans_le_menu(_studio_ia_dans_la_page(html))
     if allowed is not None:
         html += _role_gate_script(allowed)
     # Tampon de version dans la console (F12) : vérifie en 2s que le navigateur

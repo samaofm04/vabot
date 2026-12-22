@@ -90,6 +90,12 @@ check("un doublon n'est pas montré", "idE" not in h)
 check("aucun script, aucune adresse du Drive", "<script" not in h and "google" not in h)
 page = adm.get("/").get_data(as_text=True)
 check("l'entrée est dans le menu, une fois", page.count('id="tab-tenues"') == 1)
+pos = [page.find(x) for x in ('id="grp-cloud"', 'id="tab-clouddrive"', '<div class="group" id="grp-vault">', 'id="tab-tenues"', 'id="grp-provault"')]
+check("dans « Vault », juste sous la Bibliothèque", -1 not in pos and pos == sorted(pos)
+      and page[pos[1]:pos[2]].count('class="group"') == 0 and page.count('id="grp-vault"') == 1)
+menu = page[page.index('id="grp-cloud"'):page.index('id="grp-provault"')]
+check("le menu reste bien fermé (autant de <div> que de </div>)",
+      menu.count("<div") == menu.count("</div>"))
 
 r = adm.get("/tenues/photo/emma/idB?vignette=1")
 check("vignette réduite", r.status_code == 200 and max(Image.open(io.BytesIO(r.data)).size) == ts.COTE)
