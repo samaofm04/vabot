@@ -64562,6 +64562,18 @@ def create_app():
     def _discord_repondre(charge):
         from flask import jsonify
         import verif_discord as _vd
+        # Les quêtes ont leurs propres boutons et la commande /quetes. Elles
+        # répondent en premier et rendent None quand ce n'est pas pour elles :
+        # une seule route Discord, deux modules, aucun mélange. Sous
+        # try/except, pour qu'un défaut des quêtes ne casse pas la
+        # vérification, qui passe par la même porte.
+        try:
+            import quetes_discord as _q
+            _rep_q = _q.traiter(charge)
+            if _rep_q is not None:
+                return jsonify(_rep_q)
+        except Exception as _e_q:
+            print(f"[quetes] route : {type(_e_q).__name__}: {_e_q}", flush=True)
         # Le pointage des chatteurs sur YouLab AGENCY (pointage_discord,
         # 22/12/2026) : Arrivee / Pause / Reprise / Depart. Importe pour SES
         # clics seulement.
@@ -64575,18 +64587,6 @@ def create_app():
                 print(f"[pointage-discord] route : {type(_e_ptg).__name__}: {_e_ptg}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
-        # Les quêtes ont leurs propres boutons et la commande /quetes. Elles
-        # répondent en premier et rendent None quand ce n'est pas pour elles :
-        # une seule route Discord, deux modules, aucun mélange. Sous
-        # try/except, pour qu'un défaut des quêtes ne casse pas la
-        # vérification, qui passe par la même porte.
-        try:
-            import quetes_discord as _q
-            _rep_q = _q.traiter(charge)
-            if _rep_q is not None:
-                return jsonify(_rep_q)
-        except Exception as _e_q:
-            print(f"[quetes] route : {type(_e_q).__name__}: {_e_q}", flush=True)
         # Le bouton « Confirmer le VA » posé sous l'accueil de son salon perso.
         try:
             import tickets_discord as _tk
