@@ -41,16 +41,16 @@ MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
 PERSO = ("Feed", "Push", "Stories")
 
-T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "Cocher la tenue"},
-     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "Select outfit"}}
+T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout"},
+     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All"}}
 #: Les textes de tenues_app.js.
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
-               "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler",
+               "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler", "tout": "☑ Tout",
                "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
                "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
                "fini": "Terminé", "fermer": "Fermer", "reseau": "Le site ne répond pas."},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
-               "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel",
+               "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel", "tout": "☑ All",
                "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
                "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
                "fini": "Done", "fermer": "Close", "reseau": "The site is not responding."}}
@@ -73,10 +73,12 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
 .tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--c);margin-bottom:5px}
-.tns .tns-p a{position:relative}
-.tns .tns-c{position:absolute;top:7px;right:7px;width:30px;height:30px;padding:0;margin:0;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.45);color:#fff!important;font-family:inherit;font-size:13px;font-weight:700;line-height:26px;text-align:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)}
-.tns .tns-c.on{background:var(--ui-accent,#3b82f6)}
-.tns .tns-c.la{background:#15803d}
+.tns .tns-v{position:relative}
+.tns .tns-v>label{position:absolute;top:8px;right:8px;margin:0;width:auto;cursor:pointer}
+.tns .tns-v>label input{position:absolute;opacity:0;pointer-events:none}
+.tns .tns-v>label input:focus-visible+.sel-circle{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
+.tns .tns-v.la img{opacity:.45}
+.tns .tns-v.la a::after{content:' ✓';color:#22c55e;font-weight:700}
 .tns .tns-t{float:right;width:auto;height:auto;margin:0;padding:2px 0;border:0;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
 .tns .tns-t:hover{color:var(--x)}
 .tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
@@ -148,10 +150,12 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
             for p in ph:
                 u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
                 court = ouvert(p["nom"].rsplit(".", 1)[0])
-                coche = (f'<button type="button" class="tns-c" data-model="{ouvert(m)}" data-id="{ouvert(p["id"])}" '
-                         f'aria-label="{court}" aria-pressed="false"></button>' if cocher else "")
-                h.append(f'<a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
-                         f'loading="lazy" decoding="async" alt="{court}">{coche}{court}</a>')
+                # le rond de la Bibliothèque, tel quel : il suit les mêmes thèmes
+                coche = (f'<label class="sel-circle-wrap"><input type="checkbox" class="sel-cb" autocomplete="off" '
+                         f'data-model="{ouvert(m)}" data-id="{ouvert(p["id"])}" aria-label="{court}">'
+                         f'<span class="sel-circle"></span></label>' if cocher else "")
+                h.append(f'<div class="tns-v"><a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
+                         f'loading="lazy" decoding="async" alt="{court}">{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:
             h.append(f"<p>{t['vide']}</p>")

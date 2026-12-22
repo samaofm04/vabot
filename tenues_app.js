@@ -1,12 +1,12 @@
-/* tenues_app.js — écran Tenues : cocher des photos dans l'ordre et les envoyer
-   dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
-   Les photos et les onglets sont rendus par le serveur ; ici, seulement les
-   numéros, la barre du bas et le suivi. */
+/* tenues_app.js — écran Tenues : cocher des photos et les envoyer, dans
+   l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
+   Les photos et les onglets sont rendus par le serveur ; ici, seulement la
+   barre du bas et le suivi. */
 (function () {
   'use strict';
   var root = document.querySelector('.tns-m');
   if (!root || !window.TNS) { return; }
-  var T = window.TNS.t, choix = [], model = '', dossiers = null, etat = null, timer = null, occupe = false, erreur = '', arrive = false;
+  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, erreur = '', arrive = false;
   var garde = { dossier: '', nom: '' };
 
   function el(tag, attrs, enfants) {
@@ -29,44 +29,52 @@
   function actif(e) { return e && e.etat !== 'fini'; }
   function partie(id) { return !!(etat && garde.dossier && (etat.envoyes[garde.dossier] || []).indexOf(id) >= 0); }
 
-  /* une même photo est à deux endroits (son dossier et « Personnalisé ») :
-     les deux portent le même numéro */
+  /* les cases de l'onglet ouvert, dans l'ordre affiché */
+  function cases(dans) {
+    return [].filter.call((dans || root).querySelectorAll('.sel-cb'), function (c) { return c.closest('.tns-v').offsetParent !== null; });
+  }
+  function choix() {
+    return cases().filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-id'); });
+  }
+  function vider() { root.querySelectorAll('.sel-cb:checked').forEach(function (c) { c.checked = false; }); }
   function marquer() {
-    root.querySelectorAll('.tns-c').forEach(function (b) {
-      var id = b.getAttribute('data-id'), n = b.getAttribute('data-model') === model ? choix.indexOf(id) : -1;
-      var la = b.getAttribute('data-model') === model && partie(id);
-      b.textContent = n >= 0 ? n + 1 : la ? '✓' : '';
-      b.classList.toggle('on', n >= 0);
-      b.classList.toggle('la', n < 0 && la);
-      b.title = la ? T.deja : '';
-      b.setAttribute('aria-pressed', n >= 0 ? 'true' : 'false');
+    root.querySelectorAll('.sel-cb').forEach(function (c) {
+      var la = c.getAttribute('data-model') === model && partie(c.getAttribute('data-id')), v = c.closest('.tns-v');
+      v.classList.toggle('la', la);
+      v.title = la ? T.deja : '';
     });
   }
-  function basculer(m, ids) {
-    if (m !== model) { choix = []; ouvrir(m); }
-    var tous = ids.every(function (i) { return choix.indexOf(i) >= 0; });
-    ids.forEach(function (i) {
-      var k = choix.indexOf(i);
-      if (tous) { choix.splice(k, 1); } else if (k < 0 && !(ids.length > 1 && partie(i))) { choix.push(i); }
-    });
+  function change(m) {
     erreur = '';
+    if (m !== model) { ouvrir(m); }
     dessiner();
   }
+  /* tout, ou plus rien si tout l'était déjà : comme dans la Bibliothèque */
+  function tout(dans) {
+    var l = cases(dans), plein = l.every(function (c) { return c.checked; });
+    l.forEach(function (c) { c.checked = !plein; });
+    if (l.length) { change(l[0].getAttribute('data-model')); }
+  }
+  root.addEventListener('change', function (ev) {
+    if (ev.target.classList.contains('sel-cb')) { change(ev.target.getAttribute('data-model')); }
+    // autre onglet ou autre model : rien ne reste coché hors de sa vue
+    else if (ev.target.type === 'radio') { vider(); erreur = ''; dessiner(); }
+  });
   root.addEventListener('click', function (ev) {
-    var b = ev.target.closest('.tns-c'), t = ev.target.closest('.tns-t');
-    if (b) { ev.preventDefault(); basculer(b.getAttribute('data-model'), [b.getAttribute('data-id')]); }
-    if (t) {
-      basculer(t.getAttribute('data-model'), [].map.call(t.closest('section').querySelectorAll('.tns-c'),
-        function (x) { return x.getAttribute('data-id'); }));
-    }
+    var t = ev.target.closest('.tns-t');
+    if (t) { tout(t.closest('section')); }
   });
 
   function ouvrir(m) {
     model = m; dossiers = null; etat = null; arrive = true; garde = { dossier: '', nom: '' };
+    lister();
+    suivre();
+  }
+  function lister() {
+    var m = model;
     api('dossiers?model=' + encodeURIComponent(m)).then(function (d) {
       if (m === model) { dossiers = d.dossiers; dessiner(); }
     }, function (e) { if (m === model) { erreur = e.message; dessiner(); } });
-    suivre();
   }
   function suivre() {
     clearTimeout(timer);
@@ -76,9 +84,11 @@
       // l'envoi fini d'une autre fois ne se remontre pas
       if (arrive && !actif(d.envoi)) { window.TNS.vu = d.envoi && d.envoi.id; }
       arrive = false;
-      var avant = JSON.stringify(etat);
+      var avant = JSON.stringify(etat), finit = actif(etat && etat.envoi) && !actif(d.envoi);
       etat = { envoi: d.envoi, envoyes: d.envoyes };
       if (JSON.stringify(etat) !== avant) { dessiner(); }
+      // les dossiers disent combien de photos ils ont : ce nombre vient de changer
+      if (finit) { lister(); }
       if (d.envoi && d.envoi.etat === 'en_cours') { timer = setTimeout(suivre, 1500); }
     }, function (e) {
       // une lecture ratée n'arrête pas l'envoi : on relit plus tard
@@ -92,11 +102,11 @@
     if (occupe) { return; }
     if (!garde.dossier) { erreur = T.choisis; dessiner(); return; }
     occupe = true; erreur = ''; dessiner();
-    api('envoyer', { model: model, photos: choix, dossier: garde.dossier === '+' ? '' : garde.dossier,
+    api('envoyer', { model: model, photos: choix(), dossier: garde.dossier === '+' ? '' : garde.dossier,
       nouveau: garde.dossier === '+' ? garde.nom : '' }).then(function (d) {
       if (garde.dossier === '+') { dossiers.unshift({ id: d.dossier.id, nom: d.dossier.nom, n: 0 }); }
       garde = { dossier: d.dossier.id, nom: '' };
-      choix = []; occupe = false; etat = null;
+      vider(); occupe = false; etat = null;
       return suivre();
     }).catch(function (e) { occupe = false; erreur = e.message; dessiner(); });
   }
@@ -117,14 +127,14 @@
     else { h.push(el('span', { 'class': 'bon' }, T.fini), bouton(T.fermer, function () { etat.envoi = null; dessiner(); })); }
     return [el('i', { 'class': 'jauge' }, el('i', { style: 'width:' + (total ? 100 * faites / total : 100) + '%' }))].concat(h);
   }
-  function choisir() {
+  function choisir(n) {
     var s = el('select', { 'aria-label': T.dossier }, [el('option', { value: '' }, dossiers ? T.dossier : T.charge)]
       .concat(dossiers ? [el('option', { value: '+' }, T.nouveau)] : [], (dossiers || []).map(function (d) {
         return el('option', { value: d.id }, d.nom + ' (' + d.n + ')');
       })));
     s.value = garde.dossier;
     s.addEventListener('change', function () { garde.dossier = s.value; erreur = ''; dessiner(); });
-    var h = [el('b', {}, choix.length + ' ' + (choix.length > 1 ? T.photos : T.photo)), s];
+    var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); }), s];
     if (garde.dossier === '+') {
       var i = el('input', { type: 'text', maxlength: 60, placeholder: T.nom, 'aria-label': T.nom });
       i.value = garde.nom;
@@ -133,22 +143,22 @@
       h.push(i);
       setTimeout(function () { if (!garde.nom) { i.focus(); } }, 0);
     }
-    h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true), bouton(T.annuler, function () { choix = []; erreur = ''; dessiner(); }));
+    h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true), bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
     return h;
   }
   function dessiner() {
     marquer();
-    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null;
+    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, n = choix().length;
     if (vieille) { vieille.remove(); }
     // un envoi fini laisse la place dès qu'on recoche
-    if (actif(e) || (e && !choix.length && window.TNS.vu !== e.id)) { h = suivi(e); }
-    else if (choix.length) { h = choisir(); }
+    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { h = suivi(e); }
+    else if (n) { h = choisir(n); }
     if (!h && !erreur) { return; }
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }
     root.appendChild(el('div', { 'class': 'tns-b' }, h));
   }
   /* un envoi en cours se retrouve en revenant sur la page */
-  var pris = root.querySelector('.tns-c');
+  var pris = root.querySelector('.sel-cb');
   if (pris) {
     model = pris.getAttribute('data-model');
     api('etat?model=' + encodeURIComponent(model)).then(function (d) {
