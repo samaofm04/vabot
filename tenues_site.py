@@ -3,13 +3,13 @@
 tenues_drive.py a rangées, en Feed / Push / Stories / Día a día.
 
 Propriétaire, 22/12/2026 : « pas dans un drive, ouvre-moi dans le site ».
-Un écran pour REGARDER : un bouton par model, un onglet par dossier et
-« Personnalisé », une même tenue à la suite, un clic
-ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
+Un bouton par model, un onglet par dossier et « Personnalisé », une même tenue
+à la suite, un clic ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
 quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
-Aucun JavaScript : les onglets sont des boutons radio, rien à rebrancher quand
-l'onglet est réinjecté dans la page.
+Les onglets sont des boutons radio, rien à rebrancher quand l'onglet est
+réinjecté dans la page. Pour un accès complet, tenues_app.js ajoute l'envoi
+dans un dossier MyPuls (tenues_envoi.py) ; les autres rôles regardent.
 
 Les images sont lues sur le Drive par l'ORIGINAL (la clé du registre), pas par
 la copie : une copie qu'il sort du dossier resterait un trou à l'écran. Elles
@@ -19,12 +19,14 @@ chaque ouverture.
 from __future__ import annotations
 
 import html
+import json
 import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List
 
 import tenues_drive as td
+import tenues_envoi as envoi
 
 CACHE = td.BOT_DIR / "data" / "tenues_vues"
 COTE = 480
@@ -39,8 +41,19 @@ MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
 PERSO = ("Feed", "Push", "Stories")
 
-T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant."},
-     "en": {"perso": "Custom", "vide": "Nothing sorted yet."}}
+T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "Cocher la tenue"},
+     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "Select outfit"}}
+#: Les textes de tenues_app.js.
+T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
+               "photo": "photo", "photos": "photos", "envoyer": "Envoyer dans l’ordre", "annuler": "Annuler",
+               "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
+               "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
+               "fini": "Terminé", "fermer": "Fermer", "reseau": "Le site ne répond pas."},
+        "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
+               "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel",
+               "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
+               "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
+               "fini": "Done", "fermer": "Close", "reseau": "The site is not responding."}}
 
 _CSS = """
 .tns{--b:#2a2a2a;--f:#9a9a9a;--c:#1a1a1a;--x:#eee;color:var(--x);margin-bottom:40px}
@@ -60,6 +73,20 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
 .tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--c);margin-bottom:5px}
+.tns .tns-p a{position:relative}
+.tns .tns-c{position:absolute;top:7px;right:7px;width:30px;height:30px;padding:0;margin:0;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.45);color:#fff!important;font-family:inherit;font-size:13px;font-weight:700;line-height:26px;text-align:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.tns .tns-c.on{background:var(--ui-accent,#3b82f6)}
+.tns .tns-c.la{background:#15803d}
+.tns .tns-t{float:right;width:auto;height:auto;margin:0;padding:2px 0;border:0;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
+.tns .tns-t:hover{color:var(--x)}
+.tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
+.tns-b button,.tns-b select,.tns-b input{height:36px;width:auto;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:0;background:var(--c);color:var(--x);font-family:inherit;font-size:14px;cursor:pointer}
+.tns-b select,.tns-b input{max-width:220px}
+.tns-b button.fort{background:var(--ui-accent,#3b82f6);border-color:var(--ui-accent,#3b82f6);color:var(--ui-on-accent,#fff);font-weight:600}
+.tns-b button:disabled{opacity:.6}
+.tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
+.tns-b .jauge{position:absolute;left:0;right:0;top:0;height:3px;background:var(--b)}
+.tns-b .jauge i{display:block;height:3px;background:var(--ui-accent,#3b82f6)}
 body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
 @media(max-width:600px){.tns-p{grid-template-columns:repeat(3,1fr);gap:6px}.tns>label{padding:0 11px;font-size:13px}}
 """
@@ -99,7 +126,7 @@ def _par_tenue(l: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(l, key=lambda p: (p["tenue"] in (td.AUTRE, td.SANS_TENUE), _naturel(p["tenue"])))
 
 
-def _categories(m: str, t: Dict[str, str]) -> List[str]:
+def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
     """Les quatre dossiers d'une model, puis « Personnalisé »."""
     h, ouvert, cats = [], html.escape, photos(m)
     if not any(cats.values()):
@@ -115,12 +142,16 @@ def _categories(m: str, t: Dict[str, str]) -> List[str]:
         for p in l:
             tenues.setdefault(p["tenue"], []).append(p)
         for nom, ph in tenues.items():
-            h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span></h3><div class="tns-p">')
+            tout = (f'<button type="button" class="tns-t" data-model="{ouvert(m)}">{ouvert(t["tenue"])}</button>'
+                    if cocher else "")
+            h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
             for p in ph:
                 u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
                 court = ouvert(p["nom"].rsplit(".", 1)[0])
+                coche = (f'<button type="button" class="tns-c" data-model="{ouvert(m)}" data-id="{ouvert(p["id"])}" '
+                         f'aria-label="{court}" aria-pressed="false"></button>' if cocher else "")
                 h.append(f'<a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
-                         f'loading="lazy" decoding="async" alt="{court}">{court}</a>')
+                         f'loading="lazy" decoding="async" alt="{court}">{coche}{court}</a>')
             h.append("</div></section>")
         if not l:
             h.append(f"<p>{t['vide']}</p>")
@@ -128,7 +159,7 @@ def _categories(m: str, t: Dict[str, str]) -> List[str]:
     return h
 
 
-def rendu_html(langue: str = "fr") -> str:
+def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     """Un bouton par model, avec sa tête (la photo de profil du site), comme
     sur Telegram, et jamais de « All »
     (propriétaire, 22/12/2026 : « il faudrait jamais avoir un all »)."""
@@ -145,8 +176,13 @@ def rendu_html(langue: str = "fr") -> str:
                  f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
                  f'<span>{_emoji(m)}</span>{ouvert(m.capitalize())}</label>')
     for m in models:
-        h += ['<div><div class="tns">', *_categories(m, t), "</div></div>"]
-    return "".join(h) + "</div>"
+        h += ['<div><div class="tns">', *_categories(m, t, admin and m in envoi.COMPTES), "</div></div>"]
+    h.append("</div>")
+    if admin:
+        textes = json.dumps({"t": T_JS["en" if langue == "en" else "fr"]}, ensure_ascii=False)
+        version = int((td.BOT_DIR / "tenues_app.js").stat().st_mtime)
+        h.append(f'<script>window.TNS={textes};</script><script src="/tenues/app.js?v={version}" defer></script>')
+    return "".join(h)
 
 
 def fichier(source: str, vignette: bool) -> Path:
@@ -174,8 +210,68 @@ def fichier(source: str, vignette: bool) -> Path:
 
 
 def register(app, deps: Dict[str, Any]) -> None:
-    """`deps` : is_auth, onglets (-> set des onglets du rôle, None = tout)."""
-    from flask import abort, request, send_file
+    """`deps` : is_auth, is_admin, onglets (-> set des onglets du rôle, None =
+    tout), mypuls (ce qui parle à la médiathèque MyPuls)."""
+    from flask import abort, jsonify, request, send_file
+
+    def _json(faire):
+        """Accès complet seulement : c'est la médiathèque MyPuls d'une model."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if not deps["is_admin"]():
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        try:
+            r = jsonify({"ok": True, **(faire() or {})})
+        except envoi.Refus as e:
+            r = jsonify({"ok": False, "erreur": str(e)})
+            r.status_code = 400
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[tenues] MyPuls : {type(e).__name__} {e}", flush=True)
+            r = jsonify({"ok": False, "erreur": f"MyPuls ne répond pas comme prévu ({type(e).__name__})."})
+            r.status_code = 502
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    def _corps() -> Dict[str, Any]:
+        d = request.get_json(silent=True)
+        return d if isinstance(d, dict) else {}
+
+    @app.route("/tenues/app.js")
+    def tenues_app_js():
+        if not deps["is_auth"]():
+            return "", 401
+        return send_file(str(td.BOT_DIR / "tenues_app.js"), mimetype="text/javascript", conditional=True)
+
+    @app.route("/tenues/mypuls/dossiers")
+    def tenues_dossiers():
+        return _json(lambda: {"dossiers": envoi.dossiers(request.args.get("model", ""), deps["mypuls"])})
+
+    @app.route("/tenues/mypuls/etat")
+    def tenues_etat():
+        return _json(lambda: envoi.etat(request.args.get("model", "")))
+
+    @app.route("/tenues/mypuls/envoyer", methods=["POST"])
+    def tenues_envoyer():
+        d = _corps()
+
+        def faire():
+            m, mp = str(d.get("model") or ""), deps["mypuls"]
+            photos = [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else []
+            if d.get("dossier"):
+                dos = next(({"id": x["id"], "nom": x["nom"]} for x in envoi.dossiers(m, mp)
+                            if x["id"] == str(d["dossier"])), None)
+                if not dos:
+                    raise envoi.Refus("Ce dossier n'est plus dans MyPuls. Recharge la page.")
+            else:
+                dos = envoi.creer_dossier(m, d.get("nouveau"), mp)
+            envoi.deposer(m, dos, photos)
+            return {"dossier": dos}
+        return _json(faire)
+
+    @app.route("/tenues/mypuls/agir", methods=["POST"])
+    def tenues_agir():
+        d = _corps()
+        return _json(lambda: envoi.agir(str(d.get("model") or ""), str(d.get("envoi") or ""), str(d.get("action") or "")))
 
     @app.route("/tenues/photo/<model>/<source>")
     def tenues_photo(model, source):

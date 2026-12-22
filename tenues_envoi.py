@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""tenues_envoi.py — envoyer des photos de l'écran Tenues dans un dossier de
+la médiathèque MyPuls, une par une, dans l'ordre choisi.
+
+Propriétaire, 22/12/2026 : « avoir accès au folder qu'il y a sur MyPuls ou
+pouvoir en créer, et envoyer un par un dans l'ordre, que tout soit nickel ».
+
+L'ORDRE PASSE AVANT LA VITESSE. Une photo ne part que si la précédente est
+arrivée ; à la première qui rate, l'envoi S'ARRÊTE et le dit. Continuer
+laisserait un trou au milieu d'une tenue.
+
+JAMAIS DEUX FOIS LA MÊME dans un même dossier : `envoyes` garde ce qui y est
+déjà parti. Une coupure en plein envoi ne dit pas si la photo est arrivée :
+l'envoi s'arrête et demande, au lieu de renvoyer à l'aveugle.
+
+Ce module ne publie rien et n'écrit à aucun fan : il range dans la
+médiathèque, et ne sait rien faire d'autre.
+"""
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from typing import Any, Callable, Dict, List, Optional
+
+import safe_json
+import tenues_drive as td
+
+FICHIER = td.BOT_DIR / "data" / "tenues_envois.json"
+#: Compte MyPuls de chaque model. Une model absente n'a pas l'envoi.
+COMPTES = {"emma": 1733}
+GARDES = 30          # envois finis gardés pour l'écran
+PHOTOS_MAX = 200
+
+_VERROU = threading.RLock()
+_REVEIL = threading.Event()
+_FIL: Optional[threading.Thread] = None
+
+
+class Refus(Exception):
+    """Ce qui est dit tel quel à l'écran."""
+
+
+def _lire() -> Dict[str, Any]:
+    if not FICHIER.exists():
+        return {"envois": [], "envoyes": {}}
+    d = safe_json.load_or_prev(FICHIER)
+    if not isinstance(d, dict):
+        # vide voudrait dire « rien n'est parti » : tout repartirait en double
+        raise Refus("Le suivi des envois est illisible.")
+    return d
+
+
+def _deja(d: Dict[str, Any], model: str, dossier: str) -> Dict[str, Any]:
+    return d["envoyes"].setdefault(model, {}).setdefault(str(dossier), {})
+
+
+def _compte(model: str) -> int:
+    if model not in COMPTES:
+        raise Refus("Pas de compte MyPuls relié à cette model.")
+    return COMPTES[model]
+
+
+def _photos(model: str) -> Dict[str, str]:
+    src = (td._lire_registre().get(model) or {}).get("sources") or {}
+    return {i: s["nom"] for i, s in src.items() if s.get("nom")}
+
+
+def dossiers(model: str, mp) -> List[Dict[str, Any]]:
+    return [{"id": str(x["id"]), "nom": x["nom"], "n": x.get("n", 0)} for x in mp.dossiers(_compte(model))]
+
+
+def creer_dossier(model: str, nom: str, mp) -> Dict[str, Any]:
+    nom = " ".join(str(nom or "").split())[:60]
+    if not nom:
+        raise Refus("Donne un nom au dossier.")
+    with _VERROU:                       # un double clic ne crée pas deux dossiers
+        for x in dossiers(model, mp):
+            if td._cle(x["nom"]) == td._cle(nom):
+                raise Refus(f"« {x['nom']} » existe déjà : choisis-le dans la liste.")
+        return {"id": str(mp.creer(_compte(model), nom)), "nom": nom}
+
+
+def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "") -> str:
+    """Met un envoi dans la file, dans l'ordre reçu."""
+    _compte(model)
+    connues, vues, l = _photos(model), set(), []
+    with _VERROU:
+        d = _lire()
+        deja = _deja(d, model, dossier["id"])
+        for i in photos:
+            if i not in connues:
+                raise Refus("Une des photos n'est plus dans l'écran. Recharge la page.")
+            if i not in vues:
+                vues.add(i)
+                l.append({"id": i, "nom": connues[i], "etat": "deja" if i in deja else "attente"})
+        if not l:
+            raise Refus("Aucune photo cochée.")
+        if len(l) > PHOTOS_MAX:
+            raise Refus(f"{PHOTOS_MAX} photos au plus par envoi.")
+        if any(e["etat"] != "fini" and e["model"] == model for e in d["envois"]):
+            raise Refus("Un envoi est déjà en cours pour cette model.")
+        e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par,
+             "quand": int(time.time()), "raison": "",
+             "etat": "en_cours" if any(p["etat"] == "attente" for p in l) else "fini"}
+        d["envois"] = (d["envois"] + [e])[-GARDES:]
+        safe_json.write(FICHIER, d)
+    _REVEIL.set()
+    return e["id"]
+
+
+def agir(model: str, envoi: str, action: str) -> None:
+    """reprendre (la photo ratée repart), sauter (elle est laissée), arreter."""
+    with _VERROU:
+        d = _lire()
+        e = next((x for x in d["envois"] if x["id"] == envoi and x["model"] == model), None)
+        if not e or e["etat"] == "fini":
+            return
+        if action == "arreter":
+            # la photo en route finit d'arriver ; les suivantes ne partent pas
+            for p in e["photos"]:
+                if p["etat"] in ("attente", "rate"):
+                    p["etat"] = "laisse"
+            if not any(p["etat"] == "envoi" for p in e["photos"]):
+                e["etat"] = "fini"
+        elif action in ("reprendre", "sauter") and e["etat"] == "arrete":
+            for p in e["photos"]:
+                if p["etat"] == "rate":
+                    p["etat"] = "attente" if action == "reprendre" else "laisse"
+            e["etat"] = "en_cours" if any(p["etat"] == "attente" for p in e["photos"]) else "fini"
+        e["raison"] = "" if e["etat"] != "arrete" else e["raison"]
+        safe_json.write(FICHIER, d)
+    _REVEIL.set()
+
+
+def etat(model: str) -> Dict[str, Any]:
+    with _VERROU:
+        d = _lire()
+    l = [e for e in d["envois"] if e["model"] == model]
+    return {"envoi": l[-1] if l else None,
+            "envoyes": {k: sorted(v) for k, v in (d["envoyes"].get(model) or {}).items()}}
+
+
+def _suivante(d: Dict[str, Any]):
+    for e in d["envois"]:
+        if e["etat"] == "en_cours":
+            for p in e["photos"]:
+                if p["etat"] == "attente":
+                    return e, p
+            e["etat"] = "fini"
+    return None, None
+
+
+def au_demarrage() -> None:
+    """Une photo « en route » quand le site s'est arrêté : on ne sait pas si
+    elle est arrivée. On demande."""
+    with _VERROU:
+        d = _lire()
+        touche = False
+        for e in d["envois"]:
+            for p in e["photos"]:
+                if p["etat"] == "envoi":
+                    p["etat"], e["etat"], touche = "rate", "arrete", True
+                    e["raison"] = f"Coupure pendant « {p['nom']} ». Regarde dans MyPuls si elle y est."
+        if touche:
+            safe_json.write(FICHIER, d)
+
+
+def une(mp, lire: Callable[[str], bytes]) -> bool:
+    """Envoie UNE photo. False quand la file est vide."""
+    with _VERROU:
+        d = _lire()
+        e, p = _suivante(d)
+        if p:
+            p["etat"] = "envoi"
+        safe_json.write(FICHIER, d)
+    if not p:
+        return False
+    raison = media = ""
+    try:
+        media = str(mp.envoyer(_compte(e["model"]), e["dossier"]["id"], p["nom"], lire(p["id"])) or "")
+    except Exception as x:                                        # noqa: BLE001
+        raison = str(x) if isinstance(x, Refus) else f"{type(x).__name__} {x}"[:160]
+        print(f"[tenues] envoi de {p['nom']} rate : {raison}", flush=True)
+    with _VERROU:
+        d = _lire()
+        e = next(x for x in d["envois"] if x["id"] == e["id"])
+        q = next(x for x in e["photos"] if x["id"] == p["id"])
+        if raison:
+            q["etat"], e["etat"], e["raison"] = "rate", "arrete", f"« {p['nom']} » n'est pas partie : {raison}"
+        else:
+            q["etat"] = "fait"
+            _deja(d, e["model"], e["dossier"]["id"])[p["id"]] = {"media": media, "quand": int(time.time())}
+            if not any(x["etat"] == "attente" for x in e["photos"]):
+                e["etat"] = "fini"
+        safe_json.write(FICHIER, d)
+    return True
+
+
+def _boucle(mp, lire) -> None:
+    try:
+        au_demarrage()
+    except Exception as x:                                        # noqa: BLE001
+        print(f"[tenues] reprise des envois : {type(x).__name__} {x}", flush=True)
+    while True:
+        try:
+            reste = une(mp, lire)
+        except Exception as x:                                    # noqa: BLE001
+            print(f"[tenues] file des envois : {type(x).__name__} {x}", flush=True)
+            reste = False
+            time.sleep(30)
+        if not reste:
+            _REVEIL.wait(60)
+            _REVEIL.clear()
+
+
+def demarrer(mp, lire: Callable[[str], bytes]) -> None:
+    global _FIL
+    if _FIL is None or not _FIL.is_alive():
+        _FIL = threading.Thread(target=_boucle, args=(mp, lire), name="tenues-envoi", daemon=True)
+        _FIL.start()
