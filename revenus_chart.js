@@ -111,6 +111,7 @@
         surface:css.getPropertyValue('--mpr-surface').trim(), border:css.getPropertyValue('--mpr-border').trim()};
     }
     function refresh() {
+      if (!canvas.isConnected) return;     // section remplacee (revenus_periode.js) : ce graphique n'existe plus
       if (!chart) return;
       var sh = window.__mpShift, excluded = window.__mpExcluded || new Set();
       var series = window.mpRevenueChartSeries(source, window.__mpTransactions || [], sh);
@@ -210,7 +211,9 @@
         }
       });
       refresh();
-      new MutationObserver(refresh).observe(document.body, {attributes:true,attributeFilter:['class','data-theme']});
+      if (window.__mpChartObs) window.__mpChartObs.disconnect();   // la section a pu etre remplacee
+      window.__mpChartObs = new MutationObserver(refresh);
+      window.__mpChartObs.observe(document.body, {attributes:true,attributeFilter:['class','data-theme']});
     }
     init();
   };

@@ -287,12 +287,14 @@
   if (racine) noeud(racine);
   ['page-title', 'page-subtitle'].forEach(function (id) { var e = document.getElementById(id); if (e) noeud(e); });
   if (!window.MutationObserver) return;
-  new MutationObserver(function (lot) {
+  if (window.__mpEnObs) window.__mpEnObs.disconnect();   // la section a pu etre remplacee
+  window.__mpEnObs = new MutationObserver(function (lot) {
     lot.forEach(function (m) {
       if (m.type === 'characterData') { if (dePage(m.target)) noeud(m.target); return; }
       if (m.type === 'attributes') { if (dePage(m.target)) noeud(m.target); return; }
       m.addedNodes.forEach(function (a) { if (dePage(a)) noeud(a); });
     });
-  }).observe(document.body, {childList: true, subtree: true, characterData: true,
+  });
+  window.__mpEnObs.observe(document.body, {childList: true, subtree: true, characterData: true,
                              attributes: true, attributeFilter: ATTRS});
 })();

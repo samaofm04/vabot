@@ -36843,10 +36843,13 @@ def _render_mypuls_section_html() -> str:
 img.mp-creator-excluded{filter:grayscale(1);opacity:.35}
 button.mp-creator-excluded{filter:grayscale(1);opacity:.4;text-decoration:line-through;text-decoration-color:#888}
 /* Loading overlay quand on change de période */
-.mp-loading-overlay{position:absolute;inset:0;background:rgba(15,17,22,.85);display:none;align-items:center;justify-content:center;border-radius:14px;z-index:10;backdrop-filter:blur(2px)}
+/* Voile NEUTRE et leger : l'ancien (bleu nuit, 85 %, flou) donnait un ecran
+   bleu pendant tout le chargement (22/12/2026). La roue suit l'ecran : centree
+   sur une section de plusieurs ecrans de haut, elle tombait hors de vue. */
+.mp-loading-overlay{position:absolute;inset:0;background:rgba(24,24,24,.55);display:none;align-items:flex-start;justify-content:center;border-radius:14px;z-index:10}
 .mp-loading-overlay.show{display:flex}
-.mp-loading-overlay .mp-big-spinner{width:36px;height:36px;border:3px solid rgba(255,255,255,.15);border-top-color:#3b82f6;border-radius:50%;animation:mpSpin .7s linear infinite}
-body.light .mp-loading-overlay{background:rgba(249,250,251,.9)}
+.mp-loading-overlay .mp-big-spinner{position:sticky;top:45vh;margin-top:160px;width:36px;height:36px;border:3px solid rgba(255,255,255,.15);border-top-color:#3b82f6;border-radius:50%;animation:mpSpin .7s linear infinite}
+body.light .mp-loading-overlay{background:rgba(250,250,250,.6)}
 .mypuls-section{background:#0f1116;border:1px solid #2a2a2a;border-radius:14px;padding:18px 20px;margin-bottom:20px;position:relative}
 .mypuls-section h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
 .mypuls-stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
@@ -38359,7 +38362,7 @@ document.addEventListener('DOMContentLoaded', function(){
         + period_html + _perime_html + stats_html + chart_html + tabs_html + chatters_table + tx_table + keepalive_info
         + "</div>"
     )
-    from revenus_ui import render_revenus_ui
+    from revenus_ui import render_revenus_ui, DEBUT_SCRIPTS, FIN_SCRIPTS
     from revenus_segments import creator_segments
     try:
         _segment_accounts = mypuls.api_creators_cached()
@@ -38371,8 +38374,8 @@ document.addEventListener('DOMContentLoaded', function(){
     _segments_page = dict(creator_segments(creators_map, _segment_accounts))
     for _nom_ifw, _seg_ifw in _rc_equipe.segments_infloww(res).items():
         _segments_page.setdefault(_nom_ifw, _seg_ifw)
-    return css + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map),
-                                                  _photos_ifw) + chart_init_js
+    return css + DEBUT_SCRIPTS + section + js + render_revenus_ui(creators_map, _segments_page, chatter_display_names(creators_map),
+                                                  _photos_ifw) + chart_init_js + FIN_SCRIPTS
 
 
 def _render_revenus_html() -> str:
@@ -73895,6 +73898,17 @@ def create_app():
                     _af._dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_fans, daemon=True, name="alertes-fans").start()
+
+        def _boucle_revenus():
+            import revenus_chatteurs as _rcp
+            time.sleep(240)                             # apres le demarrage, deja charge
+            while True:
+                try:
+                    _rcp.prechauffer()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[revenus] preparation d'avance : {type(e).__name__}: {e}", flush=True)
+                time.sleep(540)
+        _th.Thread(target=_boucle_revenus, daemon=True, name="revenus-avance").start()
     _rm_demarrer_pointage()
 
     def _rm_cles():

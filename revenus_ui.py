@@ -12,6 +12,10 @@ from revenus_dates import transaction_hour
 _HERE = Path(__file__).resolve().parent
 _CSS = (_HERE / 'revenus_ui.css').read_text(encoding='utf-8')
 _JS = (_HERE / 'revenus_ui.js').read_text(encoding='utf-8')
+# Changer de periode sur place : pose avant tous les scripts de la section.
+_PERIODE_JS = (_HERE / 'revenus_periode.js').read_text(encoding='utf-8')
+DEBUT_SCRIPTS = '<script>' + _PERIODE_JS + '</script>'
+FIN_SCRIPTS = '<script>window.__mpFinScripts && window.__mpFinScripts();</script>'
 _CHART_JS = (_HERE / 'revenus_chart.js').read_text(encoding='utf-8')
 # Onglets Managers et Mini-boss : le script ne pose rien tant que la route
 # /mypuls/managers.json ne lui a pas repondu (acces complets seulement).

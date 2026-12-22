@@ -302,7 +302,7 @@ def models_a_completer(comptes: dict, lignes_mypuls, deja: list) -> list:
     return revenus_infloww.models_a_completer(comptes, lignes_mypuls, deja)
 
 
-def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict:
+def complement(debut: str, fin: str, comptes: dict, ventes: list = None, frais: bool = False) -> dict:
     """Tout ce que la liste lit apres coup, en une reponse.
 
     `ventes` : les ventes de la periode affichee, deja lues par la page (elles
@@ -329,7 +329,7 @@ def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict
     cle = (debut, fin, tuple(sorted((str(k), str(v)) for k, v in (comptes or {}).items())))
     close = fin < date.today().isoformat()
     with _VERROU:
-        vu = _CACHE.get(cle)
+        vu = None if frais and not close else _CACHE.get(cle)
         if vu and time.time() - vu[0] < (_TTL_CLOSE if close else _TTL_OUVERTE):
             return vu[1]
     import mypuls
@@ -396,6 +396,35 @@ def complement(debut: str, fin: str, comptes: dict, ventes: list = None) -> dict
         with _VERROU:
             _CACHE[cle] = (time.time(), rep)
     return rep
+
+
+def quinzaines(jour: date) -> list:
+    """[(debut, fin)] de la quinzaine en cours et de la precedente, bornes
+    entieres : les memes dates que les deux raccourcis de la page, sinon la
+    preparation remplirait une memoire que personne ne lit."""
+    from calendar import monthrange
+    d = jour.replace(day=1 if jour.day <= 15 else 16)
+    f = jour.replace(day=15 if jour.day <= 15 else monthrange(jour.year, jour.month)[1])
+    fp = d - timedelta(days=1)
+    dp = fp.replace(day=1 if fp.day <= 15 else 16)
+    return [(d.isoformat(), f.isoformat()), (dp.isoformat(), fp.isoformat())]
+
+
+def prechauffer(jour: date = None) -> list:
+    """Lit d'avance ce que la page des revenus lit apres coup.
+
+    Proprietaire, 22/12/2026 : les tips et l'« Unlock ratio » « mettent des
+    points », trop longtemps. A froid, le complement fait un appel par compte
+    et par periode, l'un apres l'autre (plus de 45 s mesurees) ; une fois lu,
+    il se rend en moins d'une seconde. Le site l'appelle toutes les 9 minutes,
+    un peu avant que la memoire de la periode en cours expire (_TTL_OUVERTE)."""
+    rendu = []
+    for debut, fin in quinzaines(jour or date.today()):
+        cur = stats_equipe(debut, fin, use_cache=True)
+        ventes = (cur.get("transactions") or []) if cur.get("ok") else []
+        rep = complement(debut, fin, comptes(), ventes, frais=True)
+        rendu.append((debut, fin, not rep.get("erreurs")))
+    return rendu
 
 
 SEGMENTS = ("all", "mym", "of_us", "of_fr")

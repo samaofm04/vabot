@@ -405,6 +405,29 @@ def test_comptes():
         check("l'API echoue : la lecture par cookie complete", rc.comptes() == {"Ancienne": 7}, rc.comptes())
 
 
+def test_quinzaines():
+    """La preparation d'avance vise les memes dates que les raccourcis, et la
+    section se remplace sur place (22/12/2026)."""
+    from datetime import date as _d
+    import revenus_ui
+    check("quinzaine : 2e moitie du mois, et la precedente",
+          rc.quinzaines(_d(2026, 12, 22)) == [("2026-12-16", "2026-12-31"), ("2026-12-01", "2026-12-15")])
+    check("quinzaine : au 1er janvier, la precedente est en decembre",
+          rc.quinzaines(_d(2027, 1, 1)) == [("2027-01-01", "2027-01-15"), ("2026-12-16", "2026-12-31")])
+    vus, garde = [], (rc.stats_equipe, rc.complement, rc.comptes)
+    try:
+        rc.stats_equipe = lambda d, f, use_cache=True: {"ok": True, "transactions": []}
+        rc.comptes = lambda: {}
+        rc.complement = lambda d, f, c, v=None, frais=False: vus.append((d, f, frais)) or {"erreurs": []}
+        rc.prechauffer(_d(2026, 12, 22))
+    finally:
+        rc.stats_equipe, rc.complement, rc.comptes = garde
+    check("preparation d'avance : les deux quinzaines, relues",
+          vus == [("2026-12-16", "2026-12-31", True), ("2026-12-01", "2026-12-15", True)])
+    check("changement sur place : le script est pose, et sa fin aussi",
+          "mpAllerPeriode" in revenus_ui.DEBUT_SCRIPTS and "__mpFinScripts" in revenus_ui.FIN_SCRIPTS)
+
+
 def test_complement():
     print("\n--- le complement lu apres la page ---")
     with Bouchon():
@@ -2440,6 +2463,7 @@ if __name__ == "__main__":
     test_longues_periodes()
     test_comptes()
     test_complement()
+    test_quinzaines()
     test_messages_models()
     test_debloques_par_chatteur()
     test_deux_bots()
