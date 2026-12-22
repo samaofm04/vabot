@@ -59,17 +59,21 @@ MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sep
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
                "photo": "photo", "photos": "photos", "envoyer": "Envoyer sur MyPuls", "annuler": "Annuler", "tout": "☑ Tout", "verif": "MyPuls la range…",
                "code": "MyPuls attend le code reçu par e-mail.", "regler": "Entrer le code", "essai": "L’envoi s’allume après l’essai dans le dossier TEST.",
-               "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
-               "laissees": "laissées", "sur": "sur", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter", "arret": "Arrêt : la photo en route finit d’arriver…", "arretee": "Arrêté",
-               "fini": "Terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
+               "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans", "dejala2": "déjà dans le dossier",
+               "vers": "Envoi vers ", "rien": "Rien à envoyer", "dans": "dans", "envoyee": "envoyée", "envoyees": "envoyées", "attente": "en attente",
+               "pasenvoyee": "pas envoyée", "reduire": "Réduire", "agrandir": "Agrandir",
+               "laissees": "pas envoyées", "sur": "sur", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter", "arret": "Arrêt : la photo en route finit d’arriver…", "arretee": "Envoi arrêté",
+               "fini": "Envoi terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
                "floue": "le Drive ne rend pas la photo entière", "langue": "fr",
                "dates": "Toutes les dates", "sansdate": "Sans date", "semaine": "Semaine ", "periode": "Période", "reseau": "Le site ne répond pas."},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
-               "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
-               "laissees": "skipped", "sur": "of", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop", "arret": "Stopping: the photo on its way finishes…", "arretee": "Stopped",
-               "fini": "Done", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
+               "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in", "dejala2": "already in the folder",
+               "vers": "Sending to ", "rien": "Nothing to send", "dans": "to", "envoyee": "sent", "envoyees": "sent", "attente": "waiting",
+               "pasenvoyee": "not sent", "reduire": "Collapse", "agrandir": "Expand",
+               "laissees": "not sent", "sur": "of", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop", "arret": "Stopping: the photo on its way finishes…", "arretee": "Sending stopped",
+               "fini": "All sent", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
                "floue": "Drive did not return the full photo", "langue": "en",
                "dates": "Any date", "sansdate": "No date", "semaine": "Week ", "periode": "Period", "reseau": "The site is not responding."}}
 
@@ -105,18 +109,44 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-v>label input:focus-visible+.sel-circle{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
 .tns .tns-v.la img{opacity:.45}
 .tns .tns-v.la a::after{content:' ✓';color:#22c55e;font-weight:700}
-.tns .tns-t{float:right;width:auto;height:auto;margin:-5px 0 0;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
+.tns .tns-t{width:auto;height:auto;margin:-5px 0 -5px 10px;vertical-align:middle;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
+.tns .tns-t+.tns-t{margin-left:6px}
 .tns .tns-t:hover{color:var(--x)}
+.tns .tns-t[aria-pressed=true]{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
 .tns-m>.tns-b{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;background:var(--c);border:1px solid var(--b);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:14px;overflow:hidden}
-.tns-m>.tns-b.haut{left:auto;right:24px;top:72px;bottom:auto;transform:none;max-width:min(440px,calc(100vw - 48px))}
+.tns-m>.tns-e{position:fixed;right:24px;top:72px;z-index:900;display:flex;flex-direction:column;width:340px;max-width:calc(100vw - 24px);max-height:min(520px,calc(100vh - 110px));box-sizing:border-box;background:var(--c);border:1px solid var(--b);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:13px;overflow:hidden}
+.tns-e .tt{display:flex;align-items:flex-start;gap:10px;padding:14px 14px 10px}
+.tns-e .tt>div{flex:1;min-width:0}
+.tns-e .tt b{display:block;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.tns-e .tt span,.tns-e small{color:var(--f)}
+.tns-e .jauge{display:block;flex:none;height:4px;margin:0 14px 10px;border-radius:4px;background:var(--b);overflow:hidden}
+.tns-e .jauge i{display:block;height:100%;width:0;background:var(--ui-accent,#3b82f6);transition:width .8s}
+.tns-e>p.mal{margin:0;padding:0 14px 10px;color:#ef4444;line-height:1.4}.tns-e>p.mal:empty{display:none}
+.tns-e .bt{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 12px}.tns-e .bt:empty{display:none}
+.tns-e button{width:auto;height:34px;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:9px;background:var(--c);color:var(--x);font-family:inherit;font-size:13px;cursor:pointer}
+.tns-e button.fort{background:var(--ui-accent,#3b82f6);border-color:var(--ui-accent,#3b82f6);color:var(--ui-on-accent,#fff);font-weight:600}
+.tns-e button.pli{flex:none;width:34px;padding:0}
+.tns-e .li{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.tns-e .li>div{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--b)}
+.tns-e .li img{flex:none;width:38px;height:38px;border-radius:8px;object-fit:cover;background:var(--b)}
+.tns-e .li p{flex:1;min-width:0;margin:0;line-height:1.35;color:var(--x);overflow-wrap:anywhere}
+.tns-e .li small{display:block;font-size:12px}
+.tns-e svg{flex:none;width:26px;height:26px;transform:rotate(-90deg);visibility:hidden}
+.tns-e .envoi svg{visibility:visible}.tns-e .range svg{animation:tnsTour 1s linear infinite}
+.tns-e circle{fill:none;stroke-width:3;stroke:var(--b)}
+.tns-e circle.plein{stroke:var(--ui-accent,#3b82f6);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .8s}
+.tns-e .fait,.tns-e .deja,.tns-e .rate{position:relative}
+.tns-e .fait::after,.tns-e .deja::after{content:'✓';position:absolute;right:20px;color:#22c55e;font-size:17px;font-weight:700}
+.tns-e .deja::after{color:var(--f)}.tns-e .rate small{color:#ef4444}
+.tns-e.plie .li{display:none}
+@keyframes tnsTour{to{transform:rotate(270deg)}}
+@media(prefers-reduced-motion:reduce){.tns-e .range svg{animation:none}}
 .tns-b button,.tns-b select,.tns-b input{height:36px;width:auto;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:9px;background:var(--c);color:var(--x);font-family:inherit;font-size:14px;cursor:pointer}
 .tns-b select,.tns-b input{max-width:220px}
 .tns-b button.fort{background:var(--ui-accent,#3b82f6);border-color:var(--ui-accent,#3b82f6);color:var(--ui-on-accent,#fff);font-weight:600}
 .tns-b button:disabled{opacity:.6}
 .tns .tns-b a{color:var(--ui-accent,#3b82f6)!important;font-weight:600}
 .tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
-.tns-b .jauge{position:absolute;left:0;right:0;top:0;height:3px;background:var(--b)}
-.tns-b .jauge i{display:block;height:3px;background:var(--ui-accent,#3b82f6)}
 .tns .tns-v[hidden],.tns section[hidden]{display:none}
 .tns-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px}
 .tns-f button{width:auto;height:30px;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:18px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -202,7 +232,7 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
            if s.get("nom") and s.get("cat") in out}
     series = _series(src)
     for i, s in src.items():
-        out[s["cat"]].append({"id": i, "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "moment": _moment(s),
+        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "moment": _moment(s),
                               "proches": s.get("proches") or [], "date": _date(s.get("recu")), "recu": s.get("recu") or ""})
     return {c: ordonner(l) for c, l in out.items()}
 
@@ -232,8 +262,10 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
     for l in cats.values():
         h.append("<div>")
         for (_n, nom), ph in ((k, list(g)) for k, g in itertools.groupby(l, key=lambda p: (p["serie"], p["titre"]))):
-            tout = (f'<button type="button" class="tns-t" data-model="{ouvert(m)}">{ouvert(t["tenue"])}</button>'
-                    if cocher else "")
+            tout = f'<button type="button" class="tns-t">{ouvert(t["tenue"])}</button>' if cocher else ""
+            parties = [c for c in cats if any(p["cat"] == c for p in ph)]
+            if cocher and len(parties) > 1:         # la tenue entière, ou une seule partie
+                tout += "".join(f'<button type="button" class="tns-t" data-cat="{ouvert(c)}">{ouvert(c)}</button>' for c in parties)
             h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
             for p in ph:
                 u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
@@ -244,7 +276,7 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                          f'<span class="sel-circle"></span></label>' if cocher else "")
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
-                h.append(f'<div class="tns-v" data-j="{p["recu"] if date else ""}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
+                h.append(f'<div class="tns-v" data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
                          f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:

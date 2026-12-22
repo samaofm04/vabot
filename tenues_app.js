@@ -45,6 +45,10 @@
       v.classList.toggle('la', la);
       v.title = la ? T.deja : '';
     });
+    root.querySelectorAll('.tns-t').forEach(function (b) {
+      var cat = b.getAttribute('data-cat'), l = cases(b.closest('section')).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; });
+      b.setAttribute('aria-pressed', String(l.length > 0 && l.every(function (c) { return c.checked; })));
+    });
   }
   function change(m) {
     erreur = '';
@@ -52,8 +56,8 @@
     dessiner();
   }
   /* tout, ou plus rien si tout l'était déjà : comme dans la Bibliothèque */
-  function tout(dans) {
-    var l = cases(dans), plein = l.every(function (c) { return c.checked; });
+  function tout(dans, cat) {
+    var l = cases(dans).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; }), plein = l.every(function (c) { return c.checked; });
     l.forEach(function (c) { c.checked = !plein; });
     if (l.length) { change(l[0].getAttribute('data-model')); }
   }
@@ -64,7 +68,7 @@
   });
   root.addEventListener('click', function (ev) {
     var t = ev.target.closest('.tns-t');
-    if (t) { tout(t.closest('section')); return; }
+    if (t) { tout(t.closest('section'), t.getAttribute('data-cat')); return; }
     var a = ev.target.closest('.tns-v a');
     // Ctrl, Cmd, Maj + clic : le navigateur ouvre la photo à part, comme partout
     if (a && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); agrandir(a); }
@@ -251,22 +255,76 @@
   }
 
   function bouton(txt, clic, fort) { return el('button', { type: 'button', 'class': fort ? 'fort' : null, clic: clic, disabled: occupe ? '' : null }, txt); }
-  function suivi(e) {
-    var compte = {};
-    e.photos.forEach(function (p) { compte[p.etat] = (compte[p.etat] || 0) + 1; });
-    var faites = compte.fait || 0, total = e.photos.length - (compte.deja || 0) - (compte.laisse || 0);
-    var courante = e.photos.filter(function (p) { return p.etat === 'envoi'; })[0];
-    // la photo EN COURS : « 2 sur 5 » pendant que la deuxième part
-    var bilan = [Math.min(total, faites + (actif(e) ? 1 : 0)) + ' ' + T.sur + ' ' + total];
-    if (compte.deja) { bilan.push(compte.deja + ' ' + T.dejala); }
-    if (compte.laisse) { bilan.push(compte.laisse + ' ' + T.laissees); }
-    var h = [el('b', {}, e.dossier.nom), el('span', {}, bilan.join(' · '))];
-    if (e.etat === 'arrete') { h.push(el('span', { 'class': 'mal' }, e.raison), bouton(T.reprendre, function () { agir('reprendre'); }, true), bouton(T.sauter, function () { agir('sauter'); })); }
-    else if (courante) { h.push(el('span', { 'class': 'gris' }, courante.nom + (courante.media ? ' · ' + T.verif : ''))); }
-    if (actif(e) && stop === e.id) { h.push(el('span', { 'class': 'gris' }, T.arret)); }
-    else if (actif(e)) { h.push(bouton(T.arreter, function () { arreter(model, e.id); })); }
-    else { h.push(el('span', { 'class': 'bon' }, stop === e.id ? T.arretee : T.fini), bouton(T.fermer, function () { etat.envoi = null; dessiner(); })); }
-    return [el('i', { 'class': 'jauge' }, el('i', { style: 'width:' + (total ? 100 * faites / total : 100) + '%' }))].concat(h);
+  /* La fenêtre d'envoi : une ligne par photo. Elle se met à jour sur place :
+     refaite à chaque lecture, elle perdrait son défilement et ses ronds. */
+  var fen = null, reduite = false;
+  function rond() {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 26 26'); s.setAttribute('aria-hidden', 'true');
+    ['fond', 'plein'].forEach(function (c) {
+      var x = document.createElementNS(NS, 'circle');
+      x.setAttribute('class', c); x.setAttribute('cx', 13); x.setAttribute('cy', 13); x.setAttribute('r', 10); x.setAttribute('pathLength', 100);
+      s.appendChild(x);
+    });
+    return s;
+  }
+  function fermer() { if (fen) { fen.boite.remove(); fen = null; } }
+  function fenetre(e) {
+    if (!fen || fen.id !== e.id || !fen.boite.isConnected) {
+      fermer();
+      fen = { id: e.id, lignes: {}, vue: '', titre: el('b'), bilan: el('span', { role: 'status' }), plein: el('i'),
+        boutons: el('div', { 'class': 'bt' }), mal: el('p', { 'class': 'mal' }), liste: el('div', { 'class': 'li' }) };
+      e.photos.forEach(function (p) {
+        var v = el('img', { src: '/tenues/photo/' + e.model + '/' + encodeURIComponent(p.id) + '?vignette=1', alt: '', loading: 'lazy' });
+        v.addEventListener('error', function () { v.style.visibility = 'hidden'; });
+        var l = { dit: el('small'), rond: rond() };
+        l.boite = el('div', {}, [v, el('p', {}, [p.nom.replace(/\.\w+$/, ''), l.dit]), l.rond]);
+        fen.lignes[p.id] = l; fen.liste.appendChild(l.boite);
+      });
+      fen.fleche = el('button', { type: 'button', 'class': 'pli', clic: function () { reduite = !reduite; plier(); } });
+      fen.boite = el('div', { 'class': 'tns-e' }, [el('div', { 'class': 'tt' }, [el('div', {}, [fen.titre, fen.bilan]), fen.fleche]),
+        el('i', { 'class': 'jauge' }, fen.plein), fen.mal, fen.boutons, fen.liste]);
+      root.appendChild(fen.boite);
+      plier();
+    }
+    var n = {}, fini = !actif(e), arretee = stop === e.id;
+    e.photos.forEach(function (p) { n[p.etat] = (n[p.etat] || 0) + 1; });
+    var faites = n.fait || 0, deja = n.deja || 0, total = e.photos.length - deja - (n.laisse || 0), rien = deja === e.photos.length;
+    fen.titre.textContent = rien ? T.rien : !fini ? T.vers + e.dossier.nom : arretee ? T.arretee : T.fini;
+    var bilan = rien ? [deja + ' ' + (deja > 1 ? T.photos : T.photo) + ' ' + T.dejala + ' ' + e.dossier.nom]
+      : [fini ? faites + ' ' + (faites > 1 ? T.envoyees : T.envoyee) + ' ' + T.dans + ' ' + e.dossier.nom
+        // la photo EN COURS : « 2 sur 5 » pendant que la deuxième part
+        : Math.min(total, faites + 1) + ' ' + T.sur + ' ' + total];
+    if (!fini && arretee) { bilan = [T.arret]; }
+    if (deja && !rien) { bilan.push(deja + ' ' + T.dejala2); }
+    if (n.laisse) { bilan.push(n.laisse + ' ' + T.laissees); }
+    fen.bilan.textContent = bilan.join(' · ');
+    var part = 0;
+    e.photos.forEach(function (p) {
+      var l = fen.lignes[p.id], pct = p.pct || 0;
+      if (!l) { return; }
+      if (p.etat === 'envoi') { part = pct / 100; }
+      l.boite.className = p.etat + (p.etat === 'envoi' && pct >= 100 ? ' range' : '');
+      l.dit.textContent = p.etat === 'fait' ? T.envoyee : p.etat === 'deja' ? T.deja : p.etat === 'laisse' || p.etat === 'rate' ? T.pasenvoyee
+        : p.etat === 'attente' ? T.attente : pct >= 100 ? T.verif : pct + ' %';
+      l.rond.lastChild.style.strokeDashoffset = p.etat === 'envoi' ? 100 - Math.max(4, pct >= 100 ? 30 : pct) : 100;
+      if ((p.etat === 'envoi' || p.etat === 'rate') && fen.vue !== p.id) {   // garder la photo en route visible
+        fen.vue = p.id;
+        fen.liste.scrollTop = l.boite.offsetTop - fen.liste.offsetTop - 60;
+      }
+    });
+    fen.plein.style.width = (total && !fini ? 100 * (faites + part * 0.9) / total : 100) + '%';
+    fen.mal.textContent = erreur || (e.etat === 'arrete' ? e.raison : '');
+    fen.boutons.replaceChildren.apply(fen.boutons, fini
+      ? [bouton(T.fermer, function () { etat.envoi = null; erreur = ''; dessiner(); })]
+      : (e.etat === 'arrete' ? [bouton(T.reprendre, function () { agir('reprendre'); }, true), bouton(T.sauter, function () { agir('sauter'); })] : [])
+        .concat(arretee ? [] : [bouton(T.arreter, function () { arreter(model, e.id); })]));
+  }
+  function plier() {
+    fen.boite.classList.toggle('plie', reduite);
+    fen.fleche.textContent = reduite ? '▾' : '▴';
+    fen.fleche.setAttribute('aria-expanded', String(!reduite));
+    fen.fleche.setAttribute('aria-label', reduite ? T.agrandir : T.reduire);
   }
   function choisir(n) {
     var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
@@ -299,15 +357,15 @@
   }
   function dessiner() {
     marquer();
-    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, haut = false, n = choix().length;
+    var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, n = choix().length;
     if (vieille) { vieille.remove(); }
-    // un envoi fini laisse la place dès qu'on recoche
-    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { h = suivi(e); haut = true; }
-    else if (n) { h = choisir(n); }
+    // en haut à droite, l'envoi ; un envoi fini laisse la place dès qu'on recoche
+    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { fenetre(e); return; }
+    fermer();
+    if (n) { h = choisir(n); }
     if (!h && !erreur) { return; }
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }
-    // l'avancement en haut à droite : la barre du bas reste pour choisir
-    root.appendChild(el('div', { 'class': haut ? 'tns-b haut' : 'tns-b' }, h));
+    root.appendChild(el('div', { 'class': 'tns-b' }, h));
   }
   /* un envoi en cours se retrouve en revenant sur la page */
   var pris = root.querySelector('.sel-cb');

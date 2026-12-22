@@ -152,7 +152,7 @@ class MyPuls:
         self._json(self._appel("POST", self._api(compte, "upload/uploader/register"), s,
                                json={"creatorId": int(compte), "uploadKey": cle, "galleryId": str(dossier), "ofTags": []}), "Rangement dans le dossier")
         taille = max(256 * 1024, min(int(i.get("chunkSize") or 4 << 20), MORCEAU_MAX))
-        fait = 0
+        fait = self.avance = 0
         while fait < len(octets):
             r = self._appel("PUT", f"{adresse}/chunk", u, data=octets[fait:fait + taille], timeout=90,
                             headers={"Content-Type": "application/octet-stream", "X-Upload-Offset": str(fait)})
@@ -163,6 +163,7 @@ class MyPuls:
             if recu <= fait:
                 raise Refus("L'envoi du fichier n'avance plus.")
             fait = recu
+            self.avance = min(100, 100 * fait // len(octets))   # lu par l'écran
         try:
             self._json(self._appel("POST", f"{adresse}/commit", u, json={}), "Fin de l'envoi")
         except Refus as x:

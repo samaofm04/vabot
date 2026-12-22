@@ -99,7 +99,10 @@ check("Emma ouverte d'office, les autres prêtes et vides",
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",
-      h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t"') == h.count("<section>") > 0)
+      h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t">') == h.count("<section>") > 0)
+check("un « tout » par partie, seulement là où la tenue en a plusieurs",
+      h.count('class="tns-t" data-cat="Feed"') == h.count('class="tns-t" data-cat="Push"') == 1
+      and h.count('class="tns-v" data-cat="Push"') == 2)
 r = adm.get("/tenues/mypuls/dossiers?model=emma")
 check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["alicia", "amelia", "emma", "julia", "lola"]' in h
       and r.status_code == 503 and r.json["bloque"] in ("code", "essai")

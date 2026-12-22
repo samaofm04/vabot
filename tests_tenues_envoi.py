@@ -126,6 +126,21 @@ check("une autre model que celles branchées : refusée", c.get("/tenues/mypuls/
 passe()
 check("rien n'est parti pour ces refus", len(mp.recu) == n)
 
+vus, lent = [], mp.envoyer
+
+
+def _suivi(compte, dossier, nom, octets):
+    for mp.avance in (0, 40):
+        vus.append(next(p for p in envoi.etat("emma")["envoi"]["photos"] if p["etat"] == "envoi")["pct"])
+    return lent(compte, dossier, nom, octets)
+
+
+mp.envoyer = _suivi
+envoyer(nouveau="POURCENT", photos=["id1"])
+passe()
+mp.envoyer, n = lent, len(mp.recu)
+check("l'écran lit le pourcentage du fichier en route, jamais écrit dans la file", vus == [0, 40] and '"pct"' not in envoi.FICHIER.read_text())
+
 d = json.loads(envoi.FICHIER.read_text())
 d["envois"][-1].update(etat="en_cours", photos=[{"id": "id2", "nom": SRC["id2"]["nom"], "etat": "envoi"}])
 envoi.FICHIER.write_text(json.dumps(d))

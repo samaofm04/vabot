@@ -46,6 +46,8 @@ DOUTE_DEFAUT_S = 90
 
 _VERROU = threading.RLock()
 _REVEIL = threading.Event()
+#: Ce qui envoie en ce moment : l'écran y lit le pourcentage du fichier.
+_ENVOYEUR: Any = None
 _FIL: Optional[threading.Thread] = None
 
 
@@ -161,6 +163,9 @@ def etat(model: str) -> Dict[str, Any]:
     with _VERROU:
         d = _lire()
     l = [e for e in d["envois"] if e["model"] == model]
+    for p in (l[-1]["photos"] if l else []):
+        if p["etat"] == "envoi":
+            p["pct"] = 100 if p.get("media") else int(getattr(_ENVOYEUR, "avance", 0) or 0)
     return {"envoi": l[-1] if l else None,
             "envoyes": {k: sorted(v) for k, v in (d["envoyes"].get(model) or {}).items()}}
 
@@ -227,6 +232,8 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         safe_json.write(FICHIER, d)
     if not p:
         return False
+    global _ENVOYEUR
+    _ENVOYEUR, mp.avance = mp, 0
     raison, media, compte, dossier = "", p.get("media") or "", _compte(e["model"]), e["dossier"]["id"]
 
     def noter(**k) -> None:
