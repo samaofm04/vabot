@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS assistant_relays(id INTEGER PRIMARY KEY, kind TEXT NO
 CREATE INDEX IF NOT EXISTS assistant_relays_by_time ON assistant_relays(at);
 -- Les reponses deja regardees pour y chercher un relais : chacune ne l'est qu'une fois, a l'assignation du moment.
 CREATE TABLE IF NOT EXISTS assistant_relays_checked(episode_id TEXT PRIMARY KEY, at REAL NOT NULL);
+-- Les conversations qui attendaient DEJA quand un chatteur a commence son shift : elles ne sont pas a son compte.
+-- shift_at : le debut de ce shift. resumed_at : le fan a recrit (ou il l'a reprise) depuis, elle repart de la.
+-- late_at : reprise, elle a passe la limite a ce moment-la.
+CREATE TABLE IF NOT EXISTS assistant_inherited(user_id INTEGER NOT NULL, episode_id TEXT NOT NULL, shift_at REAL NOT NULL,
+    resumed_at REAL, late_at REAL, PRIMARY KEY(user_id, episode_id, shift_at));
+-- Une assignation qu'une page MyPuls a vue SE FAIRE (pas une liste relue) : quand ce membre s'est vu assigner ce fan.
+CREATE TABLE IF NOT EXISTS assistant_picked(user_id INTEGER NOT NULL, creator_id INTEGER NOT NULL, fan_id INTEGER NOT NULL,
+    at REAL NOT NULL, PRIMARY KEY(user_id, creator_id, fan_id));
 -- Empreinte de l'e-mail de chaque membre (jamais l'adresse) et planning fourni par le proprietaire.
 CREATE TABLE IF NOT EXISTS member_keys(user_id INTEGER PRIMARY KEY, email_digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_roster(user_id INTEGER PRIMARY KEY, label TEXT NOT NULL, slot_start INTEGER,

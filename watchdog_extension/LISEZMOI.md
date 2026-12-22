@@ -113,7 +113,9 @@ que celui affiché.
 suite, et disparaît dès qu'une réponse part. Elle ne s'écarte pas encore : une minute plus
 tard, c'est la conversation relevée par MyPuls qui la remplace.
 
-**Ce que tu écartes ne vaut que pour ton shift** : à ton prochain shift, la liste repart de zéro.
+**À chaque shift, tu repars de zéro (1.19.0)** : les conversations que tu tenais et qui attendaient déjà quand tu
+cliques sur « Commencer mon shift » ne sont ni affichées ni comptées. Elles reviennent dès que le fan récrit, avec
+un compteur neuf. Les subs non pris, eux, s'affichent toujours. Ce que tu écartes ne vaut que pour ton shift.
 
 **Après une mise à jour de l'extension**, la bulle des onglets MyPuls déjà ouverts affiche
 « Recharger la page » : clique-la (ou F5). Tant que la page n'est pas rechargée, rien n'y est lu.
@@ -186,7 +188,7 @@ une demande restée trente secondes sans réponse. Son battement (un relevé tou
 sonne à temps. Si le navigateur retient le son (aucun clic dans la page depuis son chargement), un avis
 « Son en attente » le dit sous l'interrupteur ; un clic n'importe où l'active.
 
-## Les sons du chatteur : deux par famille d'alerte (1.16.0 à 1.17.0)
+## Les sons du chatteur : deux par famille d'alerte (1.16.0 à 1.19.0)
 
 Le chatteur reconnaît l'alerte à l'oreille. Trois familles, et pour chacune un son moins poussé et un son
 plus poussé. Les six sons ont été **fournis et classés par le propriétaire** (18 décembre) ; les noms entre
@@ -217,9 +219,10 @@ poussé* : 5 minutes plus tard, toujours sans réponse ; ou plus aucun message e
 des conversations attendent. *Rythme* : 3 dépassements sur les 30 dernières minutes. L'alerte part au relevé
 suivant : compter jusqu'à une demi-minute de plus.
 
-**La case « Son des alertes à 100 % » (1.17.0).** Dans le panneau, sous « Tester ». Cochée (par défaut) :
-nos sons à plein volume. Décochée : à 50 %, pour ne pas couvrir le reste. Un son d'essai part à chaque
-changement. C'est le seul réglage du chatteur ; il est retenu par son navigateur.
+**Le volume (1.19.0).** Dans le panneau, un curseur de 0 à 100 %, et un haut-parleur qui coupe le son d'un clic
+puis le remet comme avant. Un son d'essai part à chaque changement. À zéro, plus rien ne sonne, mais les
+notifications s'affichent toujours. Le curseur règle les sons de l'assistant ; les notifications « Nouveau fan »
+gardent le volume de Windows, et se taisent elles aussi à zéro. Le réglage est retenu par le navigateur.
 
 **Jamais deux sons à la fois (1.16.1).** Pendant qu'un son joue, une alerte moins importante ou égale ne
 sonne pas par-dessus : le son en cours vaut pour elle (sa notification s'affiche quand même). Une alerte

@@ -55,8 +55,9 @@
     const son = await tampon(fichier);
     if (couvert()) return true;                   // un son plus important est parti pendant le chargement
     couper();
-    // « part » : le volume choisi par le chatteur (1 = 100 %, 0,5 = 50 %), applique au reglage du proprietaire.
-    const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1)) * (part >= 0.1 && part <= 1 ? part : 1);
+    // « part » : le volume choisi par le chatteur (0,01 a 1), applique au reglage du proprietaire. A zero, le
+    // service n'appelle pas cette page.
+    const volume = Math.min(4, Math.max(0.1, Number(reglage.volume) || 1)) * (part > 0 && part <= 1 ? part : 1);
     const fois = Math.min(5, Math.max(1, Math.round(Number(reglage.fois) || 1)));
     let quand = ctx.currentTime + 0.05;
     const pistes = [];

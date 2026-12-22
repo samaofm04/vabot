@@ -555,12 +555,18 @@ def _late(engine, user_id, start, end, creator_ids=None):
     Chaque ligne porte « own » : c'etait SA conversation (assignee a lui, ou il etait le dernier a ecrire).
     L'assignation qui compte est celle de L'ECHEANCE : un collegue qui reprend la conversation apres coup
     n'herite pas du retard, il reste a celui qui la tenait (les changements de main sont dans assistant_relays).
+    Une conversation qui attendait deja quand il a commence son shift n'est pas a son compte (22/12) ; si le fan
+    recrit pendant le shift, elle compte a partir de ce message-la (assistant_inherited).
     """
+    inherited = _inherited_rows(engine, user_id)
     shifts = None
     floors = _floors(engine, user_id)[0]
     dismissed = None
     rows = []
-    for row, owner in _due_rows(engine, start, end).get(user_id, ()):
+    due = list(_due_rows(engine, start, end).get(user_id, ())) + _resumed_late(engine, user_id, inherited, start, end)
+    for row, owner in due:
+        if 'late_at' not in row and any(r['shift_at'] <= row['due_at'] for r in inherited.get(row['episode_id'], ())):
+            continue                      # elle attendait deja quand il a commence son shift
         if owner is not None and row['target_user'] != user_id:
             if shifts is None:
                 shifts = engine.db.execute('SELECT started_at, ended_at FROM assistant_shifts WHERE user_id=?', (user_id,)).fetchall()
@@ -581,6 +587,86 @@ def _late(engine, user_id, start, end, creator_ids=None):
         rows.append(dict(row, dismissed_at=dismissed_at, dismissed_mark=dismissed_mark,
                          own=owner == user_id or row['last_responder'] == user_id))
     return rows
+
+
+def _inherited_rows(engine, user_id):
+    """{conversation: ses lignes, du shift le plus ancien au plus recent} : ce qui attendait deja a ses debuts de shift."""
+    found = {}
+    for row in engine.db.execute('SELECT * FROM assistant_inherited WHERE user_id=? ORDER BY shift_at', (user_id,)):
+        found.setdefault(row['episode_id'], []).append(row)
+    return found
+
+
+def _began(inherited, episode, at):
+    """D'ou courait l'attente de ce fan POUR LUI a cet instant ; None si elle n'etait pas a son compte."""
+    rows = [row for row in inherited.get(episode['id'], ()) if row['shift_at'] <= at]
+    if not rows:
+        return episode['anchor_at']
+    if rows[-1]['resumed_at'] is not None:
+        return min(rows[-1]['resumed_at'], at)
+    # Le fan a recrit et il a repondu entre deux passages de son extension : la reprise n'a pas ete notee.
+    last = episode['last_fan_message_at']
+    return last if rows[-1]['shift_at'] <= last <= at else None
+
+
+def _resumed_late(engine, user_id, inherited, start, end):
+    """Les conversations d'avant son shift que le fan a relancees pendant, et qui ont passe la limite depuis."""
+    rows = []
+    for episode_id, marks in inherited.items():
+        for mark in marks:
+            if mark['late_at'] is None or not start <= mark['late_at'] <= end:
+                continue
+            episode = engine.db.execute('SELECT * FROM episodes WHERE id=?', (episode_id,)).fetchone()
+            if episode is None or (episode['response_at'] is not None and episode['response_at'] < mark['late_at']):
+                continue                  # effacee, ou la reponse etait partie avant la limite (l'API l'a dit apres)
+            if mark['late_at'] < engine.report_floor(episode['creator_id']):
+                continue
+            rows.append((dict(episode, episode_id=episode_id, anchor_at=mark['resumed_at'], due_at=mark['late_at'],
+                              late_at=mark['late_at'], target_user=user_id), user_id))
+    return rows
+
+
+def _inherit(engine, user_id, creators, shift, now):
+    """Note les conversations qu'il tenait et qui attendaient DEJA au debut de ce shift. Rend {conversation: reprise ou None}.
+
+    Demande du proprietaire (22/12) : un chatteur qui se connecte ne retrouve pas les discussions de son shift
+    precedent, et elles ne comptent pas comme des conversations non prises en charge ; l'assistant ne suit que les
+    nouvelles. Une ancienne redevient « nouvelle » quand le fan recrit, ou quand il se l'assigne pendant le shift :
+    elle repart alors de ce moment. Les subs non pris ne sont pas concernes : leurs regles ne changent pas.
+    A appeler dans une transaction.
+    """
+    start, assigned = shift['started_at'], _assigned(engine, now)
+    known = {row['episode_id']: row['resumed_at'] for row in engine.db.execute(
+        'SELECT episode_id, resumed_at FROM assistant_inherited WHERE user_id=? AND shift_at=?', (user_id, start))}
+    picked = {(row['creator_id'], row['fan_id']): row['at'] for row in engine.db.execute(
+        'SELECT * FROM assistant_picked WHERE user_id=? AND at>=?', (user_id, start))}
+    claimed = {row['episode_id'] for row in engine.db.execute('SELECT episode_id FROM assistant_claims')}
+    for creator in creators:
+        for episode in engine.db.execute("SELECT * FROM episodes WHERE state='open' AND creator_id=? AND anchor_at<?",
+                                         (creator['creator_id'], start)).fetchall():
+            pick = picked.get((episode['creator_id'], episode['fan_id']))
+            if episode['id'] not in known:
+                if episode['id'] in claimed or pick is not None or _holder(engine, episode, assigned)[0] != user_id:
+                    continue              # un sub non pris, ou une conversation qu'il a prise pendant ce shift
+                engine.db.execute('INSERT INTO assistant_inherited(user_id, episode_id, shift_at) VALUES (?,?,?)',
+                                  (user_id, episode['id'], start))
+                known[episode['id']] = None
+            if known[episode['id']] is None:
+                again = episode['last_fan_message_at'] if episode['last_fan_message_at'] >= start else pick
+                if again is not None:
+                    engine.db.execute('UPDATE assistant_inherited SET resumed_at=? WHERE user_id=? AND episode_id=? AND shift_at=?',
+                                      (again, user_id, episode['id'], start))
+                    known[episode['id']] = again
+    return known
+
+
+def _left_before(engine):
+    """{conversation: ceux qui la tenaient avant leur shift en cours, et a qui elle n'est donc pas montree}."""
+    left = {}
+    for row in engine.db.execute('''SELECT i.episode_id, i.user_id FROM assistant_inherited i JOIN assistant_shifts s
+            ON s.user_id=i.user_id AND s.started_at=i.shift_at AND s.ended_at IS NULL WHERE i.resumed_at IS NULL'''):
+        left.setdefault(row['episode_id'], set()).add(row['user_id'])
+    return left
 
 
 def _due_rows(engine, start, end):
@@ -627,11 +713,14 @@ def _due_rows(engine, start, end):
 def _stats(engine, user_id, start, end, creator_ids=None):
     """Reponses et depassements attribues a ce chatteur sur une periode."""
     floors, floor = _floors(engine, user_id)
-    waits = [row['response_at'] - row['anchor_at'] for row in engine.db.execute(
-        '''SELECT creator_id, anchor_at, response_at FROM episodes WHERE state='answered' AND response_author=?
-           AND response_at>=? AND response_at<=?''', (user_id, start, end))
-        if (creator_ids is None or row['creator_id'] in creator_ids)
-        and row['response_at'] >= floors.get(row['creator_id'], 0)]
+    inherited, waits = _inherited_rows(engine, user_id), []
+    for row in engine.db.execute(
+            '''SELECT id, creator_id, anchor_at, last_fan_message_at, response_at FROM episodes WHERE state='answered'
+               AND response_author=? AND response_at>=? AND response_at<=?''', (user_id, start, end)):
+        if (creator_ids is None or row['creator_id'] in creator_ids) and row['response_at'] >= floors.get(row['creator_id'], 0):
+            began = _began(inherited, row, row['response_at'])
+            if began is not None:         # None : elle attendait deja avant son shift, ni pour lui ni contre lui
+                waits.append(row['response_at'] - began)
     over = _late(engine, user_id, start, end, creator_ids)
     dismissed = engine.db.execute('SELECT COUNT(*) FROM assistant_dismissed WHERE user_id=? AND at>=? AND at<=?',
                                   (user_id, max(start, floor), end)).fetchone()[0]
@@ -681,6 +770,7 @@ def start_shift(engine, user_id, now):
         if _open_shift(engine, user_id) is None:
             engine.db.execute('INSERT INTO assistant_shifts(user_id, started_at, last_seen_at) VALUES (?,?,?)',
                               (user_id, now, now))
+            engine.db.execute('DELETE FROM assistant_inherited WHERE shift_at<?', (now - 14 * 86400,))
 
 
 def end_shift(engine, user_id, now, basis='chatter'):
@@ -766,7 +856,7 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
     if member is None:
         return dict(changed=0, moved=False, live=0)
     allowed = {a['creator_id'] for a in json.loads(member['creators'])}
-    rows, budget, read = [], _MAX_ROWS, set()
+    rows, budget, read, live_moves = [], _MAX_ROWS, set(), set()
     for snapshot in snapshots:
         creator, lines = _whole(snapshot[0]), snapshot[1]
         if creator not in allowed or not isinstance(lines, (list, tuple)):
@@ -778,6 +868,7 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
     for event in list(events)[:400]:
         if _whole(event[0]) in allowed:
             rows.append((event[0], event[1], event[2], bool(event[3])))
+            live_moves.add((event[0], event[1]))
     changed, moved, resumed = 0, False, None
     with engine.tx():
         if typed is not None:
@@ -825,6 +916,9 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
             owner = user_id if mine else learned.get(assignee, assignee if assignee in members else None)
             if known.get((creator, fan)) != (assignee, owner):
                 changed += 1
+                # Vue se faire en direct : il vient de l'avoir. Une liste relue ne dit pas de quand date le changement.
+                if owner is not None and (creator, fan) in live_moves and (before is None or before[0] != assignee):
+                    engine.db.execute('INSERT OR REPLACE INTO assistant_picked VALUES (?,?,?,?)', (owner, creator, fan, now))
                 # Le NUMERO assigne a change, et ce n'est plus le meme membre : la conversation a change de main.
                 # (Un numero qui se revele etre un autre membre n'est pas un changement de main.)
                 if before is not None and before[1] and before[0] != assignee and owner != before[1]:
@@ -838,6 +932,7 @@ def observe(engine, user_id, now, model=None, snapshots=(), events=(), messages=
             engine.db.execute('INSERT INTO assistant_relays(kind, creator_id, fan_id, owner, helper, at, owner_on_shift) '
                               'VALUES (?,?,?,?,?,?,?)', (kind, creator, fan, owner, helper, now, int(_shift_at(engine, owner, now))))
         engine.db.execute('DELETE FROM assistant_assignments WHERE seen_at<?', (now - 7 * 86400,))
+        engine.db.execute('DELETE FROM assistant_picked WHERE at<?', (now - 7 * 86400,))
         engine.db.execute('DELETE FROM assistant_watching WHERE seen_at<?', (now - 86400,))
         for creator in read:
             engine.db.execute('INSERT INTO assistant_lists VALUES (?,?) ON CONFLICT(creator_id) DO UPDATE SET '
@@ -924,7 +1019,7 @@ def _holder(engine, episode, assigned):
 # des collegues prennent le relais. Ce qu'il faut suivre et savoir lire : qui repond a un fan assigne a un
 # autre, et quelle assignation change de main.
 RELAY_KEPT = 7 * 86400
-RELAY_WORDS = {'absent': 'relais d\'un absent', 'late': 'rattrapage hors limite', 'help': 'coup de main',
+RELAY_WORDS = {'absent': 'relais d\'un absent', 'before': 'reste d\'avant son shift', 'late': 'rattrapage hors limite', 'help': 'coup de main',
                'handoff': 'assignation reprise', 'release': 'assignation retirée'}
 
 
@@ -951,11 +1046,11 @@ def _note_relays(engine, now):
     # leur assignation d'alors n'est plus connue.
     first = not last
     assigned = _assigned(engine, now)
-    found = 0
+    found, inherited = 0, {}
     with engine.tx():
         engine._set_meta('relays_checked_at', repr(float(now)))
         for row in engine.db.execute(
-                """SELECT e.id, e.creator_id, e.fan_id, e.anchor_at, e.response_at, e.response_author FROM episodes e
+                """SELECT e.id, e.creator_id, e.fan_id, e.anchor_at, e.last_fan_message_at, e.response_at, e.response_author FROM episodes e
                    LEFT JOIN assistant_relays_checked c ON c.episode_id=e.id
                    WHERE e.state='answered' AND e.closed_at>=? AND e.response_author IS NOT NULL
                      AND e.fan_id IS NOT NULL AND c.episode_id IS NULL""", (now - 7200,)).fetchall():
@@ -964,11 +1059,19 @@ def _note_relays(engine, now):
             if first or not owner or owner == row['response_author']:
                 continue                  # pas assignee a un membre reconnu, ou c'est l'assigne qui a repondu
             at = row['response_at'] if row['response_at'] is not None else now
+            # 0 : l'assigne n'etait pas en shift ; 1 : il l'etait ; 2 : il l'etait, mais ce fan attendait deja avant.
+            presence, began = int(_shift_at(engine, owner, at)), row['anchor_at']
+            if presence:
+                if owner not in inherited:
+                    inherited[owner] = _inherited_rows(engine, owner)
+                began = _began(inherited[owner], row, at)
+                if began is None:
+                    presence, began = 2, row['anchor_at']
             found += engine.db.execute(
                 'INSERT OR IGNORE INTO assistant_relays(kind, creator_id, fan_id, owner, helper, at, owner_on_shift, '
                 "waited, episode_id) VALUES ('reply',?,?,?,?,?,?,?,?)",
                 (row['creator_id'], row['fan_id'], owner, row['response_author'], at,
-                 int(_shift_at(engine, owner, at)), max(0.0, at - row['anchor_at']), row['id'])).rowcount
+                 presence, max(0.0, at - began), row['id'])).rowcount
         engine.db.execute('DELETE FROM assistant_relays WHERE at<?', (now - RELAY_KEPT,))
         engine.db.execute('DELETE FROM assistant_relays_checked WHERE at<?', (now - 3 * 3600,))
     return found
@@ -981,6 +1084,7 @@ def relays(engine, now, since, names, user_id=None):
     « case » dit comment le lire :
       absent   un collegue a repondu, l'assigne n'etait pas en shift : un relais normal, l'assignation est restee
                au nom de quelqu'un qui n'est pas la ;
+      before   un collegue a repondu a un fan qui attendait deja quand l'assigne a commence son shift : pas a son compte ;
       late     un collegue a repondu apres la limite alors que l'assigne etait en shift : il a rattrape un retard ;
       help     un collegue a repondu avant la limite alors que l'assigne etait en shift : un coup de main ;
       handoff  l'assignation est passee d'un membre a un autre ;
@@ -1014,11 +1118,13 @@ def relays(engine, now, since, names, user_id=None):
                WHERE r.at>=? AND r.at<=? ORDER BY r.at DESC, r.id DESC LIMIT 400""", (since, now)):
         if row['creator_id'] not in names or (user_id is not None and user_id not in (row['owner'], row['helper'])):
             continue
-        on_shift, waited = bool(row['owner_on_shift']), row['waited']
+        before = row['owner_on_shift'] == 2 and row['kind'] == 'reply'
+        on_shift, waited = bool(row['owner_on_shift']) and not before, row['waited']
         who, model, owner, helper = fan(row), names[row['creator_id']], label(row['owner']), label(row['helper'])
         if row['kind'] == 'reply':
-            case = 'absent' if not on_shift else 'late' if (waited or 0) >= config.threshold_seconds else 'help'
+            case = 'before' if before else 'absent' if not on_shift else 'late' if (waited or 0) >= config.threshold_seconds else 'help'
             said = {'absent': '%s a répondu à %s (%s), assigné à %s qui n\'était pas en shift — après %s d\'attente.',
+                    'before': '%s a répondu à %s (%s), qui attendait %s depuis avant son shift — après %s d\'attente.',
                     'late': '%s a répondu à %s (%s) à la place de %s, pourtant en shift — après %s d\'attente, hors limite.',
                     'help': '%s a répondu à %s (%s) à la place de %s, en shift — après %s d\'attente.'}[case] % (
                         helper, who, model, owner, _span(waited or 0))
@@ -1047,6 +1153,7 @@ def _relay_counts(rows, user_id, floor=0):
                 received_on_shift=sum(1 for r in received if r['on_shift']),
                 received_late=sum(1 for r in received if r['case'] == 'late'),
                 received_absent=sum(1 for r in received if r['case'] == 'absent'),
+                received_before=sum(1 for r in received if r['case'] == 'before'),
                 taken=sum(1 for r in rows if r['kind'] == 'handoff' and r['helper_id'] == user_id),
                 lost=sum(1 for r in rows if r['kind'] == 'handoff' and r['owner_id'] == user_id),
                 released=sum(1 for r in rows if r['kind'] == 'release' and r['owner_id'] == user_id))
@@ -1080,7 +1187,7 @@ def sensor_counts(engine, now):
                 browsers_under_another_account=engine.db.execute('SELECT COUNT(*) FROM assistant_web_ids').fetchone()[0])
 
 
-def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=None):
+def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=None, inherited=None):
     """Les conversations en attente qui regardent ce chatteur, rangees en deux familles qui ne se melangent pas.
 
     « mine »  il TIENT la conversation : MyPuls la lui assigne (lu par l'extension) ; a defaut d'assignation
@@ -1100,6 +1207,8 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=No
     Ses conversations, elles, sont toujours montrees sur TOUS ses modeles.
 
     since : le debut de son shift. Ce qu'il avait ecarte AVANT ne compte plus : chaque shift repart de zero.
+    inherited : ce qu'il tenait et qui attendait deja a ce moment-la (_inherit). Pas montre, sauf reprise : la
+    conversation est alors nouvelle, et son attente court depuis la reprise.
 
     L'API de MyPuls a une a deux minutes de retard. Quand l'extension a vu passer les messages dans la page :
       - une reponse partie apres le dernier message du fan cache l'attente tout de suite (au plus
@@ -1125,6 +1234,7 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=No
     listed = {row['creator_id']: row['read_at'] for row in engine.db.execute('SELECT * FROM assistant_lists')}
     checked = {c for c in names if listed.get(c, 0) >= now - config.assistant_list_fresh_seconds
                or (c in shown and listed.get(c, 0) >= now - config.assistant_assignment_ttl_seconds)}
+    inherited, left = inherited or {}, _left_before(engine)
     waits = []
     for creator_id in names:
         at_work = _at_work(engine, creator_id, now)
@@ -1154,18 +1264,31 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=No
             if not mine:
                 if creator_id not in free_on or elsewhere:
                     continue              # sub d'un modele ou il n'est pas, ou conversation d'un collegue
-                target, _basis = engine.route(episode, now)
-                if (target is not None and target != user_id) or holder in at_work:
-                    continue
+                if holder in left.get(episode['id'], ()):
+                    pass                  # elle ne lui est plus montree : comme s'il etait parti, elle reste a prendre
+                else:
+                    target, _basis = engine.route(episode, now)
+                    if (target is not None and target != user_id) or holder in at_work:
+                        continue
             occurrence = engine.db.execute('SELECT * FROM occurrences WHERE episode_id=? AND rule=?',
                                            (episode['id'], RULE)).fetchone()
-            waited = now - episode['anchor_at']
+            began = episode['anchor_at']
+            if mine and taken is None and episode['id'] in inherited:
+                if inherited[episode['id']] is None:
+                    continue              # elle attendait deja quand il a commence : pas a son compte
+                began = inherited[episode['id']]
+            again = began != episode['anchor_at']
+            waited = now - began
             old = waited >= config.assistant_old_wait_seconds
             alert = None
             if taken is not None:
                 # Il l'a prise : la limite court pour lui depuis ce moment. Le fan, lui, attend depuis plus
                 # longtemps, et le chrono de la ligne le montre.
                 if not old and now - taken >= config.threshold_seconds:
+                    alert = 'wait'
+            elif again:
+                # Le fan a recrit depuis son arrivee : la limite court depuis ce message, pas depuis l'ancienne attente.
+                if not old and waited >= config.threshold_seconds:
                     alert = 'wait'
             elif pinned and mine:
                 # Assignee a lui dans MyPuls : la limite est la sienne, quel que soit le routage du moteur.
@@ -1182,7 +1305,7 @@ def _waits(engine, user_id, creators, now, free_on=None, watching=None, since=No
             waits.append(dict(
                 id=episode['id'], creator_id=creator_id, model=names[creator_id],
                 fan=(episode['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
-                anchor_at=episode['anchor_at'], waited=waited,
+                anchor_at=began, waited=waited, ref='%s@%d' % (episode['id'], began) if again else episode['id'], again=again,
                 group='old' if old else 'mine' if mine else 'free', mine=mine, old=old, alone=at_work <= {user_id},
                 over=waited >= config.threshold_seconds, alert=alert, seen=_seen(episode), taken_at=taken,
                 # assigned : MyPuls la lui assigne. here : elle est sur le modele qu'il a sous les yeux
@@ -1257,7 +1380,9 @@ def chatter_view(engine, user_id, now):
     # ses conversations comme les subs que personne n'a pris. « watching » sert a dire ou il est, pas a filtrer.
     recent = [c for c in creators if sent.get(c['creator_id'], 0) >= now - 3600]
     watching = _watching(engine, user_id, now) & {c['creator_id'] for c in creators}
-    waits = _waits(engine, user_id, creators, now, None, watching, since=shift['started_at'])
+    with engine.tx():
+        inherited = _inherit(engine, user_id, creators, shift, now)
+    waits = _waits(engine, user_id, creators, now, None, watching, since=shift['started_at'], inherited=inherited)
     view['watching'] = [c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators if c['creator_id'] in watching]
     # Combien de conversations MyPuls lui assigne, qu'elles attendent une reponse ou non : il s'en assigne une,
     # ce chiffre bouge aussitot, meme si le fan n'a rien ecrit depuis.
@@ -1266,7 +1391,15 @@ def chatter_view(engine, user_id, now):
     view['assignments_read'] = engine.db.execute(
         'SELECT MAX(seen_at) FROM assistant_assignments WHERE seen_by=?', (user_id,)).fetchone()[0]
     window = config.assistant_trend_window_seconds
-    stats = _stats(engine, user_id, now - window, now)
+    # Les trente dernieres minutes, sans remonter avant son shift : il repart de zero en se connectant.
+    recently = max(now - window, shift['started_at'])
+    with engine.tx():
+        for wait in waits:                # avant les comptes : une reprise hors limite en fait partie
+            if wait['alert'] == 'wait' and wait.get('again'):
+                engine.db.execute('UPDATE assistant_inherited SET late_at=? WHERE user_id=? AND episode_id=? AND shift_at=? '
+                                  'AND late_at IS NULL', (wait['anchor_at'] + config.threshold_seconds, user_id, wait['id'],
+                                                          shift['started_at']))
+    stats = _stats(engine, user_id, recently, now)
     with engine.tx():
         if now - shift['last_seen_at'] >= 30:
             engine.db.execute('UPDATE assistant_shifts SET last_seen_at=? WHERE id=?', (now, shift['id']))
@@ -1274,8 +1407,8 @@ def chatter_view(engine, user_id, now):
         current = set()
         for wait in waits:
             if wait['alert'] == 'wait':
-                current.add(wait['id'])
-                _raise(engine, user_id, 'wait', wait['id'], now, wait['creator_id'],
+                current.add(wait['ref'])
+                _raise(engine, user_id, 'wait', wait['ref'], now, wait['creator_id'],
                        dict(model=wait['model'], fan=wait['fan'], alone=wait['alone'], anchor_at=wait['anchor_at']))
         for row in engine.db.execute("SELECT id, ref FROM assistant_alerts WHERE user_id=? "
                                      "AND kind='wait' AND cleared_at IS NULL", (user_id,)).fetchall():
@@ -1327,7 +1460,7 @@ def chatter_view(engine, user_id, now):
                 engine.db.execute('UPDATE assistant_alerts SET cleared_at=? WHERE id=?', (now, row['id']))
         # 4. « Tu n'ecris plus » : ni frappe ni envoi depuis deux minutes. Une pause datee, pour le rapport.
         quiet_since = _quiet(engine, user_id, shift, last_sent, now)
-    by_wait = {wait['id']: wait for wait in waits}
+    by_wait = {wait.get('ref', wait['id']): wait for wait in waits}
     for row in engine.db.execute('''SELECT * FROM assistant_alerts WHERE user_id=? AND at>=?
             AND (cleared_at IS NULL OR cleared_at>=?) ORDER BY cleared_at IS NOT NULL, at DESC LIMIT 30''',
             (user_id, shift['started_at'], now - 900)):
@@ -1342,7 +1475,7 @@ def chatter_view(engine, user_id, now):
             facts['quiet'] = now - quiet_since
         kind = _kind(row['kind'], facts)
         view['alerts'].append(dict(id=row['id'], kind=kind, level=KINDS[kind], at=row['at'],
-                                   ref=row['ref'] if kind == 'wait' else None,
+                                   ref=row['ref'].split('@')[0] if kind == 'wait' else None,
                                    active=row['cleared_at'] is None, text=text(engine, kind, facts, now)))
     stats['verdict'] = _verdict(engine, stats)
     shift_stats = _stats(engine, user_id, shift['started_at'], now)
@@ -1363,7 +1496,7 @@ def _relays_for(engine, user_id, creators, shift, now):
     names = {c['creator_id']: c['pseudo'] or 'Modèle %d' % c['creator_id'] for c in creators}
     found = []
     for relay in relays(engine, now, max(shift['started_at'], now - 7200), names, user_id):
-        if relay['owner_id'] != user_id or relay['kind'] == 'release' or relay['helper_id'] in (None, 0, user_id):
+        if relay['owner_id'] != user_id or relay['kind'] == 'release' or relay['case'] == 'before' or relay['helper_id'] in (None, 0, user_id):
             continue
         if relay['kind'] == 'reply':
             said = '%s a répondu à %s (%s) à ta place, après %s d\'attente.' % (
@@ -1401,8 +1534,8 @@ def dismiss(engine, user_id, now, episode_id):
         engine.db.execute('INSERT INTO assistant_dismissed VALUES (?,?,?,?) ON CONFLICT(user_id, episode_id) DO UPDATE '
                           'SET at=excluded.at, mark=excluded.mark',
                           (user_id, episode['id'], now, episode['last_fan_message_at']))
-        engine.db.execute("UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND ref=? AND kind IN ('wait','free') "
-                          "AND cleared_at IS NULL", (now, user_id, episode['id']))
+        engine.db.execute("UPDATE assistant_alerts SET cleared_at=? WHERE user_id=? AND (ref=? OR ref LIKE ?) AND kind IN ('wait','free') "
+                          "AND cleared_at IS NULL", (now, user_id, episode['id'], episode['id'] + '@%'))
         engine.db.execute('DELETE FROM assistant_dismissed WHERE at<?', (now - 7 * 86400,))
         # S'il l'avait prise, il la rend : elle redevient un sub non pris pour les autres.
         engine.db.execute('DELETE FROM assistant_claims WHERE episode_id=? AND user_id=?', (episode['id'], user_id))
@@ -1656,7 +1789,7 @@ def _team_view(engine, now, platforms, hours):
     # Les subs non pris, en direct : lus dans les attentes elles-memes, qu'un chatteur ait l'extension ou non.
     models, free, old = [], [], []
     claimed = {row['episode_id'] for row in engine.db.execute('SELECT episode_id FROM assistant_claims')}
-    assigned, on_shift = _assigned(engine, now), _on_shift(engine)
+    assigned, on_shift, left = _assigned(engine, now), _on_shift(engine), _left_before(engine)
     for creator in creators:
         creator_id = creator['creator_id']
         at_work = _at_work(engine, creator_id, now)
@@ -1674,7 +1807,9 @@ def _team_view(engine, now, platforms, hours):
         waits, unheld = [now - row['anchor_at'] for row in open_rows], 0
         for row in open_rows:
             holder, pinned = _holder(engine, row, assigned)
-            if holder in at_work or (pinned and holder in on_shift) or row['id'] in claimed:
+            # D'avant le shift de celui qui la tient : il ne la voit pas, le manager doit la voir.
+            before = holder in left.get(row['id'], ())
+            if row['id'] in claimed or (not before and (holder in at_work or (pinned and holder in on_shift))):
                 continue
             holder = holder or None         # 0 : assignee dans MyPuls a quelqu'un qu'on ne reconnait pas
             unheld += 1
@@ -1682,7 +1817,7 @@ def _team_view(engine, now, platforms, hours):
                 id=row['id'], model=names[creator_id], platform=creator['platform'],
                 fan=(row['fan_name'] or 'un fan') if config.reminder_shows_fan_name else 'un fan',
                 waited=now - row['anchor_at'], over=now - row['anchor_at'] >= config.threshold_seconds,
-                seen=_seen(row), assigned=pinned,
+                seen=_seen(row), assigned=pinned, before=before,
                 # Celui qui tenait ce fan, s'il ne travaille plus sur le modele ; None si personne ne l'a jamais pris.
                 left_by=report.member_label(engine, holder) if holder is not None else None,
                 at_work=sorted(labels[u] for u in at_work if u in labels)))
@@ -1770,16 +1905,19 @@ def member_report(engine, now, user_id, platforms=None, hours=8):
             set_aside.append(dict(fan=fan(row), model=names[row['creator_id']], at=row['at'],
                                   waited=row['at'] - row['anchor_at']))
     # Conversation par conversation : en combien de temps il a repondu. Des faits, pas un jugement.
-    answered, by_model = [], {}
+    answered, by_model, inherited = [], {}, _inherited_rows(engine, user_id)
     for row in engine.db.execute(
-            '''SELECT creator_id, fan_name, anchor_at, response_at FROM episodes WHERE state='answered'
+            '''SELECT id, creator_id, fan_name, anchor_at, last_fan_message_at, response_at FROM episodes WHERE state='answered'
                AND response_author=? AND response_at>=? AND response_at<=? ORDER BY response_at DESC''',
             (user_id, since, now)):
         if row['creator_id'] not in names or row['response_at'] < floors.get(row['creator_id'], 0):
             continue
-        waited = row['response_at'] - row['anchor_at']
+        began = _began(inherited, row, row['response_at'])
+        if began is None:
+            continue                      # elle attendait deja avant son shift : pas a son compte
+        waited = row['response_at'] - began
         over = waited >= config.threshold_seconds
-        answered.append(dict(fan=fan(row), model=names[row['creator_id']], since=row['anchor_at'],
+        answered.append(dict(fan=fan(row), model=names[row['creator_id']], since=began,
                              at=row['response_at'], waited=waited, over=over))
         line = by_model.setdefault(row['creator_id'], dict(model=names[row['creator_id']], answers=0, total=0.0,
                                                            over=0, longest=0.0))
@@ -1932,12 +2070,18 @@ def member_summary(engine, detail):
         handover.append('A répondu %d fois à un fan assigné à un collègue : %s.' % (len(given), by_colleague(given, 'owner')))
         away, slow = sum(1 for r in given if r['case'] == 'absent'), sum(1 for r in given if r['case'] == 'late')
         handover.append('— %d alors que le collègue n\'était pas en shift, %d pour rattraper un retard, %d en coup de main.' % (
-            away, slow, len(given) - away - slow))
+            away, slow, sum(1 for r in given if r['case'] == 'help')))
+        older = sum(1 for r in given if r['case'] == 'before')
+        if older:
+            handover.append('— %d que le collègue avait laissé%s avant son shift.' % (older, plural(older)))
     if received:
         handover.append('%d de ses fans assignés %s reçu la réponse d\'un collègue : %s.' % (
             len(received), 'ont' if len(received) > 1 else 'a', by_colleague(received, 'helper')))
         handover.append('— %d pendant son shift (dont %d après la limite), %d alors qu\'il n\'était pas en shift.' % (
             passed.get('received_on_shift', 0), passed.get('received_late', 0), passed.get('received_absent', 0)))
+        if passed.get('received_before'):
+            handover.append('— %d qui attendai%s déjà avant son shift.' % (
+                passed['received_before'], 'ent' if passed['received_before'] > 1 else 't'))
     if taken:
         handover.append('A repris l\'assignation de %d fan%s : %s.' % (len(taken), plural(len(taken)), by_colleague(taken, 'owner')))
     if lost:
@@ -2067,6 +2211,7 @@ def erase_member_report(engine, now, actor, user_id, platforms=None):
             engine.db.execute('DELETE FROM occurrences WHERE episode_id IN (%s)' % marks, part)
             engine.db.execute('DELETE FROM manager_actions WHERE episode_id IN (%s)' % marks, part)
             engine.db.execute('DELETE FROM assistant_dismissed WHERE episode_id IN (%s)' % marks, part)
+            engine.db.execute('DELETE FROM assistant_inherited WHERE episode_id IN (%s)' % marks, part)
             counts['episodes'] += engine.db.execute('DELETE FROM episodes WHERE id IN (%s)' % marks, part).rowcount
         ids = sorted(section)
         counts['alerts'] = engine.db.execute(

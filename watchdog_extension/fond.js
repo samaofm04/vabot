@@ -37,12 +37,20 @@ function droitDeNotifier() {
   });
 }
 
+// Le volume choisi par le chatteur, de 0 (aucun son, les notifications restent) a 100. A defaut, l'ancienne case
+// « son a 100 % » (1.17.0) : decochee, elle valait 50.
+function volumeDe(garde) {
+  const v = garde.son_volume;
+  if (typeof v === 'number' && v >= 0 && v <= 100) return Math.round(v);
+  return garde.son_fort === false ? 50 : 100;
+}
+
 async function etat() {
-  const garde = await local.get(['jeton', 'role', 'nom', 'section', 'son_fort']);
+  const garde = await local.get(['jeton', 'role', 'nom', 'section', 'son_volume', 'son_fort']);
   const vif = await session.get(['vue', 'recu', 'erreur']);
   return {
     appaire: Boolean(garde.jeton), role: garde.role || null, nom: garde.nom || null, section: garde.section || null,
-    son_fort: garde.son_fort !== false,          // case « son a 100 % » du panneau ; decochee : 50 %
+    volume: volumeDe(garde),                     // le curseur du panneau : 0 (muet) a 100
     vue: vif.vue || null, recu: vif.recu || 0, erreur: vif.erreur || null, notifs: await droitDeNotifier(),
   };
 }
@@ -105,9 +113,10 @@ function sonner(famille, niveau, force) {
   if (!famille || !sonPossible()) return Promise.resolve(false);
   fileDeSons = fileDeSons.then(async () => {
     let joue = false;
-    // Le seul reglage du chatteur : la case « son a 100 % ». Decochee, nos sons passent a la moitie.
-    const { son_fort: fort } = await local.get('son_fort');
-    const demande = { t: 'jouer_son', famille, niveau: niveau === POUSSE ? POUSSE : LEGER, volume: fort === false ? 0.5 : 1, force: Boolean(force) };
+    // Le seul reglage du chatteur : son volume. A zero, rien ne sonne ; ce n'est pas une panne.
+    const volume = volumeDe(await local.get(['son_volume', 'son_fort']));
+    if (!volume) return false;
+    const demande = { t: 'jouer_son', famille, niveau: niveau === POUSSE ? POUSSE : LEGER, volume: volume / 100, force: Boolean(force) };
     for (let essai = 0; essai < 2 && !joue; essai++) {
       try {
         const ouverte = chrome.offscreen.hasDocument ? await chrome.offscreen.hasDocument() : false;
@@ -170,7 +179,11 @@ async function surveiller(jeton) {
 
 async function notifier(vue) {
   const garde = await local.get(['notifiees', 'rappel_shift', 'arret_dit', 'subs_dits', 'rappels', 'relance', 'pause_dite',
-    'relais_dits', 'son_en_panne', 'rythme_dit']);
+    'relais_dits', 'son_en_panne', 'rythme_dit', 'son_volume', 'son_fort']);
+  // Volume a zero : TOUTES ses notifications s'affichent sans bruit, y compris celles qui sonnent d'ordinaire avec
+  // le son de l'ordinateur.
+  const muet = !volumeDe(garde);
+  const montrerAlerte = (nom, options) => chrome.notifications.create(nom, muet ? Object.assign({}, options, { silent: true }) : options);
   // Nos sons remplacent celui de l'ordinateur, sauf si le dernier n'a pas pu partir.
   const nosSons = sonPossible() && !garde.son_en_panne;
   const aSonner = new Map();                    // famille -> niveau ; le plus pousse l'emporte
@@ -201,7 +214,7 @@ async function notifier(vue) {
     const nom = libre ? 'subs' : alerte.kind === 'quiet' ? 'pause' : 'alerte-' + alerte.id;
     if (aRedire) await new Promise((fait) => chrome.notifications.clear(nom, () => fait()));   // pour qu'elle ressorte
     const famille = FAMILLE_SON[alerte.kind] || null;
-    chrome.notifications.create(nom, Object.assign({
+    montrerAlerte(nom, Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: aRedire ? 'Toujours sans réponse' : TITRES[alerte.kind] || 'Assistant',
       message: alerte.text, priority: 2, requireInteraction: sienne,
     }, famille && nosSons ? { silent: true } : {}));
@@ -224,7 +237,7 @@ async function notifier(vue) {
       if (dits.has(relais.id)) continue;
       dits.add(relais.id);
       if (arrete || vue.now - relais.at > 600) continue;
-      chrome.notifications.create('relais-' + relais.id, Object.assign({
+      montrerAlerte('relais-' + relais.id, Object.assign({
         type: 'basic', iconUrl: 'icones/128.png',
         title: relais.kind === 'handoff' ? 'Assignation reprise' : 'Un collègue a répondu à ta place',
         message: relais.text, priority: 1,
@@ -252,7 +265,7 @@ async function notifier(vue) {
       const modeles = Array.from(new Set(nouveaux.map((w) => w.model))).slice(0, 4).join(', ');
       await session.set({ nouveau: seul ? cleDe(seul) : null });
       changements.annonce = true;           // la relance « va prendre d'autres fans » repart de zero
-      chrome.notifications.create('nouveau', {
+      montrerAlerte('nouveau', {
         type: 'basic', iconUrl: 'icones/128.png',
         title: seul ? 'Nouveau fan à prendre' : nouveaux.length + ' fans à prendre',
         message: seul
@@ -277,7 +290,7 @@ async function notifier(vue) {
       changements.relance = Date.now();
       const modeles = Array.from(new Set(aPrendre.map((w) => w.model))).slice(0, 4).join(', ');
       await new Promise((fait) => chrome.notifications.clear('relance', () => fait()));      // pour qu'elle ressorte
-      chrome.notifications.create('relance', {
+      montrerAlerte('relance', {
         type: 'basic', iconUrl: 'icones/128.png', title: 'Tu es à jour : va prendre d’autres fans',
         message: (aPrendre.length === 1 ? '1 fan attend' : aPrendre.length + ' fans attendent') + ' sans personne sur ' + modeles
           + '. Clique pour ' + (aPrendre.length === 1 ? 'ouvrir la conversation.' : 'voir la liste.'),
@@ -288,13 +301,13 @@ async function notifier(vue) {
   }
   if (arrete && Date.now() - (garde.arret_dit || 0) > DEMI_HEURE) {
     changements.arret_dit = Date.now();
-    chrome.notifications.create('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
+    montrerAlerte('arret', { type: 'basic', iconUrl: 'icones/128.png', title: 'Relevé arrêté',
       message: phraseArret(vue.collect) + ' Ton panneau n’est plus à jour : préviens ton manager.', priority: 2 });
   }
   // Il chatte sans avoir active l'assistant, ou son creneau a commence : on le lui rappelle, au plus toutes les dix minutes.
   if ((vue.working_without_shift || vue.expected_now) && Date.now() - (garde.rappel_shift || 0) > 600000) {
     changements.rappel_shift = Date.now();
-    chrome.notifications.create('shift', {
+    montrerAlerte('shift', {
       type: 'basic', iconUrl: 'icones/128.png',
       title: vue.working_without_shift ? 'Active ton assistant' : 'Ton créneau a commencé',
       message: vue.working_without_shift
@@ -399,8 +412,8 @@ async function traiter(message) {
   if (message.t === 'essai_notif') {
     // Le chatteur verifie que son ordinateur laisse passer les alertes (Windows peut les couper sans le dire).
     // Elle sonne comme une vraie alerte « limite depassee » (le son leger) : il verifie aussi qu'il l'entend.
-    const { son_en_panne: panne } = await local.get('son_en_panne');
-    const avecSon = sonPossible() && !panne;
+    const garde = await local.get(['son_en_panne', 'son_volume', 'son_fort']);
+    const avecSon = !volumeDe(garde) || (sonPossible() && !garde.son_en_panne);     // muet : la notification seule
     chrome.notifications.clear('essai', () => chrome.notifications.create('essai', Object.assign({
       type: 'basic', iconUrl: 'icones/128.png', title: 'Notification de test',
       message: 'Si tu lis ceci, les alertes de l’assistant s’affichent bien sur cet ordinateur.', priority: 2 },
@@ -409,8 +422,10 @@ async function traiter(message) {
     return etat();
   }
   if (message.t === 'volume_son') {
-    // La case du panneau : cochee, nos sons a 100 % ; decochee, a 50 %. Il entend aussitot ce que ca donne.
-    await local.set({ son_fort: message.fort !== false });
+    // Le curseur du panneau, de 0 a 100. Il entend aussitot ce que ca donne ; a zero, rien.
+    const voulu = Number(message.volume);
+    if (!Number.isFinite(voulu)) return etat();
+    await local.set({ son_volume: Math.round(Math.min(100, Math.max(0, voulu))) });
     await sonner('limite', LEGER, true);
     return etat();
   }

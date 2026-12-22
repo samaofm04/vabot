@@ -136,8 +136,20 @@
 .ya-legende span.o::before { background:var(--orange); } .ya-legende span.r::before { background:var(--rouge); }
 .ya-pied { display:flex; gap:8px; align-items:center; justify-content:space-between; color:var(--doux); font-size:11.5px; }
 .ya-lien { all:unset; cursor:pointer; color:var(--bleu-clair); font-size:11.5px; }
-.ya-case { display:flex; gap:7px; align-items:center; cursor:pointer; color:var(--doux); font-size:11.5px; }
-.ya-case input { all:revert; margin:0; width:14px; height:14px; accent-color:var(--bleu); cursor:pointer; }
+/* Le volume des alertes : un bouton pour couper, un curseur, la valeur. */
+.ya-volume { display:grid; grid-template-columns:auto minmax(0,1fr) 40px; align-items:center; gap:4px 10px; padding:8px 12px;
+  border:1px solid var(--trait); border-radius:10px; background:var(--carte); color:var(--texte2); font-size:12px; }
+.ya-volume button { all:unset; box-sizing:border-box; cursor:pointer; width:28px; height:28px; border-radius:6px; display:grid;
+  place-items:center; color:var(--texte2); }
+.ya-volume button:hover { background:var(--carte2); color:var(--texte); }
+.ya-volume button svg { width:16px; height:16px; }
+.ya-volume.muet button { color:var(--rouge); }
+.ya-volume button svg .croix, .ya-volume.muet button svg .ondes { display:none; }
+.ya-volume.muet button svg .croix { display:inline; }
+.ya-volume input { all:revert; margin:0; width:100%; min-width:0; height:20px; color-scheme:dark; accent-color:var(--bleu); cursor:pointer; }
+.ya-volume button:focus-visible, .ya-volume input:focus-visible { outline:2px solid var(--bleu); outline-offset:2px; }
+.ya-volume output { all:unset; text-align:right; color:var(--texte); font-weight:600; font-variant-numeric:tabular-nums; }
+.ya-volume small { grid-column:1 / -1; color:var(--doux); font-size:11px; }
 .ya-lien:hover { text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris { color:var(--doux); text-decoration:underline; text-underline-offset:2px; }
 .ya-lien.gris:hover { color:var(--texte); }
@@ -228,7 +240,7 @@
     const vue = etat.vue;
     const chiffres = (s) => s && [s.answers, Math.round((s.average || 0) / 60), s.exceeded, s.exceeded_free, s.dismissed, s.verdict, s.alerts,
       s.score, s.pauses, Math.round((s.pause_total || 0) / 60)];
-    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, etat.son_fort !== false, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
+    return JSON.stringify([etat.appaire, etat.role, etat.nom, etat.erreur, etat.notifs || null, memoire.refus || null, memoire.note || null, Boolean(memoire.rapport),
       Boolean(memoire.anciennes), Boolean(memoire.libres), arrete(vue), vue && [
       vue.known, vue.shift && vue.shift.started_at, vue.working_without_shift, vue.expected_now, vue.planned, vue.rest_today,
       vue.dismissed, vue.watching || null, vue.assigned_total || 0, vue.waits.map((w) => [w.id, famille(w), w.alert, w.alone, w.seen, w.taken_at, w.assigned, w.here, w.direct || false, w.fan, w.unchecked || false]),
@@ -326,12 +338,72 @@
       a_part ? h('div', { classe: 'ya-ligne' }, h('span', { texte: a_part })) : null);
   }
 
+  function hautParleur() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+    for (const [classe, d, plein] of [['', 'M2 6h2.5L8 3v10L4.5 10H2z', true],
+      ['ondes', 'M10.3 5.8a3 3 0 0 1 0 4.4M12.2 4a5.6 5.6 0 0 1 0 8', false], ['croix', 'M10.5 6l4 4M14.5 6l-4 4', false]]) {
+      const trait = document.createElementNS(NS, 'path');
+      trait.setAttribute('d', d); trait.setAttribute('class', classe);
+      trait.setAttribute('fill', plein ? 'currentColor' : 'none');
+      if (!plein) { trait.setAttribute('stroke', 'currentColor'); trait.setAttribute('stroke-width', '1.4'); trait.setAttribute('stroke-linecap', 'round'); }
+      svg.append(trait);
+    }
+    return svg;
+  }
+
+  // Le volume des alertes : 0 coupe tous les sons, les notifications restent. Le bouton coupe, puis rend le volume
+  // d'avant. Le bloc se met a jour sur place (poserVolume) : le panneau n'est pas reconstruit sous le doigt.
+  function blocVolume(etat, actions, memoire) {
+    const curseur = h('input', { type: 'range', min: '0', max: '100', step: '5', 'aria-label': 'Volume du son des alertes',
+      surinput: () => { memoire.volumeTire = true; montrerVolume(bloc, Number(curseur.value)); },
+      surchange: () => choisir(Number(curseur.value)) });
+    const choisir = (valeur) => {
+      memoire.volumeTire = false;
+      if (valeur > 0) memoire.volumeAvant = valeur;
+      memoire.volumeVoulu = { valeur, quand: Date.now() };
+      montrerVolume(bloc, valeur);
+      actions.volume(valeur);
+    };
+    const bouton = h('button', { type: 'button', surclick: () => choisir(Number(curseur.value) > 0 ? 0 : memoire.volumeAvant || 100) }, hautParleur());
+    const bloc = h('div', { classe: 'ya-volume' }, bouton, curseur, h('output'), h('small'));
+    for (const type of ['keydown', 'keyup', 'keypress']) curseur.addEventListener(type, (e) => e.stopPropagation());
+    const volume = typeof etat.volume === 'number' ? etat.volume : 100;
+    if (volume > 0) memoire.volumeAvant = volume;
+    montrerVolume(bloc, volume);
+    return bloc;
+  }
+  function montrerVolume(bloc, valeur) {
+    const curseur = bloc.querySelector('input'), bouton = bloc.querySelector('button');
+    if (Number(curseur.value) !== valeur) curseur.value = String(valeur);
+    curseur.setAttribute('aria-valuetext', valeur ? valeur + ' %' : 'son coupé');
+    bloc.classList.toggle('muet', !valeur);
+    bloc.querySelector('output').textContent = valeur ? valeur + ' %' : 'Muet';
+    bloc.querySelector('small').textContent = valeur ? 'Volume du son des alertes' : 'Son coupé : les notifications s’affichent toujours.';
+    bouton.title = valeur ? 'Couper le son' : 'Remettre le son';
+    bouton.setAttribute('aria-label', bouton.title);
+  }
+  // L'etat dit un autre volume (regle dans l'autre fenetre) : on le montre, sauf pendant qu'il tire le curseur ou
+  // tant qu'une reponse partie avant son geste peut encore arriver.
+  function poserVolume(racine, etat, memoire) {
+    const bloc = racine.querySelector('.ya-volume');
+    if (!bloc || memoire.volumeTire || typeof etat.volume !== 'number') return;
+    const voulu = memoire.volumeVoulu;
+    if (voulu && etat.volume !== voulu.valeur && Date.now() - voulu.quand < 3000) return;
+    memoire.volumeVoulu = null;
+    if (etat.volume > 0) memoire.volumeAvant = etat.volume;
+    montrerVolume(bloc, etat.volume);
+  }
+
   // actions : { appairer(code) -> Promise<{ok, motif}>, shift(action), ecarter(id), prendre(id), remettre(), deconnecter(), tableau(),
   //             ouvrir(attente) : seulement sur MyPuls, ouvre la conversation dans la page }
   function rendre(racine, etat, actions, memoire) {
     memoire = memoire || {};
     const marque = signature(etat, memoire);
-    if (racine.dataset.marque === marque) { tic(racine, etat); return; }
+    if (racine.dataset.marque === marque) { poserVolume(racine, etat, memoire); tic(racine, etat); return; }
+    // Il est en train de regler le volume : le panneau attend qu'il lache pour se redessiner.
+    if (memoire.volumeTire && racine.querySelector('.ya-volume')) { tic(racine, etat); return; }
     racine.dataset.marque = marque;
     racine.replaceChildren();
     const vue = etat.vue;
@@ -367,7 +439,7 @@
       champ.addEventListener('keyup', (e) => e.stopPropagation());
       champ.addEventListener('keypress', (e) => e.stopPropagation());
       bouton.addEventListener('click', valider);
-      corps.append(h('p', { classe: 'ya-texte', texte: 'Saisis le code que ton manager t’a remis. Il ne sert qu’une fois.' }),
+      corps.append(h('p', { classe: 'ya-texte', texte: 'Saisis le code que ton manager t’a remis. Garde-le : il sert aussi à te reconnecter.' }),
         champ, avis, bouton);
       return;
     }
@@ -392,6 +464,7 @@
       corps.append(
         h('p', { classe: 'ya-texte' }, 'Active l’assistant quand tu commences à chatter : il te montre qui attend, depuis combien de temps, et te prévient avant que ça dérape.'),
         h('button', { classe: 'ya-bouton', texte: 'Commencer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('debut'); } }),
+        typeof actions.volume === 'function' ? blocVolume(etat, actions, memoire) : '',
         h('div', { classe: 'ya-pied' }, h('span', { texte: vue.models.length ? vue.models.length + ' modèle(s) : ' + vue.models.slice(0, 3).join(', ') + (vue.models.length > 3 ? '…' : '') : 'Aucun modèle suivi' }),
           h('button', { classe: 'ya-lien gris', texte: 'Déconnecter', surclick: () => actions.deconnecter() })));
       return;
@@ -491,15 +564,7 @@
       sous.append(h('div', { classe: 'ya-pied' }, h('span', { texte: 'Une alerte doit apparaître hors de cette page' }),
         h('button', { classe: 'ya-lien', texte: 'Tester', title: 'Envoie une notification de test', surclick: () => actions.essai() })));
     }
-    if (typeof actions.volume === 'function') {
-      // Le seul reglage de son du chatteur : cochee, les alertes sonnent a 100 % ; decochee, a 50 %.
-      const fort = etat.son_fort !== false;
-      sous.append(h('div', { classe: 'ya-pied' },
-        h('label', { classe: 'ya-case', title: 'Décoche pour baisser le son des alertes de moitié' },
-          h('input', { type: 'checkbox', checked: fort, surchange: (e) => actions.volume(e.currentTarget.checked) }),
-          h('span', { texte: 'Son des alertes à 100 %' })),
-        h('span', { texte: fort ? '' : 'actuellement à 50 %' })));
-    }
+    if (typeof actions.volume === 'function') sous.append(blocVolume(etat, actions, memoire));
     corps.append(h('button', { classe: 'ya-bouton discret', texte: 'Terminer mon shift', surclick: (e) => { e.currentTarget.disabled = true; actions.shift('fin'); } }));
     tic(racine, etat);
   }

@@ -187,7 +187,7 @@
 
   const actions = {
     essai: () => { demander({ t: 'essai_notif' }); },
-    volume: async (fort) => { const r = await demander({ t: 'volume_son', fort }); if (r) { etat = r; dessiner(); } },
+    volume: async (volume) => { const r = await demander({ t: 'volume_son', volume }); if (r) { etat = r; dessiner(); } },
     appairer: async (code) => { const r = await demander({ t: 'appairer', code }); if (r) { etat = r; dessiner(); toutDemander(); } return r; },
     ouvrir: (attente) => ouvrirFan(attente),
     shift: async (action) => { const r = await demander({ t: 'shift', action }); if (r) { etat = r; dessiner(); } },
