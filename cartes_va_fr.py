@@ -141,8 +141,7 @@ def couleur_du_role(guild, model: str) -> Optional[int]:
 
 
 def titre(model: str) -> str:
-    import repartition_va as rv
-    return f"### {rv.EMOJIS.get(model, rv.EMOJI_AUTRE)} {model.upper()}"
+    return f"### {model.upper()}"
 
 
 class BoutonComptes(discord.ui.DynamicItem[discord.ui.Button], template=MOTIF):

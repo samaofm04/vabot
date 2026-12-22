@@ -157,17 +157,17 @@ registre(TOUS)
 g = Guilde()
 t = sl.texte_model(g, "amelia")
 check("sous AMELIA, le seul VA au rôle Amelia (york, rôle Emma, a un lien amelia mais n'y est pas)",
-      t == "### 🩷 AMELIA\n<@2> https://getmysocial.com/amelia2", t)
+      t == "### AMELIA\n<@2> https://getmysocial.com/amelia2", t)
 g2 = Guilde()
 g2.members[1].roles.append(ns(name="Amelia"))
 t2 = sl.texte_model(g2, "amelia")
 check("deux rôles : listé sous les deux, triés par nom (faxx103 avant york)",
-      t2 == "### 🩷 AMELIA\n<@2> https://getmysocial.com/amelia2\n<@1> https://getmysocial.com/amelia1"
+      t2 == "### AMELIA\n<@2> https://getmysocial.com/amelia2\n<@1> https://getmysocial.com/amelia1"
       and "<@1>" in sl.texte_model(g2, "emma"), t2)
-check("lien présent mais rôle absent : « — »", sl.texte_model(g, "lola") == "### 🧡 LOLA\n—")
+check("lien présent mais rôle absent : « — »", sl.texte_model(g, "lola") == "### LOLA\n—")
 check("ni bot ni membre sans rôle de model", "<@3>" not in t and f"<@{RYUK}>" not in t)
 registre([])
-check("aucun lien : « — »", sl.texte_model(g, "lola") == "### 🧡 LOLA\n—")
+check("aucun lien : « — »", sl.texte_model(g, "lola") == "### LOLA\n—")
 
 # Copies preess.me (12/12/2026, « Oui, affiche-les ») : root publie les copies
 # en service, le salon montre la copie quand elle existe.
@@ -177,13 +177,13 @@ safe_json.write(lj.ETAT, {"liens": {
     "1:emma": {"public_url": "https://getmysocial.com/emmadoll", "shortcode": "emmadoll"},
     "1:alicia": {"public_url": "https://getmysocial.com/alicia1"}}})
 check("pas de fichier des copies : l'adresse GetMySocial",
-      not PREESS.exists() and sl.texte_model(g, "amelia") == "### 🩷 AMELIA\n<@2> https://getmysocial.com/ameliapeachy",
+      not PREESS.exists() and sl.texte_model(g, "amelia") == "### AMELIA\n<@2> https://getmysocial.com/ameliapeachy",
       sl.texte_model(g, "amelia"))
 safe_json.write(PREESS, {"adresses": {"ameliapeachy": "https://preess.me/ameliapeachy"}})
 check("copie en service : le salon montre preess.me, même adresse",
-      sl.texte_model(g, "amelia") == "### 🩷 AMELIA\n<@2> https://preess.me/ameliapeachy", sl.texte_model(g, "amelia"))
+      sl.texte_model(g, "amelia") == "### AMELIA\n<@2> https://preess.me/ameliapeachy", sl.texte_model(g, "amelia"))
 check("lien sans copie (créé après) : il garde son adresse GetMySocial",
-      sl.texte_model(g, "emma") == "### 🩵 EMMA\n<@1> https://getmysocial.com/emmadoll"
+      sl.texte_model(g, "emma") == "### EMMA\n<@1> https://getmysocial.com/emmadoll"
       or sl.texte_model(g, "emma").endswith("<@1> https://getmysocial.com/emmadoll"), sl.texte_model(g, "emma"))
 check("fiche sans shortcode : son adresse GetMySocial",
       lj.lien_affiche(1, "alicia") == "https://getmysocial.com/alicia1", lj.lien_affiche(1, "alicia"))
@@ -223,7 +223,7 @@ check("tous les liens là : salon 🔗・liens créé dans 📣 ANNONCES ET SUIV
       g.creations == [("🔗・liens", g.categories[0])], g.creations)
 check("quatre messages, un par model, dans l'ordre",
       canal and [m.content.split("\n")[0] for m in canal.messages]
-      == ["### 🩷 AMELIA", "### 💜 EMMA", "### 🧡 LOLA", "### 💛 ALICIA"], b)
+      == ["### AMELIA", "### EMMA", "### LOLA", "### ALICIA"], b)
 envoi = canal.envois[0] if canal and canal.envois else (None, None, None)
 am = envoi[2]
 check("envoyés en texte, aperçus retirés, @ des utilisateurs seuls (pas de rôle, pas de @everyone)",
@@ -248,7 +248,7 @@ lola = canal.messages[2]
 canal.messages.remove(lola)
 b = run(sl.assurer(g))
 check("message supprimé à la main : renvoyé, une seule fois",
-      b["envoyes"] == ["lola"] and sum(1 for m in canal.messages if m.content.startswith("### 🧡 LOLA")) == 1, b)
+      b["envoyes"] == ["lola"] and sum(1 for m in canal.messages if m.content.startswith("### LOLA")) == 1, b)
 for f in TMP.iterdir():
     if f.name.startswith("salon_liens"):
         f.unlink()
@@ -256,7 +256,7 @@ canal.messages.append(Message(canal, 1, "### 💜 EMMA\nvieux doublon"))
 b = run(sl.assurer(g))
 check("data/ perdu : salon retrouvé par son nom, messages par leur en-tête, doublon retiré",
       len(g.creations) == 1 and not b["envoyes"]
-      and sum(1 for m in canal.messages if m.content.startswith("### 💜 EMMA")) == 1, (b, len(canal.messages)))
+      and sum(1 for m in canal.messages if m.content.startswith("### EMMA")) == 1, (b, len(canal.messages)))
 gu = Guilde(YOU_US)
 b = run(sl.assurer(gu))
 check("You US : rien", not gu.creations and not b["envoyes"] and not b["attente"], b)

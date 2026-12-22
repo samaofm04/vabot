@@ -244,7 +244,7 @@ comp = v.to_components()
 check("une carte (conteneur) au liseré du rôle",
       len(comp) == 1 and comp[0].get("type") == 17 and comp[0].get("accent_color") == 0xE91E63, comp)
 check("titre de la model, puis le lien",
-      textes(v) == ["### 🩷 AMELIA", "🔗 https://getmysocial.com/ameliacandy2"], textes(v))
+      textes(v) == ["### AMELIA", "🔗 https://getmysocial.com/ameliacandy2"], textes(v))
 b = boutons(v)
 check("bouton 📷 Ajouter mes comptes, persistant, au nom du VA",
       len(b) == 1 and b[0].get("custom_id") == f"cvf:amelia:{YORK}"
@@ -255,7 +255,7 @@ check("le motif du bouton relit la model et le VA",
       m is not None and m["model"] == "amelia" and int(m["uid"]) == YORK)
 v2 = cv.vue("amelia", FENO, "", None)
 check("sans lien : titre et bouton seulement (« on fixe » ensuite)",
-      textes(v2) == ["### 🩷 AMELIA"] and len(boutons(v2)) == 1, textes(v2))
+      textes(v2) == ["### AMELIA"] and len(boutons(v2)) == 1, textes(v2))
 check("aucun montant sur une carte", "$" not in str(comp) and "€" not in str(comp))
 
 # ── 4. Le passage ─────────────────────────────────────────────────────────
@@ -266,7 +266,7 @@ g = nouvelle_guilde()
 bl = run(cv.assurer(g))
 york = g.salons[YORK]
 check("york_emerick12 : trois cartes, Amelia Emma Alicia dans l'ordre",
-      [textes(m.view)[0] for m in york.messages] == ["### 🩷 AMELIA", "### 💜 EMMA", "### 💛 ALICIA"],
+      [textes(m.view)[0] for m in york.messages] == ["### AMELIA", "### EMMA", "### ALICIA"],
       [textes(m.view) for m in york.messages])
 check("… chacune avec son lien",
       [textes(m.view)[1] for m in york.messages] == [
@@ -274,9 +274,9 @@ check("… chacune avec son lien",
           "🔗 https://getmysocial.com/aliciacutie"])
 check("fahnih : une carte Alicia avec aliciababe",
       [textes(m.view) for m in g.salons[FAHNIH].messages]
-      == [["### 💛 ALICIA", "🔗 https://getmysocial.com/aliciababe"]])
+      == [["### ALICIA", "🔗 https://getmysocial.com/aliciababe"]])
 check("fenoainir (pas de lien) : une carte Amelia sans lien",
-      [textes(m.view) for m in g.salons[FENO].messages] == [["### 🩷 AMELIA"]])
+      [textes(m.view) for m in g.salons[FENO].messages] == [["### AMELIA"]])
 check("personne sans rôle de model ni bot : aucune carte",
       CHEF not in g.salons and 1505416430840189041 not in g.salons)
 check("bilan : 5 posées", bl["posees"] == 5 and not bl["rates"], bl)
@@ -291,28 +291,28 @@ bl = run(cv.assurer(g))
 feno = g.salons[FENO]
 check("le lien de fenoainir arrive : sa carte est RÉÉCRITE, pas doublée",
       bl["maj"] == 1 and len(feno.messages) == 1 and feno.messages[0].edits == 1
-      and textes(feno.messages[0].view) == ["### 🩷 AMELIA", "🔗 https://getmysocial.com/ameliafeno"], bl)
+      and textes(feno.messages[0].view) == ["### AMELIA", "🔗 https://getmysocial.com/ameliafeno"], bl)
 
 STATUTS["lnk_n"] = False
 bl = run(cv.assurer(g))
 check("son lien est coupé chez GetMySocial : la carte le retire",
-      bl["maj"] == 1 and textes(feno.messages[0].view) == ["### 🩷 AMELIA"], bl)
+      bl["maj"] == 1 and textes(feno.messages[0].view) == ["### AMELIA"], bl)
 
 g.get_member(YORK).roles = [Role("Amelia"), Role("Alicia")]
 bl = run(cv.assurer(g))
 check("rôle Emma retiré à york : sa carte Emma part, les autres restent",
       bl["retirees"] == 1 and [textes(m.view)[0] for m in york.messages]
-      == ["### 🩷 AMELIA", "### 💛 ALICIA"], bl)
+      == ["### AMELIA", "### ALICIA"], bl)
 
 g.get_member(YORK).roles.append(Role("Emma"))
 bl = run(cv.assurer(g))
 check("rôle Emma rendu : une carte Emma neuve",
-      bl["posees"] == 1 and "### 💜 EMMA" in [textes(m.view)[0] for m in york.messages], bl)
+      bl["posees"] == 1 and "### EMMA" in [textes(m.view)[0] for m in york.messages], bl)
 
-york.messages = [m for m in york.messages if textes(m.view)[0] != "### 🩷 AMELIA"]
+york.messages = [m for m in york.messages if textes(m.view)[0] != "### AMELIA"]
 bl = run(cv.assurer(g))
 check("carte supprimée à la main : reposée",
-      bl["posees"] == 1 and "### 🩷 AMELIA" in [textes(m.view)[0] for m in york.messages], bl)
+      bl["posees"] == 1 and "### AMELIA" in [textes(m.view)[0] for m in york.messages], bl)
 
 g.members = [m for m in g.members if m.id != FAHNIH]
 bl = run(cv.assurer(g))

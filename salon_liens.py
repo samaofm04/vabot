@@ -12,7 +12,7 @@ CE QUE PORTE LE SALON
     Emma, Lola, Alicia), en texte simple — un @ ne notifie que dans le texte
     d'un message, jamais dans un embed :
 
-        ### 🩷 AMELIA
+        ### AMELIA
         @fenoainir https://getmysocial.com/ameliadreamy
         @faxx103_64638 https://getmysocial.com/ameliapeachy
 
@@ -32,7 +32,7 @@ LA NOTIFICATION, UNE FOIS
 
 LE SALON ET LES MESSAGES
     Retrouvés par leur id (data/salon_liens.json), sinon par le nom du salon
-    et l'en-tête de chaque message (« ### 🩷 AMELIA ») : jamais un second.
+    et l'en-tête de chaque message (« ### AMELIA ») : jamais un second.
 """
 from __future__ import annotations
 
@@ -64,8 +64,7 @@ def models(guild) -> tuple:
 
 
 def en_tete(model: str) -> str:
-    import repartition_va as rv
-    return f"### {rv.EMOJIS.get(model, rv.EMOJI_AUTRE)} {model.upper()}"
+    return f"### {model.upper()}"
 
 
 def porteurs(guild, model: str) -> set:
@@ -175,7 +174,7 @@ async def assurer(guild) -> dict:
                         historique = [m async for m in canal.history(limit=50)
                                       if getattr(getattr(m, "author", None), "id", None) == moi]
                     poses = [m for m in historique
-                             if str(getattr(m, "content", "") or "").split("\n", 1)[0] == en_tete(model)]
+                             if rv.sans_coeur(str(getattr(m, "content", "") or "").split("\n", 1)[0]) == en_tete(model)]
                     if poses:
                         msg = max(poses, key=lambda m: m.id)
                         for m in poses:

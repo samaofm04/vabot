@@ -304,8 +304,8 @@ d = e.to_dict()
 noms = [f["name"] for f in d["fields"]]
 check("titre « 🗓️ Répartition VA »", d.get("title") == "🗓️ Répartition VA", d.get("title"))
 check("sept colonnes, puis Sans model",
-      noms == ["🩷 AMELIA · 2", "💜 EMMA · 2", "💙 SARAH · 0", "🩵 JULIA · 0",
-               "🧡 LOLA · 1", "💛 ALICIA · 2", "❤️ LIA · 0", "⚪ SANS MODEL · 2"], noms)
+      noms == ["AMELIA · 2", "EMMA · 2", "SARAH · 0", "JULIA · 0",
+               "LOLA · 1", "ALICIA · 2", "LIA · 0", "⚪ SANS MODEL · 2"], noms)
 check("les sept colonnes sont inline (3 par rangée), Sans model non",
       [f["inline"] for f in d["fields"]] == [True] * 7 + [False])
 check("colonne Amelia : un VA par ligne",
@@ -346,7 +346,7 @@ b = run(rv.assurer(g))
 check("rôle Sarah donné : le message est RÉÉCRIT, pas reposté",
       b["maj"] and canal.envois == 1 and canal.messages[0].edits == 1, b)
 check("… et Sarah a sa VA",
-      canal.messages[0].embeds[0].fields[2].name == "💙 SARAH · 1"
+      canal.messages[0].embeds[0].fields[2].name == "SARAH · 1"
       and canal.messages[0].embeds[0].fields[2].value == "nouvelle\\_va",
       canal.messages[0].embeds[0].fields[2])
 
@@ -405,15 +405,15 @@ b = run(rv.assurer(g))
 canal = g.text_channels[0]
 titres = [m.embeds[0].title for m in canal.messages]
 check("le tableau, puis une carte par model dans l'ordre des models",
-      titres == [rv.TITRE, "🩷 AMELIA · 2 VA", "💜 EMMA · 2 VA", "💙 SARAH · 0 VA",
-                 "🩵 JULIA · 0 VA", "🧡 LOLA · 1 VA", "💛 ALICIA · 2 VA", "❤️ LIA · 1 VA"], titres)
+      titres == [rv.TITRE, "AMELIA · 2 VA", "EMMA · 2 VA", "SARAH · 0 VA",
+                 "JULIA · 0 VA", "LOLA · 1 VA", "ALICIA · 2 VA", "LIA · 1 VA"], titres)
 check("bilan : 7 cartes de model posées", b["details_poses"] == 7 and not b["rates"], b)
 check("le rôle Lia est créé une fois, et pas au passage suivant",
       [r.name for r in g.roles_crees] == ["Lia"], g.roles_crees)
 _fr = next(m for m in g.members if m.name == "francky04268")
 check("le rôle Lia est donné à francky04268 (ROLES_A_DONNER)",
       [r.name for r in _fr.roles].count("Lia") == 1, [r.name for r in _fr.roles])
-desc = {m.embeds[0].title.split(" ")[1]: m.embeds[0].description for m in canal.messages[1:]}
+desc = {m.embeds[0].title.split(" ")[0]: m.embeds[0].description for m in canal.messages[1:]}
 print("   Alicia :", desc["ALICIA"].replace("\n", " | "))
 import re as _re                        # noqa: E402
 PAGE = r"\[📷 Mes comptes\]\(https://youl4b\.com/mes-comptes/([A-Za-z0-9_-]+)\)"
@@ -470,18 +470,24 @@ lola = canal.messages[5]
 canal.messages.remove(lola)
 b = run(rv.assurer(g, forcer=True))
 check("carte supprimée à la main : reposée, pas de doublon",
-      b["details_poses"] == 1 and [m.embeds[0].title for m in canal.messages].count("🧡 LOLA · 1 VA") == 1, b)
+      b["details_poses"] == 1 and [m.embeds[0].title for m in canal.messages].count("LOLA · 1 VA") == 1, b)
 
 reset()                                   # data/ reparti de zéro
+for _m in canal.messages[1:]:             # posés avant le 22/12/2026 : un cœur devant
+    _t = _m.embeds[0].title
+    _m.embeds[0].title = f"{rv.EMOJIS.get(_t.split(' ')[0].lower(), '▫️')} {_t}"
 b = run(rv.assurer(g))
 check("data/ vide : les cartes sont retrouvées par leur titre, aucune reposée",
       b["details_poses"] == 0 and len(canal.messages) == 8, (b, len(canal.messages)))
+check("les anciens titres à cœur sont réécrits sans cœur, sans second message",
+      not any(e in m.embeds[0].title for m in canal.messages[1:] for e in rv.EMOJIS.values()),
+      [m.embeds[0].title for m in canal.messages])
 
 # Un autre id Discord a déjà la fiche « dioplucky » de Lola : sa page est refusée.
 ct.page_du_va(str(YOU_FR), "999", "dioplucky", "lola")
 g.members.append(Membre(1561658465569472538, "dioplucky", ("Lola",)))
 b = run(rv.assurer(g, forcer=True))
-d_lola = [m for m in canal.messages if m.embeds[0].title.startswith("🧡 LOLA")][0].embeds[0].description
+d_lola = [m for m in canal.messages if m.embeds[0].title.startswith("LOLA")][0].embeds[0].description
 check("page refusée (fiche liée à un autre id) : « page pas encore prête », et c'est dit",
       "**dioplucky**  ·  📷 page pas encore prête  ·  🔗 pas encore de lien" in d_lola, d_lola)
 

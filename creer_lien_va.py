@@ -148,14 +148,12 @@ def vue_models(guild, uid: int):
     """Les boutons des models, pour ce VA. Privés et courts : pas besoin de
     survivre à un redémarrage."""
     import discord
-    import repartition_va as rv
 
     class Models(discord.ui.View):
         def __init__(self):
             super().__init__(timeout=600)
             for model in models(guild):
                 b = discord.ui.Button(label=model.capitalize(),
-                                      emoji=rv.EMOJIS.get(model, rv.EMOJI_AUTRE),
                                       style=discord.ButtonStyle.secondary)
                 b.callback = self._clic(model)
                 self.add_item(b)
@@ -240,15 +238,13 @@ async def choix_de_la_model(interaction, uid: int, model: str) -> None:
     # laisse que trois avant de dire « l'interaction a échoué ».
     await interaction.response.defer(ephemeral=True, thinking=True)
     r = await creer_pour(guild, membre, model, par=str(getattr(interaction.user, "name", "")))
-    import repartition_va as rv
-    emoji = rv.EMOJIS.get(model, rv.EMOJI_AUTRE)
     if r["ok"] and not r["public_url"]:
-        msg = f"{emoji} <@{uid}> : lien créé, sa page arrive dans 🔗・liens."
+        msg = f"✅ <@{uid}> : lien créé, sa page arrive dans 🔗・liens."
     elif r["ok"]:
-        msg = f"{emoji} <@{uid}>\n{r['public_url']}"
+        msg = f"✅ <@{uid}>\n{r['public_url']}"
     elif r.get("role_donne"):
         # le rôle est posé : le passage des 30 minutes reprendra le lien
-        msg = (f"{emoji} <@{uid}> : rôle donné, lien pas encore créé — {r['erreur']}\n"
+        msg = (f"⚠️ <@{uid}> : rôle donné, lien pas encore créé — {r['erreur']}\n"
                "Il sera repris tout seul au prochain passage.")
     else:
         msg = f"❌ <@{uid}> : {r['erreur']}"

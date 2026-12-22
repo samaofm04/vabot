@@ -82,12 +82,22 @@ CATEGORIE = "📣 ANNONCES ET SUIVI"
 NOM = "🗓️・répartition-va"
 TITRE = "🗓️ Répartition VA"
 
-#: La couleur du rôle de chaque model sur You FR (celles de Va IG), en cœur :
-#: un embed n'a qu'une couleur, ses colonnes aucune.
+#: ANCIENS cœurs des titres. Plus affichés depuis le 22/12/2026 (propriétaire :
+#: « tu peux retirer le cœur et tout, c'est des conneries, les cœurs ») : ils ne
+#: servent qu'à reconnaître un message posé avant (sans_coeur), pour le
+#: réécrire au lieu d'en poser un second.
 EMOJIS = {"amelia": "🩷", "emma": "💜", "sarah": "💙",
           "julia": "🩵", "lola": "🧡", "alicia": "💛", "lia": "❤️"}
 EMOJI_AUTRE = "▫️"
 SANS_MODEL = "⚪ SANS MODEL"
+
+
+def sans_coeur(texte: str) -> str:
+    """Un titre de model sans l'ancien cœur : « 💛 ALICIA · 2 » → « ALICIA · 2 »."""
+    for e in (*EMOJIS.values(), EMOJI_AUTRE):
+        texte = texte.replace(f"{e} ", "", 1)
+    return texte
+
 VIDE = "—"
 PAS_DE_LIEN = "pas encore de lien"
 PAGE_INDISPONIBLE = "page pas encore prête"
@@ -182,7 +192,7 @@ def _valeur(noms: List[str]) -> str:
 def champs(guild) -> List[Tuple[str, str, bool]]:
     """Les champs de l'embed : (nom, valeur, inline)."""
     colonnes, sans = repartition(guild)
-    out = [(f"{EMOJIS.get(m, EMOJI_AUTRE)} {m.upper()} · {len(noms)}", _valeur(noms), True)
+    out = [(f"{m.upper()} · {len(noms)}", _valeur(noms), True)
            for m, noms in colonnes]
     out.append((f"{SANS_MODEL} · {len(sans)}", _valeur(sans), False))
     return out
@@ -260,12 +270,12 @@ def description_model(vas: List[Tuple[str, str, str]], stats: Optional[List[str]
 
 
 def titre_model(model: str, n: int) -> str:
-    return f"{EMOJIS.get(model, EMOJI_AUTRE)} {model.upper()} · {n} VA"
+    return f"{model.upper()} · {n} VA"
 
 
 def _prefixe_model(model: str) -> str:
     """Le début du titre, qui ne change pas avec le nombre de VA."""
-    return f"{EMOJIS.get(model, EMOJI_AUTRE)} {model.upper()} ·"
+    return f"{model.upper()} ·"
 
 
 def donnees_details(gid, colonnes, jb=()) -> List[Tuple[str, str]]:
@@ -409,7 +419,7 @@ async def creer_salon_annonces(guild, nom: str, raison: str, bilan) -> Optional[
     return c
 
 
-#: La couleur du rôle créé pour une model hors marché (le cœur d'EMOJIS).
+#: La couleur du rôle créé pour une model hors marché (rouge).
 COULEURS_EN_PLUS = {"lia": 0xE74C3C}
 
 
@@ -491,7 +501,7 @@ async def _message(canal, bot_id):
 async def _assurer_details(guild, canal, bot_id, forcer: bool, bilan: dict) -> None:
     """Un message par model sous le tableau, posé une fois, réécrit s'il a
     changé. Retrouvé par son id gardé, sinon dans le salon par le début de
-    son titre (« 💛 ALICIA · ») ; un doublon est retiré."""
+    son titre (« ALICIA · ») ; un doublon est retiré."""
     import discord
     import cartes_va_fr as cv
     colonnes, _sans = par_model(guild)
@@ -525,7 +535,7 @@ async def _assurer_details(guild, canal, bot_id, forcer: bool, bilan: dict) -> N
                 historique = [m async for m in canal.history(limit=50)
                               if getattr(getattr(m, "author", None), "id", None) == bot_id]
             poses = [m for m in historique
-                     if str(getattr(_embed_de(m), "title", "") or "").startswith(_prefixe_model(model))]
+                     if sans_coeur(str(getattr(_embed_de(m), "title", "") or "")).startswith(_prefixe_model(model))]
             if poses:
                 msg = max(poses, key=lambda m: m.id)
                 for m in poses:
