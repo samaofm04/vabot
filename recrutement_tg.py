@@ -56,6 +56,10 @@ NOM_SALON = "📩・recrutement"
 NOM_ROLE = "🆕 Candidat"
 SUJET = "Bienvenue ! Présente-toi ici, un responsable te répond."
 PSEUDO_A_PREVENIR = "andeye7"
+#: Celui que le candidat contacte une fois sur Discord (modifiable sur la page).
+#: Toujours ecrit SANS @ cote Telegram : « @boya02_0 » y deviendrait un lien
+#: vers le compte Telegram de ce nom, qui peut etre n'importe qui.
+RESPONSABLE = "boya02_0"
 #: Les roles a prevenir : (libelle, noms acceptes). « MANAGEW CHETTEW » est
 #: l'orthographe du serveur ; les autres graphies, au cas ou il serait corrige.
 ROLES_A_PREVENIR = (
@@ -80,20 +84,22 @@ ACCUEIL_DEFAUT = (
     "et nous recrutons en ce moment pour agrandir notre équipe.\n\n"
     "💰 Rémunération : 14 %\n"
     "🪙 Paiement : en crypto\n\n"
-    "👉 Pour postuler, rejoins notre serveur Discord et présente-toi dans le "
-    "salon de recrutement. Un responsable te répondra là-bas :\n{lien}"
+    "👉 Pour postuler :\n"
+    "1. Rejoins notre serveur Discord : {lien}\n"
+    "2. Présente-toi dans le salon de recrutement\n"
+    "3. Contacte le responsable sur Discord : {responsable}"
 )
 #: Dictees par le proprietaire le 22/12/2026 : ce que les candidats demandent.
 INFOS_DEFAUT = (
     {"titre": "💰 Combien et comment ça paye ?",
      "texte": "💰 La rémunération est de 14 %.\n🪙 Le paiement se fait en crypto.\n\n"
-              "Une question sur le calcul ou les dates de paiement ? Pose-la à un "
-              "responsable sur notre Discord :\n{lien}"},
+              "Une question sur le calcul ou les dates de paiement ? Rejoins notre "
+              "Discord et pose-la au responsable, {responsable} :\n{lien}"},
     {"titre": "ℹ️ Je veux d'autres informations",
      "texte": "Pour plus d'informations, rejoins notre serveur Discord avec le lien "
               "du message d'accueil. Le voici à nouveau :\n{lien}\n\n"
-              "Présente-toi dans le salon de recrutement et pose tes questions : un "
-              "responsable te répondra."},
+              "Une fois sur le serveur, contacte le responsable : {responsable}. Il "
+              "répondra à tes questions."},
 )
 BOUTON = "🎯 Rejoindre le recrutement"
 #: Les informations que le proprietaire fait envoyer par le bot : un bouton chacune.
@@ -191,19 +197,23 @@ def lire_membres(gid: str) -> List[Dict[str, Any]]:
         apres = str(lot[-1]["user"]["id"])
 
 
+def responsable(reglages: Dict[str, Any]) -> str:
+    return str(reglages.get("responsable") or RESPONSABLE)
+
+
 def cibles(roles: List[Dict[str, Any]], membres: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Qui prevenir : {"roles": [role], "membre": id, "manque": [noms]}."""
+    """Qui prevenir : {"roles": [role], "membre": id, "responsable": id, "manque": [noms]}."""
+    ids = {str((m.get("user") or {}).get("username") or "").lower(): str(m["user"]["id"]) for m in membres}
     trouves, manque = [], []
     for lib, noms in ROLES_A_PREVENIR:
         r = [x for x in roles if _norm(x.get("name")) in noms]
         trouves += r
         if not r:
             manque.append("@" + lib)
-    qui = next((str(m["user"]["id"]) for m in membres
-                if str((m.get("user") or {}).get("username") or "").lower() == PSEUDO_A_PREVENIR), "")
-    if not qui:
-        manque.append("@" + PSEUDO_A_PREVENIR)
-    return {"roles": trouves, "membre": qui, "manque": manque}
+    resp = responsable(_lire(F_REGLAGES))
+    manque += ["@" + p for p in dict.fromkeys((PSEUDO_A_PREVENIR, resp)) if p not in ids]
+    return {"roles": trouves, "membre": ids.get(PSEUDO_A_PREVENIR, ""),
+            "responsable": ids.get(resp, ""), "manque": manque}
 
 
 def visible_du_candidat(salon: Dict[str, Any], gid: str, base: int, role: str = "") -> bool:
@@ -282,7 +292,8 @@ def installer(gid: str, d: Dict[str, Any], membres: List[Dict[str, Any]]) -> Non
         _ecrire(F_DISCORD, d)
 
     cib = cibles(roles, membres)
-    d["cibles"] = {"roles": [str(r["id"]) for r in cib["roles"]], "membre": cib["membre"]}
+    d["cibles"] = {"roles": [str(r["id"]) for r in cib["roles"]], "membre": cib["membre"],
+                    "responsable": cib["responsable"]}
 
     salon = next((s for s in salons if str(s["id"]) == d.get("salon")), None) \
         or next((s for s in salons if s.get("name") == NOM_SALON), None)
@@ -301,8 +312,8 @@ def installer(gid: str, d: Dict[str, Any], membres: List[Dict[str, Any]]) -> Non
                   {"id": d["role"], "type": 0, "allow": lire_ecrire, "deny": "0"},
                   {"id": str(moi["id"]), "type": 1, "allow": str(VOIR | ECRIRE | LIENS | HISTORIQUE), "deny": "0"}]
         droits += [{"id": i, "type": 0, "allow": lire_ecrire, "deny": "0"} for i in d["cibles"]["roles"]]
-        if cib["membre"]:
-            droits.append({"id": cib["membre"], "type": 1, "allow": lire_ecrire, "deny": "0"})
+        droits += [{"id": i, "type": 1, "allow": lire_ecrire, "deny": "0"}
+                   for i in dict.fromkeys((cib["membre"], cib["responsable"])) if i]
         code, salon = _api("POST", f"/guilds/{gid}/channels",
                            json={"name": NOM_SALON, "type": 0, "topic": SUJET, "permission_overwrites": droits})
         _exiger("création du salon de recrutement", code, salon)
@@ -330,11 +341,14 @@ def installer(gid: str, d: Dict[str, Any], membres: List[Dict[str, Any]]) -> Non
 def message_arrivee(uid: str, pseudo: str, cib: Dict[str, Any]) -> Dict[str, Any]:
     pings = ([f"<@{cib['membre']}>"] if cib.get("membre") else []) + [f"<@&{i}>" for i in cib.get("roles") or []]
     pseudo = pseudo.replace("`", "'")
+    resp = cib.get("responsable")
+    suite = (f"Présente-toi ici, puis contacte le responsable du recrutement : <@{resp}>." if resp
+             else "Présente-toi ici, un responsable te répond.")
     return {"content": f"🆕 **Nouvel arrivant** : <@{uid}> (`{pseudo}`)\n"
-                       "Bienvenue ! Présente-toi ici, un responsable te répond.\n\n" + " ".join(pings),
+                       f"Bienvenue ! {suite}\n\n" + " ".join(pings),
             # une reponse perdue en route ne doit pas faire sonner tout le monde deux fois
             "nonce": f"rec{uid}", "enforce_nonce": True,
-            "allowed_mentions": {"users": [x for x in (uid, cib.get("membre")) if x],
+            "allowed_mentions": {"users": [x for x in dict.fromkeys((uid, cib.get("membre"), resp)) if x],
                                  "roles": list(cib.get("roles") or [])}}
 
 
@@ -467,6 +481,9 @@ def lien_discord(reglages: Dict[str, Any], d: Dict[str, Any]) -> str:
 
 def verifier_lien(brut: str) -> tuple:
     """(lien propre, remarque) ; RuntimeError si le lien ne mene pas chez nous."""
+    if re.search(r"discord(?:app)?\.com/channels/", brut):
+        raise RuntimeError("c'est l'adresse d'un salon, pas une invitation : elle ne marche que pour ceux qui sont "
+                           "déjà sur le serveur. Laisse le champ vide, le bot crée la bonne invitation")
     x = re.fullmatch(r"(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/([\w-]+)/?(?:\?.*)?", brut)
     if not x:
         raise RuntimeError("ce n'est pas un lien d'invitation Discord (discord.gg/…)")
@@ -483,8 +500,8 @@ def verifier_lien(brut: str) -> tuple:
     return f"https://discord.gg/{x[1]}", note
 
 
-def _avec_lien(texte: str, lien: str) -> str:
-    return texte.replace("{lien}", lien)
+def _remplir(texte: str, lien: str, reglages: Dict[str, Any]) -> str:
+    return texte.replace("{lien}", lien).replace("{responsable}", responsable(reglages))
 
 
 def _cle(titre: str) -> str:
@@ -541,14 +558,14 @@ def traiter(token: str, reglages: Dict[str, Any], up: Dict[str, Any], lien: str,
         # le titre ecrit a la main vaut un appui sur le bouton
         choix = next((i for i in infos(reglages) if _norm(i["titre"]) and _norm(i["titre"]) == _norm(texte)), None)
     if choix:
-        envoyer(_avec_lien(choix["texte"], lien), reply_markup=_clavier(reglages, lien))
+        envoyer(_remplir(choix["texte"], lien, reglages), reply_markup=_clavier(reglages, lien))
     else:
         if time.time() - _ACCUEILLIS.get(uid, 0) < REPOS_ACCUEIL_S:
             return
         texte = accueil(reglages)
         if "{lien}" not in texte:                        # l'accueil donne toujours le lien
             texte += "\n\n{lien}"
-        envoyer(_avec_lien(texte, lien), reply_markup=_clavier(reglages, lien))
+        envoyer(_remplir(texte, lien, reglages), reply_markup=_clavier(reglages, lien))
         if len(_ACCUEILLIS) > 5000:
             _ACCUEILLIS.clear()
         _ACCUEILLIS[uid] = time.time()
@@ -656,6 +673,9 @@ def enregistrer(form) -> str:
             _tg(token, "getMe")
         except RuntimeError as e:
             return f"❌ Telegram refuse ce token ({e}) : rien n'est enregistré."
+    resp = str(form.get("responsable") or "").strip().lstrip("@").lower()
+    if resp and not re.fullmatch(r"[a-z0-9._]{2,32}", resp):
+        return "❌ Responsable : écris son pseudo Discord exact (ex. boya02_0). Rien n'est enregistré."
     lien, note = str(form.get("lien") or "").strip(), ""
     if lien:
         try:
@@ -674,7 +694,7 @@ def enregistrer(form) -> str:
             fiches.append({"titre": titre, "texte": texte})
     with _VERROU_REGLAGES:
         r = _lire(F_REGLAGES)
-        r["infos"], r["lien"] = fiches, lien
+        r["infos"], r["lien"], r["responsable"] = fiches, lien, resp
         if token:
             r["token"] = token
         r["accueil"] = str(form.get("accueil") or "").replace("\r\n", "\n").strip()[:3000]
@@ -751,9 +771,11 @@ button{{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px
 <label for="lien">Ton lien du salon Discord de recrutement</label>
 <input id="lien" name="lien" type="text" autocomplete="off" placeholder="https://discord.gg/…" value="{e(r.get('lien') or '')}">
 <p class="mut">Vide : le bot donne le lien créé à l'activation, qui limite l'arrivant au salon de recrutement dès son entrée. Avec ton propre lien, il peut voir les autres salons ouverts pendant une quinzaine de secondes.</p>
+<label for="responsable">Responsable à contacter (son pseudo Discord)</label>
+<input id="responsable" name="responsable" type="text" autocomplete="off" value="{e(responsable(r))}">
 <label for="accueil">Message d'accueil</label>
 <textarea id="accueil" name="accueil" style="min-height:270px">{e(accueil(r))}</textarea>
-<p class="mut"><code>{{lien}}</code> est remplacé par le lien Discord, ici et dans les réponses.</p>
+<p class="mut"><code>{{lien}}</code> est remplacé par le lien Discord et <code>{{responsable}}</code> par son pseudo, ici et dans les réponses.</p>
 <h2 style="margin-top:22px">Les autres informations</h2>
 <p class="mut">Chacune devient un bouton sous l'accueil. Vide les deux champs pour en retirer une.</p>
 {champs}

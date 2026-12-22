@@ -43,7 +43,8 @@ class Discord:
         self.salons = [{"id": "50", "name": "bilan-jour", "type": 0, "permission_overwrites": []},
                        {"id": "51", "name": "manager-chat", "type": 0, "permission_overwrites":
                         [{"id": "999", "type": 0, "allow": "0", "deny": str(V)}]}]
-        self.membres = [self.m("70", "andeye7", ["1"]), self.m("71", "ancien", []), self.m("72", "Siri", [], bot=True)]
+        self.membres = [self.m("70", "andeye7", ["1"]), self.m("71", "ancien", []), self.m("72", "Siri", [], bot=True),
+                        self.m("73", "boya02_0", ["1"])]
         self.invitations, self.messages, self.appels = {}, [], []
         self.n, self.refus = 1000, None
 
@@ -145,7 +146,7 @@ verifier("@everyone inchange sur bilan-jour", all(o["id"] == role for o in D.sal
 verifier("salon prive non touche", len(D.salons[1]["permission_overwrites"]) == 1)
 ids = {o["id"]: o for o in salon["permission_overwrites"]}
 verifier("salon ferme a @everyone, ouvert aux responsables",
-         int(ids["999"]["deny"]) & V and all(int(ids[i]["allow"]) & V for i in ("1", "2", "3", "4", "70", "72", role)))
+         int(ids["999"]["deny"]) & V and all(int(ids[i]["allow"]) & V for i in ("1", "2", "3", "4", "70", "72", "73", role)))
 verifier("l'invitation donne le role, sans fin", list(D.invitations.values()) ==
          [{"max_age": 0, "max_uses": 0, "unique": True, "role_ids": [role]}])
 verifier("les presents ne sont ni annonces ni bridés", not D.messages and D.membres[1]["roles"] == [])
@@ -160,18 +161,19 @@ verifier("poste dans le salon de recrutement", ch == f"/channels/{salon['id']}/m
 verifier("mentionne andeye7 et les quatre roles",
          all(x in msg["content"] for x in ("<@80>", "<@70>", "<@&1>", "<@&2>", "<@&3>", "<@&4>")))
 verifier("mentions autorisees, et elles seules",
-         msg["allowed_mentions"] == {"users": ["80", "70"], "roles": ["1", "2", "3", "4"]})
+         msg["allowed_mentions"] == {"users": ["80", "70", "73"], "roles": ["1", "2", "3", "4"]})
+verifier("le candidat sait qui contacter", "responsable du recrutement : <@73>" in msg["content"])
 verifier("nonce <= 25", len("rec" + "1" * 20) <= 25 and msg["enforce_nonce"])
-verifier("entre par un autre lien : role pose", D.membres[4]["roles"] == [role])
+verifier("entre par un autre lien : role pose", D.membres[5]["roles"] == [role])
 rt.tour_discord()
 verifier("pas d'annonce en double", len(D.messages) == 2)
 
 # retenu : Candidat retire des qu'il a un autre role
-D.membres[3]["roles"].append("5")
+D.membres[4]["roles"].append("5")
 rt.tour_discord()
-verifier("retenu : Candidat retire", D.membres[3]["roles"] == ["5"])
+verifier("retenu : Candidat retire", D.membres[4]["roles"] == ["5"])
 # parti puis revenu : annonce de nouveau
-m81 = D.membres.pop(4)
+m81 = D.membres.pop(5)
 rt.tour_discord()
 D.membres.append(D.m("81", "cand2", [role], "2026-12-23"))
 rt.tour_discord()
@@ -348,6 +350,15 @@ verifier("accueil d'origine : agence, 14 %, crypto, lien une fois",
 b = ENVOIS[0]["reply_markup"]["inline_keyboard"][2][0]
 t0 = passer(appui(41, 50, b["callback_data"]))[0]
 verifier("autres informations : renvoie au Discord", "autres informations" in b["text"] and L in t0 and "{lien}" not in t0)
+
+verifier("responsable nomme sans @ (lien Telegram vers un inconnu)", "boya02_0" in t0 and "@boya" not in t0)
+verifier("adresse de salon : refusee et expliquee", "Laisse le champ vide" in rt.enregistrer(
+    {"accueil": "x", "lien": "https://discord.com/channels/999/50"}))
+verifier("responsable mal ecrit : refuse", rt.enregistrer({"accueil": "x", "responsable": "a b"}).startswith("❌"))
+rt.enregistrer({"accueil": "x", "responsable": "@Ancien"})
+verifier("responsable change", rt.cibles(D.roles, D.membres)["responsable"] == "71")
+rt.enregistrer({"accueil": "x", "responsable": "fantome"})
+verifier("responsable absent du serveur : signale", "@fantome" in rt.diagnostic()["introuvables"])
 
 # le lien du proprietaire
 f = {"accueil": "Salut"}
