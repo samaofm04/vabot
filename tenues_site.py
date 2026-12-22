@@ -1,0 +1,163 @@
+# -*- coding: utf-8 -*-
+"""tenues_site.py — l'écran « Tenues » du site : les photos que
+tenues_drive.py a rangées, en Feed / Push / Stories / Día a día.
+
+Propriétaire, 22/12/2026 : « pas dans un drive, ouvre-moi dans le site ».
+Un écran pour REGARDER : quatre onglets, une même tenue à la suite, un clic
+ouvre la photo entière. Le rangement vient de data/tenues_registre.json, tel
+quel : le site et le Drive ne peuvent pas dire deux choses différentes.
+
+Aucun JavaScript : les onglets sont des boutons radio, rien à rebrancher quand
+l'onglet est réinjecté dans la page.
+
+Les images sont lues sur le Drive par l'ORIGINAL (la clé du registre), pas par
+la copie : une copie qu'il sort du dossier resterait un trou à l'écran. Elles
+sont gardées dans data/tenues_vues/, sinon 85 allers-retours vers Google à
+chaque ouverture.
+"""
+from __future__ import annotations
+
+import html
+import re
+import threading
+from pathlib import Path
+from typing import Any, Dict, List
+
+import tenues_drive as td
+
+CACHE = td.BOT_DIR / "data" / "tenues_vues"
+COTE = 480
+#: La page demande ses vignettes toutes à la fois : quatre lectures du Drive en
+#: même temps, les autres attendent.
+_PLACES = threading.BoundedSemaphore(4)
+
+T = {"fr": {"photos": "photos", "tenue": "Tenue", "vide": "Rien de rangé pour l’instant."},
+     "en": {"photos": "photos", "tenue": "Outfit", "vide": "Nothing sorted yet."}}
+
+_CSS = """
+.tns{--b:#2a2a2a;--f:#9a9a9a;--c:#1a1a1a;--x:#eee;color:var(--x);margin-bottom:40px}
+body.infloww .tns{--b:#444;--c:#242424;--x:#f2f2f2}
+body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
+.tns h2{font-size:20px;margin:0 0 14px;color:var(--x)}
+.tns>input{position:absolute;opacity:0;pointer-events:none}
+.tns>label{display:inline-flex;gap:8px;align-items:center;height:38px;padding:0 16px;margin:0 6px 18px 0;border:1px solid var(--b);background:var(--c);color:var(--f);cursor:pointer;font-size:14px;font-weight:600;width:auto}
+.tns>label span{font-weight:400}
+.tns>input:checked+label{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
+.tns>input:focus-visible+label{outline:2px solid var(--ui-accent,#3b82f6)}
+.tns>div{display:none}
+.tns h3{font-size:14px;margin:0 0 10px;padding-bottom:7px;border-bottom:1px solid var(--b);color:var(--x)}
+.tns h3 span{color:var(--f);font-weight:400;margin-left:6px}
+.tns section{margin-bottom:26px}
+.tns-p{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tns .tns-p a{display:block;text-decoration:none;color:var(--f)!important;font-size:12px}
+.tns-p img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--c);margin-bottom:5px}
+@media(max-width:600px){.tns-p{grid-template-columns:repeat(3,1fr);gap:6px}.tns>label{padding:0 11px;font-size:13px}}
+"""
+
+
+def _naturel(nom: str) -> list:
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", nom)]
+
+
+def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
+    """{dossier: [{id, nom, tenue}]}, dans l'ordre des noms. Les doublons, que
+    le tri n'a pas copiés, n'ont pas de nom : ils ne sont pas montrés."""
+    out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
+    src = ((td._lire_registre().get(model) or {}).get("sources") or {})
+    for i, s in src.items():
+        if s.get("nom") and s.get("cat") in out:
+            out[s["cat"]].append({"id": i, "nom": s["nom"], "tenue": s.get("tenue") or td.AUTRE})
+    neutres = (td.AUTRE, td.SANS_TENUE)
+    for l in out.values():
+        l.sort(key=lambda p: (p["tenue"] in neutres, _naturel(p["nom"])))
+    return out
+
+
+def rendu_html(langue: str = "fr") -> str:
+    t, h, ouvert = T["en" if langue == "en" else "fr"], [f"<style>{_CSS}"], html.escape
+    models = sorted(td._lire_registre())
+    for k in range(len(td.CATEGORIES)):
+        h.append(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}")
+    h.append("</style>")
+    n = 0
+    for m in models:
+        cats = photos(m)
+        if not any(cats.values()):
+            continue
+        n += 1
+        h.append(f'<div class="tns"><h2>{ouvert(m.capitalize())}</h2>')
+        for k, (c, l) in enumerate(cats.items()):
+            i = f"tns-{ouvert(m)}-{k}"
+            h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
+                     f'<label for="{i}">{ouvert(c)} <span>{len(l)}</span></label>')
+        for l in cats.values():
+            h.append("<div>")
+            tenues: Dict[str, list] = {}
+            for p in l:
+                tenues.setdefault(p["tenue"], []).append(p)
+            for nom, ph in tenues.items():
+                h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span></h3><div class="tns-p">')
+                for p in ph:
+                    u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
+                    court = ouvert(p["nom"].rsplit(".", 1)[0])
+                    h.append(f'<a href="{u}" target="_blank" rel="noopener"><img src="{u}?vignette=1" '
+                             f'loading="lazy" decoding="async" alt="{court}">{court}</a>')
+                h.append("</div></section>")
+            if not l:
+                h.append(f"<p>{t['vide']}</p>")
+            h.append("</div>")
+        h.append("</div>")
+    return "".join(h) if n else f"<p style='padding:30px'>{t['vide']}</p>"
+
+
+def fichier(source: str, vignette: bool) -> Path:
+    """La photo (ou sa vignette), lue une seule fois sur le Drive."""
+    f = CACHE / (source + ("-v.jpg" if vignette else ""))
+    if f.is_file():
+        return f
+    with _PLACES:
+        if f.is_file():
+            return f
+        sess = td.gdrive_sync._session_thread()
+        if vignette:
+            octets = td._miniature(sess, td._infos(sess, source), COTE)
+        else:
+            r = sess.get(f"{td.API}/{source}", params={"alt": "media"}, timeout=120)
+            td.gdrive_sync._ok(r, "lecture d'une photo")
+            octets = r.content
+        CACHE.mkdir(parents=True, exist_ok=True)
+        # à côté puis renommé : une coupure laisserait une photo tronquée
+        # servie pour toujours
+        tmp = CACHE / f"{f.name}.{threading.get_ident()}.tmp"
+        tmp.write_bytes(octets)
+        tmp.replace(f)
+    return f
+
+
+def register(app, deps: Dict[str, Any]) -> None:
+    """`deps` : is_auth, onglets (-> set des onglets du rôle, None = tout)."""
+    from flask import abort, request, send_file
+
+    @app.route("/tenues/photo/<model>/<source>")
+    def tenues_photo(model, source):
+        if not deps["is_auth"]():
+            abort(401)
+        a = deps["onglets"]()
+        if a is not None and "tenues" not in a:
+            abort(403)
+        # le registre dit ce qui est montrable : sans ça, l'adresse servirait
+        # n'importe quel fichier du Drive de l'agence
+        s = ((td._lire_registre().get(model) or {}).get("sources") or {}).get(source)
+        if not s or not s.get("nom"):
+            abort(404)
+        try:
+            f = fichier(source, bool(request.args.get("vignette")))
+        except Exception as e:
+            print(f"[tenues] photo {source} : {type(e).__name__} {e}", flush=True)
+            abort(502)
+        ext = s["nom"].rsplit(".", 1)[-1].lower()
+        mime = "image/jpeg" if request.args.get("vignette") else \
+            {v: k for k, v in td.EXTENSIONS.items()}.get(ext, "application/octet-stream")
+        r = send_file(str(f), mimetype=mime, download_name=s["nom"], conditional=True)
+        r.headers["Cache-Control"] = "private, max-age=86400"
+        return r

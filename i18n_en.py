@@ -20,6 +20,8 @@ MENU = {
     "Posts": "Posts",
     "Stories": "Stories",
     "Story CTA": "Story CTA",
+    "Tenues": "Outfits",
+    "Tenues (photos rangées par tenue)": "Outfits (photos sorted by outfit)",
     "Vidéo brut": "Raw video",
     "Bios": "Bios",
     "CTA": "CTA",

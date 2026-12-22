@@ -46136,6 +46136,39 @@ def _studio_ia_dans_la_page(page: str) -> str:
     return page[:i] + _MENU_STUDIO_IA_BTN + page[i:]
 
 
+def _render_tenues_html() -> str:
+    """Onglet « Tenues » (tenues_site.py) : import local, le module cassé
+    n'emporte que cet onglet."""
+    try:
+        import tenues_site
+        return tenues_site.rendu_html(_langue_courante())
+    except Exception as e:
+        return ("<div style='padding:40px 20px;text-align:center;color:#f99'>"
+                f"Tenues indisponible : {type(e).__name__}: {e}</div>")
+
+
+#: Entrée « Tenues », posée AU RENDU en fin du groupe Bibliothèque : écrite
+#: dans UPLOAD_HTML, elle ferait tomber les patchs du VPS (voir
+#: _menu_avec_equipe).
+_MENU_TENUES_BTN = """    <button class="item" id="tab-tenues" onclick="showTab('cloud','tenues','Tenues','')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 8.6 16 3h-1.5a2.5 2.5 0 0 1-5 0H8L3.6 8.6 7 11v10h10V11z"/></svg>
+      Tenues
+    </button>
+"""
+
+
+def _tenues_dans_le_menu(page: str) -> str:
+    if 'id="tab-tenues"' in page:
+        return page
+    i = page.find('<div class="group" id="grp-cloud">')
+    j = page.find("\n  </div>\n</div>", i) if i >= 0 else -1
+    if j < 0:
+        print("[tenues] groupe Bibliotheque introuvable dans le menu : "
+              "entree Tenues non ajoutee", flush=True)
+        return page
+    return page[:j + 1] + _MENU_TENUES_BTN + page[j + 1:]
+
+
 def _render_veille_feed_html() -> str:
     """Liste des reels veille, groupes par jour. Bouton 'Send to Telegram' par reel."""
     try:
@@ -61039,6 +61072,7 @@ ROLE_MENU_STRUCTURE = [
         {"key": "cloud", "name": "Cloud (stockage par type)", "perms": ["view", "delete"]},
         {"key": "clouddrive", "name": "Drive (tout le contenu par identité, lecture seule)", "perms": ["view"]},
         {"key": "textpool", "name": "Bibliothèque texte (Bios + CTA)", "perms": ["view", "edit"]},
+        {"key": "tenues", "name": "Tenues (photos rangées par tenue)", "perms": ["view"]},
     ]},
     {"section": "Contenu — Vault PRO", "items": [
         # Bibliothèque SÉPARÉE (dossiers pro_*). Case décochée par défaut : un
@@ -62446,7 +62480,7 @@ def _render_upload_inner(msg=None, error=None):
         # et le navigateur qui se fige. showTab va la chercher au 1er open.
         .replace("{insta_trends_html_or_empty}", _lazy("igtrends"))
     )
-    html = _studio_ia_dans_la_page(html)
+    html = _tenues_dans_le_menu(_studio_ia_dans_la_page(html))
     if allowed is not None:
         html += _role_gate_script(allowed)
     # Tampon de version dans la console (F12) : vérifie en 2s que le navigateur
@@ -65733,6 +65767,7 @@ def create_app():
                 "tktrends": _render_tiktok_trends_html,
                 # Studio IA : rendu délégué à studio_ia.py (sans état de page).
                 "studioia": lambda: _render_studio_ia_html(_is_admin()),
+                "tenues": _render_tenues_html,
                 "cloudbios": lambda: _render_textvault_html("bios"),
                 "cloudctas": lambda: _render_textvault_html("ctas"),
                 "cloudcaptions": _render_cloud_captions_html,
@@ -85041,6 +85076,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         })
     except Exception as _sia_e:
         log.error(f"studio_ia register échoué: {_sia_e}")
+
+    # Onglet « Tenues » : les photos rangées par tenues_drive.py, à regarder.
+    try:
+        import tenues_site
+        tenues_site.register(app, {"is_auth": is_auth,
+                                   "onglets": lambda: _role_allowed_tabs(_live_role())})
+    except Exception as _ts_e:
+        log.error(f"tenues_site register échoué: {_ts_e}")
 
     # Dossier Drive « TENUES » : les photos livrées sur Telegram, copiées en
     # Feed / Push / Stories / Día a día (tenues_drive.py). Sur le VPS seulement :

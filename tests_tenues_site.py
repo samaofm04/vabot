@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""Onglet « Tenues » du site (tenues_site.py), par le vrai create_app().
+
+    python tests_tenues_site.py
+"""
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+import safe_json
+import tenues_drive as td
+import tenues_site as ts
+
+OK = KO = 0
+
+
+def check(nom, cond):
+    global OK, KO
+    OK, KO = OK + bool(cond), KO + (not cond)
+    print(("  ✅ " if cond else "  ❌ ") + nom)
+
+
+tmp = Path(tempfile.mkdtemp())
+td.REGISTRE, ts.CACHE = tmp / "r.json", tmp / "vues"
+import web_upload as w
+from PIL import Image
+
+lus = []
+
+
+def _jpg(cote):
+    b = io.BytesIO()
+    Image.new("RGB", (cote, cote), "red").save(b, "JPEG")
+    return b.getvalue()
+
+
+class Sess:
+    def get(self, url, params=None, timeout=0):
+        lus.append(url.rsplit("/", 1)[1])
+        r = type("R", (), {})()
+        r.status_code, r.content, r.text = 200, _jpg(900), ""
+        r.json = lambda: {"id": "x", "name": "x.jpg", "mimeType": "image/jpeg", "size": "9"}
+        return r
+
+
+td.gdrive_sync._session_thread = lambda: Sess()
+
+
+def s(cat, nom, tenue):
+    return {"cat": cat, "nom": nom, "tenue": tenue, "copie": "copie-" + nom[:3]}
+
+
+w._load_web_users = lambda: {"admin": {"role": "admin", "password": "x"}, "va1": {"role": "va", "password": "x"},
+                             "chat1": {"role": "chatter", "password": "x"}}
+w._load_role_definitions = lambda: {"va": {"permissions": {"tenues": {"enabled": True}}}}
+app = w.create_app()
+
+
+def client(nom=None, role="admin"):
+    c = app.test_client()
+    if nom:
+        with c.session_transaction() as se:
+            se["auth"] = True
+            se["username"] = nom
+            se["role"] = role
+    return c
+
+
+adm = client("admin")
+lazy = lambda c: c.get("/?lazy=tenues", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+check("sans registre : l'écran le dit", ts.T["en"]["vide"] in lazy(adm) or ts.T["fr"]["vide"] in lazy(adm))
+safe_json.write(td.REGISTRE, {"emma": {"tenues": {}, "sources": {
+    "idA": s("Feed", "Autre - Feed 01.jpg", "Autre"), "idB": s("Feed", "Rouge 1 - Feed 10.jpg", "Rouge 1"),
+    "idC": s("Feed", "Rouge 1 - Feed 02.jpg", "Rouge 1"), "idD": s("Push", "Rouge 1 - Push 01.jpg", "Rouge 1"),
+    "idE": {"cat": "Feed", "recu": "2026-10-01", "double": "idB"}}}})
+h = lazy(adm)
+check("quatre onglets, dans l'ordre, avec leur nombre",
+      [x in h for x in ("Feed <span>3<", "Push <span>1<", "Stories <span>0<", "Día a día <span>0<")] == [True] * 4)
+rang = [h.index(f"/tenues/photo/emma/{i}?") for i in ("idC", "idB", "idA", "idD")]
+check("une tenue à la suite, 2 avant 10, « Autre » à la fin", rang == sorted(rang))
+check("un doublon n'est pas montré", "idE" not in h)
+check("aucun script, aucune adresse du Drive", "<script" not in h and "google" not in h)
+page = adm.get("/").get_data(as_text=True)
+check("l'entrée est dans le menu, une fois", page.count('id="tab-tenues"') == 1)
+
+r = adm.get("/tenues/photo/emma/idB?vignette=1")
+check("vignette réduite", r.status_code == 200 and max(Image.open(io.BytesIO(r.data)).size) == ts.COTE)
+n = len(lus)
+adm.get("/tenues/photo/emma/idB?vignette=1")
+check("lue une seule fois sur le Drive", len(lus) == n)
+r = adm.get("/tenues/photo/emma/idB")
+check("la photo entière est l'original, octet pour octet", r.data == _jpg(900) and r.mimetype == "image/jpeg")
+n = len(lus)
+check("hors du registre : refusé sans toucher au Drive",
+      [adm.get(u).status_code for u in ("/tenues/photo/emma/autre", "/tenues/photo/lola/idB", "/tenues/photo/emma/idE")]
+      == [404] * 3 and len(lus) == n)
+check("sans session : refusé", client().get("/tenues/photo/emma/idB").status_code in (302, 401, 403))
+
+check("rôle sans l'onglet : refusé", client("chat1", "chatter").get("/tenues/photo/emma/idB").status_code == 403)
+check("rôle avec l'onglet : permis", client("va1", "va").get("/tenues/photo/emma/idB").status_code == 200)
+
+print(f"\n{OK} OK / {KO} ECHEC(S)")
+sys.exit(1 if KO else 0)
