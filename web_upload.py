@@ -73789,7 +73789,8 @@ def create_app():
                             photo = (_chatteur_par_rest(dc) or {}).get("avatar_url") or ""
                         except Exception:               # noqa: BLE001
                             photo = ""
-                sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo, "discord": dc})
+                sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo, "discord": dc,
+                               "modele": str(row.get("modele") or "")})
         return sortie
 
     # ─── Pointage automatique par MyPuls (proprietaire, 22/12/2026) ───────────
@@ -73874,6 +73875,26 @@ def create_app():
                     print(f"[pointage-discord] installation : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
+
+        # « Ce fan attend, quelqu'un doit le prendre » (alertes_fans), chaque minute
+        def _en_shift(marche):
+            import rapport_managers as _rp
+            jour, shift = _rp.shift_courant()
+            return [{**c, "did": str((_membre_chatting(c.get("discord") or "") or {}).get("id") or "")}
+                    for c in _rm_chatteurs(jour, marche, shift)]
+
+        def _boucle_fans():
+            import alertes_fans as _af
+            time.sleep(120)
+            while True:
+                debut = time.time()
+                try:
+                    _af.un_tour(_en_shift)
+                    _af._dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _af._dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, 60 - (time.time() - debut)))
+        _th.Thread(target=_boucle_fans, daemon=True, name="alertes-fans").start()
     _rm_demarrer_pointage()
 
     def _rm_cles():
