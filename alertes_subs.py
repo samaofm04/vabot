@@ -134,8 +134,8 @@ def _probleme_salon(salon: str, uid: str, salons: Dict[str, Dict[str, Any]]) -> 
     for o in c.get("permission_overwrites") or []:
         if str(o.get("id")) == uid and int(str(o.get("allow") or 0)) & VOIR:
             return ""
-    # le VA a quitte le serveur ou change de compte : le montant serait lu par
-    # quelqu'un d'autre (VA 338, 22/12/2026 : le salon est ouvert a un autre compte)
+    # il ne le verrait pas, et ceux qui voient le salon liraient sa paie
+    # (VA 338, 22/12/2026 : sur le serveur, mais seul son manager y a acces)
     return "le VA n'a pas accès à son salon"
 
 
