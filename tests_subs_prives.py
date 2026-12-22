@@ -26,7 +26,8 @@ def verifier(nom, cond, detail=""):
 
 APPELS, PANNE, LECTURES = [], {}, []
 JOUR_MP = {}
-ROLES = [{"id": "10", "name": "BOSS"}, {"id": "11", "name": "🛡️ Manager"}]
+ROLES = [{"id": "10", "name": "BOSS"}, {"id": "11", "name": "🛡️ Manager"}, {"id": "12", "name": "🤝 Helper"},
+         {"id": "13", "name": "✅ Vérifié"}]
 
 
 def faux_api(methode, chemin, **kw):
@@ -38,8 +39,10 @@ def faux_api(methode, chemin, **kw):
         return 200, ROLES
     if chemin == "/users/@me":
         return 200, {"id": "77"}
+    if methode == "POST" and chemin.endswith("/channels"):
+        return 201, {"id": "500", **kw["json"]}
     if methode == "POST":
-        return 200, {"id": "500" if chemin.endswith("/channels") else str(600 + len(APPELS))}
+        return 200, {"id": str(600 + len(APPELS))}
     return 200, {}
 
 
@@ -80,11 +83,19 @@ def aller(quand=T0):
 
 
 print("— la creation")
+ROLES.append({"id": "14", "name": "Manager"})
+try:
+    aller()
+    leve = False
+except RuntimeError:
+    leve = True
+verifier("deux roles Manager : ambigu, rien n'est cree", leve and not any(a[0] == "POST" for a in APPELS))
+ROLES.pop()
 b, postes = aller()
 creation = next(a[2] for a in APPELS if a[1].endswith("/channels") and a[0] == "POST")
 droits = {o["id"]: (int(o["allow"]), int(o["deny"])) for o in creation["permission_overwrites"]}
-verifier("cache a tous, ouvert au BOSS et au bot seuls",
-         set(droits) == {"1488331963575177247", "10", "77"} and droits["1488331963575177247"] == (0, 1024)
+verifier("cache a tous, lu du BOSS et du Manager, en lecture seule ; ni Helper ni VA",
+         set(droits) == {"1488331963575177247", "10", "11", "77"} and droits["10"] == droits["11"] == (66560, 2048) and droits["1488331963575177247"] == (0, 1024)
          and droits["10"][0] & 1024 and not droits["10"][0] & 2048, droits)
 verifier("range dans STAFF", creation["parent_id"] == "1")
 verifier("premier passage : le tableau seul, pas les anciens subs", len(postes) == 1 and "📊" in postes[0][2]["embeds"][0]["title"], postes)

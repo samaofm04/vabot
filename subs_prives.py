@@ -12,8 +12,9 @@ sauf une par jour, voir _ouvrir_le_jour) :
   s'est abonne : MyPuls ne la donne pas ;
 - un tableau du jour epingle, modifie sur place.
 
-Independant du mode de alertes_subs : rien ici n'arrive chez un VA. Visible du
-role BOSS seul. Un sub sans VA (tracking « Instagram VA … » d'aucune fiche, de
+Independant du mode de alertes_subs : rien ici n'arrive chez un VA. Lu des
+roles BOSS et 🛡️ Manager (« uniquement les boss et les managers ont acces a
+ca », 22/12/2026) ; ni les VA, ni 🤝 Helper. Un sub sans VA (tracking « Instagram VA … » d'aucune fiche, de
 plusieurs, ou au nom d'un autre) est montre a part. Les trackings Twitter,
 Threads et Elite de Lia ne sont pas des subs de ce serveur : pas comptes.
 """
@@ -29,6 +30,8 @@ import safe_json
 DATA_DIR = Path(__file__).resolve().parent / "data"
 ETAT_FICHIER = DATA_DIR / "subs_prives.json"
 NOM_SALON = "🔒・subs-de-tous"
+#: Les roles qui le lisent : leur nom entier, sans emoji (« 🛡️ Manager »).
+ROLES = ("boss", "manager")
 VOIR, ECRIRE, GERER, LIENS, HISTORIQUE = 1 << 10, 1 << 11, 1 << 13, 1 << 14, 1 << 16
 SILENCIEUX = 1 << 12                # SUPPRESS_NOTIFICATIONS : ni son ni bulle
 TEXTE_MAX = 3900                    # un encart Discord : 4096
@@ -66,16 +69,17 @@ def _creer_salon(d: Dict[str, Any], salons: Dict[str, Dict[str, Any]]) -> None:
     if any(str(c.get("name")) == NOM_SALON for c in salons.values()):
         raise RuntimeError(f"un salon {NOM_SALON} existe déjà, pas doublé")
     code, roles = _api("GET", f"/guilds/{alertes_subs.GID}/roles")
-    boss = [str(r["id"]) for r in roles if str(r.get("name") or "").strip().upper() == "BOSS"] \
+    import salons_perso
+    ids = [[str(x["id"]) for x in roles if salons_perso._mots(x.get("name")) == {nom}] for nom in ROLES] \
         if code == 200 and isinstance(roles, list) else []
     code, moi = _api("GET", "/users/@me")
-    if len(boss) != 1 or code != 200 or not str((moi or {}).get("id") or "").isdigit():
-        raise RuntimeError("rôle BOSS ou bot introuvable, salon non créé")
+    if not ids or any(len(x) != 1 for x in ids) or code != 200 or not str((moi or {}).get("id") or "").isdigit():
+        raise RuntimeError("rôle BOSS ou Manager absent ou en double, ou bot introuvable : salon non créé")
     categorie = next((i for i, c in salons.items()
                       if c.get("type") == 4 and "STAFF" in str(c.get("name")).upper()), None)
     corps = {"name": NOM_SALON, "type": 0, "permission_overwrites": [
         {"id": alertes_subs.GID, "type": 0, "allow": "0", "deny": str(VOIR)},
-        {"id": boss[0], "type": 0, "allow": str(VOIR | HISTORIQUE), "deny": "0"},
+        *({"id": x[0], "type": 0, "allow": str(VOIR | HISTORIQUE), "deny": str(ECRIRE)} for x in ids),
         {"id": str(moi["id"]), "type": 1, "allow": str(VOIR | ECRIRE | GERER | LIENS | HISTORIQUE), "deny": "0"}]}
     if categorie:
         corps["parent_id"] = categorie
@@ -84,7 +88,12 @@ def _creer_salon(d: Dict[str, Any], salons: Dict[str, Dict[str, Any]]) -> None:
         raise RuntimeError(f"création refusée par Discord ({code})")
     d["salon"] = str(s["id"])
     _ecrire(d)
-    print(f"[alertes-subs] salon privé {NOM_SALON} créé ({d['salon']}), visible du rôle BOSS", flush=True)
+    voient = {str(o.get("id")) for o in s.get("permission_overwrites") or [] if int(str(o.get("allow") or 0)) & VOIR}
+    ferme = any(str(o.get("id")) == alertes_subs.GID and int(str(o.get("deny") or 0)) & VOIR
+                for o in s.get("permission_overwrites") or [])
+    if not ferme or voient != {x[0] for x in ids} | {str(moi["id"])}:
+        raise RuntimeError(f"droits du salon {d['salon']} différents de ceux demandés : à vérifier à la main")
+    print(f"[alertes-subs] salon privé {NOM_SALON} créé ({d['salon']}), lu des rôles BOSS et Manager", flush=True)
 
 
 # ─── qui a fait quoi ─────────────────────────────────────────────────────
