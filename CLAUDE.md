@@ -107,6 +107,7 @@ nom inconnu, un fichier sans miniature : compter et remonter. La plupart des
 | `safe_json.py` | lecture/écriture atomique — à utiliser partout |
 | `i18n_en.py` | traduction FR → EN de l'interface |
 | `studio_ia.py` | onglet Studio IA : tâches, suivi, routes `/studio-ia/*` (JS dans `studio_ia_app.js`) |
+| `tenues_drive.py` | dossier Drive « TENUES », hors de la synchro : ce qu'on y dépose se range seul par couleur et par tenue |
 | `kie_ai.py` | client Kie.ai + registre des modèles (Kling, Seedance, Wan, Seedream) et prix |
 | `cogs/` | commandes et menus Discord |
 | `extension_cookies/` | extension Chrome du propriétaire : remet au site les cookies de session GetMySocial et MyPuls (voir son `LISEZMOI.md`) |

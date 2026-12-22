@@ -85034,6 +85034,16 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _sia_e:
         log.error(f"studio_ia register échoué: {_sia_e}")
 
+    # Dossier Drive « TENUES » : ce qu'on y dépose se range par couleur et par
+    # tenue (tenues_drive.py). Sur le VPS seulement : deux machines sur le même
+    # dossier créeraient chaque tenue en double.
+    try:
+        if _machine_proprietaire("tenues-drive"):
+            import tenues_drive
+            tenues_drive.demarrer(_anthropic_key)
+    except Exception as _tn_e:
+        log.error(f"tenues_drive non démarré: {_tn_e}")
+
     # Inscription publique + file d'attente de validation (signup_public.py).
     #
     # Le module reçoit ses dépendances au lieu d'importer ce fichier : c'est ce qui
