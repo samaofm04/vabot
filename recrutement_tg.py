@@ -54,7 +54,7 @@ F_TELEGRAM = DATA_DIR / "recrutement_tg_bot.json"        # ecrit par le fil Tele
 
 NOM_SALON = "📩・recrutement"
 NOM_ROLE = "🆕 Candidat"
-SUJET = "Bienvenue ! Pour postuler, écris au responsable du recrutement mentionné dans ton message d'accueil."
+SUJET = "Bienvenue ! Présente-toi ici (expérimenté ou débutant, tes disponibilités), puis écris au responsable du recrutement."
 PSEUDO_A_PREVENIR = "andeye7"
 #: Celui que le candidat contacte une fois sur Discord (modifiable sur la page).
 #: Toujours ecrit SANS @ cote Telegram : « @boya02_0 » y deviendrait un lien
@@ -82,17 +82,22 @@ ACCUEIL_DEFAUT = (
     "👋 Salut et bienvenue chez YouLab Agency !\n\n"
     "Merci de l'intérêt que tu portes à notre annonce. Nous sommes une agence, "
     "et nous recrutons en ce moment pour agrandir notre équipe.\n\n"
-    "💰 Rémunération : 14 %\n"
-    "🪙 Paiement : en crypto\n\n"
+    "💰 Rémunération : 14 % de commission\n"
+    "🎁 Possibilité de primes\n"
+    "🪙 Paiement : en crypto\n"
+    "🕒 Plusieurs horaires disponibles\n"
+    "🎓 Expérimenté ou débutant : une formation est prévue si tu débutes\n\n"
     "👉 Pour postuler :\n"
     "1. Rejoins notre serveur Discord : {lien}\n"
-    "2. Une fois dessus, écris au responsable du recrutement : {responsable}\n\n"
+    "2. Présente-toi dans le salon de recrutement : expérimenté ou débutant, et tes disponibilités\n"
+    "3. Écris ensuite au responsable du recrutement : {responsable}. Si tu as de "
+    "l'expérience, envoie-lui tes preuves en privé 📸\n\n"
     "N'écris qu'à cette personne : elle s'occupe de ta candidature."
 )
 #: Dictees par le proprietaire le 22/12/2026 : ce que les candidats demandent.
 INFOS_DEFAUT = (
     {"titre": "💰 Combien et comment ça paye ?",
-     "texte": "💰 La rémunération est de 14 %.\n🪙 Le paiement se fait en crypto.\n\n"
+     "texte": "💰 La rémunération est de 14 % de commission.\n🎁 Des primes sont possibles.\n🪙 Le paiement se fait en crypto.\n\n"
               "Une question sur le calcul ou les dates de paiement ? Rejoins notre "
               "Discord et pose-la au responsable, {responsable} :\n{lien}"},
     {"titre": "ℹ️ Je veux d'autres informations",
@@ -344,7 +349,11 @@ def message_arrivee(uid: str, pseudo: str, cib: Dict[str, Any]) -> Dict[str, Any
     resp = cib.get("responsable")
     # Le candidat n'ecrit qu'au responsable ; les autres sont prevenus, et le
     # message le dit : cinq mentions a la suite se lisaient « contacte-les tous ».
-    suite = (f"👉 Pour ta candidature, écris **uniquement** à <@{resp}>, le responsable du recrutement." if resp
+    # Les preuves vont en prive : les candidats lisent tous ce salon.
+    suite = ("Pour ta candidature :\n"
+             "1️⃣ Présente-toi ici : **expérimenté** ou **débutant**, et tes disponibilités\n"
+             f"2️⃣ Écris ensuite **uniquement** à <@{resp}>, le responsable du recrutement. "
+             "Si tu as de l'expérience, envoie-lui tes preuves en privé 📸" if resp
              else "Présente-toi ici, un responsable te répond.")
     return {"content": f"🆕 **Nouvel arrivant** : <@{uid}> (`{pseudo}`)\n"
                        f"Bienvenue ! {suite}\n\n"

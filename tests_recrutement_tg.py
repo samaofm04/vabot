@@ -164,6 +164,7 @@ verifier("mentions autorisees, et elles seules",
          msg["allowed_mentions"] == {"users": ["80", "70", "73"], "roles": ["1", "2", "3", "4"]})
 verifier("le candidat sait qui contacter", "**uniquement** à <@73>" in msg["content"]
          and msg["content"].index("<@73>") < msg["content"].index("pas besoin de leur écrire") < msg["content"].index("<@70>"))
+verifier("le candidat sait se presenter, preuves en prive", "Présente-toi ici" in msg["content"] and "preuves en privé" in msg["content"])
 verifier("nonce <= 25", len("rec" + "1" * 20) <= 25 and msg["enforce_nonce"])
 verifier("entre par un autre lien : role pose", D.membres[5]["roles"] == [role])
 rt.tour_discord()
@@ -347,7 +348,7 @@ rt._ACCUEILLIS.clear()
 L = "https://discord.gg/" + rt._lire(rt.F_DISCORD)["invitation"]
 t0 = passer(ecrit(40, 50, "/start"))[0]
 verifier("accueil d'origine : agence, 14 %, crypto, lien une fois",
-         all(x in t0 for x in ("YouLab Agency", "14 %", "crypto")) and t0.count(L) == 1 and "{lien}" not in t0)
+         all(x in t0 for x in ("YouLab Agency", "14 %", "crypto", "primes", "débutant", "Présente-toi")) and t0.count(L) == 1 and "{lien}" not in t0)
 b = ENVOIS[0]["reply_markup"]["inline_keyboard"][2][0]
 t0 = passer(appui(41, 50, b["callback_data"]))[0]
 verifier("autres informations : renvoie au Discord", "autres informations" in b["text"] and L in t0 and "{lien}" not in t0)
