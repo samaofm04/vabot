@@ -13,6 +13,7 @@ import alertes_subs as als
 import liens_va
 import podium_discord as pod
 import stats_va
+import subs_prives
 import tickets_discord as tk
 import verif_discord
 
@@ -20,6 +21,7 @@ TMP = Path(tempfile.mkdtemp())
 als.ETAT_FICHIER = TMP / "alertes_subs.json"
 als.CONFIG_FICHIER = TMP / "alertes_subs_config.json"
 als.PAUSE_ENVOI_S = 0
+subs_prives.passage = lambda *a, **kw: {}      # a ses propres tests (tests_subs_prives)
 OK = KO = 0
 
 

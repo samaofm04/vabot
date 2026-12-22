@@ -222,9 +222,16 @@ def tour() -> Dict[str, Any]:
     salons = _lire_salons()
     if salons is None:
         return bilan
+    r = releve(vus_mp, salons)
+    try:
+        # le salon prive du proprietaire : la meme lecture, quel que soit le mode
+        import subs_prives
+        subs_prives.passage(vus_mp, r, salons)
+        _dire("prive", "")
+    except Exception as e:                                   # noqa: BLE001
+        _dire("prive", f"salon privé : {type(e).__name__}: {e}")
     with _VERROU:
         d, m = _etat(), mode()
-        r = releve(vus_mp, salons)
         bilan["ok"], bilan["premier"] = True, not d["depuis"]
         vus, change = d["vus"], False
         for va in r["vas"]:
