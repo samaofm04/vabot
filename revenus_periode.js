@@ -45,12 +45,15 @@
       if (tour !== window.__mpTour) return;                 // un autre clic est passe devant
       // page de connexion, erreur : on retombe sur le vrai chargement
       if (html.indexOf('__mpFinScripts') < 0) throw new Error('fragment inattendu');
-      // L'ancien graphique est detruit : plus personne ne doit le redessiner
-      // avant que le nouveau soit pose (« Script error » a chaque clic).
-      window.mpRefreshRevenueChart = null;
       sec.querySelectorAll('canvas').forEach(function (c) {
         var g = window.Chart && window.Chart.getChart && window.Chart.getChart(c); if (g) g.destroy();
       });
+      // L'ancien graphique est detruit : plus personne ne doit le redessiner
+      // avant que le nouveau soit pose (« Script error » a chaque clic).
+      window.mpRefreshRevenueChart = null;
+      // mpRecompute aussi le met a jour : garde, il plantait sur le graphique
+      // detruit et la suite du script (messages, PPV, posts) n'etait jamais lue.
+      window.__mypulsChart = null;
       if (new URLSearchParams(location.search).get('tab') === 'revenus') history.replaceState(null, '', u.href);
       try { localStorage.setItem('mpRevenusPeriod', u.searchParams.get('mp_start') + '|' + u.searchParams.get('mp_end')); } catch (e) { /* prive */ }
       sec.style.minHeight = sec.offsetHeight + 'px';        // sinon la page remonte toute seule

@@ -425,6 +425,9 @@ def test_quinzaines():
     check("preparation d'avance : les deux quinzaines, puis hier et 7 j",
           vus == [("2026-12-16", "2026-12-31", True), ("2026-12-01", "2026-12-15", True),
                   ("2026-12-21", "2026-12-21", True), ("2026-12-16", "2026-12-22", True)])
+    check("changement sur place : l'ancien graphique est oublie (sinon messages et PPV restent en points)",
+          "window.__mypulsChart = null" in revenus_ui.DEBUT_SCRIPTS
+          and "window.mpRefreshRevenueChart = null" in revenus_ui.DEBUT_SCRIPTS)
     check("changement sur place : le script est pose, et sa fin aussi",
           "mpAllerPeriode" in revenus_ui.DEBUT_SCRIPTS and "__mpFinScripts" in revenus_ui.FIN_SCRIPTS)
 
