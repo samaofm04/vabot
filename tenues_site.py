@@ -9,7 +9,8 @@ quel : le site et le Drive ne peuvent pas dire deux choses différentes.
 
 Les onglets sont des boutons radio, rien à rebrancher quand l'onglet est
 réinjecté dans la page. Pour un accès complet, tenues_app.js ajoute les ronds à
-cocher : télécharger les photos cochées et, une fois MyPuls branché
+cocher et la vue en grand (gauche / droite, comme les Stories de la
+Bibliothèque) : télécharger les photos cochées et, une fois MyPuls branché
 (tenues_envoi.py), les envoyer dans un de ses dossiers. Les autres rôles
 regardent.
 
@@ -56,13 +57,15 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "illisible": "Pas téléchargé, le Drive ne rend pas : ",
                "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans le dossier",
                "laissees": "laissées", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter",
-               "fini": "Terminé", "fermer": "Fermer", "reseau": "Le site ne répond pas."},
+               "fini": "Terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
+               "floue": "le Drive ne rend pas la photo entière", "reseau": "Le site ne répond pas."},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send in order", "annuler": "Cancel", "tout": "☑ All", "telecharger": "Download",
                "illisible": "Not downloaded, Drive did not return: ",
                "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in the folder",
                "laissees": "skipped", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop",
-               "fini": "Done", "fermer": "Close", "reseau": "The site is not responding."}}
+               "fini": "Done", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
+               "floue": "Drive did not return the full photo", "reseau": "The site is not responding."}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -106,7 +109,14 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
 .tns-b .jauge{position:absolute;left:0;right:0;top:0;height:3px;background:var(--b)}
 .tns-b .jauge i{display:block;height:3px;background:var(--ui-accent,#3b82f6)}
+.tns-g{display:flex;position:fixed;inset:0;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);z-index:9700;align-items:center;justify-content:center;padding:60px 80px;animation:lbFade .2s;touch-action:pinch-zoom}
+.tns-g .lb-stage{max-width:none}
+.tns-g .lb-content-wrap img{--h:calc(100vh - 120px);width:min(100%,calc(var(--h) * var(--r,.75)));aspect-ratio:var(--r,.75);height:auto;object-fit:contain;display:block;border-radius:12px;background:#000;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.tns-g .lb-header label{position:relative;margin:0}
+.tns-g .lb-header input{position:absolute;width:1px!important;height:1px;min-width:0;margin:0;padding:0;opacity:0}
+.tns-g button:focus-visible,.tns-g input:focus-visible+.sel-circle{outline:2px solid #fff;outline-offset:2px}
 body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
+@media(max-width:768px){.tns-g{padding:66px 10px 20px}.tns-g .lb-content-wrap img{--h:calc(100dvh - 90px)}.tns-g .lb-prev{left:14px}.tns-g .lb-next{right:14px}}
 @media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns>label{padding:0 11px;font-size:13px}}
 """
 

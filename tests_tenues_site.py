@@ -104,7 +104,11 @@ check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",
 check("l'envoi vers MyPuls ne se montre pas et ne répond pas", '"envoi": []' in h
       and adm.get("/tenues/mypuls/dossiers?model=emma").status_code == 503
       and adm.post("/tenues/mypuls/envoyer", json={"model": "emma", "photos": ["idB"], "nouveau": "X"}).status_code == 503)
-check("le script est servi", adm.get("/tenues/app.js").status_code == 200)
+js = adm.get("/tenues/app.js")
+check("le script est servi", js.status_code == 200)
+import re
+cles = set(re.findall(r"\bT\.(\w+)", js.get_data(as_text=True)))
+check("chaque texte du script existe dans les deux langues", cles and all(cles <= set(ts.T_JS[x]) for x in ("fr", "en")))
 v = lazy(client("va1", "va"))
 check("un rôle restreint regarde seulement : ni rond ni script", "/tenues/photo/emma/idB" in v and "sel-cb" not in v and "<script" not in v)
 page = adm.get("/").get_data(as_text=True)

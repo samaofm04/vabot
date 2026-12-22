@@ -1,5 +1,5 @@
-/* tenues_app.js — écran Tenues : cocher des photos, les télécharger ou les
-   envoyer, dans l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
+/* tenues_app.js — écran Tenues : cocher des photos, les voir en grand à gauche
+   et à droite, les télécharger ou les envoyer, dans l'ordre affiché, dans un dossier MyPuls. Servi par /tenues/app.js, accès complets seulement.
    Les photos et les onglets sont rendus par le serveur ; ici, seulement la
    barre du bas et le suivi. */
 (function () {
@@ -63,8 +63,83 @@
   });
   root.addEventListener('click', function (ev) {
     var t = ev.target.closest('.tns-t');
-    if (t) { tout(t.closest('section')); }
+    if (t) { tout(t.closest('section')); return; }
+    var a = ev.target.closest('.tns-v a');
+    // Ctrl, Cmd, Maj + clic : le navigateur ouvre la photo à part, comme partout
+    if (a && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); agrandir(a); }
   });
+
+  /* La vue en grand : l'habillage de la visionneuse des Stories (.lb-*), sans
+     caption ni suppression. La sienne lit les cartes de la Bibliothèque et
+     lance leurs actions : ici on garde le style, pas le moteur. Accrochée au
+     <body> : dans l'onglet, son animation d'ouverture déplacerait la vue. */
+  function icone(points) {
+    var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', 24); s.setAttribute('height', 24);
+    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2.5');
+    p.setAttribute('d', points); s.appendChild(p);
+    return s;
+  }
+  function agrandir(lien) {
+    var l = [].filter.call(root.querySelectorAll('.tns-v a'), function (a) { return a.offsetParent !== null; });
+    var i = l.indexOf(lien), x = null;
+    var compte = el('div', { 'class': 'lb-counter' }), img = el('img', { alt: '' });
+    var rond = el('input', { type: 'checkbox', 'class': 'sel-cb', autocomplete: 'off', 'aria-label': T.cocher });
+    var prec = el('button', { type: 'button', 'class': 'lb-nav lb-prev', title: T.prec, 'aria-label': T.prec, clic: function () { aller(-1); } }, icone('M15 18l-6-6 6-6'));
+    var suiv = el('button', { type: 'button', 'class': 'lb-nav lb-next', title: T.suiv, 'aria-label': T.suiv, clic: function () { aller(1); } }, icone('M9 18l6-6-6-6'));
+    var croix = el('button', { type: 'button', 'class': 'lb-close-btn', title: T.fermer, 'aria-label': T.fermer, clic: fermer }, icone('M18 6L6 18M6 6l12 12'));
+    var vue = el('div', { 'class': 'tns-g', role: 'dialog', 'aria-modal': 'true' }, [
+      el('div', { 'class': 'lb-header' }, [compte, el('label', { 'class': 'lb-sel-wrap sel-circle-wrap', title: T.cocher }, [rond, el('span', { 'class': 'sel-circle' })]), croix]),
+      prec, el('div', { 'class': 'lb-stage' }, el('div', { 'class': 'lb-content-wrap' }, img)), suiv]);
+
+    function caseDe() { return l[i].parentNode.querySelector('.sel-cb'); }
+    function montrer() {
+      var a = l[i], ici = i, grande = new Image();
+      compte.textContent = (i + 1) + ' / ' + l.length;
+      rond.checked = caseDe().checked;
+      prec.disabled = i === 0; suiv.disabled = i === l.length - 1;
+      // la vignette, déjà là, tient la place pendant que le Drive rend la photo
+      img.alt = a.querySelector('img').alt;
+      img.src = a.querySelector('img').src;
+      grande.onload = function () {
+        if (ici !== i) { return; }
+        img.src = grande.src;
+        if (l[i + 1]) { new Image().src = l[i + 1].href; }
+      };
+      grande.onerror = function () { if (ici === i) { compte.textContent += ' · ' + T.floue; } };
+      grande.src = a.href;
+    }
+    function aller(pas) { if (l[i + pas]) { i += pas; montrer(); } }
+    function fermer() {
+      document.removeEventListener('keydown', touche);
+      vue.remove();
+      l[i].focus({ preventScroll: true });
+      l[i].scrollIntoView({ block: 'nearest' });
+    }
+    function touche(e) {
+      if (e.key === 'Escape') { fermer(); }
+      else if (e.key === 'ArrowLeft') { aller(-1); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { aller(1); e.preventDefault(); }
+    }
+    img.addEventListener('load', function () { img.style.setProperty('--r', img.naturalWidth / img.naturalHeight); });
+    rond.addEventListener('change', function () {
+      var c = caseDe();
+      c.checked = rond.checked;
+      change(c.getAttribute('data-model'));
+    });
+    vue.addEventListener('click', function (e) { if (!e.target.closest('img,button,label')) { fermer(); } });
+    vue.addEventListener('touchstart', function (e) { x = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+    vue.addEventListener('touchend', function (e) {
+      if (!x) { return; }
+      var dx = e.changedTouches[0].clientX - x[0], dy = e.changedTouches[0].clientY - x[1];
+      x = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) { aller(dx < 0 ? 1 : -1); }
+    });
+    document.addEventListener('keydown', touche);
+    document.body.appendChild(vue);
+    montrer();
+    croix.focus();
+  }
 
   function ouvrir(m) {
     model = m; dossiers = null; etat = null; arrive = true; garde = { dossier: '', nom: '' };
