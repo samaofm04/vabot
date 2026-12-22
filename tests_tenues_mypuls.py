@@ -1,0 +1,150 @@
+# -*- coding: utf-8 -*-
+"""tests_tenues_mypuls.py : le dépôt dans MyPuls, contre un faux MyPuls qui
+répond comme le vrai le 22/12/2026. Aucun appel réseau."""
+import json
+import sys
+
+import requests
+
+import tenues_envoi as te
+import tenues_mypuls as tm
+
+OK = KO = 0
+
+
+def check(nom, cond):
+    global OK, KO
+    OK, KO = OK + bool(cond), KO + (not cond)
+    print(("  ✅ " if cond else "  ❌ ") + nom)
+
+
+def refus(faire):
+    try:
+        faire()
+    except te.Refus as e:
+        return e
+    return None
+
+
+CLE = "HC1Up5EGd2hn"
+
+
+class Rep:
+    def __init__(self, corps, code=200, url="", tetes=None):
+        self.status_code, self.url, self.headers = code, url, tetes or {}
+        self.text = corps if isinstance(corps, str) else json.dumps(corps)
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class Faux:
+    """Le site et son service d'envoi."""
+    def __init__(self):
+        self.appels, self.compte, self.uploader = [], 1733, "https://up.mypuls.app"
+        self.cols, self.medias, self.cloud, self.phase = [{"id": "7", "name": "FEED"}], [{"id": 50, "type": "photo"}], [], "ready"
+        self.recu, self.code, self.register, self.suite, self.panne = b"", False, 200, 100, 0
+
+    def request(self, m, url, **k):
+        self.appels.append((m, url, k, getattr(self, "qui", "")))
+        if self.code:
+            return Rep({"error": "step_up_required", "redirect": "/securite/verifier"}, 401, url)
+        if self.panne:
+            self.panne -= 1
+            return Rep("panne", 502, url)
+        if "/upload/cloud" in url:
+            return Rep(f"const ROUTE_TICKET = '/c/{CLE}/upload/uploader/ticket'; const PAGE_CREATOR_ID = {self.compte};", url=url)
+        if "collections?creator" in url:
+            return Rep({"ok": True, "items": list(self.cols)}, url=url)
+        if url.endswith("collections/create"):
+            self.cols.append({"id": "9", "name": k["data"]["name"]})
+            return Rep({"ok": True}, url=url)
+        if "api/collections/medias" in url:
+            return Rep({"items": list(self.medias)}, url=url)
+        if url.endswith("/ticket"):
+            return Rep({"ok": True, "uploaderUrl": self.uploader, "jwt": "J"}, url=url)
+        if url.endswith("/register"):
+            return Rep({"ok": self.register == 200}, self.register, url)
+        if url.endswith("/init"):
+            return Rep({"ok": True, "uploadKey": "k/1", "chunkSize": 1}, url=url)
+        if url.endswith("/chunk"):
+            debut = int(k["headers"]["X-Upload-Offset"])
+            if debut != len(self.recu):
+                return Rep({}, 409, url, {"X-Upload-Offset": str(len(self.recu))})
+            self.recu += k["data"]
+            return Rep({"ok": True, "received": len(self.recu)}, url=url)
+        if url.endswith("/commit"):
+            self.cloud.insert(0, {"id": self.suite, "type": "photo"})
+            return Rep({"ok": True}, url=url)
+        if "refresh-collection" in url:
+            self.medias = self.cloud + self.medias
+            self.cloud = []
+            return Rep({}, 202, url)
+        raise AssertionError(url)
+
+
+f = Faux()
+
+
+class Session:
+    """requests.Session() du service d'envoi : pas les cookies du site."""
+    def __init__(self):
+        self.headers = {}
+
+    def request(self, m, url, **k):
+        f.qui = "envoi"
+        try:
+            return f.request(m, url, **k)
+        finally:
+            f.qui = ""
+
+
+requests.Session, vraie = Session, requests.Session
+requests.get = lambda url, **k: Rep({"ok": True, "phase": f.phase, "mediaId": None, "error": "fichier illisible"}, url=url)
+tm.time.sleep = lambda s: None
+demandes = []
+mp = tm.MyPuls(lambda: f, lambda: demandes.append(1))
+
+octets = bytes(range(256)) * 2500
+s = mp.envoyer(1733, "7", "Blanc 1 - Feed 01.jpg", octets)
+check("le fichier arrive entier, en plusieurs morceaux", f.recu == octets and sum(u.endswith("/chunk") for _, u, _, _ in f.appels) > 1)
+corps = [k["json"] for _, u, k, _ in f.appels if u.endswith(("/ticket", "/register"))]
+check("chaque appel porte le compte et le dossier", all(c["creatorId"] == 1733 and c["galleryId"] == "7" for c in corps) and len(corps) == 2)
+check("le compte actif de MyPuls n'est jamais changé", not any("switch-creator" in u or "/media/cloud" in u for _, u, _, _ in f.appels))
+check("la connexion du site ne va jamais au service d'envoi, et inversement",
+      all((q == "envoi") == u.startswith("https://up.") for _, u, _, q in f.appels))
+f.phase = "mym_processing"
+check("en traitement : pas encore visible", mp.visible(1733, "7", s) is False)
+f.phase = "ready"
+check("traité mais pas montré : le dossier est actualisé, pas renvoyé",
+      mp.visible(1733, "7", s) is False and any("refresh-collection/7" in u for _, u, _, _ in f.appels))
+check("montré : c'est fait", mp.visible(1733, "7", s) is True)
+f.suite = 101
+f.recu = b""
+s = mp.envoyer(1733, "7", "b.jpg", b"abc")
+neuf = tm.MyPuls(lambda: f)
+check("après un redémarrage, le suivi se retrouve par le dossier", neuf.visible(1733, "7", s) is False and neuf.visible(1733, "7", s) is True)
+f.recu = b""
+s = mp.envoyer(1733, "7", "c.jpg", b"abc")
+f.phase = "error"
+check("refusé par MYM : à renvoyer", isinstance(refus(lambda: mp.visible(1733, "7", s)), te.Perdu))
+f.phase, f.recu, f.appels, f.register = "ready", b"", [], 500
+check("pas rangé dans le dossier : le fichier ne part pas", refus(lambda: mp.envoyer(1733, "7", "d.jpg", b"abc")) and f.recu == b"")
+f.register = 200
+check("dossier supprimé dans MyPuls : rien ne part", "n'existe plus" in str(refus(lambda: mp.envoyer(1733, "8", "d.jpg", b"abc"))) and f.recu == b"")
+f.uploader = "https://mypuls.app.ailleurs.com"
+check("service d'envoi à une autre adresse : le jeton n'y va pas", "inattendu" in str(refus(lambda: mp.envoyer(1733, "7", "d.jpg", b"abc"))) and f.recu == b"")
+f.uploader = "https://up.mypuls.app"
+f.compte, f.appels = 1121, []
+autre = tm.MyPuls(lambda: f)
+check("MyPuls ouvre la page d'un autre compte : rien ne part", "rien n'est parti" in str(refus(lambda: autre.envoyer(1733, "7", "d.jpg", b"abc"))) and len(f.appels) == 1)
+f.compte, f.panne = 1733, 2
+check("panne passagère : repris", [d["nom"] for d in tm.MyPuls(lambda: f).dossiers(1733)] == ["FEED"])
+check("un dossier créé rend son numéro", mp.creer(1733, "TEST") == "9" and sum(u.endswith("/create") for _, u, _, _ in f.appels) == 1)
+f.appels, f.code = [], True
+check("MyPuls redemande son code : dit, noté, un seul appel",
+      "redemande son code" in str(refus(lambda: mp.dossiers(1733))) and demandes == [1] and len(f.appels) == 1)
+
+requests.Session = vraie
+print(f"\n{OK} OK / {KO} ECHEC(S)")
+sys.exit(1 if KO else 0)

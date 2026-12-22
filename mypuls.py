@@ -1705,6 +1705,17 @@ def auto_refresh() -> Dict[str, Any]:
         if res.get("refuse"):
             _noter_refus_cookies()
         return {"ok": False, "error": res["error"]}
+    # /profil s'ouvre sans le code, pas le reste. Releve le 22/12/2026 : une
+    # session neuve s'est fait redemander le code (step_up_required) malgre
+    # l'appareil retenu, alors que celle ou il avait ete saisi passait encore.
+    # La remplacer ici, a chaque redemarrage, perdait le code du proprietaire.
+    # On garde donc la session confirmee, et on ne prolonge que le REMEMBERME.
+    if (cfg.get("PHPSESSID") and verification_etat(res["session"])["etat"] == "demandee"
+            and verification_etat()["etat"] == "passee"):
+        for c in list(res["session"].cookies):
+            if c.name in ("PHPSESSID", COOKIE_APPAREIL):
+                res["session"].cookies.clear(c.domain, c.path, c.name)
+        print("[cookies] MyPuls : session confirmee gardee, la neuve demandait le code", flush=True)
     rotated = _save_rotated_cookies(res["session"])
     _lever_refus_cookies()
     return {"ok": True, "rotated": rotated}

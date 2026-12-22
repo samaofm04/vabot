@@ -269,7 +269,7 @@
     }
     var s = el('select', { 'aria-label': T.dossier }, [el('option', { value: '' }, dossiers ? T.dossier : T.charge)]
       .concat(dossiers ? [el('option', { value: '+' }, T.nouveau)] : [], (dossiers || []).map(function (d) {
-        return el('option', { value: d.id }, d.nom + ' (' + d.n + ')');
+        return el('option', { value: d.id }, d.nom);
       })));
     s.value = garde.dossier;
     s.addEventListener('change', function () { garde.dossier = s.value; erreur = ''; dessiner(); });

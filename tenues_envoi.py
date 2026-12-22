@@ -76,7 +76,7 @@ def _photos(model: str) -> Dict[str, str]:
 
 
 def dossiers(model: str, mp) -> List[Dict[str, Any]]:
-    return [{"id": str(x["id"]), "nom": x["nom"], "n": x.get("n", 0)} for x in mp.dossiers(_compte(model))]
+    return [{"id": str(x["id"]), "nom": x["nom"]} for x in mp.dossiers(_compte(model))]
 
 
 def creer_dossier(model: str, nom: str, mp) -> Dict[str, Any]:

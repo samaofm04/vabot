@@ -316,9 +316,10 @@ def register(app, deps: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "erreur": "unauth"}), 401
         if not deps["is_admin"]():
             return jsonify({"ok": False, "erreur": "forbidden"}), 403
-        if not _MYPULS:
+        code = deps.get("mypuls_code", bool)()
+        if code or not _MYPULS:
             # l'écran le dit avec ses mots, et mène au bon réglage
-            return jsonify({"ok": False, "bloque": "code" if deps.get("mypuls_code", bool)() else "essai"}), 503
+            return jsonify({"ok": False, "bloque": "code" if code else "essai"}), 503
         try:
             r = jsonify({"ok": True, **(faire() or {})})
         except envoi.Refus as e:

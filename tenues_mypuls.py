@@ -1,0 +1,207 @@
+# -*- coding: utf-8 -*-
+"""tenues_mypuls.py — déposer un fichier dans un dossier de la médiathèque
+MyPuls d'une créatrice MYM. Le transport de tenues_envoi.py.
+
+C'est le chemin de la page « Envoyer dans le cloud » de MyPuls
+(/upload/cloud?creator=<compte>), relevé le 22/12/2026 : un ticket, le fichier
+par morceaux, la fin de l'envoi, puis le traitement chez MYM.
+
+LE BON COMPTE, OU RIEN. Chaque adresse porte la clé de la créatrice et chaque
+appel son numéro ; la page doit répondre PAGE_CREATOR_ID = le compte demandé,
+sinon rien ne part. Le compte ACTIF de MyPuls n'est ni lu ni changé : les
+relevés du site s'en servent en même temps.
+
+Il ne sait que lister, créer un dossier et déposer. Rien pour publier, écrire à
+un fan, déplacer ou supprimer.
+"""
+from __future__ import annotations
+
+import mimetypes
+import re
+import time
+from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import quote
+
+from tenues_envoi import Perdu, Refus
+
+BASE = "https://mypuls.app"
+_CLE = r"[1-9A-HJ-NP-Za-km-z]{12}"
+MORCEAU_MAX = 8 * 1024 * 1024
+ESSAIS = 3
+CLE_S = 3600
+#: Entre deux « Actualiser » d'un même dossier.
+ACTUALISER_S = 20
+
+
+class MyPuls:
+    def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None):
+        self._session, self._code_demande = session, code_demande
+        self._cles: Dict[int, tuple] = {}
+        self._suivis: Dict[str, tuple] = {}     # dépôts de ce processus : (adresse, jeton)
+        self._actualise: Dict[str, float] = {}
+
+    # --- appels
+
+    def _appel(self, methode: str, url: str, s=None, essais: int = ESSAIS, **k):
+        """Un appel, repris sur une panne passagère. Ne sert qu'à ce qui peut
+        être répété sans créer de double."""
+        s = s or self._session()
+        if s is None:
+            raise Refus("Le site n'a plus de cookie MyPuls.")
+        k.setdefault("timeout", 60)
+        for n in range(1, essais + 1):
+            try:
+                r = s.request(methode, url, **k)
+            except Exception as e:                                # noqa: BLE001
+                if n == essais:
+                    raise Refus(f"MyPuls ne répond pas ({type(e).__name__}).")
+            else:
+                if "/securite/verifier" in str(r.url) or (r.status_code in (401, 403) and "step_up_required" in r.text[:2000]):
+                    self._code_demande()
+                    raise Refus("MyPuls redemande son code par e-mail.")
+                if r.status_code not in (408, 425, 429) and r.status_code < 500 or n == essais:
+                    return r
+            time.sleep(2 * n)
+
+    @staticmethod
+    def _json(r, quoi: str) -> Dict[str, Any]:
+        try:
+            j = r.json()
+        except ValueError:
+            j = None
+        if r.status_code >= 300 or not isinstance(j, dict) or j.get("ok") is False:
+            dit = str((j or {}).get("message") or (j or {}).get("error") or "") if isinstance(j, dict) else ""
+            raise Refus(f"{quoi} : MyPuls a répondu {r.status_code}" + (f" « {dit[:120]} »." if dit else "."))
+        return j
+
+    def _cle(self, compte: int) -> str:
+        """La clé de la créatrice dans les adresses, lue sur SA page d'envoi."""
+        cle, t = self._cles.get(compte, ("", 0))
+        if cle and time.time() - t < CLE_S:
+            return cle
+        page = self._appel("GET", f"{BASE}/upload/cloud?creator={int(compte)}").text
+        num = re.search(r"PAGE_CREATOR_ID\s*=\s*(\d+)\s*;", page)
+        cles = set(re.findall(r"""ROUTE_[A-Z_]+\s*=\s*['"]/c/(%s)/""" % _CLE, page))
+        if not num or int(num.group(1)) != int(compte) or len(cles) != 1:
+            raise Refus("MyPuls n'a pas ouvert la page d'envoi de ce compte : rien n'est parti.")
+        self._cles[compte] = (cles.pop(), time.time())
+        return self._cles[compte][0]
+
+    def _api(self, compte: int, suite: str) -> str:
+        return f"{BASE}/c/{self._cle(compte)}/{suite}"
+
+    # --- dossiers
+
+    def dossiers(self, compte: int) -> List[Dict[str, Any]]:
+        j = self._json(self._appel("GET", self._api(compte, f"upload/uploader/collections?creator={int(compte)}"),
+                                   headers={"X-Requested-With": "XMLHttpRequest"}), "Liste des dossiers")
+        return [{"id": str(x["id"]), "nom": str(x.get("name") or x["id"])} for x in j.get("items") or []]
+
+    def creer(self, compte: int, nom: str) -> str:
+        avant = {x["id"] for x in self.dossiers(compte)}
+        # une seule fois : répété, l'appel ferait deux dossiers du même nom
+        self._json(self._appel("POST", self._api(compte, "upload/uploader/collections/create"), essais=1,
+                               headers={"X-Requested-With": "XMLHttpRequest"},
+                               data={"name": nom, "creator": str(int(compte))}), "Création du dossier")
+        for _ in range(20):
+            for x in self.dossiers(compte):
+                if x["id"] not in avant and x["nom"].strip().lower() == nom.strip().lower():
+                    return x["id"]
+            time.sleep(1.5)
+        raise Refus("Le dossier est créé, mais MyPuls ne le montre pas encore. Recharge dans une minute.")
+
+    def contenu(self, compte: int, dossier: str, n: int = 48) -> List[Dict[str, Any]]:
+        """Les médias du dossier tels que MyPuls les montre, le premier d'abord."""
+        j = self._json(self._appel("GET", self._api(compte, f"api/collections/medias/{int(dossier)}?limit={n}")), "Contenu du dossier")
+        return [{"id": int(x["id"]), "type": x.get("type"), "quand": x.get("posted_at")}
+                for x in j.get("items") or []]
+
+    # --- dépôt
+
+    def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes) -> str:
+        """Dépose le fichier et rend son suivi. Le traitement se lit avec visible()."""
+        if str(dossier) not in {x["id"] for x in self.dossiers(compte)}:
+            raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
+        repere = max([x["id"] for x in self.contenu(compte, dossier)] or [0])
+        genre = mimetypes.guess_type(nom)[0] or "application/octet-stream"
+        fiche = {"fileName": nom, "fileSize": len(octets), "fileType": genre}
+        s = self._session()
+        t = self._json(self._appel("POST", self._api(compte, "upload/uploader/ticket"), s,
+                                   json={"creatorId": int(compte), "galleryId": str(dossier), "duration": 0, **fiche}), "Ticket d'envoi")
+        base, jeton = str(t.get("uploaderUrl") or "").rstrip("/"), str(t.get("jwt") or "")
+        # le jeton part vers cette adresse : jamais ailleurs que chez MyPuls
+        if not re.fullmatch(r"https://([a-z0-9-]+\.)*mypuls\.app(/[\w./-]*)?", base) or not jeton:
+            raise Refus("Ticket d'envoi inattendu : rien n'est parti.")
+        import requests
+        u = requests.Session()                  # sans les cookies du site
+        u.headers["Authorization"] = f"Bearer {jeton}"
+        i = self._json(self._appel("POST", f"{base}/v1/upload/init", u, json=fiche), "Début de l'envoi")
+        cle = str(i.get("uploadKey") or "")
+        if not cle:
+            raise Refus("MyPuls n'a pas ouvert l'envoi.")
+        adresse = f"{base}/v1/upload/{quote(cle, safe='')}"
+        # le rangement dans le dossier. Sa page passe outre un échec ici ; pas
+        # nous : la photo arriverait hors du dossier, et l'ordre serait faux.
+        self._json(self._appel("POST", self._api(compte, "upload/uploader/register"), s,
+                               json={"creatorId": int(compte), "uploadKey": cle, "galleryId": str(dossier), "ofTags": []}), "Rangement dans le dossier")
+        taille = max(256 * 1024, min(int(i.get("chunkSize") or 4 << 20), MORCEAU_MAX))
+        fait = 0
+        while fait < len(octets):
+            r = self._appel("PUT", f"{adresse}/chunk", u, data=octets[fait:fait + taille], timeout=90,
+                            headers={"Content-Type": "application/octet-stream", "X-Upload-Offset": str(fait)})
+            if r.status_code == 409:            # ce morceau y était déjà : il dit où reprendre
+                recu = int(r.headers.get("X-Upload-Offset") or (r.json() or {}).get("received") or 0)
+            else:
+                recu = int(self._json(r, "Envoi du fichier").get("received") or 0)
+            if recu <= fait:
+                raise Refus("L'envoi du fichier n'avance plus.")
+            fait = recu
+        self._json(self._appel("POST", f"{adresse}/commit", u, json={}), "Fin de l'envoi")
+        suivi = f"{cle}|{repere}"
+        self._suivis[suivi] = (adresse, jeton)
+        return suivi
+
+    def _etape(self, suivi: str) -> Optional[Dict[str, Any]]:
+        if suivi not in self._suivis:
+            return None                         # déposé avant un redémarrage : le dossier fera foi
+        import requests
+        adresse, jeton = self._suivis[suivi]
+        try:
+            r = requests.get(f"{adresse}/status", headers={"Authorization": f"Bearer {jeton}"}, timeout=30)
+            return r.json() if r.status_code == 200 else None
+        except Exception:                                         # noqa: BLE001
+            return None
+
+    def _actualiser(self, compte: int, dossier: str) -> None:
+        """Le « Actualiser » du dossier dans MyPuls : il relit le cloud MYM et
+        ne change rien. Sans lui, le 22/12/2026, le premier fichier d'un envoi
+        apparaissait tout seul, et pas le deuxième."""
+        if time.time() - self._actualise.get(dossier, 0) < ACTUALISER_S:
+            return
+        self._actualise[dossier] = time.time()
+        self._appel("GET", f"{BASE}/creator/{self._cle(compte)}/refresh-collection/{int(dossier)}",
+                    headers={"X-Requested-With": "XMLHttpRequest"})
+
+    def visible(self, compte: int, dossier: str, suivi: str) -> bool:
+        """Traité par MYM ET montré dans le dossier. MYM donne le numéro du
+        média ; après un redémarrage il est perdu, et comme un seul fichier part
+        à la fois, un média plus récent que le repère est celui-ci."""
+        e = self._etape(suivi)
+        if e and e.get("phase") in ("error", "aborted"):
+            self._suivis.pop(suivi, None)
+            raise Perdu(f"MYM a refusé le fichier ({str(e.get('error') or e.get('phase'))[:120]}).")
+        if e and e.get("phase") != "ready":
+            return False
+        numero, repere = str((e or {}).get("mediaId") or ""), int(suivi.rsplit("|", 1)[1])
+        la = [x["id"] for x in self.contenu(compte, dossier)]
+        if not (int(numero) in la if numero.isdigit() else any(i > repere for i in la)):
+            self._actualiser(compte, dossier)
+            return False
+        self._suivis.pop(suivi, None)
+        return True
+
+
+def du_site() -> MyPuls:
+    """Avec la connexion MyPuls du site (celle où le code a été saisi)."""
+    import mypuls
+    return MyPuls(mypuls._make_session, mypuls.noter_verification)

@@ -20100,6 +20100,15 @@ try:
         check("renouvellement automatique : la session neuve est celle de l appareil retenu, le code n est pas redemande",
               _rCV.get("ok") is True and _mpCV.load_config().get("PHPSESSID") not in ("vieille", "intruse")
               and _mpCV.verification_etat().get("etat") == "passee", str(_rCV))
+        # 22/12/2026, constate chez MyPuls : l appareil retenu ne suffit pas toujours
+        _sauveCV = _mpCV.load_config()
+        _confCV, _apCV = _sauveCV.get("PHPSESSID"), set(_SrvCV.appareils)
+        _SrvCV.appareils.clear()
+        _r2CV = _mpCV.auto_refresh()
+        check("la session neuve se voit redemander le code : celle qui est confirmee est gardee",
+              _r2CV.get("ok") is True and _mpCV.load_config().get("PHPSESSID") == _confCV
+              and _mpCV.verification_etat().get("etat") == "passee", str(_r2CV))
+        _SrvCV.appareils.update(_apCV)
         _d1CV = _cCV.post("/mypuls/verification/envoyer").get_json()
         check("« Recevoir le code » quand plus rien n est demande : dit, aucun e-mail",
               _d1CV.get("ok") is True and _d1CV.get("deja") is True and _SrvCV.emails == 1, str(_d1CV))

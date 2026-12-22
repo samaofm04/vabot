@@ -137,6 +137,8 @@ def remise(mode="accepte", session=PHP_NEUF, prolonge=REM_A_PROLONGE, pendant=No
 _VRAI_ESSAI, _VRAI_PING = mypuls._essai_profil, mypuls.ping
 mypuls._essai_profil = faux_essai
 mypuls.ping = lambda: {"ok": True, "email": "agence@exemple.fr"}
+# le renouvellement regarde si la session neuve se voit demander le code : pas de reseau ici
+mypuls.verification_etat = lambda session=None: {"etat": "passee"}
 
 print("1. Le REMEMBERME : compte et échéance")
 check("l'échéance se lit dans le cookie (écrit %3A)", mypuls.echeance_rememberme(REM_A) == EXP_A,
