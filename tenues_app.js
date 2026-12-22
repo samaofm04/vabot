@@ -6,7 +6,7 @@
   'use strict';
   var root = document.querySelector('.tns-m');
   if (!root || !window.TNS) { return; }
-  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, bloque = '', erreur = '', arrive = false;
+  var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, bloque = '', erreur = '', arrive = false, stop = '';
   var garde = { dossier: '', nom: '' };
 
   function el(tag, attrs, enfants) {
@@ -23,7 +23,8 @@
   function api(chemin, corps) {
     return fetch('/tenues/mypuls/' + chemin, corps ? { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); }, function () { throw new Error(T.reseau); })
+      // pendant un redémarrage, une page HTML répond à la place du site
+      .then(function (r) { return r.json(); }).catch(function () { var x = new Error(T.reseau); x.coupe = true; throw x; })
       .then(function (d) { if (!d.ok) { bloque = d.bloque || ''; throw new Error(d.bloque ? '' : d.erreur || T.reseau); } bloque = ''; return d; });
   }
   function envoi() { return (window.TNS.envoi || []).indexOf(model) >= 0; }
@@ -223,7 +224,18 @@
     });
   }
   function agir(action) {
+    erreur = '';
     api('agir', { model: model, envoi: etat.envoi.id, action: action }).then(suivre, function (e) { erreur = e.message; dessiner(); });
+  }
+  /* un seul clic suffit : si le site redémarre à ce moment-là, l'arrêt est
+     redemandé jusqu'à ce qu'il réponde */
+  function arreter(m, id, essais) {
+    if (!essais) { stop = id; erreur = ''; dessiner(); }
+    api('agir', { model: m, envoi: id, action: 'arreter' }).then(function () { if (m === model) { suivre(); } }, function (e) {
+      if (e.coupe && (essais || 0) < 45) { setTimeout(function () { arreter(m, id, (essais || 0) + 1); }, 2000); return; }
+      stop = '';
+      if (m === model) { erreur = e.message; dessiner(); }
+    });
   }
   function envoyer() {
     if (occupe) { return; }
@@ -251,8 +263,9 @@
     var h = [el('b', {}, e.dossier.nom), el('span', {}, bilan.join(' · '))];
     if (e.etat === 'arrete') { h.push(el('span', { 'class': 'mal' }, e.raison), bouton(T.reprendre, function () { agir('reprendre'); }, true), bouton(T.sauter, function () { agir('sauter'); })); }
     else if (courante) { h.push(el('span', { 'class': 'gris' }, courante.nom + (courante.media ? ' · ' + T.verif : ''))); }
-    if (actif(e)) { h.push(bouton(T.arreter, function () { agir('arreter'); })); }
-    else { h.push(el('span', { 'class': 'bon' }, T.fini), bouton(T.fermer, function () { etat.envoi = null; dessiner(); })); }
+    if (actif(e) && stop === e.id) { h.push(el('span', { 'class': 'gris' }, T.arret)); }
+    else if (actif(e)) { h.push(bouton(T.arreter, function () { arreter(model, e.id); })); }
+    else { h.push(el('span', { 'class': 'bon' }, stop === e.id ? T.arretee : T.fini), bouton(T.fermer, function () { etat.envoi = null; dessiner(); })); }
     return [el('i', { 'class': 'jauge' }, el('i', { style: 'width:' + (total ? 100 * faites / total : 100) + '%' }))].concat(h);
   }
   function choisir(n) {
