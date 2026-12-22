@@ -85042,9 +85042,9 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _sia_e:
         log.error(f"studio_ia register échoué: {_sia_e}")
 
-    # Dossier Drive « TENUES » : ce qu'on y dépose se range par couleur et par
-    # tenue (tenues_drive.py). Sur le VPS seulement : deux machines sur le même
-    # dossier créeraient chaque tenue en double.
+    # Dossier Drive « TENUES » : les photos livrées sur Telegram, copiées en
+    # Feed / Push / Stories / Día a día (tenues_drive.py). Sur le VPS seulement :
+    # deux machines sur le même dossier copieraient chaque photo en double.
     try:
         if _machine_proprietaire("tenues-drive"):
             import tenues_drive

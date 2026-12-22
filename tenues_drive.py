@@ -1,33 +1,31 @@
 # -*- coding: utf-8 -*-
-"""tenues_drive.py — un dossier Drive à part où les photos se rangent seules,
-par couleur puis par tenue.
+"""tenues_drive.py — le dossier Drive TENUES : les photos des models, reçues
+sur Telegram, prêtes à être mises dans MyPuls.
 
-Propriétaire, 22/12/2026 : ses models livrent des contenus où « les tenues sont
-mélangées ». Il veut tout déposer au même endroit et que ce soit rangé « une par
-une, pas tout d'un coup ». Une page du site lui a été montrée, il l'a refusée :
-« je veux juste un truc Drive, à part ».
+Propriétaire, 22/12/2026 : « Je mets les jour par jour, les feeds, les push et
+les stories », « on ne met pas les reels », « de base, tu me les organises
+directement ». Il prend un dossier et l'envoie lui-même dans MyPuls, sans
+retrier : une même tenue se suit, sous le même nom dans les quatre dossiers.
 
-    TENUES/
-        Emma/                  <- on dépose ici, en vrac ou par dossiers
-            Blanc/
-                Débardeur col V/
-            À vérifier/
-            Doublons/          <- la même photo livrée deux fois
+    TENUES/Emma/Feed/Blanc 1 - Feed 01.jpg
+                     Blanc 1 - Feed 02.jpg
+               /Push/Blanc 1 - Push 01.jpg
+               /Stories/…   /Día a día/…
 
-LE DRIVE EST LE SEUL REGISTRE. Pas de fichier de classement chez nous : une
-tenue, c'est un dossier. La renommer, la fusionner, corriger une photo se fait
-donc à la main dans le Drive, et le tri suit.
+LA CATÉGORIE VIENT DU SUJET TELEGRAM, jamais de l'image : elle est écrite dans
+drive_queue (data/telegram_weekly_receipts.sqlite3), la file du bot des
+livraisons. Cette base est ouverte en LECTURE SEULE. Tout ce qui n'est pas dans
+CATEGORIES reste dehors, à commencer par les reels.
 
-UNE CORRECTION FAITE À LA MAIN N'EST JAMAIS DÉFAITE. Chaque photo rangée porte
-une marque invisible (appProperties) : le tri ne reprend que ce qui n'en a pas,
-ou ce qui a été remis en vrac dans le dossier de la model.
+DES COPIES, faites par Google à partir du fichier livré (même qualité) : les
+originaux ne bougent pas, et rien n'est jamais supprimé.
 
-RIEN N'EST SUPPRIMÉ : le tri déplace, et seulement dans ce dossier. Il est hors
-de « YOUL4B DRIVE », donc ni la synchro ni l'import (gdrive_sync) ne le voient.
+UNE PHOTO N'EST TRAITÉE QU'UNE FOIS. data/tenues_registre.json garde ce qui a
+été copié : une copie qu'il a sortie du dossier après l'avoir envoyée dans
+MyPuls ne revient pas, et un fichier qu'il a renommé garde le nom choisi.
 
-UNE PHOTO PAR APPEL. On montre au modèle quelques images de chaque tenue déjà
-connue, puis LA photo : une description seule (« lingerie rouge ») mettrait deux
-ensembles rouges différents dans la même tenue.
+UNE PHOTO PAR APPEL, avec quelques images de chaque tenue déjà connue : une
+description seule mettrait deux ensembles rouges différents sous le même nom.
 """
 from __future__ import annotations
 
@@ -35,6 +33,7 @@ import base64
 import io
 import json
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -45,13 +44,21 @@ import gdrive_sync
 import safe_json
 
 BOT_DIR = Path(__file__).resolve().parent
-#: {"dossier": id du dossier TENUES, "alerte": id du dossier d'alerte}.
-#: Sans ce fichier, rien ne tourne.
+#: {"dossier": id du dossier TENUES, "models": ["emma"], "alerte": …}. Une model
+#: qui n'y est pas n'est pas rangée ; sans ce fichier, rien ne tourne.
 CONFIG = BOT_DIR / "data" / "tenues_drive.json"
+REGISTRE = BOT_DIR / "data" / "tenues_registre.json"
 COMPTEUR = BOT_DIR / "data" / "tenues_appels.json"
+LIVRAISONS = BOT_DIR / "data" / "telegram_weekly_receipts.sqlite3"
+
+#: Sujet Telegram -> dossier.
+CATEGORIES = {"feed": "Feed", "push": "Push", "historias": "Stories", "lifestyle": "Día a día"}
 
 API = "https://www.googleapis.com/drive/v3/files"
 DOSSIER = "application/vnd.google-apps.folder"
+CHAMPS = "id,name,mimeType,parents,md5Checksum,size,createdTime,thumbnailLink,appProperties,trashed"
+#: Ce que MyPuls prend sans conversion.
+EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4"}
 MODELE = "claude-haiku-5-5"
 #: Plafond d'appels par jour. Une photo coûte moins de 0,1 centime : c'est un
 #: garde-fou contre une boucle, pas un budget.
@@ -61,17 +68,14 @@ REFS_PAR_TENUE = 3
 #: ne sont plus montrées qu'en texte.
 REFS_MAX = 60
 ESSAIS_MAX = 3
-#: Relire l'arbre toutes les N photos : il range à la main pendant le tri.
-RELIRE_TOUS_LES = 10
 #: Google met parfois quelques minutes à fabriquer la miniature d'une vidéo.
 ATTENTE_MINIATURE_S = 1800
 VEILLE_S = 120
 PAUSE_PANNE_S = 600
-PROFONDEUR_MAX = 6
 
 MARQUE = "tenues"
-A_VERIFIER = "À vérifier"
-DOUBLONS = "Doublons"
+#: Tenue pas claire : un nom neutre plutôt qu'un mauvais regroupement.
+AUTRE = "Autre"
 SANS_TENUE = "Sans tenue"
 ALERTE = "⚠ Tri arrêté"
 COULEURS = ["blanc", "noir", "gris", "beige", "marron", "rouge", "rose", "orange", "jaune",
@@ -112,60 +116,26 @@ def _cle(nom: str) -> str:
     return " ".join(t.lower().split())
 
 
-#: Dossiers posés par le tri à la racine d'une model.
-_COULEURS = {_cle(c): c for c in COULEURS[:-1]}
-_COULEURS[_cle(SANS_TENUE)] = "aucune"
-_A_PART = {_cle(A_VERIFIER), _cle(DOUBLONS)}
-
-
-def _naturel(nom: str) -> list:
-    # (0, nombre) / (1, texte) : comparer un nombre à un texte lèverait
-    return [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.split(r"(\d+)", nom.lower()) if x]
-
-
-#: Mots sur lesquels un nom coupé ne doit pas finir.
-_LIAISONS = {"à", "au", "aux", "avec", "dans", "de", "des", "du", "en", "et", "la", "le", "les",
-             "ou", "par", "sans", "sous", "sur", "un", "une"}
-
-
-def _court(nom: Any) -> str:
-    """Un nom de dossier court, coupé entre deux mots : l'IA met parfois dix
-    mots au lieu de cinq (« … avec bandes blanches sur les »)."""
-    mots = re.sub(r"[/\\]+", " ", str(nom or "")).split() or ["tenue"]
-    while len(" ".join(mots)) > 42 and len(mots) > 1:
-        mots.pop()
-    while len(mots) > 1 and mots[-1].lower() in _LIAISONS:
-        mots.pop()
-    t = " ".join(mots)[:42].rstrip(" ,;:-")
-    return t[:1].upper() + t[1:]
-
-
 # ------------------------------------------------------------- le Drive --
 
-def _enfants(sess, parents: List[str]) -> List[Dict[str, Any]]:
-    """Le contenu de PLUSIEURS dossiers à la fois : une requête par dossier
-    ferait des dizaines d'appels à chaque passage."""
+def _enfants(sess, parent: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    for i in range(0, len(parents), 25):
-        lot = " or ".join(f"'{p}' in parents" for p in parents[i:i + 25])
-        jeton = ""
-        while True:
-            prm = {"q": f"({lot}) and trashed = false", "pageSize": 1000, "orderBy": "createdTime",
-                   "fields": "nextPageToken, files(id,name,mimeType,parents,md5Checksum,size,"
-                             "createdTime,description,thumbnailLink,appProperties)"}
-            if jeton:
-                prm["pageToken"] = jeton
+    jeton = ""
+    while True:
+        prm = {"q": f"'{parent}' in parents and trashed = false", "pageSize": 1000,
+               "orderBy": "createdTime", "fields": f"nextPageToken, files({CHAMPS})"}
+        if jeton:
+            prm["pageToken"] = jeton
 
-            def _page():
-                r = sess.get(API, params=prm, timeout=60)
-                gdrive_sync._ok(r, "listage")
-                return r.json()
-            d = gdrive_sync._avec_reprise(_page)
-            out += d.get("files") or []
-            jeton = d.get("nextPageToken") or ""
-            if not jeton:
-                break
-    return out
+        def _page():
+            r = sess.get(API, params=prm, timeout=60)
+            gdrive_sync._ok(r, "listage")
+            return r.json()
+        d = gdrive_sync._avec_reprise(_page)
+        out += d.get("files") or []
+        jeton = d.get("nextPageToken") or ""
+        if not jeton:
+            return out
 
 
 def _creer(sess, parent: str, nom: str) -> str:
@@ -177,30 +147,22 @@ def _creer(sess, parent: str, nom: str) -> str:
     return gdrive_sync._avec_reprise(_faire)
 
 
-def _deplacer(sess, f: Dict[str, Any], vers: str, note: str = "") -> None:
-    """Déplace et marque dans la MÊME requête : une coupure entre les deux
-    laisserait une photo rangée mais reprise au passage suivant."""
-    corps: Dict[str, Any] = {"appProperties": {MARQUE: vers}}
-    if note and not f.get("description"):
-        corps["description"] = note
-    prm = {"fields": "id"}
-    ici = (f.get("parents") or [""])[0]
-    if ici != vers:
-        prm.update(addParents=vers, removeParents=ici)
+def _sous_dossier(sess, parent: str, nom: str) -> str:
+    """Cherché à chaque fois, pas gardé en mémoire : un dossier qu'il a mis à
+    la corbeille recevrait sinon les copies suivantes, hors de sa vue."""
+    for f in _enfants(sess, parent):
+        if f["mimeType"] == DOSSIER and _cle(f["name"]) == _cle(nom):
+            return f["id"]
+    return _creer(sess, parent, nom)
 
+
+def _copier(sess, source: str, parent: str, nom: str) -> str:
     def _faire():
-        gdrive_sync._ok(sess.patch(f"{API}/{f['id']}", params=prm, json=corps, timeout=60),
-                        f"rangement de « {f['name']} »")
-    gdrive_sync._avec_reprise(_faire)
-    f["parents"], f["appProperties"] = [vers], {MARQUE: vers}
-
-
-def _est_media(f: Dict[str, Any]) -> bool:
-    return str(f.get("mimeType") or "").startswith(("image/", "video/"))
-
-
-def _marquee(f: Dict[str, Any]) -> bool:
-    return bool((f.get("appProperties") or {}).get(MARQUE))
+        r = sess.post(f"{API}/{source}/copy", params={"fields": "id"}, timeout=120,
+                      json={"name": nom, "parents": [parent], "appProperties": {MARQUE: source}})
+        gdrive_sync._ok(r, f"copie « {nom} »")
+        return r.json()["id"]
+    return gdrive_sync._avec_reprise(_faire)
 
 
 def _petite(octets: bytes, cote: int) -> bytes:
@@ -230,112 +192,72 @@ def _miniature(sess, f: Dict[str, Any], cote: int) -> bytes:
     raise PasPrete(f["name"])
 
 
-# ------------------------------------------------------- lire le dossier --
+# ------------------------------------------------------ les livraisons --
 
-class Arbre:
-    """Ce qu'il y a dans le dossier d'une model, relu avant de trier."""
-
-    def __init__(self, sess, racine: str):
-        self.sess, self.racine = sess, racine
-        self.couleurs: Dict[str, str] = {}          # couleur -> id
-        self.a_part: Dict[str, str] = {}            # « À vérifier », « Doublons » -> id
-        self.tenues: List[Dict[str, Any]] = []      # {id, nom, couleur, photos}
-        self.par_md5: Dict[str, str] = {}
-        noms, parent = {racine: ""}, {}
-        contenu: Dict[str, List[Dict[str, Any]]] = {}
-        niveau = [racine]
-        for _ in range(PROFONDEUR_MAX):
-            suivant = []
-            for f in _enfants(sess, niveau):
-                p = (f.get("parents") or [""])[0]
-                if f.get("mimeType") == DOSSIER:
-                    noms[f["id"]], parent[f["id"]] = f["name"], p
-                    suivant.append(f["id"])
-                    if p == racine:
-                        c = _COULEURS.get(_cle(f["name"]))
-                        if c:
-                            self.couleurs.setdefault(c, f["id"])
-                        elif _cle(f["name"]) in _A_PART:
-                            self.a_part.setdefault(_cle(f["name"]), f["id"])
-                elif _est_media(f):
-                    contenu.setdefault(p, []).append(f)
-            niveau = suivant
-            if not niveau:
-                break
-        for d, photos in contenu.items():
-            if d == racine or d in self.a_part.values():
-                continue
-            sous_couleur = _COULEURS.get(_cle(noms.get(parent.get(d, ""), "")), "")
-            # une couleur, ou un dossier fait à la main où il a mis des photos
-            # déjà rangées : c'est une tenue aussi, sous le nom qu'il a choisi
-            if not sous_couleur and not any(_marquee(f) for f in photos):
-                continue
-            for f in photos:
-                if f.get("md5Checksum"):
-                    self.par_md5.setdefault(f["md5Checksum"], d)
-            if d not in self.couleurs.values():
-                self.tenues.append({"id": d, "nom": noms[d], "couleur": sous_couleur, "photos": photos})
-
-    def dossier_couleur(self, couleur: str) -> str:
-        if couleur not in self.couleurs:
-            nom = SANS_TENUE if couleur == "aucune" else couleur.capitalize()
-            self.couleurs[couleur] = _creer(self.sess, self.racine, nom)
-        return self.couleurs[couleur]
-
-    def dossier_a_part(self, nom: str) -> str:
-        if _cle(nom) not in self.a_part:
-            self.a_part[_cle(nom)] = _creer(self.sess, self.racine, nom)
-        return self.a_part[_cle(nom)]
-
-    def nouvelle(self, couleur: str, nom: str) -> Dict[str, Any]:
-        pris = {_cle(t["nom"]) for t in self.tenues if t["couleur"] == couleur}
-        base, n = nom, 2
-        while _cle(nom) in pris:
-            nom, n = f"{base} {n}", n + 1
-        t = {"id": _creer(self.sess, self.dossier_couleur(couleur), nom), "nom": nom,
-             "couleur": couleur, "photos": []}
-        self.tenues.append(t)
-        return t
+def livraisons(model: str) -> List[Dict[str, Any]]:
+    """Les fichiers livrés sur Telegram et déjà dans le Drive, du plus ancien
+    au plus récent."""
+    base = sqlite3.connect(f"file:{LIVRAISONS}?mode=ro", uri=True, timeout=20)
+    try:
+        lignes = base.execute(
+            "select drive_id, category, stamp from drive_queue where lower(model) = ? "
+            "and status = 'done' and drive_id is not null order by stamp, message", (model,)).fetchall()
+    finally:
+        base.close()
+    return [{"id": i, "cat": CATEGORIES[c], "recu": time.strftime("%Y-%m-%d", time.localtime(int(t or 0)))}
+            for i, c, t in lignes if i and c in CATEGORIES]
 
 
-def depots(sess, models: List[Dict[str, Any]]) -> Tuple[Dict[str, List[Dict[str, Any]]], List[str]]:
-    """({id de la model: photos à trier}, noms laissés de côté).
+def _lire_registre() -> Dict[str, Any]:
+    """Un registre ABÎMÉ lève au lieu de valoir « vide » : tout serait sinon
+    recopié une deuxième fois."""
+    if not REGISTRE.exists():
+        return {}
+    d = safe_json.load_or_prev(REGISTRE)
+    if not isinstance(d, dict):
+        raise RuntimeError("registre des tenues illisible")
+    return d
 
-    À trier : ce qui est en vrac dans le dossier de la model, et dans les
-    dossiers qu'on y a déposés tels quels (« Feed », « Shooting 12 »…). Pas ce
-    qui est sous une couleur, dans « À vérifier » ou « Doublons », ni un dossier fait à la
-    main où des photos déjà rangées ont été mises."""
-    de = {m["id"]: m["id"] for m in models}
-    noms: Dict[str, str] = {}
-    vus: Dict[str, List[Dict[str, Any]]] = {}
-    autres: List[str] = []
-    niveau = list(de)
-    for _ in range(PROFONDEUR_MAX):
-        suivant = []
-        for f in _enfants(sess, niveau) if niveau else []:
-            p = (f.get("parents") or [""])[0]
-            if p not in de:
-                continue
-            if f.get("mimeType") == DOSSIER:
-                if p == de[p] and (_cle(f["name"]) in _COULEURS or _cle(f["name"]) in _A_PART):
-                    continue
-                de[f["id"]], noms[f["id"]] = de[p], f["name"]
-                suivant.append(f["id"])
-            elif _est_media(f):
-                vus.setdefault(p, []).append(f)
-            else:
-                autres.append(f["name"])
-        niveau = suivant
-    out: Dict[str, List[Dict[str, Any]]] = {}
-    for d, fichiers in vus.items():
-        if d != de[d] and any(_marquee(f) for f in fichiers):
+
+def _ecrire_registre(d: Dict[str, Any]) -> None:
+    if not safe_json.write(REGISTRE, d):
+        raise RuntimeError("registre des tenues impossible à écrire")
+
+
+_NOM = re.compile(r"^(.+?) - (.+) (\d+)\.[A-Za-z0-9]+$")
+
+
+def _etiquette(nom: str) -> str:
+    m = _NOM.match(nom)
+    return m.group(1).strip() if m else ""
+
+
+def _suivant(reg: Dict[str, Any], noms: List[str], tenue: str, cat: str) -> int:
+    """Le prochain numéro : jamais un numéro déjà donné, même si la copie a
+    quitté le dossier, pour que rien ne s'écrase dans ses téléchargements."""
+    n = 0
+    for x in noms + [s.get("nom") or "" for s in reg["sources"].values()]:
+        m = _NOM.match(x)
+        if m and m.group(1).strip() == tenue and m.group(2) == cat:
+            n = max(n, int(m.group(3)))
+    return n + 1
+
+
+def _relire(reg: Dict[str, Any], fichiers: List[Tuple[str, Dict[str, Any]]]) -> None:
+    """Reprend ce qu'il a fait à la main dans les dossiers."""
+    for cat, f in fichiers:
+        source = (f.get("appProperties") or {}).get(MARQUE)
+        if not source:
             continue
-        for f in fichiers:
-            f["depot"] = noms.get(d, "")
-        out.setdefault(de[d], []).extend(fichiers)
-    for v in out.values():
-        v.sort(key=lambda f: (_naturel(f["depot"]), _naturel(f["name"])))
-    return out, autres
+        s = reg["sources"].get(source)
+        if s is None:                 # copie faite, coupure avant l'écriture
+            s = reg["sources"][source] = {"cat": cat, "md5": f.get("md5Checksum"), "tenue": AUTRE,
+                                          "nom": f["name"], "copie": f["id"]}
+        nouvelle = _etiquette(f["name"])
+        if f["name"] != s.get("nom") and nouvelle and s.get("copie") == f["id"]:
+            s["nom"], s["tenue"] = f["name"], nouvelle
+        if s["tenue"] not in (AUTRE, SANS_TENUE):
+            reg["tenues"].setdefault(s["tenue"], {"couleur": "", "nom": ""})
 
 
 # --------------------------------------------------------------- le tri --
@@ -392,35 +314,39 @@ def _compter_appel() -> None:
         raise Panne("compteur impossible à écrire")   # sans lui, plus de plafond
 
 
-def _references(t: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """La première photo, puis celles qu'il y a mises à la main : c'est ainsi
-    que ses corrections servent à la suite."""
-    def a_la_main(f):
-        return (f.get("appProperties") or {}).get(MARQUE) != t["id"]
-    reste = t["photos"][1:]
-    return (t["photos"][:1] + [f for f in reste if a_la_main(f)]
-            + [f for f in reste if not a_la_main(f)])[:REFS_PAR_TENUE]
+def _infos(sess, source: str) -> Dict[str, Any]:
+    r = sess.get(f"{API}/{source}", params={"fields": CHAMPS}, timeout=60)
+    if r.status_code == 404:
+        return {"trashed": True}
+    gdrive_sync._ok(r, "lecture d'un fichier livré")
+    return r.json()
 
 
-def _contenu(sess, arbre: Arbre, photo: bytes) -> List[Dict[str, Any]]:
+def _contenu(sess, reg: Dict[str, Any], photo: bytes) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Le message envoyé, et les tenues dans l'ordre de leurs numéros."""
+    par_tenue: Dict[str, List[str]] = {}
+    for i, s in reg["sources"].items():
+        par_tenue.setdefault(s.get("tenue") or "", []).append(i)
+    ordre = [t for t in reg["tenues"] if par_tenue.get(t)]
     montrees: Dict[str, List[bytes]] = {}
     reste = REFS_MAX
-    for t in reversed(arbre.tenues):
-        for f in _references(t)[:reste]:
+    for t in reversed(ordre):
+        for i in par_tenue[t][:min(REFS_PAR_TENUE, reste)]:
             try:
-                if f["id"] not in _REFS:
+                if i not in _REFS:
                     if len(_REFS) >= 600:
                         _REFS.clear()
-                    _REFS[f["id"]] = _miniature(sess, f, 256)
-                montrees.setdefault(t["id"], []).append(_REFS[f["id"]])
+                    _REFS[i] = _miniature(sess, _infos(sess, i), 256)
+                montrees.setdefault(t, []).append(_REFS[i])
                 reste -= 1
             except Exception as e:                                # noqa: BLE001
-                print(f"[tenues] reference illisible {f['name']} : {type(e).__name__}", flush=True)
+                print(f"[tenues] reference illisible ({t}) : {type(e).__name__}", flush=True)
     contenu: List[Dict[str, Any]] = []
-    for n, t in enumerate(arbre.tenues, 1):
-        contenu.append({"type": "text", "text": f"Tenue {n} : {t['couleur']}, {t['nom']}"})
-        contenu += [_image(b) for b in montrees.get(t["id"], [])]
-    return contenu + [{"type": "text", "text": "Photo à classer :"}, _image(photo)]
+    for n, t in enumerate(ordre, 1):
+        x = reg["tenues"][t]
+        contenu.append({"type": "text", "text": f"Tenue {n} : {x['couleur'] or t}, {x['nom']}"})
+        contenu += [_image(b) for b in montrees.get(t, [])]
+    return contenu + [{"type": "text", "text": "Photo à classer :"}, _image(photo)], ordre
 
 
 def _age(f: Dict[str, Any]) -> float:
@@ -431,85 +357,109 @@ def _age(f: Dict[str, Any]) -> float:
         return 1e9
 
 
-def classer_une(sess, arbre: Arbre, f: Dict[str, Any], cle: str,
-                appel: Callable = demander) -> str:
-    """Range UNE photo. Rend ce qui en a été fait, pour le journal."""
-    depot = f"Dépôt : {f['depot']}" if f.get("depot") else ""
-
-    def verifier(raison: str) -> str:
-        _deplacer(sess, f, arbre.dossier_a_part(A_VERIFIER), " · ".join(x for x in (raison, depot) if x))
-        return f"a verifier ({raison})"
-
-    if (f.get("md5Checksum") or "") in arbre.par_md5:
-        # la même photo livrée deux fois : à part, sinon une tenue se remplit
-        # de copies (essai du 22/12 : 26 copies sur 30 photos)
-        _deplacer(sess, f, arbre.dossier_a_part(DOUBLONS), depot)
-        return "en double"
+def tenue_de(sess, reg: Dict[str, Any], f: Dict[str, Any], cle: str, appel: Callable) -> str:
+    """Le nom de la tenue (« Blanc 1 ») ; « » = à reprendre au prochain passage."""
+    for s in reg["sources"].values():        # la même photo, livrée ailleurs
+        if s.get("md5") and s["md5"] == f.get("md5Checksum") and s.get("tenue"):
+            return s["tenue"]
     try:
         photo = _miniature(sess, f, 768)
     except PasPrete:
-        if _age(f) < ATTENTE_MINIATURE_S:
-            return ""
-        return verifier("pas d'aperçu")
+        return "" if _age(f) < ATTENTE_MINIATURE_S else AUTRE
     _compter_appel()
     try:
-        rep = appel(_contenu(sess, arbre, photo), cle)
+        contenu, ordre = _contenu(sess, reg, photo)
+        rep = appel(contenu, cle)
         n, couleur = int(rep["tenue_connue"]), rep["couleur"]
-        if not 0 <= n <= len(arbre.tenues) or couleur not in COULEURS:
+        if not 0 <= n <= len(ordre) or couleur not in COULEURS:
             raise ValueError("réponse hors sujet")
-    except Panne:
+    except (Panne, gdrive_sync.ErreurDrive):
         raise
     except Exception as e:                                        # noqa: BLE001
         _ESSAIS[f["id"]] = _ESSAIS.get(f["id"], 0) + 1
-        print(f"[tenues] {f['name']} : {type(e).__name__} {e}"[:200], flush=True)
+        print(f"[tenues] {f['id']} : {type(e).__name__} {e}"[:200], flush=True)
         if _ESSAIS[f["id"]] < ESSAIS_MAX:
             return ""
-        _ESSAIS.pop(f["id"], None)
-        return verifier(str(e) if isinstance(e, ValueError) and str(e).startswith("refus") else "illisible")
-    _ESSAIS.pop(f["id"], None)
+        return AUTRE
     if rep["doute"] != "aucun":
-        idee = arbre.tenues[n - 1]["nom"] if n else _court(rep["tenue"])
-        return verifier(f"{rep['doute']} ; peut-être : {idee}")
-    if couleur == "aucune" and not n:
-        vers = arbre.dossier_couleur("aucune")
-    else:
-        t = arbre.tenues[n - 1] if n else arbre.nouvelle(couleur, _court(rep["tenue"]))
-        vers = t["id"]
-    _deplacer(sess, f, vers, depot)
-    if vers != arbre.couleurs.get("aucune"):
-        t["photos"].append(f)
-    if f.get("md5Checksum"):
-        arbre.par_md5[f["md5Checksum"]] = vers
-    return "rangee"
+        return AUTRE
+    if n:
+        return ordre[n - 1]
+    if couleur == "aucune":
+        return SANS_TENUE
+    pris, k = {_cle(t) for t in reg["tenues"]}, 1
+    while _cle(f"{couleur} {k}") in pris:
+        k += 1
+    nom = f"{couleur.capitalize()} {k}"
+    reg["tenues"][nom] = {"couleur": couleur, "nom": " ".join(str(rep["tenue"]).split())[:80]}
+    return nom
 
 
-def tour(cle: str, appel: Callable = demander, sess=None) -> Dict[str, int]:
-    """Un passage complet. Rend le compte de ce qui a été fait."""
-    cfg = safe_json.load(CONFIG, default={}) or {}
-    racine = cfg.get("dossier") if isinstance(cfg, dict) else ""
+def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> Dict[str, int]:
+    """Copie dans les dossiers d'une model ce qui est arrivé depuis la dernière
+    fois. Sans rien de neuf : pas un appel au Drive."""
+    appel = appel or demander
     bilan: Dict[str, int] = {}
-    if not racine:
+    tout = _lire_registre()
+    reg = tout.setdefault(model, {"sources": {}, "tenues": {}})
+    neuves = [x for x in livraisons(model) if x["id"] not in reg["sources"]]
+    if not neuves:
         return bilan
-    sess = sess or gdrive_sync._session()
-    models = [f for f in _enfants(sess, [racine])
-              if f.get("mimeType") == DOSSIER and not f["name"].startswith(ALERTE[0])]
-    a_faire, autres = depots(sess, models)
-    if autres:
-        bilan["pas des photos"] = len(autres)
-    for m in models:
-        arbre = None
-        for i, f in enumerate(a_faire.get(m["id"], [])):
-            if arbre is None or i % RELIRE_TOUS_LES == 0:
-                arbre = Arbre(sess, m["id"])
-            try:
-                fait = classer_une(sess, arbre, f, cle, appel) or "plus tard"
-            except gdrive_sync.ErreurDrive as e:
-                # une tenue mise à la corbeille pendant le tri, un fichier
-                # retiré : cette photo reviendra au prochain passage
-                print(f"[tenues] {m['name']}/{f['name']} : {e}"[:200], flush=True)
-                fait, arbre = "erreur Drive", None
-            fait = fait.split(" (")[0]
-            bilan[fait] = bilan.get(fait, 0) + 1
+    maison = _sous_dossier(sess, racine, model.capitalize())
+    dossiers: Dict[str, str] = {}
+    fichiers: List[Tuple[str, Dict[str, Any]]] = []
+    for cat in dict.fromkeys(CATEGORIES.values()):
+        dossiers[cat] = _sous_dossier(sess, maison, cat)
+        fichiers += [(cat, f) for f in _enfants(sess, dossiers[cat]) if f["mimeType"] != DOSSIER]
+    _relire(reg, fichiers)
+    _ecrire_registre(tout)
+    noms = [f["name"] for _c, f in fichiers]
+
+    def compter(quoi: str) -> None:
+        bilan[quoi] = bilan.get(quoi, 0) + 1
+
+    for x in neuves:
+        if x["id"] in reg["sources"]:
+            continue
+        try:
+            f = _infos(sess, x["id"])
+            if f.get("trashed"):
+                compter("original absent")        # il peut revenir de la corbeille
+                continue
+            if any(s.get("md5") == f.get("md5Checksum") and s["cat"] == x["cat"]
+                   for s in reg["sources"].values()):
+                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "double": True}
+                compter("en double")
+            else:
+                tenue = tenue_de(sess, reg, f, cle, appel)
+                if not tenue:
+                    compter("plus tard")
+                    continue
+                ext = EXTENSIONS.get(f["mimeType"])
+                if not ext:
+                    ext = f["name"].rsplit(".", 1)[-1].lower() if "." in f["name"] else "bin"
+                    compter(f"format {ext}")
+                nom = f"{tenue} - {x['cat']} {_suivant(reg, noms, tenue, x['cat']):02d}.{ext}"
+                copie = _copier(sess, x["id"], dossiers[x["cat"]], nom)
+                reg["sources"][x["id"]] = {"cat": x["cat"], "recu": x["recu"], "md5": f.get("md5Checksum"),
+                                           "tenue": tenue, "nom": nom, "copie": copie}
+                compter("rangee")
+        except gdrive_sync.ErreurDrive as e:
+            print(f"[tenues] {model} {x['id']} : {e}"[:200], flush=True)
+            compter("erreur Drive")
+            continue
+        _ecrire_registre(tout)
+    return bilan
+
+
+def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
+    cfg = safe_json.load(CONFIG, default={}) or {}
+    bilan: Dict[str, int] = {}
+    if not cfg.get("dossier"):
+        return bilan
+    for m in cfg.get("models") or []:
+        for quoi, n in ranger(sess or gdrive_sync._session(), cfg["dossier"], m, cle, appel).items():
+            bilan[quoi] = bilan.get(quoi, 0) + n
     return bilan
 
 
