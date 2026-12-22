@@ -84,10 +84,10 @@ def _regler(**kw: Any) -> None:
 
 
 def fans_montres() -> bool:
-    """La ligne « 👤 Fan : @… » dans le salon du VA. Eteinte tant que le
-    proprietaire n'a pas dit que les VA peuvent voir les fans."""
+    """La ligne « 👤 Fan : @… » dans le salon du VA. Allumee : « Oui, les VA
+    aussi » (proprietaire, 22/12/2026) ; montrer_fans(False) l'eteint."""
     d = safe_json.load(CONFIG_FICHIER, default=None)
-    return isinstance(d, dict) and d.get("fans") is True
+    return not (isinstance(d, dict) and d.get("fans") is False)
 
 
 def montrer_fans(oui: bool = True) -> bool:
@@ -126,7 +126,7 @@ def composer(uid: str, k: int, prix: float, subs: Optional[int] = None, solde: O
     import subs_prives
     lignes = [f"💸 <@{uid}> Tu viens de faire {'un sub' if k == 1 else f'{k} subs'} ! **+{montant(k * prix)}**"]
     if fan:
-        lignes.append(f"👤 Fan : @{subs_prives._echappe(fan)}")
+        lignes.append(f"👤 Fan : **@{subs_prives._echappe(fan)}**")
     if subs:
         lignes.append(f"👥 **{subs} sub{'s' if subs > 1 else ''}** sur cette paie")
     if subs and solde is not None:
