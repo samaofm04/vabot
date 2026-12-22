@@ -5,8 +5,9 @@ Proprietaire, 22/12/2026 : « est-ce que tu peux aussi mettre l'arobase des
 fans ou pas ? »
 
 MyPuls donne deux choses qui ne bougent pas ensemble : le compteur d'un lien
-(alertes_subs) et la liste des abonnes, ou le code du lien n'est rempli que des
-heures apres l'abonnement (22/12, 13 h : plus rien depuis 8 h 57). On range
+(alertes_subs) et la liste des abonnes, ou le code du lien n'est rempli qu'une
+heure ou plus apres l'abonnement (nuit du 21 au 22/12 : par paquets, toutes les
+30 a 60 min ; puis plus rien de 10 h a 13 h au moins). On range
 donc, lien par lien, les fans DANS L'ORDRE ou ils sont arrives, et chaque
 lecteur (le salon prive, l'alerte au VA) avance dans cette liste d'autant de
 rangs que de subs annonces, nom connu ou non. Un fan qui arrive apres son
@@ -26,9 +27,9 @@ ETAT_FICHIER = Path(__file__).resolve().parent / "data" / "fans_subs.json"
 #: Le compte MyPuls dont on lit les abonnes, et sa page : seule Lia recoit
 #: encore des subs sur ce serveur.
 CREATEUR, PAGE = 3992, "liasxcret"
-#: MyPuls remplit le code des heures apres l'abonnement, et rien ne dit que
-#: cela compte comme une modification : on relit six heures, pas cinq minutes.
-FENETRE_S = 6 * 3600
+#: Remplir le code compte comme une modification du fan (verifie le
+#: 22/12/2026) : deux heures suffisent, et couvrent un redemarrage. Une page.
+FENETRE_S = 2 * 3600
 PAGES_MAX, PAGES_PREMIERE = 6, 25
 RECENT_S = 2 * 86400               # abonne avant : pas un nouveau sub
 GARDE_S = 3 * 86400                 # des noms de fans : pas gardes plus que necessaire

@@ -13,8 +13,9 @@ viens de gagner de l'argent […] un dollar, un dollar, un dollar », 22/12/2026
 Au-dela de SEPARES_MAX d'un coup, un seul message pour tous : Discord bride un
 salon qui recoit trop de messages a la suite.
 
-PAS INSTANTANE : MyPuls ne voit pas l'abonne arriver, il releve les compteurs
-d'OnlyFans de temps en temps. Lire plus souvent n'y changerait rien.
+PAS INSTANTANE : MyPuls rattache un abonne a son lien une heure apres au mieux,
+par paquets toutes les 30 a 60 min, et s'arrete parfois des heures (22/12/2026,
+des 10 h). Lire plus souvent n'y changerait rien.
 
 UN SUB N'EST ANNONCE QU'UNE FOIS. Le dernier cumul annonce de chaque tracking
 est ecrit AVANT l'envoi : un redemarrage entre les deux perd au pire un
