@@ -54,7 +54,7 @@ F_TELEGRAM = DATA_DIR / "recrutement_tg_bot.json"        # ecrit par le fil Tele
 
 NOM_SALON = "📩・recrutement"
 NOM_ROLE = "🆕 Candidat"
-SUJET = "Bienvenue ! Présente-toi ici, un responsable te répond."
+SUJET = "Bienvenue ! Pour postuler, écris au responsable du recrutement mentionné dans ton message d'accueil."
 PSEUDO_A_PREVENIR = "andeye7"
 #: Celui que le candidat contacte une fois sur Discord (modifiable sur la page).
 #: Toujours ecrit SANS @ cote Telegram : « @boya02_0 » y deviendrait un lien
@@ -86,8 +86,8 @@ ACCUEIL_DEFAUT = (
     "🪙 Paiement : en crypto\n\n"
     "👉 Pour postuler :\n"
     "1. Rejoins notre serveur Discord : {lien}\n"
-    "2. Présente-toi dans le salon de recrutement\n"
-    "3. Contacte le responsable sur Discord : {responsable}"
+    "2. Une fois dessus, écris au responsable du recrutement : {responsable}\n\n"
+    "N'écris qu'à cette personne : elle s'occupe de ta candidature."
 )
 #: Dictees par le proprietaire le 22/12/2026 : ce que les candidats demandent.
 INFOS_DEFAUT = (
@@ -342,10 +342,13 @@ def message_arrivee(uid: str, pseudo: str, cib: Dict[str, Any]) -> Dict[str, Any
     pings = ([f"<@{cib['membre']}>"] if cib.get("membre") else []) + [f"<@&{i}>" for i in cib.get("roles") or []]
     pseudo = pseudo.replace("`", "'")
     resp = cib.get("responsable")
-    suite = (f"Présente-toi ici, puis contacte le responsable du recrutement : <@{resp}>." if resp
+    # Le candidat n'ecrit qu'au responsable ; les autres sont prevenus, et le
+    # message le dit : cinq mentions a la suite se lisaient « contacte-les tous ».
+    suite = (f"👉 Pour ta candidature, écris **uniquement** à <@{resp}>, le responsable du recrutement." if resp
              else "Présente-toi ici, un responsable te répond.")
     return {"content": f"🆕 **Nouvel arrivant** : <@{uid}> (`{pseudo}`)\n"
-                       f"Bienvenue ! {suite}\n\n" + " ".join(pings),
+                       f"Bienvenue ! {suite}\n\n"
+                       "-# Équipe prévenue, pas besoin de leur écrire : " + " ".join(pings),
             # une reponse perdue en route ne doit pas faire sonner tout le monde deux fois
             "nonce": f"rec{uid}", "enforce_nonce": True,
             "allowed_mentions": {"users": [x for x in dict.fromkeys((uid, cib.get("membre"), resp)) if x],

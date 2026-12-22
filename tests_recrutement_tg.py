@@ -162,7 +162,8 @@ verifier("mentionne andeye7 et les quatre roles",
          all(x in msg["content"] for x in ("<@80>", "<@70>", "<@&1>", "<@&2>", "<@&3>", "<@&4>")))
 verifier("mentions autorisees, et elles seules",
          msg["allowed_mentions"] == {"users": ["80", "70", "73"], "roles": ["1", "2", "3", "4"]})
-verifier("le candidat sait qui contacter", "responsable du recrutement : <@73>" in msg["content"])
+verifier("le candidat sait qui contacter", "**uniquement** à <@73>" in msg["content"]
+         and msg["content"].index("<@73>") < msg["content"].index("pas besoin de leur écrire") < msg["content"].index("<@70>"))
 verifier("nonce <= 25", len("rec" + "1" * 20) <= 25 and msg["enforce_nonce"])
 verifier("entre par un autre lien : role pose", D.membres[5]["roles"] == [role])
 rt.tour_discord()
