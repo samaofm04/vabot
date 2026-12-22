@@ -6,8 +6,8 @@ C'est le chemin de la page « Envoyer dans le cloud » de MyPuls
 (/upload/cloud?creator=<compte>), relevé le 22/12/2026 : un ticket, le fichier
 par morceaux, la fin de l'envoi, puis le traitement chez MYM.
 
-LE BON COMPTE, OU RIEN. Chaque adresse porte la clé de la créatrice et chaque
-appel son numéro ; la page doit répondre PAGE_CREATOR_ID = le compte demandé,
+LE BON COMPTE, OU RIEN. Chaque appel porte la clé de la créatrice, et son
+numéro quand il écrit ; la page doit répondre PAGE_CREATOR_ID = le compte demandé,
 sinon rien ne part. Le compte ACTIF de MyPuls n'est ni lu ni changé : les
 relevés du site s'en servent en même temps.
 
@@ -112,7 +112,10 @@ class MyPuls:
 
     def contenu(self, compte: int, dossier: str, n: int = 48) -> List[Dict[str, Any]]:
         """Les médias du dossier tels que MyPuls les montre, le premier d'abord."""
-        j = self._json(self._appel("GET", self._api(compte, f"api/collections/medias/{int(dossier)}?limit={n}")), "Contenu du dossier")
+        # la créatrice en EN-TÊTE, comme le font les pages de MyPuls : la même
+        # adresse sous /c/<clé>/ change le compte actif (constaté le 22/12/2026)
+        j = self._json(self._appel("GET", f"{BASE}/api/collections/medias/{int(dossier)}?limit={n}",
+                                   headers={"X-Requested-With": "XMLHttpRequest", "X-MyPuls-Creator": self._cle(compte)}), "Contenu du dossier")
         return [{"id": int(x["id"]), "type": x.get("type"), "quand": x.get("posted_at")}
                 for x in j.get("items") or []]
 

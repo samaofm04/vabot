@@ -110,7 +110,8 @@ s = mp.envoyer(1733, "7", "Blanc 1 - Feed 01.jpg", octets)
 check("le fichier arrive entier, en plusieurs morceaux", f.recu == octets and sum(u.endswith("/chunk") for _, u, _, _ in f.appels) > 1)
 corps = [k["json"] for _, u, k, _ in f.appels if u.endswith(("/ticket", "/register"))]
 check("chaque appel porte le compte et le dossier", all(c["creatorId"] == 1733 and c["galleryId"] == "7" for c in corps) and len(corps) == 2)
-check("le compte actif de MyPuls n'est jamais changé", not any("switch-creator" in u or "/media/cloud" in u for _, u, _, _ in f.appels))
+check("le compte actif de MyPuls n'est jamais changé", not any("switch-creator" in u or "/media/cloud" in u or "/c/" in u and "/api/" in u for _, u, _, _ in f.appels)
+      and all(k["headers"].get("X-MyPuls-Creator") == CLE for _, u, k, _ in f.appels if "/api/" in u))
 check("la connexion du site ne va jamais au service d'envoi, et inversement",
       all((q == "envoi") == u.startswith("https://up.") for _, u, _, q in f.appels))
 f.phase = "mym_processing"
