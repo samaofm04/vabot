@@ -102,8 +102,8 @@ const analyser=async k=>{dire('Analyse en cours…');try{const j=await api('anal
 const ORDRE='soir matin aprem midi nuit aprem soir matin'.split(' ');
 const heure=(k,pris)=>{const[,,a,b]=M.find(m=>m[0]===k);let h,i=0;do{h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++}while(i++<60&&pris.some(p=>Math.abs(p-h)<Math.min(35,(b-a)/6)));return h};
 $('#go').onclick=async()=>{if(occupe)return;const k=K,L=[],O=ORDRE.slice(0,D[k].nombre);for(let i=1;i<8;i++){const pris=[];for(const o of O){const h=heure(o,pris);pris.push(h);L.push({jour:plus(AUJ,i),k:o,h})}}
- occupe='semaine';ouvert='';dire('Environ 20 secondes.');R();
- try{D[k].semaine=(await api('generer',{lignes:L},k)).semaine;neufs=[]}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}occupe='x';if(k===K)aller(plus(AUJ,1));await analyser(k);occupe='';const h=[...$('#etat').childNodes];R();$('#etat').replaceChildren(...h)};
+ occupe='semaine';ouvert='';dire('Ça prend entre 20 secondes et une minute.');R();
+ try{let j=await api('generer',{lignes:L},k);while(j.en_cours)j=await api('suite',{},k);D[k].semaine=j.semaine;neufs=[]}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}occupe='x';if(k===K)aller(plus(AUJ,1));await analyser(k);occupe='';const h=[...$('#etat').childNodes];R();$('#etat').replaceChildren(...h)};
 $('#f').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q||occupe){$('#q').focus();return}dire('Je cherche le message…');
  // sans jour dans la phrase, c'est le jour affiche a droite
  const j=await agir('demander',{texte:q,jour:J},'',null,1);if(!j)return;$('#q').value='';const v=sem().filter(x=>j.touches.includes(x.id));if(v.length&&!v.some(x=>x.jour===J))aller(v[0].jour);dire(s(j.touches.length,'message')+' '+(j.touches.length>1?'changés':'changé')+'.',0,1)};

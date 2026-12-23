@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -112,6 +113,19 @@ rep.append(("", "panne."))
 j = api("analyser")
 ok(not j["semaine"]["lignes"][2]["avis"] and j["semaine"]["lignes"][1]["avis"] and "panne" in j["note"],
    "« C'est bon » tient, et Claude en panne laisse les controles simples")
+
+ok(not sem._MATIN.search("un truc pour le réveiller ?") and sem._MATIN.search("t'es réveillé ?"), "« réveiller » n'est pas le matin")
+sem.ATTENTE_S, rs0, rep0 = 0.1, rs._appeler, "\n".join(f"{i}|{t} b" for i, t in enumerate(R, 1))
+rs._appeler = lambda *a: (time.sleep(.5), (rep0, ""))[1]
+j1, j2 = api("generer", {"lignes": L}), api("generer", {"lignes": L})
+ok(j1 == j2 == {"en_cours": True}, "ecriture longue : la page attend, un deuxieme clic n'en lance pas une autre")
+n = 0
+while api("suite").get("en_cours") and n < 30:
+    n += 1
+ok(1 <= n < 30 and len(api("suite")["semaine"]["lignes"]) == 21, "puis elle recoit la semaine")
+sem.ATTENTE_S, rs._appeler = 25, rs0
+ok("redémarré" in api("suite", m="julia-mym")["erreur"], "site redemarre pendant l'ecriture : dit clairement")
+s = api("annuler")["semaine"]
 
 # --- changer
 i7 = s["lignes"][7]["id"]

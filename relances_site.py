@@ -519,7 +519,8 @@ def register(app, deps: Dict[str, Any]) -> None:
         ident = str(j.get("id") or "")
         faire = {"mypuls": lambda: sem.envoyes(modele, deps["mypuls"], str(j.get("mois") or "")),
                  "nombre": lambda: sem.regler_nombre(modele, j.get("n")),
-                 "generer": lambda: sem.generer(modele, j, deps["cle"]()),
+                 "generer": lambda: sem.lancer_semaine(modele, j, deps["cle"]()),
+                 "suite": lambda: sem.suite(modele),
                  "analyser": lambda: sem.analyser(modele, deps["cle"]()),
                  "refaire": lambda: sem.refaire(modele, ident, deps["cle"]()),
                  "texte": lambda: sem.ecrire_texte(modele, ident, j.get("t")),

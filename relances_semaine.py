@@ -16,6 +16,7 @@ import difflib
 import html
 import re
 import secrets
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -191,6 +192,38 @@ def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
     return {"ok": True, "semaine": s}
 
 
+_travaux: Dict[str, Dict[str, Any]] = {}
+ATTENTE_S = 25
+
+
+def lancer_semaine(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
+    """generer(), a part : une semaine a deja pris 52 s en ligne (24/12/2026),
+    et nginx coupe a 60. La page redemande « suite » jusqu'au resultat."""
+    with rs._VERROU:
+        w = _travaux.get(modele)
+        if not (w and w["fil"].is_alive()):
+            w = {"r": None}
+
+            def faire(w=w):
+                try:
+                    w["r"] = generer(modele, corps, cle)
+                except Exception as e:                    # noqa: BLE001
+                    print(f"[relances-semaine] {modele} : {type(e).__name__}: {e}", flush=True)
+                    w["r"] = {"erreur": "La semaine n'a pas pu être enregistrée. Réessaie."}
+            w["fil"] = threading.Thread(target=faire, daemon=True)
+            _travaux[modele] = w
+            w["fil"].start()
+    return suite(modele)
+
+
+def suite(modele: str) -> Dict[str, Any]:
+    w = _travaux.get(modele)
+    if not w:
+        return {"erreur": "Le site a redémarré pendant l'écriture. Clique encore."}
+    w["fil"].join(ATTENTE_S)
+    return w["r"] or {"en_cours": True}
+
+
 _VARIER = """
 C'est une semaine entière pour les mêmes abonnés. Varie vraiment les idées : pas deux fois le même jeu (sage ou pas, deviner, surprise, tenue, au lit, pas sommeil) à moins de deux jours d'écart, et ne commence pas chaque matin par « coucou » ou « bien dormi ». Le jour compte (week-end, Noël, nouvel an) mais n'en parle que rarement.
 """
@@ -209,7 +242,7 @@ def _ecrire(modele: str, L: List[Dict[str, Any]], evite: List[str], cle: str) ->
 
 # ───────────────────────── l'analyse ─────────────────────────
 
-_MATIN = re.compile(r"\bce matin\b|bien dormi|r[ée]veill[ée]|bonjour", re.I)
+_MATIN = re.compile(r"\bce matin\b|bien dormi|r[ée]veill[ée]e?\b|bonjour", re.I)
 _MIDI = re.compile(r"\bmidi\b|d[ée]jeuner|pause d[ée]j", re.I)
 
 
