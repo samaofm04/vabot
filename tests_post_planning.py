@@ -114,16 +114,14 @@ pp._vignette = lambda u: None if u.endswith("/3.jpg") else u.encode()
 lots = []
 
 
-def avis(images, cle):
-    lots.append(len(images))
-    if any(b.endswith(b"/1.jpg") for b in images):
-        return None                                  # l'IA refuse ce lot
-    return [b.endswith(b"/2.jpg") for b in images]
+def avis(image, cle):
+    lots.append(image)
+    return image.endswith((b"/1.jpg", b"/2.jpg"))
 
 
-pp._demander = avis
+pp._trop_nu = avis
 r = api("nudite", {"id": "2", "medias": ["200", "201", "202", "203", "999"]})
-ok(r["nu"] == ["201", "202"] and r["pas_vus"] == ["203"], "reperees, refusee = a revoir, illisible comptee")
+ok(r["nu"] == ["201", "202"] and r["pas_vus"] == ["203"], "reperees, et la photo illisible est comptee")
 ok(api("lire")["garde"]["exclus"] == ["203"] and set(api("lire")["nu"]) == {"201", "202"}, "rien n'est desactive a sa place")
 n = len(lots)
 api("nudite", {"id": "2", "medias": ["200", "201"]})
@@ -131,11 +129,11 @@ ok(len(lots) == n, "une photo deja vue n'est pas repayee")
 ok("ne peut pas" in api("nudite", {"id": "4", "medias": ["400"]})["erreur"], "dossiers bloques refuses")
 
 
-def casse(images, cle):
+def casse(image, cle):
     raise RuntimeError("503")
 
 
-pp._demander = casse
+pp._trop_nu = casse
 ok("pas répondu" in api("nudite", {"id": "5", "medias": ["500"]})["erreur"], "panne dite clairement")
 
 # --- des textes neufs, d'apres Posts du feed

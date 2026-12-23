@@ -175,15 +175,13 @@ def lire_dossier(modele: str, ident: Any, mcp: Mcp) -> Dict[str, Any]:
 
 NUDITE = Path("data") / "post_planning_nudite.json"      # id du media -> vrai = a revoir
 MODELE_IA = "claude-haiku-5-5"
-PAR_APPEL = 10
 MAX_DEMANDE = 30
-CONSIGNE = """Tu modères le feed public d'une créatrice adulte sur une plateforme pour adultes. Pour chaque photo numérotée, dis si elle est trop explicite pour un post public.
+CONSIGNE = """Tu modères le feed public d'une créatrice adulte sur une plateforme pour adultes. Dis si cette photo est trop explicite pour un post public.
 Explicite (true) : sexe, anus ou tétons visibles, même en partie, même à travers un tissu transparent ; fesses entièrement nues ; acte sexuel, masturbation ou objet sexuel ; sous-vêtement écarté ou main posée sur le sexe.
 Acceptable (false) : tenue de ville, maillot, lingerie, string, décolleté, dos nu, pose suggestive, corps nu mais entièrement caché par les bras, un drap ou le cadrage.
 Dans le doute, réponds true : quelqu'un regarde ensuite chaque photo signalée."""
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["photos"], "properties": {"photos": {
-    "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["numero", "explicite"],
-                               "properties": {"numero": {"type": "integer"}, "explicite": {"type": "boolean"}}}}}}
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["explicite"],
+          "properties": {"explicite": {"type": "boolean"}}}
 
 
 def _vus() -> Dict[str, bool]:
@@ -200,34 +198,20 @@ def _vignette(url: str) -> Optional[bytes]:
         return None
 
 
-def _demander(images: List[bytes], cle: str) -> Optional[List[bool]]:
-    """Un avis par image. None : l'IA a refuse de regarder."""
+def _trop_nu(image: bytes, cle: str) -> bool:
+    """Une photo par appel : par paquets de dix, la meme photo etait signalee
+    une fois sur deux ; seule, l avis ne change plus que sur les cas limites
+    (mesure le 24/12/2026)."""
     import anthropic
-    contenu: List[Dict[str, Any]] = []
-    for n, b in enumerate(images, 1):
-        genre = "image/webp" if b[8:12] == b"WEBP" else "image/png" if b[:4] == b"\x89PNG" else "image/jpeg"
-        contenu += [{"type": "text", "text": f"Photo {n} :"},
-                    {"type": "image", "source": {"type": "base64", "media_type": genre, "data": base64.b64encode(b).decode()}}]
-    r = anthropic.Anthropic(api_key=cle, timeout=40, max_retries=1).messages.create(
-        model=MODELE_IA, max_tokens=2000, system=CONSIGNE,
+    genre = "image/webp" if image[8:12] == b"WEBP" else "image/png" if image[:4] == b"\x89PNG" else "image/jpeg"
+    r = anthropic.Anthropic(api_key=cle, timeout=20, max_retries=1).messages.create(
+        model=MODELE_IA, max_tokens=1000, system=CONSIGNE,
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-        messages=[{"role": "user", "content": contenu}])
+        messages=[{"role": "user", "content": [{"type": "image", "source": {
+            "type": "base64", "media_type": genre, "data": base64.b64encode(image).decode()}}]}])
     if r.stop_reason == "refusal":
-        return None
-    avis = {x["numero"]: x["explicite"] for x in json.loads(next(b.text for b in r.content if b.type == "text"))["photos"]}
-    return [bool(avis.get(n, True)) for n in range(1, len(images) + 1)]
-
-
-def _juger(images: List[bytes], cle: str) -> List[bool]:
-    """Un lot refuse est coupe en deux : une seule photo ne doit pas empecher
-    de regarder les autres. Refusee seule, elle est a revoir."""
-    r = _demander(images, cle)
-    if r is not None:
-        return r
-    if len(images) == 1:
-        return [True]
-    m = len(images) // 2
-    return _juger(images[:m], cle) + _juger(images[m:], cle)
+        return True                        # l'IA refuse de regarder : a revoir
+    return bool(json.loads(next(b.text for b in r.content if b.type == "text"))["explicite"])
 
 
 def nudite(modele: str, j: Dict[str, Any], mcp: Mcp, cle: str) -> Dict[str, Any]:
@@ -238,18 +222,23 @@ def nudite(modele: str, j: Dict[str, Any], mcp: Mcp, cle: str) -> Dict[str, Any]
     vus = _vus()
     faire = [i for i in ids if i not in vus]
     neufs: Dict[str, bool] = {}
-    if faire:
-        with ThreadPoolExecutor(8) as t:
-            images = {i: b for i, b in zip(faire, t.map(lambda i: _vignette(urls[i]), faire)) if b}
-        lots = [list(images)[k:k + PAR_APPEL] for k in range(0, len(images), PAR_APPEL)]
+    pannes: List[str] = []
+
+    def voir(i: str) -> None:
         try:
-            with ThreadPoolExecutor(3) as t:
-                for lot, avis in zip(lots, t.map(lambda lot: _juger([images[i] for i in lot], cle), lots)):
-                    neufs.update(zip(lot, avis))
+            image = _vignette(urls[i])
+            if image:
+                neufs[i] = _trop_nu(image, cle)
         except Exception as e:                                    # noqa: BLE001
-            print(f"[post-planning] nudite {modele} : {type(e).__name__} {str(e)[:200]}", flush=True)
+            pannes.append(f"{type(e).__name__} {str(e)[:200]}")
+
+    if faire:
+        with ThreadPoolExecutor(10) as t:
+            list(t.map(voir, faire))
+        if pannes:
+            print(f"[post-planning] nudite {modele} : {len(pannes)} panne(s), {pannes[0]}", flush=True)
             if not neufs:
-                raise ValueError("L'analyse n'a pas répondu. Réessaie dans une minute.") from e
+                raise ValueError("L'analyse n'a pas répondu. Réessaie dans une minute.")
         if neufs:
             with _VERROU:
                 if not safe_json.write(NUDITE, {**_vus(), **neufs}):
