@@ -292,7 +292,7 @@ def analyser(modele: str, cle: str) -> Dict[str, Any]:
 {_numerotes(L)}
 </messages>
 
-Réponds avec une ligne par message bizarre, au format : numéro|raison en huit mots au plus, simple et précise. Si tout est bon, réponds seulement : RIEN""")
+Réponds avec une ligne par message bizarre, au format : numéro|raison en huit mots au plus, simple et précise. Dans la raison, désigne un autre message par son jour et son heure, jamais par son numéro. Si tout est bon, réponds seulement : RIEN""")
     for m in re.finditer(r"^\s*(\d+)\s*\|\s*(.+?)\s*$", rep, re.M):
         if 1 <= int(m[1]) <= len(L):
             avis.setdefault(L[int(m[1]) - 1]["id"], m[2][:120])
