@@ -382,6 +382,11 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         if raison_sans_coupe:
             cle_sig = "%s|%s" % (uid, ",".join(ks))
             deja = etat["signales"].get(cle_sig)
+            if verdict == "ip_manquante" and deja is not None and not nouveau:
+                # Un manager qui cache sa position travaille toujours sur ses
+                # deux memes appareils : le dire une fois, pas toutes les 6 h.
+                etat["signales"][cle_sig] = maintenant
+                continue
             if nouveau or deja is None or maintenant - float(deja) >= RAPPEL_SIGNALEMENT_S:
                 etat["signales"][cle_sig] = maintenant
                 msgs.append(dict(base, genre="signale", raison=raison_sans_coupe))

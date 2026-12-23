@@ -64829,6 +64829,17 @@ def create_app():
                 print(f"[pointage-discord] route : {type(_e_ptg).__name__}: {_e_ptg}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Le pointage des managers chatting (pointage_managers, 23/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("ptm:"):
+            try:
+                import pointage_managers as _ptm
+                _rep_ptm = _ptm.traiter(charge)
+                if _rep_ptm is not None:
+                    return jsonify(_rep_ptm)
+            except Exception as _e_ptm:
+                print(f"[pointage-managers] route : {type(_e_ptm).__name__}: {_e_ptm}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Couper / remettre un chatteur depuis le salon des connexions MyPuls
         # (connexions_discord, 23/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("cnx:"):
@@ -73988,6 +73999,20 @@ def create_app():
                     _cs.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_connexions, daemon=True, name="connexions-shifts").start()
+
+        # Les rappels « toujours là ? » des managers (pointage_managers)
+        def _boucle_managers():
+            import pointage_managers as _ptm
+            time.sleep(100)
+            while True:
+                debut = time.time()
+                try:
+                    _ptm.un_tour()
+                    _ptm.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _ptm.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, 60 - (time.time() - debut)))
+        _th.Thread(target=_boucle_managers, daemon=True, name="pointage-managers").start()
 
         def _boucle_revenus():
             import revenus_chatteurs as _rcp
