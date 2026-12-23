@@ -121,21 +121,25 @@ def base(modele: str, mcp: Mcp) -> Dict[str, Any]:
     return _garder(modele, lire)
 
 
-def dossier(modele: str, ident: str, mcp: Mcp) -> List[List[Any]]:
+def medias(createur: int, ident: str, mcp: Mcp) -> List[List[Any]]:
     """Les medias d'un dossier, dans l'ordre de MyPuls : [id, video ?, vignette]."""
     def lire():
         out, cur = [], None
         for _ in range(40):
-            d = _lire(mcp, "list_media", {"creator_id": MODELES[modele]["id"], "collection_id": ident, "limit": 50,
+            d = _lire(mcp, "list_media", {"creator_id": createur, "collection_id": ident, "limit": 50,
                                           **({"cursor": cur} if cur else {})})
             out += [[str(m["id"]), m.get("type") == "video", m.get("thumb_url") or ""] for m in d.get("media") or []
                     if m.get("type") in ("photo", "video")]
             cur = d.get("next_cursor")
             if not cur:
                 return out
-        print(f"[post-planning] {modele} dossier {ident} : plus de 2000 medias, la suite n'est pas lue", flush=True)
+        print(f"[post-planning] {createur} dossier {ident} : plus de 2000 medias, la suite n'est pas lue", flush=True)
         return out
-    return _garder((modele, ident), lire)
+    return _garder((createur, ident), lire)
+
+
+def dossier(modele: str, ident: str, mcp: Mcp) -> List[List[Any]]:
+    return medias(MODELES[modele]["id"], ident, mcp)
 
 
 def _source(modele: str, b: Dict[str, Any], mcp: Mcp) -> List[str]:

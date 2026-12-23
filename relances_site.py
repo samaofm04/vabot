@@ -420,9 +420,10 @@ def page_planning() -> str:
     """Push Planning : le calendrier, dans le menu Chatteurs du site."""
     import relances_semaine as sem
     auj = sem.datetime.now(sem.PARIS).date()
-    cfg = {"nmax": sem.N_MAX, "aujourdhui": auj.isoformat(),
+    cfg = {"nmax": sem.N_MAX, "photos": {k: list(v) for k, v in sem.PHOTOS.items()}, "aujourdhui": auj.isoformat(),
            "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()],
-           "modeles": {k: {"nom": m["nom"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k)}
+           "modeles": {k: {"nom": m["nom"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k),
+                           "photos": sem.photos_voulues(k)}
                        for k, m in sem.MODELES.items()},
            "exemples": etat("relances")["exemples"]}
     return _page("push_planning.html", cfg, {})
@@ -532,6 +533,9 @@ def register(app, deps: Dict[str, Any]) -> None:
         ident = str(j.get("id") or "")
         faire = {"mypuls": lambda: sem.envoyes(modele, deps["mypuls"], str(j.get("mois") or "")),
                  "nombre": lambda: sem.regler_nombre(modele, j.get("n")),
+                 "photos": lambda: sem.photos(modele, deps["mypuls"]),
+                 "photo": lambda: sem.changer_photo(modele, ident, j.get("ph")),
+                 "regler_photos": lambda: sem.regler_photos(modele, j.get("photos")),
                  "generer": lambda: sem.lancer_semaine(modele, j, deps["cle"]()),
                  "suite": lambda: sem.suite(modele),
                  "analyser": lambda: sem.analyser(modele, deps["cle"]()),

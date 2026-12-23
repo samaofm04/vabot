@@ -16,6 +16,8 @@ main{padding:24px;max-width:1500px;margin:auto}.dedans main{padding:0 2px 24px;m
 .cr{display:flex;align-items:center;gap:10px;padding:9px;border-radius:10px;width:100%;text-align:left;font-weight:600}.cr i{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#22a5e0);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;flex:none}.cr.on{background:rgba(59,130,246,.14);color:var(--lien);opacity:1}
 .cr i{overflow:hidden}.cr img{width:100%;height:100%;object-fit:cover;display:block}.cr small{display:block;color:var(--soft);font-weight:500;font-size:12px}
 .lo{display:inline-grid;place-items:center;height:26px;min-width:26px;border-radius:7px;background:#00afef;color:#fff;margin-right:9px;vertical-align:middle}.lo.my{margin:0;background:#347dff;padding:0 9px;font-size:13px;font-weight:800;letter-spacing:.3px}.lo svg{width:19px;height:19px;fill:currentColor}
+.ph{position:relative;display:block;width:100%;height:190px;border-radius:8px;overflow:hidden;background:var(--trait);margin-top:8px}.ph img,.gm img{width:100%;height:100%;object-fit:cover;display:block}.sfw .ph img,.sfw .gm img{filter:blur(18px) saturate(.5)}.m div .ph{height:190px}
+.gm{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}.gm button{height:150px;border-radius:10px;overflow:hidden;background:var(--trait)}.gm .on{outline:3px solid #3b82f6;outline-offset:2px}#dp{width:min(1000px,calc(100vw - 40px))}.ck{display:flex;align-items:center;gap:10px;padding:8px 0;font-weight:500;cursor:pointer}.ck input{width:20px;height:20px;accent-color:#1677ff}
 .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .nb{display:flex;align-items:center;gap:4px;background:var(--creux);border:1px solid var(--bord);border-radius:999px;padding:4px;width:max-content}.nb button{width:40px;height:40px;border-radius:50%;background:var(--trait);font-size:18px}.nb b{min-width:92px;text-align:center;font-weight:600}
 .go{height:44px;padding:0 20px;border-radius:999px;background:linear-gradient(115deg,#176bef,#6442c9);color:#fff;font-weight:700}
@@ -54,8 +56,10 @@ dialog{width:min(560px,calc(100vw - 28px));max-height:86vh;overflow:auto;backgro
 </div></main>
 <dialog id="dl" aria-labelledby="dt"><div class="jh"><span id="dt">Réglages des relances</span><button id="fe" aria-label="Fermer">✕</button></div>
 <h4>Messages par jour</h4><div class="nb"><button id="mo" aria-label="Un de moins">−</button><b id="n" aria-live="polite"></b><button id="pl" aria-label="Un de plus">+</button></div>
+<div id="rp"><h4>Photos en plus, chaque jour</h4></div>
 <h4>Tes textes <small id="nx"></small></h4><textarea id="col" rows="3" aria-label="Nouveaux textes" placeholder="Colle tes messages, un par ligne"></textarea>
 <div class="aj"><label>Pour <select id="po"></select></label><button class="go" id="aj">Ajouter</button></div><p id="et2" role="status"></p><div id="tx"></div></dialog>
+<dialog id="dp" aria-labelledby="dq"><div class="jh"><span id="dq">Choisis la photo</span><button class="lien" id="fp">Fermer</button></div><div class="gm" id="gp"></div></dialog>
 <script>
 {
 const CFG=/*CFG*/null,D=CFG.modeles,M=CFG.moments,AUJ=CFG.aujourdhui;
@@ -65,13 +69,20 @@ const hm=h=>String((h/60|0)%24).padStart(2,'0')+':'+String(h%60).padStart(2,'0')
 const H=h=>hm(h)+(h>=1440?' (nuit)':'');
 const nom=(j,o)=>{const t=dt(j).toLocaleDateString('fr-FR',o||{weekday:'long',day:'numeric',month:'long'});return t[0].toUpperCase()+t.slice(1)},s=(n,t)=>n+' '+t+(n>1?'s':'');
 // dans le site : le theme (clair ou sombre) est celui de la page autour
-try{if(parent!==window){document.documentElement.classList.add('dedans');const P=parent.document.documentElement,th=()=>document.documentElement.classList.toggle('clair',parent.getComputedStyle(P).colorScheme==='light');th();new MutationObserver(th).observe(P,{attributes:true});new MutationObserver(th).observe(parent.document.body,{attributes:true,attributeFilter:['class','style']})}}catch(e){}
+try{if(parent!==window){document.documentElement.classList.add('dedans');const P=parent.document.documentElement,th=()=>{document.documentElement.classList.toggle('clair',parent.getComputedStyle(P).colorScheme==='light');document.documentElement.classList.toggle('sfw',parent.document.body.classList.contains('sfw-on'))};th();new MutationObserver(th).observe(P,{attributes:true});new MutationObserver(th).observe(parent.document.body,{attributes:true,attributeFilter:['class','style']})}}catch(e){}
 const post=async(url,corps)=>{let r,j;try{r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(corps||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
  try{j=await r.json()}catch(e){throw new Error(r.status===502||r.status===503?'Le site redémarre. Réessaie dans une minute.':'Le site a mal répondu ('+r.status+'). Recharge la page.')}
  if(j.erreur||j.error)throw new Error(j.erreur||j.error);return j};
 const api=(q,c,k)=>post('/push-planning/api/'+(k||K)+'/'+q,c);
 const dire=(t,err,defaire)=>{const p=$('#etat');p.textContent=t||'';p.classList.toggle('err',!!err);if(defaire&&D[K].semaine?.avant){const b=el('button','lien','Annuler');b.onclick=()=>agir('annuler',{},'Annulé.');p.append(' ',b)}};
 const sem=()=>D[K].semaine?.lignes||[],lu=()=>lus[K+mois],env=j=>(lu()?.envois||[]).filter(e=>!e.sfs&&e.le.slice(0,10)===j).reverse(),pre=j=>sem().filter(x=>x.jour===j);
+// les photos du dossier PUSH, lues une fois par compte : {liste:[id], url:{id:vignette}}
+const phs={},photos=k=>phs[k]||=api('photos',{},k).then(j=>({liste:j.photos.map(p=>p[0]),url:Object.fromEntries(j.photos)})).catch(e=>{delete phs[k];throw e});
+const vign=(k,id)=>{const i=el('img');i.alt='';i.referrerPolicy='no-referrer';i.loading='lazy';i.onerror=()=>i.remove();photos(k).then(p=>{if(p.url[id])i.src=p.url[id];else i.remove()},()=>i.remove());return i};
+const melange=L=>{L=L.slice();for(let i=L.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[L[i],L[j]]=[L[j],L[i]]}return L};
+// deja prises cette semaine : a eviter tant qu'il en reste d'autres
+const libres=async k=>{const p=await photos(k),pris=new Set((D[k].semaine?.lignes||[]).map(x=>x.ph)),L=p.liste.filter(i=>!pris.has(i));return melange(L.length?L:p.liste)};
+const galerie=async x=>{const k=K;let p;try{p=await photos(k)}catch(e){dire(e.message,1);return}$('#gp').replaceChildren(...p.liste.map((i,n)=>{const b=el('button',i===x.ph?'on':'');b.setAttribute('aria-label','Photo '+(n+1));b.append(vign(k,i));b.onclick=()=>{$('#dp').close();if(i!==x.ph)agir('photo',{id:x.id,ph:i},'Photo changée.')};return b}));$('#dp').showModal()};
 const lire=async()=>{const k=K,m=mois,c=k+m;if(lus[c]&&!lus[c].erreur)return;lus[c]={attente:1};R();try{lus[c]=await api('mypuls',{mois:m},k)}catch(e){lus[c]={erreur:e.message}}R()};
 const pp=(n,k)=>{const i=el('i','',n[0]),m=el('img');m.src='/pp-model/'+k+'.webp';m.alt='';m.onerror=()=>m.remove();m.onload=()=>i.replaceChildren(m);return i};
 // une model sans compte sur l'onglet ouvert reste visible : un clic ouvre son MYM
@@ -95,8 +106,9 @@ const R=()=>{models();
  $('#f').hidden=!sem().length;for(const x of $('#f').children)x.disabled=!!occupe};
 const carte=x=>{const att=occupe===x.id,m=el('div','m g'+(x.avis?' r':'')+(neufs.includes(x.id)?' neuf':'')+(att?' att':'')),t=el('small');t.append(el('b','',H(x.h)));m.append(t);
  if(ouvert===x.id){const a=el('textarea');a.rows=3;a.maxLength=500;a.value=x.t;a.setAttribute('aria-label','Message de '+hm(x.h));const d=el('div'),o=el('button','','Enregistrer'),n=el('button','','Fermer');o.onclick=async()=>{if(!a.value.trim()){a.focus();return}if(await agir('texte',{id:x.id,t:a.value},'Message enregistré.')){ouvert='';R()}};n.onclick=()=>{ouvert='';R()};d.append(o,n);m.append(a,d);setTimeout(()=>a.focus());return m}
+ if(x.ph){const f=el('button','ph');f.setAttribute('aria-label','Choisir une autre photo');f.disabled=!!occupe;f.append(vign(K,x.ph));f.onclick=()=>galerie(x);m.append(f)}
  m.append(el('p','',att?'Écriture…':x.t||'(vide)'));if(x.avis&&!att)m.append(el('u','',x.avis));
- const d=el('div'),a=el('button','','Un autre'),e=el('button','','Modifier');a.disabled=e.disabled=!!occupe;a.onclick=()=>agir('refaire',{id:x.id},'Message de '+hm(x.h)+' changé.',x.id,1);e.onclick=()=>{ouvert=x.id;R()};d.append(a,e);
+ const d=el('div'),a=el('button','','Un autre'),e=el('button','','Modifier');a.disabled=e.disabled=!!occupe;a.onclick=()=>agir('refaire',{id:x.id},'Message de '+hm(x.h)+' changé.',x.id,1);e.onclick=()=>{ouvert=x.id;R()};d.append(a,e);if(x.ph){a.textContent='Autre texte';const f=el('button','','Autre photo');f.disabled=!!occupe;f.onclick=async()=>{const k=K;try{const L=await libres(k);if(k===K&&L.length)agir('photo',{id:x.id,ph:L[0]},'Photo changée.')}catch(z){dire(z.message,1)}};d.append(f)}
  if(x.avis){const o=el('button','','C’est bon');o.disabled=!!occupe;o.onclick=()=>agir('bon',{id:x.id},'');d.append(o)}m.append(d);return m};
 // au telephone, le jour est sous le calendrier : on y descend
 const voir=()=>{if(innerWidth<=820)$('#jt').scrollIntoView({behavior:'smooth',block:'start'})};
@@ -108,7 +120,9 @@ const analyser=async k=>{dire('Analyse en cours…');try{const j=await api('anal
 // ---- la semaine : des heures irregulieres, etalees dans chaque moment
 const ORDRE='soir matin aprem midi nuit aprem soir matin'.split(' ');
 const heure=(k,pris)=>{const[,,a,b]=M.find(m=>m[0]===k);let h,i=0;do{h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++}while(i++<60&&pris.some(p=>Math.abs(p-h)<Math.min(35,(b-a)/6)));return h};
-$('#go').onclick=async()=>{if(occupe)return;const k=K,L=[],O=ORDRE.slice(0,D[k].nombre);for(let i=1;i<8;i++){const pris=[];for(const o of O){const h=heure(o,pris);pris.push(h);L.push({jour:plus(AUJ,i),k:o,h})}}
+$('#go').onclick=async()=>{if(occupe)return;const k=K,L=[],O=ORDRE.slice(0,D[k].nombre),V=D[k].photos;let F=[];
+ if(V.length){occupe='semaine';dire('Je choisis les photos…');R();try{const p=await photos(k);if(!p.liste.length)throw new Error('Le dossier PUSH est vide dans MyPuls.');F=await libres(k);while(F.length<V.length*7)F.push(...melange(p.liste))}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}}
+ for(let i=1;i<8;i++){const pris=[];for(const v of V){const[,a,b]=CFG.photos[v];let h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++;pris.push(h);L.push({jour:plus(AUJ,i),k:v,h,ph:F.pop()})}for(const o of O){const h=heure(o,pris);pris.push(h);L.push({jour:plus(AUJ,i),k:o,h})}}
  occupe='semaine';ouvert='';dire('Ça prend entre 20 secondes et une minute.');R();
  try{let j=await api('generer',{lignes:L},k);while(j.en_cours)j=await api('suite',{},k);D[k].semaine=j.semaine;neufs=[]}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}occupe='x';if(k===K)aller(plus(AUJ,1));await analyser(k);occupe='';const h=[...$('#etat').childNodes];R();$('#etat').replaceChildren(...h)};
 $('#f').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q||occupe){$('#q').focus();return}dire('Je cherche le message…');
@@ -117,8 +131,9 @@ $('#f').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q
 $('#av').onclick=$('#ap').onclick=e=>{const d=dt(mois+'-01');d.setMonth(d.getMonth()+(e.currentTarget.id==='ap'?1:-1));mois=iso(d).slice(0,7);J=mois===AUJ.slice(0,7)?AUJ:mois+'-01';ouvert='';R();lire()};$('#hui').onclick=()=>aller(AUJ);
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{const p=b.dataset.p,k=cle(K.split('-')[0],p);ouvrir(D[k].plateforme===p?k:Object.keys(D).find(x=>D[x].plateforme===p))});
 // ---- reglages
-const N=()=>{$('#n').textContent=D[K].nombre+' par jour';$('#mo').disabled=D[K].nombre<2;$('#pl').disabled=D[K].nombre>=CFG.nmax};let gn;
+const N=()=>{$('#rp').hidden=D[K].plateforme!=='OF';document.querySelectorAll('#rp input').forEach(i=>i.checked=D[K].photos.includes(i.value));$('#n').textContent=D[K].nombre+' par jour';$('#mo').disabled=D[K].nombre<2;$('#pl').disabled=D[K].nombre>=CFG.nmax};let gn;
 const chg=v=>{const k=K;D[k].nombre+=v;N();clearTimeout(gn);gn=setTimeout(()=>api('nombre',{n:D[k].nombre},k).then(()=>dire2(''),e=>dire2(e.message,1)),350)};$('#mo').onclick=()=>chg(-1);$('#pl').onclick=()=>chg(1);
+$('#rp').append(...Object.entries(CFG.photos).map(([v,[nom2]])=>{const l=el('label','ck'),i=el('input');i.type='checkbox';i.value=v;i.onchange=async()=>{const k=K,avant=D[k].photos;D[k].photos=Object.keys(CFG.photos).filter(x=>x===v?i.checked:avant.includes(x));try{await api('regler_photos',{photos:D[k].photos},k);dire2('Ce sera pris en compte à la prochaine semaine générée.')}catch(e){D[k].photos=avant;N();dire2(e.message,1)}};l.append(i,nom2);return l}));$('#fp').onclick=()=>$('#dp').close();$('#dp').onclick=e=>{if(e.target===$('#dp'))$('#dp').close()};
 const T=Object.fromEntries(M.map(m=>[m[0],m[1]]));$('#po').replaceChildren(...[['','Toute la journée'],...M].map(m=>{const o=el('option','',m[1]);o.value=m[0];return o}));
 const dire2=(t,err,b)=>{const p=$('#et2');p.textContent=t;p.classList.toggle('err',!!err);if(b){const x=el('button','lien','Annuler');x.onclick=b;p.append(' ',x)}};
 const ex=async(q,c)=>{const j=await post('/relances/api/'+q,c);exs=j.exemples||exs;X();return j};

@@ -122,6 +122,38 @@ ok(not j["semaine"]["lignes"][2]["avis"] and j["semaine"]["lignes"][1]["avis"] a
 C = [{"id": i, "jour": D[i], "h": 1200, "k": k, "t": t} for i, (k, t) in enumerate(
     [("soir", "un truc pour le réveiller ?"), ("nuit", "encore réveillé toi ? 😈"), ("soir", "alors, bien réveillé ?"), ("nuit", "bien dormi ?")])]
 ok(sem.controles(C, []) == {2: "parle du matin", 3: "parle du matin"}, "« réveiller », et « encore réveillé » la nuit : pas d'alerte")
+# --- deux photos par jour sur OnlyFans, en plus des messages
+def mcp_ph(outil, args):
+    if outil == "list_media_collections":
+        return {"collections": [{"id": 1, "name": "3/SCRIPT DOUCHE"}, {"id": 260, "name": "PUSH"}]}
+    return {"media": [{"id": 10, "type": "photo", "thumb_url": "u10"}, {"id": 11, "type": "video", "thumb_url": "u11"}], "next_cursor": None,
+            "col": args["collection_id"]}
+
+
+ok(sem.photos("lola-of", mcp_ph)["photos"] == [["10", "u10"]], "les photos du dossier PUSH, sans video ni script")
+ok(sem.photos_voulues("lola-of") == ["soir", "nuit"] and sem.photos_voulues("lola-mym") == [], "deux par jour sur OF, rien sur MYM")
+api("regler_photos", {"photos": ["nuit"]}, "lola-of")
+ok(sem.photos_voulues("lola-of") == ["nuit"] and "erreur" in api("regler_photos", {"photos": ["x"]}, "lola-of")
+   and "erreur" in api("photos", m="lola-mym"), "reglable, et refuse ailleurs")
+vus_m = []
+app0 = rs._appeler
+
+
+def deux(cle, s, m):
+    vus_m.append(m)
+    return "\n".join(f"{i}|{'elle te plaît ' if 'part avec une photo' in m else 'tu fais quoi '}{i} {chr(97 + i) * 9}" for i in range(1, 22)), ""
+
+
+rs._appeler = deux
+LP = [{"jour": d, "k": k, "h": h, **p} for d in D for k, h, p in (("soir", 1251, {"ph": "10"}), ("nuit", 1521, {"ph": "10"}), ("matin", 500, {}))]
+z = api("generer", {"lignes": LP}, "lola-of")["semaine"]["lignes"]
+ok(len(z) == 21 and len(vus_m) == 2 and all(("ph" in x) == x["t"].startswith("elle te plaît") for x in z)
+   and [x["h"] for x in z[:3]] == [500, 1251, 1521], "14 photos avec leur texte, rangees a leur heure")
+api("photo", {"id": z[1]["id"], "ph": "12"}, "lola-of")
+z2 = sem.semaine("lola-of")["lignes"]
+ok(z2[1]["ph"] == "12" and z2[2]["ph"] == "10" and "erreur" in api("photo", {"id": z[0]["id"], "ph": "12"}, "lola-of"), "changer une photo, elle seule")
+ok("avec une photo" in sem._numerotes(z2), "l'analyse sait quels messages ont une photo")
+rs._appeler = app0
 sem.ATTENTE_S, rs0, rep0 = 0.1, rs._appeler, "\n".join(f"{i}|{t} b" for i, t in enumerate(R, 1))
 rs._appeler = lambda *a: (time.sleep(.5), (rep0, ""))[1]
 j1, j2 = api("generer", {"lignes": L}), api("generer", {"lignes": L})

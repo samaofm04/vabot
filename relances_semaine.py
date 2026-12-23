@@ -18,6 +18,7 @@ import re
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -126,6 +127,44 @@ def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any) -> Op
             "prix": prix or 0, "sfs": est_sfs(t)}
 
 
+# ───────────────────────── les photos (OnlyFans) ─────────────────────────
+# « sur OF, en dehors de ces messages-là, mettre aussi deux photos : une vers
+# 20h, 21h et une la nuit à 1h, 2h » (24/12/2026). En plus des messages du
+# jour, prises dans le dossier PUSH du compte.
+PHOTOS = {"soir": ("Le soir, 20h-22h", 1200, 1310), "nuit": ("La nuit, 1h-2h", 1500, 1565)}
+
+
+def photos_voulues(modele: str) -> List[str]:
+    if MODELES[modele]["plateforme"] != "OF":
+        return []
+    L = (charger().get("_photos") or {}).get(modele)
+    return [k for k in PHOTOS if not isinstance(L, list) or k in L]
+
+
+def regler_photos(modele: str, L: Any) -> Dict[str, Any]:
+    if MODELES[modele]["plateforme"] != "OF" or not isinstance(L, list) or any(k not in PHOTOS for k in L):
+        raise ValueError("Réglage illisible.")
+    with rs._VERROU:
+        d = charger()
+        d["_photos"] = {**(d.get("_photos") or {}), modele: L}
+        if not safe_json.write(FICHIER, d):
+            raise OSError("fichier non écrit")
+    return {"ok": True}
+
+
+def photos(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
+    """[id, vignette] du dossier PUSH. Les scripts, payants, n'y sont jamais."""
+    import post_planning as pp
+    i = MODELES[modele]["id"]
+    if MODELES[modele]["plateforme"] != "OF":
+        raise ValueError("Les photos sont seulement pour OnlyFans.")
+    cols = pp._garder((i, "dossiers"), lambda: pp._lire(mcp, "list_media_collections", {"creator_id": i}).get("collections") or [])
+    D = [c for c in cols if pp.groupe(str(c.get("name") or "")) == "push"]
+    if not D:
+        raise ValueError("Pas de dossier PUSH dans MyPuls pour ce compte.")
+    return {"photos": [[m[0], m[2]] for c in D for m in pp.medias(i, str(c["id"]), mcp) if not m[1]]}
+
+
 # ───────────────────────── la semaine ─────────────────────────
 
 def charger() -> Dict[str, Any]:
@@ -158,7 +197,7 @@ def _photo(s: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 def _numerotes(L: List[Dict[str, Any]]) -> str:
-    return "\n".join(f"{i}. {jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''} {hm(x['h'])} : {x['t'] or '(vide)'}" for i, x in enumerate(L, 1))
+    return "\n".join(f"{i}. {jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''} {hm(x['h'])}{' (avec une photo)' if x.get('ph') else ''} : {x['t'] or '(vide)'}" for i, x in enumerate(L, 1))
 
 
 def _deja_partis(modele: str) -> List[str]:
@@ -190,18 +229,24 @@ def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
     demain = datetime.now(PARIS).date() + timedelta(days=1)
     permis = {(demain + timedelta(days=i)).isoformat() for i in range(7)}
     L = []
-    for x in (corps.get("lignes") or [])[:7 * N_MAX] if isinstance(corps.get("lignes"), list) else []:
+    for x in (corps.get("lignes") or [])[:7 * (N_MAX + len(PHOTOS))] if isinstance(corps.get("lignes"), list) else []:
         try:
-            j, k, h = str(x["jour"]), str(x["k"]), int(x["h"])
+            j, k, h, ph = str(x["jour"]), str(x["k"]), int(x["h"]), int(x.get("ph") or 0)
         except (TypeError, KeyError, ValueError):
             return {"erreur": "Demande illisible."}
         if j not in permis or k not in rs.MOMENTS or not 0 <= h < 2880:
             return {"erreur": "La page date d'hier : recharge-la."}
-        L.append({"id": secrets.token_hex(5), "jour": j, "k": k, "h": h, "t": "", "avis": ""})
+        L.append({"id": secrets.token_hex(5), "jour": j, "k": k, "h": h, "t": "", "avis": "", **({"ph": str(ph)} if ph else {})})
     L = _trier(L)
-    r = _ecrire(modele, L, _deja_partis(modele), cle)
-    if r.get("erreur"):
-        return r
+    # les photos a part et en meme temps : la reponse reste assez courte
+    lots = [l for l in ([x for x in L if not x.get("ph")], [x for x in L if x.get("ph")]) if l]
+    if not lots:
+        return {"erreur": "Demande illisible."}
+    partis = _deja_partis(modele)
+    with ThreadPoolExecutor(2) as t:
+        for r in list(t.map(lambda l: _ecrire(modele, l, partis, cle), lots)):
+            if r.get("erreur"):
+                return r
     s = _modifier(modele, lambda s: {"genere": int(time.time()), "lignes": L, "avant": _photo(s)})
     return {"ok": True, "semaine": s}
 
@@ -243,10 +288,15 @@ C'est une semaine entière pour les mêmes abonnés. Varie vraiment les idées :
 """
 
 
+_PHOTO = """
+Chaque message part avec une photo d'elle, gratuite et déjà visible. Parle-lui en te servant de la photo (elle te plaît, je viens de la prendre, dis-moi ce que t'en penses), mais ne décris jamais la tenue ni le lieu : tu ne vois pas la photo.
+"""
+
+
 def _ecrire(modele: str, L: List[Dict[str, Any]], evite: List[str], cle: str) -> Dict[str, Any]:
     """Ecrit le texte des lignes donnees. Rien n'est change si ca echoue."""
     r = rs.lancer("relances", [(x["k"], x["h"]) for x in L], evite, cle,
-                  jours=[jour_lisible(x["jour"]) for x in L], plus=_VARIER if len(L) > 12 else "")
+                  jours=[jour_lisible(x["jour"]) for x in L], plus=(_VARIER if len(L) > 12 else "") + (_PHOTO if all(x.get("ph") for x in L) else ""))
     if r.get("erreur"):
         return r
     for x, t in zip(L, r["textes"]):
@@ -342,6 +392,18 @@ def refaire(modele: str, ident: str, cle: str) -> Dict[str, Any]:
     return {"ok": True, "semaine": _modifier(modele, f)}
 
 
+def changer_photo(modele: str, ident: str, ph: Any) -> Dict[str, Any]:
+    ph = str(int(ph))
+
+    def f(s):
+        x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident and x.get("ph")), None)
+        if not x:
+            raise ValueError("Cette photo n'existe plus : recharge la page.")
+        x["ph"] = ph
+        return s
+    return {"ok": True, "semaine": _modifier(modele, f)}
+
+
 def ecrire_texte(modele: str, ident: str, t: Any) -> Dict[str, Any]:
     def f(s):
         if not s:
@@ -424,7 +486,7 @@ Change seulement les messages que la demande vise. {vise}Une heure donnée à pe
                 refuses += 1
                 continue
             touches.append(i)
-        elif p and p[1] in jours and len(neuf) < 7 * N_MAX + 14:
+        elif p and p[1] in jours and len(neuf) < 7 * (N_MAX + len(PHOTOS)) + 14:
             if not rs.permis(p[3]):
                 refuses += 1
                 continue
