@@ -34,7 +34,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import safe_json
 
 FICHIER = Path("data") / "relances_site.json"
-GABARIT = Path(__file__).with_name("relances_site.html")
 _VERROU = threading.RLock()
 
 # Compare le 23/12/2026 sur ses exemples : Haiku ecrit trop long et reflechit
@@ -275,10 +274,10 @@ def emojis_connus(exemples: List[Dict[str, Any]]) -> str:
 
 
 def demande(genre: str, exemples: List[Dict[str, Any]], lignes: List[Tuple[str, int]], evite: List[str],
-            gratuit: bool = True) -> str:
+            gratuit: bool = True, jours: Optional[List[str]] = None, plus: str = "") -> str:
     n, nom = len(lignes), GENRES[genre]["nom"]
     s = "s" if n > 1 else ""
-    quoi = "\n".join(f"{i}. {h // 60 % 24:02d}:{h % 60:02d}, {MOMENTS[k][3]} : {MOMENTS[k][4 if genre == 'relances' else 5]}"
+    quoi = "\n".join(f"{i}. {jours[i - 1] + ', ' if jours else ''}{h // 60 % 24:02d}:{h % 60:02d}, {MOMENTS[k][3]} : {MOMENTS[k][4 if genre == 'relances' else 5]}"
                      for i, (k, h) in enumerate(lignes, 1))
     offre = ""
     if genre == "feed":
@@ -296,8 +295,12 @@ def demande(genre: str, exemples: List[Dict[str, Any]], lignes: List[Tuple[str, 
 
 Écris {n} {nom}{s}, un par numéro. Le ton suit le moment :
 {quoi}
-{offre}{deja}
+{plus}{offre}{deja}
 Réponds seulement avec {n} ligne{s} au format : numéro|{nom}"""
+
+
+def permis(t: str) -> bool:
+    return not _INTERDIT.search(t) and not _LIEN.search(t)
 
 
 def lire_reponse(texte: str, n: int) -> List[str]:
@@ -306,7 +309,7 @@ def lire_reponse(texte: str, n: int) -> List[str]:
         m = re.match(r"\s*(\d+)\s*[|.)]\s*(.+?)\s*$", ligne)
         if m and 1 <= int(m[1]) <= n and not out[int(m[1]) - 1]:
             t = re.sub(r'^["«]\s*|\s*["»]$', "", m[2])[:300]
-            if not _INTERDIT.search(t) and not _LIEN.search(t):
+            if permis(t):
                 out[int(m[1]) - 1] = t
     return out
 
@@ -347,23 +350,33 @@ def generer(genre: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
         if k not in MOMENTS or not 0 <= h < 2880:
             return {"erreur": "Demande illisible."}
         lignes.append((k, h))
-    if not lignes:
-        return {"erreur": "Rien à écrire."}
+    evite = [re.sub(r"\s+", " ", str(t))[:300] for t in corps["evite"][-30:] if str(t or "").strip()] \
+        if isinstance(corps.get("evite"), list) else []
+    return lancer(genre, lignes, evite, cle, gratuit=corps.get("gratuit") is not False)
+
+
+def appel_compte(cle: str, systeme: str, message: str) -> Tuple[str, str]:
+    """_appeler, avec le plafond du jour."""
     if not cle:
-        return {"erreur": "Le site n'a pas de clé Claude."}
+        return "", "Le site n'a pas de clé Claude."
     with _VERROU:
         jour = time.strftime("%Y-%m-%d")
         if _COMPTE["jour"] != jour:
             _COMPTE.update(jour=jour, n=0)
         if _COMPTE["n"] >= MAX_PAR_JOUR:
-            return {"erreur": f"{MAX_PAR_JOUR} générations aujourd'hui : ça reprend demain."}
+            return "", f"{MAX_PAR_JOUR} générations aujourd'hui : ça reprend demain."
         _COMPTE["n"] += 1
-    evite = [re.sub(r"\s+", " ", str(t))[:300] for t in (corps.get("evite") or [])[-30:] if str(t or "").strip()] \
-        if isinstance(corps.get("evite"), list) else []
-    rep, err = _appeler(cle, _ROLES[genre], demande(genre, charger()[genre]["exemples"], lignes, evite,
-                                                    corps.get("gratuit") is not False))
+    rep, err = _appeler(cle, systeme, message)
     if err:
-        print(f"[relances-site] {genre} : {err}", flush=True)
+        print(f"[relances-site] {err}", flush=True)
+    return rep, err
+
+
+def lancer(genre: str, lignes: List[Tuple[str, int]], evite: List[str], cle: str, **options: Any) -> Dict[str, Any]:
+    if not lignes:
+        return {"erreur": "Rien à écrire."}
+    rep, err = appel_compte(cle, _ROLES[genre], demande(genre, charger()[genre]["exemples"], lignes, evite, **options))
+    if err:
         return {"erreur": err}
     textes = lire_reponse(rep, len(lignes))
     if not any(textes):
@@ -379,14 +392,34 @@ def etat(genre: str) -> Dict[str, Any]:
     return {"exemples": g["exemples"], "attente": g["attente"] if genre == "feed" else []}
 
 
+def _page(gabarit: str, cfg: Dict[str, Any], textes: Dict[str, str]) -> str:
+    """Un gabarit, avec le style et le script communs aux deux ecrans."""
+    ici = Path(__file__).parent
+    t = (ici / gabarit).read_text(encoding="utf-8")
+    t = t.replace("/*BASE_CSS*/", (ici / "relances_base.css").read_text(encoding="utf-8"))
+    t = t.replace("/*BASE_JS*/", (ici / "relances_base.js").read_text(encoding="utf-8"))
+    for k, v in textes.items():
+        t = t.replace("{{" + k + "}}", v)
+    return t.replace("/*CFG*/null", json.dumps(cfg, ensure_ascii=False).replace("<", "\\u003c"))
+
+
+def page_planning() -> str:
+    """Push Planning : le calendrier, dans le menu Chatteurs du site."""
+    import relances_semaine as sem
+    auj = sem.datetime.now(sem.PARIS).date()
+    cfg = {"nmax": sem.N_MAX, "aujourdhui": auj.isoformat(),
+           "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()],
+           "modeles": {k: {"nom": m["nom"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k)}
+                       for k, m in sem.MODELES.items()},
+           "exemples": etat("relances")["exemples"]}
+    return _page("push_planning.html", cfg, {})
+
+
 def page_html(genre: str) -> str:
     i = GENRES[genre]
     cfg = {"genre": genre, "route": i["route"], "nom": i["nom"], "likes": LIKES_MIN,
            "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()], **etat(genre)}
-    t = GABARIT.read_text(encoding="utf-8")
-    for k in ("titre", "sous", "unite"):
-        t = t.replace("{{" + k + "}}", html.escape(i[k]))
-    return t.replace("{{genre}}", genre).replace("/*CFG*/null", json.dumps(cfg, ensure_ascii=False).replace("<", "\\u003c"))
+    return _page("relances_site.html", cfg, {k: html.escape(i[k]) for k in ("titre", "sous", "unite")})
 
 
 def register(app, deps: Dict[str, Any]) -> None:
@@ -425,7 +458,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         def vue():
             if not deps["is_auth"]():
                 return redirect("/")
-            if not deps["is_admin"]():
+            if not deps["is_admin"]() or (genre == "relances" and not deps["is_proprio"]()):
                 return rendre("Réservé à l'administration.", 403, "text/plain")
             return rendre(page_html(genre), mime="text/html")
         return vue
@@ -433,6 +466,8 @@ def register(app, deps: Dict[str, Any]) -> None:
     def action(genre):
         def vue(quoi):
             r = refus(extension=(quoi == "mym"))
+            if r is None and genre == "relances" and not deps["is_proprio"]():
+                r = rendre({"erreur": "Cette page est réservée au propriétaire."}, 403)
             if r is not None:
                 return r
             j = request.get_json(silent=True)
@@ -460,6 +495,38 @@ def register(app, deps: Dict[str, Any]) -> None:
                 return ecrire(lambda: {"ok": True, **recevoir_mym(j.get("posts"), a_nous)})
             return rendre({"erreur": "Action inconnue."}, 404)
         return vue
+
+    import relances_semaine as sem
+
+    @app.route("/push-planning")
+    def push_planning():
+        if not deps["is_auth"]() or not deps["is_proprio"]():
+            return redirect("/")
+        r = rendre(page_planning(), mime="text/html")
+        r.headers["X-Frame-Options"] = "SAMEORIGIN"     # ouvert DANS le site
+        return r
+
+    @app.route("/push-planning/api/<modele>/<quoi>", methods=["POST"])
+    def push_planning_api(modele, quoi):
+        r = refus()
+        if r is None and not deps["is_proprio"]():
+            r = rendre({"erreur": "Cette page est réservée au propriétaire."}, 403)
+        if r is not None:
+            return r
+        j = request.get_json(silent=True)
+        if not isinstance(j, dict) or modele not in sem.MODELES:
+            return rendre({"erreur": "Demande illisible."}, 400)
+        ident = str(j.get("id") or "")
+        faire = {"mypuls": lambda: sem.envoyes(modele, deps["mypuls"], str(j.get("mois") or "")),
+                 "nombre": lambda: sem.regler_nombre(modele, j.get("n")),
+                 "generer": lambda: sem.generer(modele, j, deps["cle"]()),
+                 "analyser": lambda: sem.analyser(modele, deps["cle"]()),
+                 "refaire": lambda: sem.refaire(modele, ident, deps["cle"]()),
+                 "texte": lambda: sem.ecrire_texte(modele, ident, j.get("t")),
+                 "bon": lambda: sem.valider(modele, ident),
+                 "annuler": lambda: sem.annuler(modele),
+                 "demander": lambda: sem.demander(modele, j.get("texte"), deps["cle"](), str(j.get("jour") or ""))}.get(quoi)
+        return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     for g, i in GENRES.items():
         app.add_url_rule(i["route"], f"relances_site_{g}", page(g))

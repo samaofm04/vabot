@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""Verifications de relances_semaine, sans reseau ni vraies donnees.
+
+python tests_relances_semaine.py
+"""
+import re
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from flask import Flask
+
+import relances_semaine as sem
+import relances_site as rs
+
+ECHECS = []
+T = Path(tempfile.mkdtemp())
+rs.FICHIER, sem.FICHIER = T / "r.json", T / "s.json"
+
+
+def ok(cond, texte):
+    print(("  ok  " if cond else "  ECHEC  ") + texte)
+    if not cond:
+        ECHECS.append(texte)
+
+
+ecrits, vu = [], {}
+
+
+def mcp(outil, args):
+    ecrits.append(outil)
+    auj = datetime.now(sem.PARIS)
+    h = lambda n: (auj - timedelta(minutes=n)).isoformat()
+    return vu.get("mp") or {
+        "campaigns": [{"sent_at": h(2), "content": "Hello tes la ?", "recipients": {"delivered": 10}, "sent_by": "x", "price": 0},
+                      {"sent_at": "n'importe", "content": "date cassee"}],
+        "native_mass_dms": [{"sent_at": h(2), "text": "Hello tes la ?", "sent": 10, "viewed": 1},
+                            {"sent_at": h(1500), "text": "Ma pote &amp; moi https://onlyfans.com/x", "sent": 5, "viewed": 0},
+                            {"sent_at": h(1600), "text": "tu fais quoi de beau toi \ufffd", "sent": 5, "viewed": 0}]}
+
+
+app = Flask(__name__)
+PROPRIO = [True]
+rs.register(app, {"is_auth": lambda: True, "is_admin": lambda: True, "cle": lambda: "x", "comptes_mym": lambda: [], "mypuls": mcp,
+                  "is_proprio": lambda: PROPRIO[0]})
+c = app.test_client()
+
+
+def api(quoi, corps=None, m="julia-of"):
+    return c.post(f"/push-planning/api/{m}/{quoi}", json=corps or {}).get_json()
+
+
+rep = []
+rs._appeler = lambda cle, s, m: (vu.update(s=s, m=m), rep.pop(0))[1]
+
+# --- page et MyPuls
+rq = c.get("/push-planning")
+t = rq.get_data(as_text=True)
+ok(not re.search(r"\{\{|/\*CFG", t) and '"julia-mym"' in t, "gabarit rempli")
+ok(rq.headers["X-Frame-Options"] == "SAMEORIGIN", "la page s'ouvre dans le site, et nulle part ailleurs")
+js = T / "p.js"
+js.write_text(re.search(r"<script>(.*)</script>", t, re.S).group(1), encoding="utf-8")
+if shutil.which("node"):
+    ok(subprocess.run(["node", "--check", str(js)], capture_output=True).returncode == 0, "script valide")
+PROPRIO[0] = False
+ok(c.get("/push-planning").status_code == 302 and c.get("/relances").status_code == 403
+   and c.post("/push-planning/api/julia-of/annuler", json={}).status_code == 403
+   and c.post("/relances/api/ajouter", json={}).status_code == 403 and c.get("/posts-feed").status_code == 200,
+   "un autre admin n'a ni Push Planning ni Relances")
+PROPRIO[0] = True
+ok(api("nombre", {"n": 3})["nombre"] == 3 and sem.nombre("julia-of") == 3 and sem.nombre("julia-mym") == 5
+   and "illisible" in api("nombre", {"n": 99})["erreur"], "messages par jour : gardes, un reglage par compte")
+ok([str(x) for x in sem.bornes("2026-12")] == ["2026-11-30", "2027-01-03"], "le calendrier va du lundi au dimanche")
+j = api("mypuls")
+ok([e["texte"] for e in j["envois"]] == ["Hello tes la ?", "Ma pote & moi https://onlyfans.com/x", "tu fais quoi de beau toi"],
+   "envois : doublon regroupe, entites et caractere casse nettoyes")
+n1 = len(ecrits)
+ok([e["sfs"] for e in j["envois"]] == [False, True, False], "les SFS sont reperes")
+api("mypuls")
+ok(len(ecrits) == n1 > 0, "MyPuls : lu une fois, garde 5 minutes, jamais ecrit")
+vu["mp"] = {"erreur": "HTTP 500"}
+ok("MyPuls ne répond pas" in api("mypuls", m="julia-mym")["erreur"], "panne MyPuls dite clairement")
+
+# --- generer
+d0 = datetime.now(sem.PARIS).date() + timedelta(days=1)
+D = [(d0 + timedelta(days=i)).isoformat() for i in range(7)]
+L = [{"jour": d, "k": k, "h": h} for d in D for k, h in (("matin", 500), ("soir", 1200), ("nuit", 1515))]
+ok("recharge" in api("generer", {"lignes": [{"jour": "2020-01-01", "k": "soir", "h": 1200}]})["erreur"], "une page de la veille est refusee")
+rep.append(("", "Claude est saturé"))
+ok(api("generer", {"lignes": L})["erreur"] == "Claude est saturé" and sem.semaine("julia-of") is None, "un echec ne cree rien")
+uns = ["tu fais quoi là ? 😘", "ce soir je suis pas sage 😈", "tu dors ?"]
+R = [f"{uns[i % 3]} v{i} " + chr(97 + i) * 12 for i in range(21)]
+R[1] = "bien dormi toi ? 😘"
+R[4] = "tu fais quoi de beau toi"
+R[7] = "viens sur snap"
+R[10] = R[9]
+rep.append(("\n".join(f"{i}|{t}" for i, t in enumerate(R, 1)), ""))
+s = api("generer", {"lignes": L})["semaine"]
+ok(len(s["lignes"]) == 21 and sem.jour_lisible(D[0]) in vu["m"] and "semaine entière" in vu["m"], "21 lignes, les jours sont dans la demande")
+ok("tu fais quoi de beau toi" in vu["m"] and "Ma pote" not in vu["m"], "les vrais envois sont a eviter, pas les SFS")
+rep.append(("3|trop insistant\n99|rien", ""))
+s = api("analyser")["semaine"]
+A = {i: x["avis"] for i, x in enumerate(s["lignes"]) if x["avis"]}
+ok(set(A) == {1, 2, 4, 7, 10}, f"analyse : les bons messages en rouge ({A})")
+ok(A[1] == "parle du matin" and A[2] == "trop insistant" and A[4].startswith("déjà envoyé") and A[7] == "pas écrit"
+   and A[10].startswith("presque pareil"), "analyse : la raison est juste")
+i2 = s["lignes"][2]["id"]
+api("bon", {"id": i2})
+rep.append(("", "panne."))
+j = api("analyser")
+ok(not j["semaine"]["lignes"][2]["avis"] and j["semaine"]["lignes"][1]["avis"] and "panne" in j["note"],
+   "« C'est bon » tient, et Claude en panne laisse les controles simples")
+
+# --- changer
+i7 = s["lignes"][7]["id"]
+rep.append(("1|coucou le remplaçant", ""))
+s = api("refaire", {"id": i7})["semaine"]
+ok(s["lignes"][7]["t"] == "coucou le remplaçant" and s["lignes"][6]["t"] == R[6], "refaire : ce message seulement")
+ok(api("annuler")["semaine"]["lignes"][7]["t"] == "", "annuler revient en arriere")
+ok("Rien à annuler" in api("annuler")["erreur"], "un seul retour en arriere")
+rep.append((f"2|21:30|autre idée 😏\n3|-|-\n+|{D[1]}|00:40|tu dors pas ?\n5|20:00|{R[4]}", ""))
+j = api("demander", {"texte": "le premier soir je suis pas fan"})
+S = {x["t"]: x for x in j["semaine"]["lignes"]}
+ok(S["autre idée 😏"]["h"] == 1290 and S["autre idée 😏"]["k"] == "soir" and i2 not in {x["id"] for x in j["semaine"]["lignes"]}, "demande : texte, heure, retrait")
+ok(S["tu dors pas ?"]["h"] == 1480 and S["tu dors pas ?"]["k"] == "nuit", "demande : ajout apres minuit range dans la nuit")
+ok(len(j["touches"]) == 3 and "pas fan" in vu["m"], "un message identique n'est pas compte comme change")
+rep.append(("?|Lequel, 08:20 ou 20:00 ?", ""))
+ok(api("demander", {"texte": "change-le"})["erreur"].startswith("Lequel"), "demande floue : la question remonte")
+rep.append(("1|08:20|viens sur telegram", ""))
+ok("pas permis" in api("demander", {"texte": "x"})["erreur"], "un texte interdit ne passe pas")
+i0 = j["semaine"]["lignes"][0]["id"]
+ok(api("texte", {"id": i0, "t": " à moi "})["semaine"]["lignes"][0]["t"] == "à moi", "correction a la main gardee")
+ok(sem.semaine("julia-mym") is None, "les deux comptes sont separes")
+n0 = len(ecrits)
+futur = (datetime.now(sem.PARIS) + timedelta(days=70)).strftime("%Y-%m")
+ok(api("mypuls", {"mois": futur})["envois"] == [] and len(ecrits) == n0, "un mois a venir : rien a demander a MyPuls")
+TOUS = [{"sent_at": f"2026-10-{1 + i % 28:02d}T10:{i // 28:02d}:00+02:00", "text": f"m{i}", "sent": 1} for i in range(84)]
+
+
+def natif(o, a):                       # comme MyPuls : 50 au plus, « offset » ignore
+    return {"native_mass_dms": [x for x in TOUS if a["from"] <= x["sent_at"][:10] <= a["to"]][:50]}
+
+
+rr = sem.envoyes("julia-of", natif, "2026-10")
+ok(len(rr["envois"]) == 84 and rr["complet"], "plus de 50 envois dans le mois : aucun ne manque")
+TOUS = [{**TOUS[0], "sent_at": f"2026-09-01T10:{i:02d}:00+02:00", "text": f"n{i}"} for i in range(60)]
+ok(not sem.envoyes("julia-of", natif, "2026-09")["complet"], "plus de 50 dans une semaine : la coupure est dite")
+ok(set(ecrits) == {"list_mass_messages"}, "aucune ecriture dans MyPuls, du debut a la fin")
+
+print(f"\n{len(ECHECS)} echec(s)")
+raise SystemExit(bool(ECHECS))

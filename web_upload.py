@@ -14710,6 +14710,7 @@ document.addEventListener('click',function(e){
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
       Bilan chatting
     </button>
+{push_planning_menu}
   </div>
 </div>
 
@@ -17296,6 +17297,7 @@ document.addEventListener('keydown', function(e){
 <div data-lazy-tab='bilanchat' style='padding:60px 20px;text-align:center'><div class='va-loading'>Chargement…</div></div>
 </div>
 
+{push_planning_section}
 <!-- CRÉATION DE VIDÉOS (pipeline Noctus) -->
 <div class="form-section" id="form-videocrea" style="display:none">
 {videocrea_html}
@@ -62187,6 +62189,22 @@ def _script_traduction_page() -> str:
             + _js([list(m) for m in _motifs]) + ";</script><script>" + _DASH_EN_JS + "</script>")
 
 
+_PUSH_PLANNING_MENU = """    <button class="item" id="tab-pushplanning" onclick="showTab('chatteurs','pushplanning','Push Planning','Les messages de masse, jour par jour')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+      Push Planning
+    </button>"""
+
+
+def _est_proprietaire() -> bool:
+    """Le compte du proprietaire, et lui seul (nom reserve, voir _NOMS_RESERVES) :
+    un autre admin n'est pas le proprietaire."""
+    from flask import session           # importe dans create_app(), pas ici
+    try:
+        return session.get("auth") is True and str(session.get("username") or "").strip().lower() == "samaali"
+    except RuntimeError:                # hors d'une requete
+        return False
+
+
 def _render_upload(msg=None, error=None):
     try:
         _page = _render_upload_inner(msg=msg, error=error)
@@ -62495,6 +62513,12 @@ def _render_upload_inner(msg=None, error=None):
         # ouverture du site, meme sur un autre onglet — plus de 1000 requetes,
         # et le navigateur qui se fige. showTab va la chercher au 1er open.
         .replace("{insta_trends_html_or_empty}", _lazy("igtrends"))
+        # Push Planning : le proprietaire seul (« il n'y a que moi qui ai acces
+        # au truc », 23/12/2026) ; pour les autres, l'entree n'existe pas.
+        .replace("{push_planning_menu}", _PUSH_PLANNING_MENU if _est_proprietaire() else "")
+        .replace("{push_planning_section}",
+                 "<div class='form-section' id='form-pushplanning' style='display:none'>" + _lazy("pushplanning") + "</div>"
+                 if _est_proprietaire() else "")
     )
     html = _vault_dans_le_menu(_studio_ia_dans_la_page(html))
     if allowed is not None:
@@ -65868,6 +65892,10 @@ def create_app():
                                       "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;border-radius:14px;background:transparent'></iframe>"),
                 "depenses": _render_depenses_html,
             }
+            if _est_proprietaire():
+                _prods["pushplanning"] = lambda: (
+                    "<iframe src='/push-planning' title='Push Planning' "
+                    "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;background:transparent'></iframe>")
             _prod = _prods.get(_name)
             if _prod is None:
                 return ("", 404)
@@ -85281,16 +85309,22 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         log.error(f"tenues_site register échoué: {_ts_e}")
 
     # Relances et posts du feed (relances_site.py) : youl4b.com/relances et
-    # youl4b.com/posts-feed. Admins seulement ; l'extension MYM depose ses
-    # posts dans la seconde.
+    # youl4b.com/posts-feed (admins ; l'extension MYM y depose ses posts), et
+    # /push-planning, le calendrier du menu Chatteurs. Relances et Push
+    # Planning : le proprietaire seul.
     try:
         import relances_site
 
         def _comptes_mym_a_nous():
             import acces_mypuls as _acm
             return [c["nom"] for c in _acm.comptes().values() if c["plateforme"] == "MYM"]
+
+        def _mypuls_lire(outil, args):
+            import acces_mypuls as _acm
+            return _acm.mcp(outil, args)
         relances_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin, "cle": _anthropic_key,
-                                     "comptes_mym": _comptes_mym_a_nous})
+                                     "comptes_mym": _comptes_mym_a_nous, "mypuls": _mypuls_lire,
+                                     "is_proprio": _est_proprietaire})
     except Exception as _rs_e:
         log.error(f"relances_site register échoué: {_rs_e}")
 

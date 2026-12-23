@@ -35,7 +35,7 @@ def comptes():
 
 
 app = Flask(__name__)
-rs.register(app, {"is_auth": lambda: qui["auth"], "is_admin": lambda: qui["admin"], "cle": lambda: "x", "comptes_mym": comptes})
+rs.register(app, {"is_auth": lambda: qui["auth"], "is_admin": lambda: qui["admin"], "cle": lambda: "x", "comptes_mym": comptes, "is_proprio": lambda: True})
 c = app.test_client()
 
 
