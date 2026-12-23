@@ -311,6 +311,21 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     return "".join(h)
 
 
+def _lisible(octets: bytes) -> bytes:
+    """Les photos HEIC des iPhone en JPEG : ni Chrome ni MyPuls ne les ouvrent.
+    Sans les données de prise de vue, donc sans le lieu."""
+    if octets[4:8] != b"ftyp" or octets[8:12] not in (b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1"):
+        return octets
+    import io
+    import pillow_heif
+    from PIL import Image, ImageOps
+    pillow_heif.register_heif_opener()
+    with Image.open(io.BytesIO(octets)) as im:
+        b = io.BytesIO()
+        ImageOps.exif_transpose(im).convert("RGB").save(b, "JPEG", quality=95, icc_profile=im.info.get("icc_profile"))
+        return b.getvalue()
+
+
 def fichier(source: str, vignette: bool) -> Path:
     """La photo (ou sa vignette), lue une seule fois sur le Drive."""
     f = CACHE / (source + ("-v.jpg" if vignette else ""))
@@ -325,7 +340,7 @@ def fichier(source: str, vignette: bool) -> Path:
         else:
             r = sess.get(f"{td.API}/{source}", params={"alt": "media"}, timeout=120)
             td.gdrive_sync._ok(r, "lecture d'une photo")
-            octets = r.content
+            octets = _lisible(r.content)
         CACHE.mkdir(parents=True, exist_ok=True)
         # à côté puis renommé : une coupure laisserait une photo tronquée
         # servie pour toujours
@@ -430,9 +445,10 @@ def register(app, deps: Dict[str, Any]) -> None:
         except Exception as e:
             print(f"[tenues] photo {source} : {type(e).__name__} {e}", flush=True)
             abort(502)
-        ext = s["nom"].rsplit(".", 1)[-1].lower()
+        nom = td.nom_lisible(s["nom"])
+        ext = nom.rsplit(".", 1)[-1].lower()
         mime = "image/jpeg" if request.args.get("vignette") else \
             {v: k for k, v in td.EXTENSIONS.items()}.get(ext, "application/octet-stream")
-        r = send_file(str(f), mimetype=mime, download_name=s["nom"], conditional=True)
+        r = send_file(str(f), mimetype=mime, download_name=nom, conditional=True)
         r.headers["Cache-Control"] = "private, max-age=86400"
         return r

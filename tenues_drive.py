@@ -50,6 +50,8 @@ CONFIG = BOT_DIR / "data" / "tenues_drive.json"
 REGISTRE = BOT_DIR / "data" / "tenues_registre.json"
 COMPTEUR = BOT_DIR / "data" / "tenues_appels.json"
 LIVRAISONS = BOT_DIR / "data" / "telegram_weekly_receipts.sqlite3"
+#: Les dossiers de la semaine de chaque model, où elle peut aussi déposer.
+SEMAINES = BOT_DIR / "data" / "telegram_content_drive.json"
 
 #: Sujet Telegram -> dossier.
 CATEGORIES = {"feed": "Feed", "push": "Push", "historias": "Stories", "lifestyle": "Día a día"}
@@ -70,6 +72,10 @@ REFS_MAX = 60
 ESSAIS_MAX = 3
 #: Google met parfois quelques minutes à fabriquer la miniature d'une vidéo.
 ATTENTE_MINIATURE_S = 1800
+#: Relecture des dossiers de la semaine (une cinquantaine par model), et âge
+#: d'un dépôt avant de le prendre : un fichier Telegram y passe d'abord, sa
+#: ligne dans drive_queue (la bonne heure) arrive juste après.
+DEPOTS_S = 900
 VEILLE_S = 120
 PAUSE_PANNE_S = 600
 
@@ -208,6 +214,30 @@ def livraisons(model: str) -> List[Dict[str, Any]]:
              "quand": [int(t or 0), int(m or 0)]} for i, c, t, m in lignes if i and c in CATEGORIES]
 
 
+_DEPOTS: Dict[str, float] = {}
+
+
+def depots(sess, model: str) -> List[Dict[str, Any]]:
+    """Les fichiers mis DIRECTEMENT dans ses dossiers Drive de la semaine, sans
+    passer par Telegram : Alicia ne livre que comme ça (484 fichiers restés
+    invisibles jusqu'au 23/12/2026). [] entre deux relectures."""
+    if time.time() - _DEPOTS.get(model, 0) < DEPOTS_S:
+        return []
+    out: List[Dict[str, Any]] = []
+    for sem in ((safe_json.load(SEMAINES, default={}) or {}).get("weeks") or {}).values():
+        for c, d in ((sem.get(model) or {}).get("categories") or {}).items():
+            if c not in CATEGORIES or not d.get("folder_id"):
+                continue
+            for n, f in enumerate(_enfants(sess, d["folder_id"])):
+                if not str(f["mimeType"]).startswith(("image/", "video/")) or _age(f) < DEPOTS_S:
+                    continue
+                t = int(time.time() - _age(f))
+                out.append({"id": f["id"], "cat": CATEGORIES[c], "quand": [t, n],
+                            "recu": time.strftime("%Y-%m-%d", time.localtime(t))})
+    _DEPOTS[model] = time.time()
+    return sorted(out, key=lambda x: x["quand"])
+
+
 def _lire_registre() -> Dict[str, Any]:
     """Un registre ABÎMÉ lève au lieu de valoir « vide » : tout serait sinon
     recopié une deuxième fois."""
@@ -225,6 +255,12 @@ def _ecrire_registre(d: Dict[str, Any]) -> None:
 
 
 _NOM = re.compile(r"^(.+?) - (.+) (\d+)\.[A-Za-z0-9]+$")
+
+
+def nom_lisible(nom: str) -> str:
+    """Le nom de ce que le site sert et envoie : un HEIC y est converti en JPEG
+    (tenues_site._lisible). La copie du Drive, elle, reste l'original."""
+    return re.sub(r"\.(heic|heif)$", ".jpg", nom, flags=re.I)
 
 
 def _etiquette(nom: str) -> str:
@@ -397,12 +433,15 @@ def tenue_de(sess, reg: Dict[str, Any], f: Dict[str, Any], cle: str, appel: Call
 
 def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> Dict[str, int]:
     """Copie dans les dossiers d'une model ce qui est arrivé depuis la dernière
-    fois. Sans rien de neuf : pas un appel au Drive."""
+    fois. Sans rien de neuf : pas un appel au Drive, sauf relire ses dépôts."""
     appel = appel or demander
     bilan: Dict[str, int] = {}
     tout = _lire_registre()
     reg = tout.setdefault(model, {"sources": {}, "tenues": {}})
-    neuves = [x for x in livraisons(model) if x["id"] not in reg["sources"]]
+    livrees = livraisons(model)
+    la = {x["id"] for x in livrees}
+    neuves = [x for x in livrees + [x for x in depots(sess, model) if x["id"] not in la]
+              if x["id"] not in reg["sources"]]
     if not neuves:
         return bilan
     maison = _sous_dossier(sess, racine, model.capitalize())

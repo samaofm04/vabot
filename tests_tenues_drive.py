@@ -250,6 +250,24 @@ try:
     check("sans clé : panne", False)
 except td.Panne:
     check("sans clé : panne", True)
+# --- ce qu'elle pose elle-même dans ses dossiers Drive de la semaine (Alicia)
+import json
+td.SEMAINES = Path(tempfile.mkdtemp()) / "semaines.json"
+sem = {c: D.dossier(c, D.racine) for c in ("feed", "reels")}
+td.SEMAINES.write_text(json.dumps({"weeks": {"s1": {"zoe": {"categories": {c: {"folder_id": i} for c, i in sem.items()}}}}}))
+heic = D.photo("IMG_1.HEIC", sem["feed"], mimeType="image/heif", thumbnailLink="")
+D.photo("reel.jpg", sem["reels"])
+D.photo("notes.pdf", sem["feed"], mimeType="application/pdf")
+frais = D.photo("frais.jpg", sem["feed"])
+import time
+D.f[frais]["createdTime"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+D.f[heic]["createdTime"] = "2026-10-08T15:50:41.000Z"
+l = td.depots(D, "zoe")
+check("dépôt Drive : pris avec sa catégorie et sa date ; ni reel, ni document, ni fichier tout juste arrivé",
+      [(x["id"], x["cat"], x["recu"]) for x in l] == [(heic, "Feed", "2026-10-08")])
+check("ses dossiers ne sont pas relus à chaque passage", td.depots(D, "zoe") == [])
+check("un HEIC est servi et envoyé en .jpg", td.nom_lisible("Bleu 1 - Feed 01.HEIC") == "Bleu 1 - Feed 01.jpg"
+      and td.nom_lisible("a.mov") == "a.mov")
 noms = [x.rsplit("/", 1)[1] for x in vus()]
 check("noms uniques entre les quatre dossiers", len(noms) == len(set(noms)))
 

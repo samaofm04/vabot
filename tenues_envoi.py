@@ -127,7 +127,7 @@ def _compte(model: str) -> int:
 
 def _photos(model: str) -> Dict[str, str]:
     src = (td._lire_registre().get(model) or {}).get("sources") or {}
-    return {i: s["nom"] for i, s in src.items() if s.get("nom")}
+    return {i: td.nom_lisible(s["nom"]) for i, s in src.items() if s.get("nom")}
 
 
 def dossiers(model: str, mp) -> List[Dict[str, Any]]:
