@@ -74014,6 +74014,21 @@ def create_app():
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_managers, daemon=True, name="pointage-managers").start()
 
+        # Vocal, micro et partage d'écran de Boya et des managers, un report
+        # par jour (report_vocal, 23/12/2026)
+        def _boucle_vocal():
+            import report_vocal as _rv
+            time.sleep(110)
+            while True:
+                debut = time.time()
+                try:
+                    _rv.un_tour()
+                    _rv.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _rv.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, 60 - (time.time() - debut)))
+        _th.Thread(target=_boucle_vocal, daemon=True, name="report-vocal").start()
+
         def _boucle_revenus():
             import revenus_chatteurs as _rcp
             time.sleep(240)                             # apres le demarrage, deja charge

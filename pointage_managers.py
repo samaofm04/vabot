@@ -232,46 +232,51 @@ def _message_pointage() -> Dict[str, Any]:
 
 # ─── Discord ─────────────────────────────────────────────────────────────────
 
+def salon_prive(nom: str, noms_roles) -> str:
+    """Le salon de ce nom dans la categorie du pointage, cree s'il manque,
+    visible de ces seuls roles. Rend son identifiant ; leve si c'est impossible.
+    Sert aussi au report vocal (report_vocal)."""
+    import pointage_discord as pt
+    gid = pt.guilde()
+    if not gid:
+        raise RuntimeError("serveur YouLab AGENCY introuvable")
+    code, lot = pt._api("GET", f"/guilds/{gid}/channels")
+    if code != 200 or not isinstance(lot, list):
+        raise RuntimeError(f"salons illisibles ({code})")
+    deja = next((x for x in lot if x.get("type") == 0 and x.get("name") == nom), None)
+    if deja:
+        return str(deja["id"])
+    c, moi = pt._api("GET", "/users/@me")
+    moi = str((moi or {}).get("id") or "") if c == 200 and isinstance(moi, dict) else ""
+    droits = [{"id": gid, "type": 0, "allow": "0", "deny": str(pt.VIEW)}]
+    for r in noms_roles:
+        rid = pt._id_role(r)
+        if not rid:
+            dire(f"role{r}", f"rôle {r} introuvable : il ne verra pas {nom}")
+            continue
+        droits.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
+    if moi.isdigit():
+        droits.append({"id": moi, "type": 1, "deny": "0", "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY)})
+    corps = {"name": nom, "type": 0, "permission_overwrites": droits}
+    cat = next((x for x in lot if x.get("type") == 4 and x.get("name") == CATEGORIE), None)
+    if cat:
+        corps["parent_id"] = str(cat["id"])
+    code, s = pt._api("POST", f"/guilds/{gid}/channels", json=corps)
+    if code not in (200, 201) or not isinstance(s, dict):
+        raise RuntimeError(f"création de {nom} refusée ({code})")
+    print(f"[pointage-managers] {nom} créé ({s['id']})", flush=True)
+    return str(s["id"])
+
+
 def installer() -> None:
     """Cree les deux salons et pose les boutons, s'ils manquent. Leve sinon."""
     import pointage_discord as pt
     with _VERROU:
         d = etat()
-        if all(d["salons"].get(k) for k in SALONS) and d["messages"].get("boutons"):
-            return
-        gid = pt.guilde()
-        if not gid:
-            raise RuntimeError("serveur YouLab AGENCY introuvable")
-        code, lot = pt._api("GET", f"/guilds/{gid}/channels")
-        if code != 200 or not isinstance(lot, list):
-            raise RuntimeError(f"salons illisibles ({code})")
-        c, moi = pt._api("GET", "/users/@me")
-        moi = str((moi or {}).get("id") or "") if c == 200 and isinstance(moi, dict) else ""
-        cat = next((x for x in lot if x.get("type") == 4 and x.get("name") == CATEGORIE), None)
         for cle, noms_roles in (("pointage", LECTEURS_SUIVI + ROLES), ("suivi", LECTEURS_SUIVI)):
-            if d["salons"].get(cle):
-                continue
-            s = next((x for x in lot if x.get("type") == 0 and x.get("name") == SALONS[cle]), None)
-            if not s:
-                droits = [{"id": gid, "type": 0, "allow": "0", "deny": str(pt.VIEW)}]
-                for r in noms_roles:
-                    rid = pt._id_role(r)
-                    if not rid:
-                        dire(f"role{r}", f"rôle {r} introuvable : il ne verra pas {SALONS[cle]}")
-                        continue
-                    droits.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
-                if moi.isdigit():
-                    droits.append({"id": moi, "type": 1, "deny": "0",
-                                   "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY)})
-                corps = {"name": SALONS[cle], "type": 0, "permission_overwrites": droits}
-                if cat:
-                    corps["parent_id"] = str(cat["id"])
-                code, s = pt._api("POST", f"/guilds/{gid}/channels", json=corps)
-                if code not in (200, 201) or not isinstance(s, dict):
-                    raise RuntimeError(f"création de {SALONS[cle]} refusée ({code})")
-                print(f"[pointage-managers] {SALONS[cle]} créé ({s['id']})", flush=True)
-            d["salons"][cle] = str(s["id"])
-            safe_json.write(ETAT, d)
+            if not d["salons"].get(cle):
+                d["salons"][cle] = salon_prive(SALONS[cle], noms_roles)
+                safe_json.write(ETAT, d)
         if not d["messages"].get("boutons"):
             code, m = pt._api("POST", f"/channels/{d['salons']['pointage']}/messages", json=_message_pointage())
             if code not in (200, 201) or not isinstance(m, dict):
