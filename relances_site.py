@@ -403,6 +403,19 @@ def _page(gabarit: str, cfg: Dict[str, Any], textes: Dict[str, str]) -> str:
     return t.replace("/*CFG*/null", json.dumps(cfg, ensure_ascii=False).replace("<", "\\u003c"))
 
 
+def textes_posts(j: Dict[str, Any], cle: str) -> Dict[str, Any]:
+    """Post Planning : de nouveaux textes, ecrits d'apres les exemples gardes
+    dans Posts du feed (dont les posts MYM a plus de 30 likes). « Comme ça,
+    moi, je peux varier les textes. »"""
+    H = [int(h[:2]) * 60 + int(h[3:]) for h in j.get("heures") or [] if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(h))]
+    if not H:
+        return {"erreur": "Demande illisible."}
+    import relances_semaine as sem
+    lignes = [(sem.moment_de(H[i % len(H)]), H[i % len(H)]) for i in range(MAX_LIGNES)]
+    evite = [str(t)[:300] for t in (j.get("evite") if isinstance(j.get("evite"), list) else [])[:40]]
+    return lancer("feed", lignes, evite, cle, gratuit=bool(j.get("gratuit")))
+
+
 def page_planning() -> str:
     """Push Planning : le calendrier, dans le menu Chatteurs du site."""
     import relances_semaine as sem
@@ -527,6 +540,36 @@ def register(app, deps: Dict[str, Any]) -> None:
                  "bon": lambda: sem.valider(modele, ident),
                  "annuler": lambda: sem.annuler(modele),
                  "demander": lambda: sem.demander(modele, j.get("texte"), deps["cle"](), str(j.get("jour") or ""))}.get(quoi)
+        return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
+
+    import post_planning as pp
+
+    @app.route("/post-planning")
+    def post_planning():
+        if not deps["is_auth"]() or not deps["is_proprio"]():
+            return redirect("/")
+        r = rendre(_page("post_planning.html", {"modeles": {k: m["nom"] for k, m in pp.MODELES.items()},
+                                                "bloques": list(pp.BLOQUES)}, {}), mime="text/html")
+        r.headers["X-Frame-Options"] = "SAMEORIGIN"     # ouvert DANS le site
+        return r
+
+    @app.route("/post-planning/api/<modele>/<quoi>", methods=["POST"])
+    def post_planning_api(modele, quoi):
+        r = refus()
+        if r is None and not deps["is_proprio"]():
+            r = rendre({"erreur": "Cette page est réservée au propriétaire."}, 403)
+        if r is not None:
+            return r
+        j = request.get_json(silent=True)
+        if not isinstance(j, dict) or modele not in pp.MODELES:
+            return rendre({"erreur": "Demande illisible."}, 400)
+        def lire():
+            g = charger()["feed"]
+            return {**pp.lire(modele, deps["mypuls"]), "exemples": len(g["exemples"]), "a_trier": len(g["attente"])}
+        faire = {"lire": lire,
+                 "textes": lambda: textes_posts(j, deps["cle"]()),
+                 "dossier": lambda: pp.lire_dossier(modele, j.get("id"), deps["mypuls"]),
+                 "garder": lambda: pp.garder(modele, j)}.get(quoi)
         return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     for g, i in GENRES.items():

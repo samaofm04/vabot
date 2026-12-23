@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Post Planning</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><link rel="icon" href="/favicon.svg"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>:root{--fond:#151515;--carte:#242424;--creux:#1c1e20;--msg:#1c1c1c;--bord:#444;--trait:#363636;--ink:#eee;--soft:#a6a6aa;--pale:#6b6b70;--sel:#0e1a30;--survol:#2b2b2b;--lien:#6aa5ff;--rf:#2b1c1d;--rb:#6b2b30;--rt:#ff8078;color-scheme:dark}
+:root.clair{--fond:#f5f6f8;--carte:#fff;--creux:#f3f4f6;--msg:#fafafa;--bord:#d5d8de;--trait:#e2e4e9;--ink:#1b1d21;--soft:#5d626b;--pale:#a3a7af;--sel:#e6f0ff;--survol:#f1f3f7;--lien:#0b57d0;--rf:#fff0f0;--rb:#f0b8b8;--rt:#c0272d;color-scheme:light}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--fond);color:var(--ink);font:14px/1.45 Inter,-apple-system,sans-serif}
+.dedans body{background:transparent}
+button,input,textarea,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:disabled{cursor:default;opacity:.45}:focus-visible{outline:2px solid #6aa5ff;outline-offset:2px}
+main{padding:24px;max-width:1500px;margin:auto}.dedans main{padding:0 2px 24px;max-width:none}h1{font-size:23px;margin:0 0 16px}.dedans h1{display:none}
+.tabs{display:flex;border-bottom:2px solid var(--trait);margin-bottom:16px}.tabs button{flex:1;padding:13px;font-size:15px;font-weight:700;color:var(--soft);border-bottom:3px solid transparent;margin-bottom:-2px}.tabs button[aria-selected=true]{color:var(--ink);border-color:#3b82f6}
+.lay{display:grid;grid-template-columns:190px minmax(0,1fr) 360px;gap:16px;align-items:start}.box{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:18px}
+.cr{display:flex;align-items:center;gap:10px;padding:9px;border-radius:10px;width:100%;text-align:left;font-weight:600}.cr i{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#22a5e0);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;flex:none}.cr.on{background:rgba(59,130,246,.14);color:var(--lien);opacity:1}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.go{height:44px;padding:0 20px;border-radius:999px;background:linear-gradient(115deg,#176bef,#6442c9);color:#fff;font-weight:700}
+#etat{margin:0 0 14px;color:var(--soft)}#etat:empty{display:none}.err{color:var(--rt)!important}.lien{color:var(--lien);font-weight:600;padding:4px 6px}
+.note{color:var(--soft);font-size:13px;margin:12px 0 0}
+.jh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:16px;font-weight:700;margin-bottom:12px}.jh small{color:var(--soft);font-weight:500;font-size:13px;white-space:nowrap}
+form{display:flex;gap:8px;margin-top:14px}form input{flex:1;height:46px;background:var(--creux);border:1px solid var(--bord);border-radius:12px;padding:0 12px;font-size:16px}form button{height:46px;padding:0 14px;border-radius:12px;background:#1677ff;color:#fff;font-weight:700}
+.x{display:flex;gap:10px;align-items:center;border-top:1px solid var(--trait);padding:6px 0}.x span{flex:1;overflow-wrap:anywhere}.x small{color:var(--soft)}.x button{width:40px;height:40px;border-radius:50%;color:var(--soft)}.x button:hover{background:var(--survol);color:var(--ink)}
+@media(max-width:1180px){.lay{grid-template-columns:minmax(0,1fr) 340px}.lay>.box:first-child{grid-column:1/-1;display:flex;gap:4px;overflow:auto;padding:8px}.cr{width:auto;flex:none}}
+@media(max-width:820px){main{padding:14px}.lay{grid-template-columns:minmax(0,1fr)}.box{padding:12px}.d{height:74px;padding:5px}.p{padding:0 5px}.lg{margin-left:0;width:100%}.sec{margin-left:0}}
+
+.lay{grid-template-columns:180px minmax(0,1fr) 320px}.pile{display:grid;gap:16px}.colle{position:sticky;top:16px}
+h2{font-size:16px;margin:0}.h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}.h>small{color:var(--soft)}.h>:last-child:not(:first-child):not(small){margin-left:auto}
+.etat{color:var(--soft)}.etat b{color:var(--ink)}
+.t img,.gr img{width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit}.sfw .t img,.sfw .gr img{filter:blur(18px) saturate(.5)}.t,.gr{overflow:hidden}.t u{position:absolute;left:8px;bottom:6px;text-decoration:none;color:#fff;font-size:12px;text-shadow:0 1px 3px #000}
+.bo{display:grid;gap:8px;overflow-x:auto;padding:3px}.bo h5{margin:0;font-size:13px;font-weight:700;text-align:center}
+.t{padding:0;position:relative;height:74px;border-radius:12px;background:var(--trait);width:100%;min-width:84px;display:block}.t:hover{filter:brightness(1.12)}.t.on{outline:3px solid #3b82f6;outline-offset:1px}
+.t span{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.62);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:1px 8px}.t em{position:absolute;right:6px;bottom:6px;background:#6d4bd8;color:#fff;border-radius:999px;font-style:normal;font-size:11px;font-weight:700;padding:1px 8px}
+.nav button{width:36px;height:36px;border-radius:50%;font-size:20px;line-height:1;color:var(--soft)}.nav button:hover{background:var(--survol)}
+.gr{aspect-ratio:1;max-height:230px;margin:auto;border-radius:14px;background:var(--trait);display:block}.txt{font-size:15px;margin:12px 0 10px;overflow-wrap:anywhere}
+.duo{display:flex;gap:8px;margin:0 0 6px}.duo button{flex:1;height:42px;border-radius:999px;background:var(--trait);font-weight:600}
+.li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--trait)}.li span{color:var(--soft)}.li b{text-align:right;font-weight:600}
+.seg{display:flex;background:var(--creux);border:1px solid var(--bord);border-radius:999px;padding:3px}.seg button{height:36px;min-width:44px;padding:0 14px;border-radius:999px;font-weight:600;color:var(--soft)}.seg button[aria-pressed=true]{background:#1677ff;color:#fff}
+.hs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.hx{display:flex;align-items:center;gap:4px;background:var(--creux);border:1px solid var(--bord);border-radius:14px;padding:4px 6px 4px 12px}.hx.neuf{animation:hn 2.5s}@keyframes hn{0%,60%{background:#1677ff;color:#fff}}.hx input{border:0;background:none;font-weight:700;font-size:16px;width:74px;height:36px}.hx input::-webkit-calendar-picker-indicator{display:none}.hx button{margin-left:auto;height:32px;padding:0 10px;border-radius:999px;background:var(--trait);font-size:12px;font-weight:700}.hx button.pv{background:#6d4bd8;color:#fff}
+.gx{display:flex;align-items:flex-end;gap:3px;height:58px;margin:16px 0 4px}.gx i{flex:1;background:var(--trait);border-radius:4px 4px 0 0;min-height:3px}.gx i.on{background:#3b82f6}.ax{display:flex;justify-content:space-between;color:var(--soft);font-size:12px}
+.g{border-top:1px solid var(--trait);padding:12px 0}.g:first-of-type{border-top:0;padding-top:0}.g>div:first-child{margin-bottom:8px}.g small{color:var(--soft);margin-left:6px}.ch{display:flex;flex-wrap:wrap;gap:8px}
+.ch button{border-radius:999px;min-height:38px;padding:0 14px;border:1px solid var(--bord);font-weight:600;font-size:13px;text-align:left}.ch button:not(:disabled):hover{background:var(--survol)}.ch button b{color:var(--soft);font-weight:500;margin-left:6px}.ch button[aria-pressed=true]{background:#1677ff;border-color:#1677ff;color:#fff}.ch button[aria-pressed=true] b{color:#dce9ff}
+.reg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}.reg h4{grid-column:1/-1;margin:16px 0 4px;font-size:13px;color:var(--soft)}.reg h4:first-child{margin-top:0}
+.r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center;border-top:1px solid var(--trait);padding:10px 0}.r b{font-weight:600}.r small{grid-column:1;color:var(--soft);font-size:13px}.r>:nth-child(2){grid-row:1/3;grid-column:2}.r select{height:40px;border-radius:10px;font-weight:600;font-size:15px}
+.sw{width:46px;height:26px;border-radius:13px;background:var(--trait);position:relative}.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}.sw[aria-checked=true]{background:#1677ff}.sw[aria-checked=true]::after{left:23px}
+.x.neuf span::before{content:'nouveau';background:#1677ff;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:2px 8px;margin-right:8px}.tl{max-height:250px;overflow:auto}.tl .x span{font-size:15px}
+@media(max-width:1180px){.lay{grid-template-columns:minmax(0,1fr) 300px}}
+@media(max-width:820px){.lay{grid-template-columns:minmax(0,1fr)}.colle{position:static}.reg{grid-template-columns:minmax(0,1fr)}.bo{grid-auto-columns:92px}}
+</style></head><body><main><h1>Post Planning</h1><div class="lay">
+<div class="box" style="padding:10px" id="mo"></div>
+<div class="pile">
+<div class="box"><div class="h"><button class="go" id="go">Générer</button><span class="etat" id="etat" role="status"></span><span class="nav"><button id="av" aria-label="Jours d’avant">‹</button><button id="ap" aria-label="Jours d’après">›</button></span></div><div class="bo" id="bo"></div><p class="note" id="tour"></p><p class="note err" id="sv" role="alert"></p></div>
+<div class="pile" id="pile">
+<div class="box"><div class="h"><h2>Heures</h2><div class="seg" id="nb" role="group" aria-label="Posts par jour"></div><div class="seg" id="qui" role="group" aria-label="Choix des heures"></div></div><div class="hs" id="hs"></div><div class="gx" id="gx" aria-hidden="true"></div><div class="ax"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>23h</span></div><p class="note" id="nh"></p></div>
+<div class="box"><div class="h"><h2>Photos et vidéos</h2><small id="np"></small></div><div id="ph"></div></div>
+<div class="box"><div class="h"><h2>Textes</h2><small id="nt"></small><button class="go" id="ge">Écrire de nouveaux textes</button></div><p class="note" id="ns" role="status" style="margin:0 0 12px"></p><form id="ft" style="margin:0 0 10px"><input id="nv" autocomplete="off" aria-label="Nouveau texte" placeholder="Ajoute un texte"><button>Ajouter</button></form><div class="tl" id="tl"></div></div>
+<div class="box"><div class="h"><h2>Réglages</h2><button class="lien" id="rz">Tout remettre comme dans MyPuls</button></div><div class="reg" id="reg"></div></div>
+</div></div>
+<div class="box colle" hidden><div class="jh"><span id="jt"></span><small id="jn"></small></div><i class="gr" id="gr"></i><p class="txt" id="tx"></p><div class="duo"><button id="ap2">Autre photo</button><button id="at">Autre texte</button></div><div id="li"></div><button class="go" style="width:100%;margin-top:12px" disabled>Mettre en ligne sur MyPuls</button><p class="note">Test : rien n’est envoyé à MyPuls.</p></div>
+</div></main>
+<script>
+const CFG=/*CFG*/null,D={},ORI={},N=CFG.modeles;
+const G=[['feed','Feed'],['push','Push'],['stories','Stories'],['autres','Autres'],['scripts','Scripts','photos payantes, à cocher seulement si tu veux'],['custom','Customs','bloqué : payé par un fan'],['sextape','Sextapes et intime','bloqué : payant'],['copies','Copies MyPuls','bloqué : déjà postées, ça ferait des doublons']],BLOQ=CFG.bloques;
+const h=n=>n+' h',m=n=>n?'± '+n+' min':'non',j=n=>n%24?n+' h':n/24+(n>24?' jours':' jour');
+const REG=[['La boucle'],
+['boucle','Recommencer quand tout est passé','Quand toutes les photos sont sorties, ça repart de la première.'],
+['desordre','Premier tour dans le désordre','Allumé : photos mélangées. Éteint : l’ordre du dossier.'],
+['smart','Smart repost','Remet plus souvent les photos qui ont le plus de likes.'],
+['part','Smart repost : part maximum','Sur toutes les photos de la boucle.',[10,20,30,40,50],n=>n+' %'],
+['ecart','Smart repost : écart minimum','Avant de revoir la même photo.',[3,5,7,14,21,30],n=>n+' jours'],
+['La publication'],
+['pubmax','Posts publics par jour','5 au maximum sur MYM. Au-dessus, le post est sauté.',[1,2,3,4,5],n=>n],
+['hasard','Minutes au hasard','12h peut sortir à 11h55 ou 12h04.',[0,5,7,10,15,30],m],
+['avant','Envoyer avant l’heure','MYM vérifie chaque photo avant de la montrer.',[0,30,60,90,120],n=>n?n+' min':'non'],
+['avance','Préparer à l’avance','Ensuite MyPuls continue tout seul.',[24,48,72,168],j],
+['Le texte'],
+['texte','Mettre un texte','Tu peux laisser des posts sans texte.',[1,2,3,5],n=>n===1?'tous les posts':'1 post sur '+n],
+['ecrit','Texte écrit sur la photo','Une phrase courte sur l’image, une fois par jour.'],
+['Après la publication'],
+['suppr','Supprimer les posts','Pour garder un feed propre.',[0,1,3,5,20],n=>n===0?'non':n===20?'tous':n+' par jour'],
+['supprap','Supprimer après','Compté depuis la publication.',[24,40,48,72,100,168],j],
+['copie','Supprimer aussi la copie','La photo d’origine reste dans ton dossier.'],
+['garde','Toujours laisser en ligne','Les derniers posts publics, même vieux.',[0,1,2,3,4,5],n=>n?n+' posts':'non'],
+['prive','Passer en privé','Des posts publics du jour deviennent privés.',[0,1,2,3,4,5],n=>n?n+' par jour':'non'],
+['priveap','Passer en privé après','Compté depuis la publication.',[24,48,72,168],j],
+['max','Posts gardés au maximum','Au-delà, les plus vieux sont supprimés.',[0,30,50,100,200],n=>n||'sans limite']];
+const $=s=>document.querySelector(s),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},s=(n,t)=>n+' '+t+(n>1?'s':'');
+const hh=n=>String(n).padStart(2,'0')+':00',clone=x=>JSON.parse(JSON.stringify(x));
+let K=Object.keys(N)[0],P=[],S=0,jour=0,avant=null;const minut={};const V={};
+// dans le site : theme et mode SFW de la page autour
+try{if(parent!==window){document.documentElement.classList.add('dedans');const Q=parent.document.documentElement,B=parent.document.body,th=()=>{document.documentElement.classList.toggle('clair',parent.getComputedStyle(Q).colorScheme==='light');document.documentElement.classList.toggle('sfw',B.classList.contains('sfw-on'))};th();new MutationObserver(th).observe(Q,{attributes:true});new MutationObserver(th).observe(B,{attributes:true,attributeFilter:['class','style']})}}catch(e){}
+const api=async(q,c,k)=>{let r,j;try{r=await fetch('/post-planning/api/'+(k||K)+'/'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(c||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
+ try{j=await r.json()}catch(e){throw new Error(r.status===502||r.status===503?'Le site redémarre. Réessaie dans une minute.':'Le site a mal répondu ('+r.status+'). Recharge la page.')}
+ if(j.erreur)throw new Error(j.erreur);return j};
+const dire=(x,err,encore)=>{const e=$('#etat');e.textContent=x;e.classList.toggle('err',!!err);if(encore){const b=el('button','lien','Réessayer');b.onclick=encore;e.append(' ',b)}};
+let ecrit=false,neufs=new Set();
+const source=()=>{const d=D[K],p=$('#ns'),a=el('a','lien',d.trier?'Trier les '+d.trier+' posts':'Ouvrir Posts du feed');a.href='/posts-feed';a.target='_blank';a.rel='noopener';p.replaceChildren(`Écrits d’après ${s(d.exemples,'exemple')} gardé${d.exemples>1?'s':''} dans Posts du feed.`+(d.trier?` ${s(d.trier,'post')} MYM à plus de 30 likes ${d.trier>1?'attendent':'attend'} ton tri, pour encore plus de variété. `:' '),a)};
+const sauver=(k=K)=>{clearTimeout(minut[k]);minut[k]=setTimeout(async()=>{const d=D[k];try{await api('garder',{dossiers:d.f.filter(f=>f.on).map(f=>f.id),heures:d.heures,textes:d.textes,mode:d.mode,r:d.r,boucle:d.boucle},k);$('#sv').textContent=''}catch(e){$('#sv').textContent=e.message}},500)};
+const contenu=async(k,f)=>{if(!f.i){const{medias}=await api('dossier',{id:f.id},k);f.i=medias.map(m=>{V[m[0]]={v:m[1],u:m[2]};return m[0]})}};
+const ouvrir=async k=>{K=k;S=0;jour=0;if(D[k]&&!D[k].attente){P=D[k].boucle;R();return}vide('Lecture de MyPuls…');if(D[k])return;D[k]={attente:1};try{const x=await api('lire',{},k),g=x.garde,d={f:x.dossiers.map(f=>({...f,on:(g?g.dossiers:x.source).includes(f.id)})),repos:x.repos,heures:x.heures.length?x.heures:x.prop[1].map(h=>[hh(h),false]),prop:x.prop,exemples:x.exemples,trier:x.a_trier,ventes:x.ventes,textes:x.textes,r:x.r,mode:'miennes'};ORI[k]=clone({heures:d.heures,textes:d.textes,r:d.r,source:x.source});if(g)Object.assign(d,{heures:g.heures,textes:g.textes,r:g.r,mode:g.mode});
+ await Promise.all(d.f.filter(f=>f.on).map(f=>contenu(k,f)));const ici=new Set(d.f.filter(f=>f.on).flatMap(f=>f.i));d.boucle=(g?.boucle||[]).filter(b=>ici.has(b[0]));D[k]=d;if(!d.boucle.length)d.boucle=melange(d,true);if(K===k){P=d.boucle;R()}}catch(e){delete D[k];if(K===k)vide(e.message,true,()=>ouvrir(k))}};
+const vide=(x,err,encore)=>{$('#pile').hidden=true;$('.colle').hidden=true;$('#go').disabled=true;$('#bo').replaceChildren();$('#tour').textContent='';$('#av').disabled=$('#ap').disabled=true;models();dire(x,err,encore)};
+const models=()=>$('#mo').replaceChildren(...Object.keys(N).map(k=>{const b=el('button','cr'+(k===K?' on':''));b.append(el('i','',N[k][0]),N[k]);b.onclick=()=>k!==K&&ouvrir(k);return b}));
+const ordre=t=>{const n=+t.slice(0,2);return (n<6?n+24:n)*60+ +t.slice(3)},tri=()=>D[K].heures.sort((a,b)=>ordre(a[0])-ordre(b[0]));
+const pool=d=>{const r=new Set(d.repos);return[...new Set(d.f.filter(f=>f.on).flatMap(f=>f.i||[]))].filter(i=>!r.has(i))};
+// « Générer » melange toujours : sinon le bouton rendrait deux fois la meme boucle
+const melange=(d,premier)=>{const L=pool(d);if(!premier||d.r.desordre)for(let i=L.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[L[i],L[j]]=[L[j],L[i]]}return L.map((c,i)=>[c,i])};
+const faire=premier=>{const d=D[K];P=d.boucle=melange(d,premier);S=0;jour=0;R();sauver()};
+const propose=(a,b)=>`Heures proposées par MyPuls : ${a} % de ses ventes tombent à ces heures`+(b<0?'. ':b>=a?`, ${b} % avec les tiennes. Les tiennes sont déjà aussi bonnes. `:`, contre ${b} % avec les tiennes. `)+'Tu peux encore les changer.';
+const seg=(q,L,v,f)=>$(q).replaceChildren(...L.map(([x,n])=>{const b=el('button','',n);b.setAttribute('aria-pressed',x===v);b.onclick=()=>f(x);return b}));
+const dossier=c=>D[K].f.find(f=>f.on&&f.i?.includes(c))?.n||'';
+const photo=c=>{const m=V[c];if(!m?.u)return'';const i=el('img');i.src=m.u;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';i.onerror=()=>i.remove();return i};
+const proposer=n=>{D[K].heures=D[K].prop[n-4].map(x=>[hh(x),false]);if(n===6){const p=D[K].heures.reduce((a,b)=>Math.abs(ordre(a[0])-900)<=Math.abs(ordre(b[0])-900)?a:b);p[1]=true}};
+const R=()=>{const d=D[K];tri();const n=d.heures.length,jours=Math.ceil(P.length/n);$('#pile').hidden=$('.colle').hidden=false;$('#go').disabled=!pool(d).length;S=Math.min(S,Math.max(0,P.length-1));if(jour>=jours)jour=0;models();
+ const e=$('#etat');e.classList.remove('err');e.replaceChildren();if(P.length)e.append(el('b','',P.length+' médias'),' · ',el('b','',n+' posts'),' par jour · recommence tous les ',el('b','',s(jours,'jour')));else e.append('Coche au moins un dossier plus bas.');
+ const bo=$('#bo'),J=Math.min(pas(),Math.max(0,jours-jour));bo.style.gridTemplateColumns=`repeat(${Math.max(J,1)},minmax(84px,1fr))`;bo.replaceChildren(...Array.from({length:J},(_,i)=>el('h5','','Jour '+(jour+i+1))));
+ for(let k=0;k<n;k++)for(let i=0;i<J;i++){const x=(jour+i)*n+k,p=P[x];if(!p){bo.append(el('span'));continue}const t=el('button','t'+(x===S?' on':'')),[hr,pv]=d.heures[k];t.append(photo(p[0]));if(V[p[0]]?.v)t.append(el('u','','▶'));t.setAttribute('aria-label',`Jour ${jour+i+1}, ${hr}${pv?', privé':''}`);t.append(el('span','',hr));if(pv)t.append(el('em','','Privé'));t.onclick=()=>{S=x;R()};bo.append(t)}
+ $('#av').disabled=!jour;$('#ap').disabled=jour+pas()>=jours;$('#tour').textContent=P.length?d.r.boucle?'↻ Après le jour '+jours+', ça recommence tout seul au jour 1.':'Après le jour '+jours+', ça s’arrête.':'';
+ const p=P[S];$('.colle').hidden=!p;if(p){const[hr,pv]=d.heures[S%n],T=d.textes;$('#jt').textContent=`Jour ${(S/n|0)+1} · ${hr}`;$('#jn').textContent=pv?'Privé':'Public';$('#gr').replaceChildren(photo(p[0]));$('#tx').textContent=!T.length||S%d.r.texte?'(sans texte)':T[p[1]%T.length];
+ $('#li').replaceChildren(...[['Dossier',dossier(p[0])],['Visible par',pv?'les abonnés':'tout le monde'],['Supprimé',d.r.suppr?j(d.r.supprap)+' après':'jamais']].map(([a,c])=>{const x=el('div','li');x.append(el('span','',a),el('b','',c));return x}))}
+ seg('#nb',[[4,'4 publics'],[5,'5 publics'],[6,'5 publics + 1 privé']],n,x=>{if(d.mode==='proposees')proposer(x);else{const H=d.heures;while(H.length>x)H.splice(H.map(z=>z[1]).lastIndexOf(true)>=0&&x<6?H.map(z=>z[1]).lastIndexOf(true):H.length-1,1);for(const c of[...d.prop[2],12,18])if(H.length<x&&!H.some(z=>z[0].slice(0,2)===hh(c).slice(0,2)))H.push([hh(c),H.filter(z=>!z[1]).length>=5])}change()});
+ seg('#qui',[['miennes','Mes heures'],['proposees','Heures proposées']],d.mode,x=>{if(x===d.mode)return;avant=d.heures.map(z=>z[0]);d.mode=x;if(x==='miennes')d.heures=clone(ORI[K].heures);else proposer(n<4?4:Math.min(n,6));change()});
+ $('#hs').replaceChildren(...d.heures.map(x=>{const w=el('div','hx'+(avant&&!avant.includes(x[0])?' neuf':'')),i=el('input'),b=el('button',x[1]?'pv':'',x[1]?'Privé':'Public');i.type='time';i.value=x[0];i.setAttribute('aria-label','Heure du post');i.onchange=()=>{if(i.value){x[0]=i.value;d.mode='miennes'}change()};b.onclick=()=>{if(x[1]&&d.heures.filter(z=>!z[1]).length>=5){$('#nh').textContent='5 posts publics par jour, c’est le maximum de MYM. Le 6e reste privé.';return}x[1]=!x[1];change()};w.append(i,b);return w}));
+ avant=null;const W=d.ventes,part=H=>Math.round([...new Set(H.map(z=>+z[0].slice(0,2)))].reduce((a,i)=>a+W[i],0)),mx=Math.max(...W)||1,hu=d.heures.map(x=>+x[0].slice(0,2));$('#gx').replaceChildren(...W.map((v,i)=>{const b=el('i',hu.includes(i)?'on':'');b.style.height=v/mx*100+'%';b.title=i+'h : '+v+' % des ventes';return b}));
+ const pu=d.heures.filter(x=>!x[1]).length;$('#nh').textContent=pu>d.r.pubmax?`Attention : ${pu} posts publics réglés, mais ${d.r.pubmax} au maximum par jour plus bas. ${s(pu-d.r.pubmax,'post')} ${pu-d.r.pubmax>1?'seront sautés':'sera sauté'}.`:(d.mode==='proposees'?propose(part(d.heures),ORI[K].heures.length===n?part(ORI[K].heures):-1):'Les barres : quand ses fans achètent, sur 90 jours. En bleu, tes heures de post.');$('#nh').classList.toggle('err',pu>d.r.pubmax);
+ $('#np').textContent=P.length+' choisis'+(d.repos.length?' · '+d.repos.length+' au repos, trop vus':'');
+ $('#ph').replaceChildren(...G.map(([g,nom,note])=>{const F=d.f.filter(f=>f.g===g&&f.p+f.v);if(!F.length)return'';const w=el('div','g'),t=el('div'),c=el('div','ch');t.append(el('b','',nom));if(note)t.append(el('small','',note));F.forEach(f=>{const b=el('button','',f.n);b.append(el('b','',[f.p&&s(f.p,'photo'),f.v&&s(f.v,'vidéo')].filter(Boolean).join(', ')));b.disabled=BLOQ.includes(g);b.setAttribute('aria-pressed',f.on);b.onclick=async()=>{const k=K;if(!f.on){b.disabled=true;b.lastChild.textContent='lecture…';try{await contenu(k,f)}catch(e){if(K===k){R();dire(e.message,true)}return}}f.on=!f.on;if(K===k)faire(true)};c.append(b)});w.append(t,c);return w}).filter(Boolean));
+ const vides=d.f.filter(f=>!(f.p+f.v)).map(f=>f.n);if(vides.length)$('#ph').append(el('p','note',(vides.length>1?'Dossiers vides : ':'Dossier vide : ')+vides.join(', ')));
+ $('#nt').textContent=s(d.textes.length,'texte');if(!ecrit)source();$('#tl').replaceChildren(...d.textes.map((t,i)=>{const x=el('div','x'+(neufs.has(t)?' neuf':'')),b=el('button','','✕');b.setAttribute('aria-label','Retirer ce texte');b.onclick=()=>{d.textes.splice(i,1);change()};x.append(el('span','',t),b);return x}));
+ $('#reg').replaceChildren(...REG.map(([k,nom,note,L,f])=>{if(!nom)return el('h4','',k);const w=el('div','r');let c;if(L){c=el('select');if(!L.includes(d.r[k]))L=[...L,d.r[k]].sort((a,b)=>a-b);L.forEach(v=>c.append(new Option(f(v),v,false,v===d.r[k])));c.onchange=()=>{d.r[k]=+c.value;change()}}else{c=el('button','sw');c.setAttribute('role','switch');c.setAttribute('aria-checked',d.r[k]);c.onclick=()=>{d.r[k]=!d.r[k];k==='desordre'?faire(true):change()}}c.setAttribute('aria-label',nom);w.append(el('b','',nom),c,el('small','',note));return w}))};
+const pas=()=>innerWidth<820?7:Math.max(3,Math.min(7,Math.floor(($('#bo').clientWidth+2)/92)));let la=innerWidth;addEventListener('resize',()=>{if(innerWidth!==la){la=innerWidth;if(D[K]&&!D[K].attente)R()}});
+const change=()=>{R();sauver()};
+$('#ge').onclick=async()=>{const k=K,d=D[k],b=$('#ge');ecrit=true;b.disabled=true;b.textContent='J’écris…';try{const r=await api('textes',{heures:d.heures.map(x=>x[0]),evite:d.textes.slice(0,40),gratuit:ORI[k].textes.concat(d.textes).some(t=>/gratuit|\b0\s?€/i.test(t))},k),L=(r.textes||[]).filter(t=>t&&!d.textes.includes(t));neufs=new Set(L);d.textes=[...L,...d.textes].slice(0,100);ecrit=false;if(K===k)change();else sauver(k)}catch(e){ecrit=false;if(K===k){source();$('#ns').prepend(el('span','err',e.message+' '))}}b.disabled=false;b.textContent='Écrire de nouveaux textes'};
+$('#go').onclick=()=>faire();$('#av').onclick=()=>{jour=Math.max(0,jour-pas());R()};$('#ap').onclick=()=>{jour+=pas();R()};
+$('#ap2').onclick=()=>{if(P.length<2)return;let u;do u=Math.floor(Math.random()*P.length);while(u===S);[P[S][0],P[u][0]]=[P[u][0],P[S][0]];change()};$('#at').onclick=()=>{P[S][1]++;change()};
+$('#ft').onsubmit=e=>{e.preventDefault();const v=$('#nv').value.trim(),d=D[K];if(!v)return;if(!d.textes.includes(v)&&d.textes.length<100)d.textes.unshift(v);$('#nv').value='';change()};
+$('#rz').onclick=()=>{const d=D[K],o=clone(ORI[K]);Object.assign(d,{r:o.r,heures:o.heures,textes:o.textes,mode:'miennes'});d.f.forEach(f=>f.on=o.source.includes(f.id));Promise.all(d.f.filter(f=>f.on).map(f=>contenu(K,f))).then(()=>faire(true),e=>dire(e.message,true))};
+ouvrir(K);
+</script></body></html>

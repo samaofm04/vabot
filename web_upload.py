@@ -62192,6 +62192,10 @@ def _script_traduction_page() -> str:
 _PUSH_PLANNING_MENU = """    <button class="item" id="tab-pushplanning" onclick="showTab('chatteurs','pushplanning','Push Planning','Les messages de masse, jour par jour')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
       Push Planning
+    </button>
+    <button class="item" id="tab-postplanning" onclick="showTab('chatteurs','postplanning','Post Planning','Les posts du feed, en boucle')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+      Post Planning
     </button>"""
 
 
@@ -62518,6 +62522,7 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{push_planning_menu}", _PUSH_PLANNING_MENU if _est_proprietaire() else "")
         .replace("{push_planning_section}",
                  "<div class='form-section' id='form-pushplanning' style='display:none'>" + _lazy("pushplanning") + "</div>"
+                 "<div class='form-section' id='form-postplanning' style='display:none'>" + _lazy("postplanning") + "</div>"
                  if _est_proprietaire() else "")
     )
     html = _vault_dans_le_menu(_studio_ia_dans_la_page(html))
@@ -65893,9 +65898,10 @@ def create_app():
                 "depenses": _render_depenses_html,
             }
             if _est_proprietaire():
-                _prods["pushplanning"] = lambda: (
-                    "<iframe src='/push-planning' title='Push Planning' "
-                    "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;background:transparent'></iframe>")
+                for _p, _t in (("push", "Push Planning"), ("post", "Post Planning")):
+                    _prods[_p + "planning"] = lambda _p=_p, _t=_t: (
+                        f"<iframe src='/{_p}-planning' title='{_t}' "
+                        "style='width:100%;height:calc(100vh - 150px);min-height:600px;border:0;background:transparent'></iframe>")
             _prod = _prods.get(_name)
             if _prod is None:
                 return ("", 404)
@@ -85310,8 +85316,8 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
 
     # Relances et posts du feed (relances_site.py) : youl4b.com/relances et
     # youl4b.com/posts-feed (admins ; l'extension MYM y depose ses posts), et
-    # /push-planning, le calendrier du menu Chatteurs. Relances et Push
-    # Planning : le proprietaire seul.
+    # /push-planning et /post-planning, dans le menu Chatteurs. Relances et
+    # les deux Planning : le proprietaire seul.
     try:
         import relances_site
 

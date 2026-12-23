@@ -1578,9 +1578,9 @@ try:
     for _k in _keysS:
         _covered |= _wS._PERM_KEY_TO_TABS.get(_k, {_k})
     # onglets internes/panneaux non listés dans la sidebar : tolérés
-    # pushplanning : au proprietaire seul (son choix, 23/12/2026). Une case dans
+    # pushplanning, postplanning : au proprietaire seul (son choix, 23/12/2026). Une case dans
     # l'editeur laisserait croire qu'on peut la donner.
-    _exempt = {"reel", "post", "story", "storycta", "pp", "veille", "pushplanning"}
+    _exempt = {"reel", "post", "story", "storycta", "pp", "veille", "pushplanning", "postplanning"}
     _ungov = sorted(_realS - _covered - _exempt)
     check("aucune page n'échappe à l'éditeur de permissions", not _ungov, str(_ungov))
     # 3) une case ne doit pas ouvrir une page qu'elle n'annonce pas
