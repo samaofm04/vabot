@@ -28,23 +28,11 @@ Deux telephones chacun sur ses donnees mobiles sortent par deux IP, meme
 assis cote a cote : ils sont coupes, et le proprietaire les remet. Une fois
 remis, CES appareils-la ne recoupent plus pendant TOLERANCE_JOURS.
 
-COUPER = NE PLUS POUVOIR CHATTER, PAS DISPARAITRE DE L'EQUIPE
-
-On ne retire pas l'acces : un membre a zero droit disparait de la page
-Equipe, et set_team_member_access ne sait plus le remettre (il faut alors
-le reinviter par e-mail, que le MCP ne montre pas — vu le 22/12 avec Aade).
-On pose a la place PERMS_COUPE, une seule permission sans chat, sur chacun
-de ses comptes ; ses droits d'avant sont gardes et rendus tels quels.
-
-CE QU'ON NE TOUCHE JAMAIS
-
-- Amelia_xoxo MYM (769) : le proprietaire, deux fois le 22/12 : « un truc
-  completement a part », ne jamais toucher aux personnes qui y ont acces.
-  Un membre qui y a acces est SEULEMENT signale.
-- Lia (3992), marche US : « tu touches pas du tout ». Son compte Lia reste
-  tel quel ; ses autres comptes sont coupes.
-- Les admins (gestion d'equipe) et les cles API : MyPuls refuse de toute
-  facon de les modifier par le MCP. Signales seulement.
+COUPER ET REMETTRE : acces_mypuls.py, le meme chemin que la planche des
+acces. On y lit aussi pourquoi « couper » garde une permission sans chat,
+et qui n'est jamais touche (Amelia_xoxo MYM, Lia, admins, cles API). Un
+membre qui a acces a Amelia_xoxo MYM est SEULEMENT signale : le
+proprietaire ne veut pas qu'on touche aux personnes de ce compte.
 
 NE JAMAIS ECARTER EN SILENCE
 
@@ -54,39 +42,34 @@ Le cog (cogs/multiappareils.py) ne fait qu'envoyer ce que tour() rend.
 """
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import acces_mypuls as acces
 import safe_json
 
 DATA = Path(__file__).resolve().parent / "data"
 ETAT = DATA / "multi_appareils.json"
 
 URL_DIRECT = "https://mypuls.app/creator/team-live/data"
-URL_MCP = "https://mypuls.app/api/v1/mcp"
-
-COMPTES_INTOUCHABLES = {769: "Amelia_xoxo MYM", 3992: "Lia"}
 #: Le seul compte dont un acces suffit a rendre le membre intouchable.
 COMPTE_A_PART = 769
-#: « Chat - Revenu individuel » : ne requiert rien et n'ouvre aucun chat.
-#: Garder une permission garde le membre dans l'equipe (voir plus haut).
-PERMS_COUPE = ["MESSAGING_MONEY"]
-PERMS_ADMIN = {"TEAM_ACCESS", "TEAM_ACCESS_SCOPED"}
 TOLERANCE_JOURS = 30
 #: Un signalement sans coupure (admin, Amelia MYM, IP manquante) ne se
 #: repete pas a chaque minute pour les memes appareils.
 RAPPEL_SIGNALEMENT_S = 6 * 3600
-#: La liste de l'equipe ne change pas d'une minute a l'autre.
-CACHE_EQUIPE_S = 300
+#: La page des acces et la boucle lisent la meme page MyPuls : une lecture
+#: sert 10 s (MyPuls lui-meme ne se met a jour que toutes les 10 s).
+CACHE_DIRECT_S = 10
 
 #: tour() et reactiver() lisent puis ecrivent le meme fichier, depuis deux
 #: fils du bot (la boucle et le clic du bouton) : sans ce verrou, la fin
 #: d'un tour reecrivait une reactivation faite pendant ses appels.
 _VERROU = threading.RLock()
+_cache_direct: Dict[str, Any] = {"t": 0.0, "lu": None}
 
 
 # ---------------------------------------------------------------- etat ----
@@ -110,8 +93,16 @@ def sauver(e: Dict[str, Any]) -> None:
 
 # ------------------------------------------------------------ MyPuls ----
 
-def lire_direct() -> Dict[str, Any]:
+def lire_direct(frais: bool = False) -> Dict[str, Any]:
     """La page Equipe en direct, ou la raison pour laquelle on ne l'a pas."""
+    if not frais and _cache_direct["lu"] is not None and time.time() - _cache_direct["t"] < CACHE_DIRECT_S:
+        return _cache_direct["lu"]
+    lu = _lire_direct()
+    _cache_direct.update(t=time.time(), lu=lu)
+    return lu
+
+
+def _lire_direct() -> Dict[str, Any]:
     import mypuls
     s = mypuls._make_session()
     if s is None:
@@ -135,67 +126,6 @@ def lire_direct() -> Dict[str, Any]:
     except ValueError:
         return {"ok": False, "erreur": "réponse illisible"}
     return {"ok": True, "membres": d.get("members") or [], "genere": d.get("generatedAt")}
-
-
-def mcp(nom: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    """Un outil du connecteur MyPuls, appele avec la cle API du site.
-
-    Le meme serveur que celui de Claude (https://mypuls.app/api/v1/mcp) :
-    il accepte la cle API ordinaire en Bearer (essaye le 23/12). Rend le
-    structuredContent, ou {"erreur": ...}."""
-    import requests
-    import mypuls
-    tok = mypuls.api_token()
-    if not tok:
-        return {"erreur": "aucune cle API MyPuls"}
-    h = dict(mypuls._entetes_api(tok))
-    h["Accept"] = "application/json, text/event-stream"
-    h["Content-Type"] = "application/json"
-    corps = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-             "params": {"name": nom, "arguments": args}}
-    try:
-        r = requests.post(URL_MCP, headers=h, json=corps, timeout=90)
-    except Exception as ex:
-        return {"erreur": "MyPuls ne répond pas (%s)" % type(ex).__name__}
-    t = r.text or ""
-    try:
-        d = json.loads(t[t.find("{"):t.rfind("}") + 1])
-    except ValueError:
-        return {"erreur": "HTTP %s, réponse illisible" % r.status_code}
-    if d.get("error"):
-        return {"erreur": str(d["error"].get("message") or d["error"])[:300]}
-    res = d.get("result") or {}
-    if res.get("isError"):
-        txt = " ".join(c.get("text", "") for c in res.get("content") or [])
-        return {"erreur": txt[:300] or "refusé"}
-    return res.get("structuredContent") or {}
-
-
-_cache_equipe: Dict[str, Any] = {"t": 0.0, "membres": {}}
-
-
-def equipe(force: bool = False) -> Dict[int, Dict[str, Any]]:
-    """user_id -> {name, accounts: [{creator_id, permissions}], admin}."""
-    if not force and time.time() - _cache_equipe["t"] < CACHE_EQUIPE_S and _cache_equipe["membres"]:
-        return _cache_equipe["membres"]
-    d = mcp("list_team_members", {"presence_days": 0, "with_catalog": False,
-                                  "include_invitations": False})
-    if "erreur" in d:
-        raise RuntimeError("liste de l'équipe MyPuls : " + d["erreur"])
-    out = {}
-    for m in d.get("members") or []:
-        perms = set(m.get("permissions") or [])
-        for a in m.get("accounts") or []:
-            perms |= set(a.get("permissions") or [])
-        out[int(m["user_id"])] = {
-            "name": m.get("name") or "",
-            "accounts": [{"creator_id": int(a["creator_id"]),
-                          "permissions": list(a.get("permissions") or [])}
-                         for a in m.get("accounts") or []],
-            "admin": bool(perms & PERMS_ADMIN),
-        }
-    _cache_equipe.update(t=time.time(), membres=out)
-    return out
 
 
 # ---------------------------------------------------------- jugement ----
@@ -270,63 +200,39 @@ def appareils_lisibles(membre: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 # ------------------------------------------------------------ actions ----
 
-def couper(uid: int, info: Dict[str, Any]) -> Dict[str, Any]:
-    """Pose PERMS_COUPE sur chaque compte touchable. Rend {avant, faits, echecs}."""
-    avant, faits, echecs = {}, [], []
-    for a in info["accounts"]:
-        cid = a["creator_id"]
-        if cid in COMPTES_INTOUCHABLES or not a["permissions"]:
-            continue
-        if sorted(a["permissions"]) == sorted(PERMS_COUPE):
-            continue
-        avant[str(cid)] = a["permissions"]
-    # Un appel par compte : si MyPuls en refuse un, les autres passent
-    # quand meme, et on sait exactement lequel rendre.
-    for cid, perms in avant.items():
-        r = mcp("set_team_member_access", {"user_id": uid, "creator_ids": [int(cid)],
-                                           "permissions": PERMS_COUPE})
-        if "erreur" in r:
-            echecs.append({"creator_id": int(cid), "erreur": r["erreur"]})
-        else:
-            faits.append(int(cid))
-    _cache_equipe["t"] = 0.0
-    return {"avant": {k: v for k, v in avant.items() if int(k) in faits},
-            "faits": faits, "echecs": echecs}
-
-
 def reactiver(coupe_id: str, par: str = "") -> Dict[str, Any]:
-    """Rend a chaque compte ses droits d'avant, et tolere ces appareils."""
+    """Le bouton « Reactiver » : rend ses droits et tolere ces appareils."""
     with _VERROU:
-        return _reactiver(coupe_id, par)
+        etat = charger()
+        c = etat["coupes"].get(coupe_id)
+        if not c:
+            return {"ok": False, "erreur": "coupure inconnue"}
+        if c.get("etat") == "reactive":
+            return {"ok": True, "deja": True, "nom": c.get("nom")}
+        uid = int(c["user_id"])
+    res = acces.remettre(uid, c.get("faits") or [], par, raison="réactivé après 2 endroits")
+    if res.get("erreur"):
+        return {"ok": False, "nom": c.get("nom"), "erreur": res["erreur"], "echecs": []}
+    if not res["echecs"]:
+        apres_remise(uid, par)
+    return {"ok": not res["echecs"], "nom": c.get("nom"), "rendus": res["faits"], "echecs": res["echecs"]}
 
 
-def _reactiver(coupe_id: str, par: str) -> Dict[str, Any]:
-    etat = charger()
-    c = etat["coupes"].get(coupe_id)
-    if not c:
-        return {"ok": False, "erreur": "coupure inconnue"}
-    if c.get("etat") == "reactive":
-        return {"ok": True, "deja": True, "nom": c.get("nom")}
-    uid = int(c["user_id"])
-    rendus, echecs = [], []
-    for cid, perms in (c.get("avant") or {}).items():
-        r = mcp("set_team_member_access", {"user_id": uid, "creator_ids": [int(cid)],
-                                           "permissions": perms})
-        if "erreur" in r:
-            echecs.append({"creator_id": int(cid), "erreur": r["erreur"]})
-        else:
-            rendus.append(int(cid))
-    c["avant"] = {k: v for k, v in (c.get("avant") or {}).items() if int(k) not in rendus}
-    if not echecs:
-        c["etat"] = "reactive"
-        c["reactive_le"] = time.time()
-        c["reactive_par"] = par
-        t = etat["tolerances"].setdefault(str(uid), {"cles": []})
-        t["cles"] = sorted(set(t.get("cles") or []) | set(c.get("cles") or []))
-        t["jusqua"] = time.time() + TOLERANCE_JOURS * 86400
-    sauver(etat)
-    _cache_equipe["t"] = 0.0
-    return {"ok": not echecs, "nom": c.get("nom"), "rendus": rendus, "echecs": echecs}
+def apres_remise(uid: int, par: str) -> None:
+    """Le proprietaire a rendu le chat (bouton Discord ou planche) : la
+    coupure est close, et ses appareils du moment sont toleres. Sans ca, la
+    boucle le recoupait a la minute suivante pour les memes appareils."""
+    with _VERROU:
+        etat = charger()
+        for c in etat["coupes"].values():
+            if int(c.get("user_id") or 0) == uid and c.get("etat") == "coupe":
+                c["etat"] = "reactive"
+                c["reactive_le"] = time.time()
+                c["reactive_par"] = par
+                t = etat["tolerances"].setdefault(str(uid), {"cles": []})
+                t["cles"] = sorted(set(t.get("cles") or []) | set(c.get("cles") or []))
+                t["jusqua"] = time.time() + TOLERANCE_JOURS * 86400
+        sauver(etat)
 
 
 # --------------------------------------------------------------- tour ----
@@ -373,17 +279,17 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
             raison_sans_coupe = "coupure automatique éteinte (mode essai)"
         else:
             try:
-                info = equipe().get(uid)
+                info = acces.equipe().get(uid)
             except Exception as ex:
                 raison_sans_coupe = str(ex)
             if info is None and not raison_sans_coupe:
                 raison_sans_coupe = "membre absent de la liste de l'équipe MyPuls"
-            elif info and info["admin"]:
-                raison_sans_coupe = "admin de l'équipe : MyPuls ne laisse pas le couper"
-            elif info and any(a["creator_id"] == COMPTE_A_PART and a["permissions"] for a in info["accounts"]):
+            elif info and (info["admin"] or info["api"]):
+                raison_sans_coupe = acces.touchable(info, 0)
+            elif info and acces.etat_compte(info["accounts"].get(COMPTE_A_PART)) != "aucun":
                 raison_sans_coupe = "a accès à Amelia_xoxo MYM : on n'y touche pas"
-            elif (base["nom"] or "").lower().startswith("api"):
-                raison_sans_coupe = "compte API"
+            elif info and not acces.comptes_coupables(info):
+                raison_sans_coupe = "aucun compte où lui retirer le chat (Lia seule, ou déjà coupé)"
 
         if raison_sans_coupe:
             cle_sig = "%s|%s" % (uid, ",".join(ks))
@@ -393,11 +299,11 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
                 msgs.append(dict(base, genre="signale", raison=raison_sans_coupe))
             continue
 
-        res = couper(uid, info)
+        res = acces.couper(uid, acces.comptes_coupables(info), "automatique",
+                           raison="connecté à %d endroits" % len(base["appareils"]))
         cid = uuid.uuid4().hex[:10]
         etat["coupes"][cid] = dict(base, etat="coupe" if res["faits"] else "echec",
-                                   le=maintenant, avant=res["avant"],
-                                   faits=res["faits"], echecs=res["echecs"])
+                                   le=maintenant, faits=res["faits"], echecs=res["echecs"])
         msgs.append(dict(base, genre="coupe", coupe_id=cid, faits=res["faits"],
                          echecs=res["echecs"]))
 
@@ -410,13 +316,5 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
 
 
 def noms_comptes() -> Dict[int, str]:
-    """creator_id -> pseudo, pour dire ou on a coupe."""
-    d = mcp("list_creators", {})
-    out = {}
-    for c in (d.get("creators") or d.get("accounts") or []):
-        try:
-            out[int(c.get("id") or c.get("creator_id"))] = "%s %s" % (
-                c.get("pseudo") or c.get("name") or "?", (c.get("platform") or "").replace("onlyfans", "OF").replace("mym", "MYM"))
-        except (TypeError, ValueError):
-            pass
-    return out
+    """creator_id -> « pseudo MYM/OF », pour dire ou on a coupe."""
+    return {cid: "%s %s" % (c["nom"], c["plateforme"]) for cid, c in acces.comptes().items()}

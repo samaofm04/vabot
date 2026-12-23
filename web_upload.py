@@ -74377,6 +74377,96 @@ def create_app():
                                        status=400, mimetype="text/plain"))
         return redirect("/organigramme?embed=1" if request.form.get("embed") else "/organigramme")
 
+    # ─── Accès MyPuls : la planche des chatteurs (23/12/2026) ───
+    # Remplace la planche du Mac (/acces-chatteurs/, par tunnel) : là-bas un
+    # clic était noté et attendait qu'une session Claude fasse la coupure.
+    # Ici il agit tout de suite, par acces_mypuls — le même chemin que la
+    # coupure automatique des membres connectés à deux endroits. Admins
+    # seulement : la page coupe et donne des accès.
+    def _am_refus():
+        from flask import Response as _R
+        if not (is_auth() and _is_admin()):
+            return _outlook_entetes(_R('{"erreur":"Réservé à l\'administration."}', status=403,
+                                       mimetype="application/json"))
+        return None
+
+    def _am_ecriture_refusee():
+        from flask import Response as _R
+        r = _am_refus()
+        if r is not None:
+            return r
+        # Sans cette garde, un site tiers ouvert par un admin connecté
+        # pouvait poster ici (même contrôle que l'organigramme).
+        if (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return _outlook_entetes(_R('{"erreur":"Envoi refusé : il ne vient pas de la page."}',
+                                       status=403, mimetype="application/json"))
+        return None
+
+    @app.route("/acces-mypuls")
+    def acces_mypuls_page():
+        from flask import Response as _R
+        if not is_auth():
+            return redirect("/")
+        if not _is_admin():
+            return _outlook_entetes(_R("Réservé à l'administration.", status=403, mimetype="text/plain"))
+        import planche_acces as _pa
+        resp = _outlook_entetes(_R(_pa.page_html(), mimetype="text/html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/acces-mypuls/etat")
+    def acces_mypuls_etat():
+        from flask import jsonify
+        r = _am_refus()
+        if r is not None:
+            return r
+        import planche_acces as _pa
+        resp = jsonify(_pa.etat())
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/acces-mypuls/acces", methods=["POST"])
+    def acces_mypuls_acces():
+        from flask import jsonify
+        r = _am_ecriture_refusee()
+        if r is not None:
+            return r
+        import acces_mypuls as _ac
+        import multi_appareils as _ma
+        j = request.get_json(silent=True) or {}
+        try:
+            uid = int(j.get("user_id"))
+            ids = [int(x) for x in (j.get("creator_ids") or [])][:50]
+        except (TypeError, ValueError):
+            return jsonify({"erreur": "demande illisible"}), 400
+        if not ids:
+            return jsonify({"erreur": "aucun compte choisi"}), 400
+        par = str(session.get("username") or "?")
+        if j.get("on"):
+            res = _ac.remettre(uid, ids, par, raison="planche")
+            # Remis par la planche : la coupure auto de ce membre est close,
+            # sinon la boucle le recoupait à la minute suivante.
+            if not res.get("erreur") and not res["echecs"]:
+                _ma.apres_remise(uid, par)
+        else:
+            res = _ac.couper(uid, ids, par, raison="planche")
+        return jsonify(res), (400 if res.get("erreur") else 200)
+
+    @app.route("/acces-mypuls/auto", methods=["POST"])
+    def acces_mypuls_auto():
+        from flask import jsonify
+        r = _am_ecriture_refusee()
+        if r is not None:
+            return r
+        import multi_appareils as _ma
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        with _ma._VERROU:
+            e = _ma.charger()
+            e["couper"] = on
+            _ma.sauver(e)
+        print(f"[acces-mypuls] coupure auto {'allumée' if on else 'éteinte'} par {session.get('username')}", flush=True)
+        return jsonify({"ok": True, "auto": on})
+
     # ─── Recrutement : les recrues à confirmer (03/12/2026) ───
     # Propriétaire : « il y a un bouton à confirmer au niveau du panel pour
     # moi, les boss ». Rendu serveur seul, sans script. Admins, ou rôle dont

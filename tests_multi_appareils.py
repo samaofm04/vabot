@@ -43,15 +43,18 @@ ok(ma.juger(membre(1, "moi", dev("k1", "1.2.3.4"), dev("k2", "5.6.7.8"), role="o
 ok(ma.masquer("41.85.12.200") == "41.85.12.x", "IP masquee")
 
 # --- un tour complet, MyPuls simule ---------------------------------------
+import acces_mypuls as acces
+
 tmp = Path(tempfile.mkdtemp())
 ma.ETAT = tmp / "etat.json"
+acces.FICHIER = tmp / "acces.json"
 
 EQUIPE = {
-    10: {"name": "Gedonos", "admin": False, "accounts": [
-        {"creator_id": 3106, "permissions": ["MESSAGING", "MESSAGING_MONEY"]},
-        {"creator_id": 3992, "permissions": ["MESSAGING"]}]},
-    11: {"name": "Enzo", "admin": True, "accounts": [{"creator_id": 3106, "permissions": ["TEAM_ACCESS"]}]},
-    12: {"name": "Carma", "admin": False, "accounts": [{"creator_id": 769, "permissions": ["MESSAGING"]}]},
+    10: {"name": "Gedonos", "admin": False, "api": False, "accounts": {
+        3106: ["MESSAGING", "MESSAGING_MONEY"], 3992: ["MESSAGING"]}},
+    11: {"name": "Enzo", "admin": True, "api": False, "accounts": {3106: ["TEAM_ACCESS"]}},
+    12: {"name": "Carma", "admin": False, "api": False, "accounts": {769: ["MESSAGING"], 3106: ["MESSAGING"]}},
+    14: {"name": "Neuf", "admin": False, "api": False, "accounts": {}},
 }
 APPELS = []
 DIRECT = {"ok": True, "membres": []}
@@ -60,17 +63,14 @@ DIRECT = {"ok": True, "membres": []}
 def faux_mcp(nom, args):
     APPELS.append((nom, args))
     if nom == "set_team_member_access":
-        uid, cid = args["user_id"], args["creator_ids"][0]
-        for a in EQUIPE[uid]["accounts"]:
-            if a["creator_id"] == cid:
-                a["permissions"] = list(args["permissions"])
+        EQUIPE[args["user_id"]]["accounts"][args["creator_ids"][0]] = list(args["permissions"])
         return {"saved": True}
     return {}
 
 
-ma.mcp = faux_mcp
-ma.equipe = lambda force=False: EQUIPE
-ma.lire_direct = lambda: DIRECT
+acces.mcp = faux_mcp
+acces.equipe = lambda force=False: EQUIPE
+ma.lire_direct = lambda frais=False: DIRECT
 
 DIRECT["membres"] = [
     membre(10, "Gedonos", dev("pc", "1.1.1.1", os_="Windows"), dev("tel", "2.2.2.2")),
@@ -84,8 +84,9 @@ ok(genres.get("Gedonos") == "coupe", "Gedonos a deux endroits : coupe")
 ok(genres.get("Enzo") == "signale", "admin : signale seulement")
 ok(genres.get("Carma") == "signale", "acces Amelia_xoxo MYM : signale seulement")
 ok("Ismael" not in genres, "meme IP : aucun message")
-ok(EQUIPE[10]["accounts"][0]["permissions"] == ma.PERMS_COUPE, "Amelia OF : chat retire")
-ok(EQUIPE[10]["accounts"][1]["permissions"] == ["MESSAGING"], "Lia : jamais touchee")
+ok(EQUIPE[10]["accounts"][3106] == acces.PERMS_COUPE, "Amelia OF : chat retire")
+ok(EQUIPE[10]["accounts"][3992] == ["MESSAGING"], "Lia : jamais touchee")
+ok(EQUIPE[12]["accounts"][3106] == ["MESSAGING"], "Carma (acces Amelia MYM) : rien touche")
 
 APPELS.clear()
 msgs = ma.tour(1060.0)
@@ -93,7 +94,7 @@ ok(not msgs and not APPELS, "minute suivante : ni message ni appel (deja coupe, 
 
 coupe_id = next(iter(ma.charger()["coupes"]))
 r = ma.reactiver(coupe_id, "test")
-ok(r["ok"] and EQUIPE[10]["accounts"][0]["permissions"] == ["MESSAGING", "MESSAGING_MONEY"],
+ok(r["ok"] and EQUIPE[10]["accounts"][3106] == ["MESSAGING", "MESSAGING_MONEY"],
    "reactiver rend les droits d'avant")
 ok(ma.reactiver(coupe_id, "test").get("deja"), "deuxieme clic : rien de plus")
 
@@ -112,6 +113,23 @@ ok([m["genre"] for m in ma.tour(5000.0)] == ["aveugle"], "page illisible : preve
 ok(ma.tour(5060.0) == [], "page toujours illisible : prevenu une seule fois")
 DIRECT.clear(); DIRECT.update({"ok": True, "membres": []})
 ok([m["genre"] for m in ma.tour(5120.0)] == ["revu"], "page relue : prevenu")
+
+# --- la planche : le meme chemin ------------------------------------------
+acces.remettre(10, [3106], "planche")
+ma.apres_remise(10, "planche")
+ok(not ma.coupe_active(ma.charger(), 10), "remis par la planche : la coupure auto est close")
+r = acces.couper(10, [3106, 3992], "planche", "clic")
+ok(r["faits"] == [3106] and [i["creator_id"] for i in r["ignores"]] == [3992],
+   "planche : Amelia OF coupee, Lia ignoree avec sa raison")
+ok(acces.sauvegarde(10) == {3106: ["MESSAGING", "MESSAGING_MONEY"]}, "droits d'avant gardes")
+ok(acces.couper(10, [3106], "planche", "clic")["faits"] == [], "deja coupe : aucun appel de plus")
+r = acces.remettre(10, [3106], "planche")
+ok(r["faits"] == [3106] and EQUIPE[10]["accounts"][3106] == ["MESSAGING", "MESSAGING_MONEY"] and not acces.sauvegarde(10),
+   "remis tel qu'avant, sauvegarde videe")
+r = acces.remettre(14, [3109], "planche")
+ok(EQUIPE[14]["accounts"][3109] == acces.PERMS_CHAT, "compte jamais ouvert : chat standard")
+ok(acces.couper(11, [3106], "planche", "clic")["ignores"], "admin : jamais touche")
+ok(acces.journal(1)[0]["action"] == "remettre", "journal tenu")
 
 print("\n%d echec(s)" % len(ECHECS))
 raise SystemExit(1 if ECHECS else 0)
