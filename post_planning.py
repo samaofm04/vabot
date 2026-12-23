@@ -11,12 +11,14 @@ qu'il prepare ici reste dans data/post_planning.json.
 """
 from __future__ import annotations
 
+import base64
+import json
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 import safe_json
 
@@ -155,7 +157,8 @@ def _source(modele: str, b: Dict[str, Any], mcp: Mcp) -> List[str]:
 
 def lire(modele: str, mcp: Mcp) -> Dict[str, Any]:
     b = base(modele, mcp)
-    return {**b, "source": _garder((modele, "source"), lambda: _source(modele, b, mcp)), "garde": charger().get(modele)}
+    return {**b, "source": _garder((modele, "source"), lambda: _source(modele, b, mcp)), "garde": charger().get(modele),
+            "nu": [k for k, v in _vus().items() if v]}
 
 
 def lire_dossier(modele: str, ident: Any, mcp: Mcp) -> Dict[str, Any]:
@@ -163,6 +166,97 @@ def lire_dossier(modele: str, ident: Any, mcp: Mcp) -> Dict[str, Any]:
     if not d or d["g"] in BLOQUES:
         raise ValueError("Ce dossier ne peut pas servir pour les posts.")
     return {"medias": dossier(modele, d["id"], mcp)}
+
+
+# ───────────────────────── reperer la nudite ─────────────────────────
+# « ça ne désactive pas tout directement, mais ça me montre les trucs en
+# rouge, comme ça je peux juste cliquer dessus » : ce qui suit SIGNALE, rien
+# n'est desactive ici.
+
+NUDITE = Path("data") / "post_planning_nudite.json"      # id du media -> vrai = a revoir
+MODELE_IA = "claude-haiku-5-5"
+PAR_APPEL = 10
+MAX_DEMANDE = 30
+CONSIGNE = """Tu modères le feed public d'une créatrice adulte sur une plateforme pour adultes. Pour chaque photo numérotée, dis si elle est trop explicite pour un post public.
+Explicite (true) : sexe, anus ou tétons visibles, même en partie, même à travers un tissu transparent ; fesses entièrement nues ; acte sexuel, masturbation ou objet sexuel ; sous-vêtement écarté ou main posée sur le sexe.
+Acceptable (false) : tenue de ville, maillot, lingerie, string, décolleté, dos nu, pose suggestive, corps nu mais entièrement caché par les bras, un drap ou le cadrage.
+Dans le doute, réponds true : quelqu'un regarde ensuite chaque photo signalée."""
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["photos"], "properties": {"photos": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["numero", "explicite"],
+                               "properties": {"numero": {"type": "integer"}, "explicite": {"type": "boolean"}}}}}}
+
+
+def _vus() -> Dict[str, bool]:
+    d = safe_json.load(NUDITE, None)
+    return d if isinstance(d, dict) else {}
+
+
+def _vignette(url: str) -> Optional[bytes]:
+    import requests
+    try:
+        r = requests.get(url, timeout=15)
+        return r.content if r.status_code == 200 and r.content else None
+    except requests.RequestException:
+        return None
+
+
+def _demander(images: List[bytes], cle: str) -> Optional[List[bool]]:
+    """Un avis par image. None : l'IA a refuse de regarder."""
+    import anthropic
+    contenu: List[Dict[str, Any]] = []
+    for n, b in enumerate(images, 1):
+        genre = "image/webp" if b[8:12] == b"WEBP" else "image/png" if b[:4] == b"\x89PNG" else "image/jpeg"
+        contenu += [{"type": "text", "text": f"Photo {n} :"},
+                    {"type": "image", "source": {"type": "base64", "media_type": genre, "data": base64.b64encode(b).decode()}}]
+    r = anthropic.Anthropic(api_key=cle, timeout=40, max_retries=1).messages.create(
+        model=MODELE_IA, max_tokens=2000, system=CONSIGNE,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+        messages=[{"role": "user", "content": contenu}])
+    if r.stop_reason == "refusal":
+        return None
+    avis = {x["numero"]: x["explicite"] for x in json.loads(next(b.text for b in r.content if b.type == "text"))["photos"]}
+    return [bool(avis.get(n, True)) for n in range(1, len(images) + 1)]
+
+
+def _juger(images: List[bytes], cle: str) -> List[bool]:
+    """Un lot refuse est coupe en deux : une seule photo ne doit pas empecher
+    de regarder les autres. Refusee seule, elle est a revoir."""
+    r = _demander(images, cle)
+    if r is not None:
+        return r
+    if len(images) == 1:
+        return [True]
+    m = len(images) // 2
+    return _juger(images[:m], cle) + _juger(images[m:], cle)
+
+
+def nudite(modele: str, j: Dict[str, Any], mcp: Mcp, cle: str) -> Dict[str, Any]:
+    if not cle:
+        raise ValueError("Le site n'a pas de clé Claude.")
+    urls = {m[0]: m[2] for m in lire_dossier(modele, j.get("id"), mcp)["medias"]}
+    ids = [i for i in dict.fromkeys(map(str, (j.get("medias") or [])[:MAX_DEMANDE])) if i in urls]
+    vus = _vus()
+    faire = [i for i in ids if i not in vus]
+    neufs: Dict[str, bool] = {}
+    if faire:
+        with ThreadPoolExecutor(8) as t:
+            images = {i: b for i, b in zip(faire, t.map(lambda i: _vignette(urls[i]), faire)) if b}
+        lots = [list(images)[k:k + PAR_APPEL] for k in range(0, len(images), PAR_APPEL)]
+        try:
+            with ThreadPoolExecutor(3) as t:
+                for lot, avis in zip(lots, t.map(lambda lot: _juger([images[i] for i in lot], cle), lots)):
+                    neufs.update(zip(lot, avis))
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[post-planning] nudite {modele} : {type(e).__name__} {str(e)[:200]}", flush=True)
+            if not neufs:
+                raise ValueError("L'analyse n'a pas répondu. Réessaie dans une minute.") from e
+        if neufs:
+            with _VERROU:
+                if not safe_json.write(NUDITE, {**_vus(), **neufs}):
+                    raise OSError("fichier non écrit")
+    vus.update(neufs)
+    return {"nu": [i for i in ids if vus.get(i)], "vus": [i for i in ids if i in vus],
+            "pas_vus": [i for i in ids if i not in vus]}
 
 
 # ───────────────────────── ce qu'il a prepare ─────────────────────────
@@ -189,7 +283,10 @@ def garder(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
             propre = {"dossiers": [str(int(x)) for x in j["dossiers"]][:60], "heures": heures, "textes": textes[:100],
                       "mode": "proposees" if j.get("mode") == "proposees" else "miennes",
                       "r": {k: bool(j["r"][k]) if v is None else _entier(j["r"][k], *v) for k, v in REGLAGES.items()},
-                      "boucle": [[str(int(m)), _entier(t, 0, 10 ** 6)] for m, t in j["boucle"]][:3000]}
+                      "boucle": [[str(int(m)), _entier(t, 0, 10 ** 6)] for m, t in j["boucle"]][:3000],
+                      # « des fois il y a des médias que je dois retirer parce
+                      # qu'ils sont explicites » : ils ne reviennent jamais seuls
+                      "exclus": sorted({str(int(m)) for m in j.get("exclus") or []})[:10000]}
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError("Demande illisible : recharge la page.") from e
         if not 1 <= len(heures) <= 6 or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h, _ in heures):

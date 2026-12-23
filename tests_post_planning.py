@@ -16,7 +16,7 @@ import relances_site as rs
 
 ECHECS = []
 T = Path(tempfile.mkdtemp())
-pp.FICHIER, rs.FICHIER = T / "p.json", T / "r.json"
+pp.FICHIER, rs.FICHIER, pp.NUDITE = T / "p.json", T / "r.json", T / "n.json"
 
 
 def ok(cond, texte):
@@ -102,12 +102,42 @@ for nom, g in (("robe + talom Moyle", "custom"), ("8/26", "feed"), ("PEE", "sext
     ok(pp.groupe(nom) == g, f"{nom} : {g}")
 
 # --- garder
-bon = {"dossiers": ["2"], "heures": d["heures"], "textes": ["a"], "mode": "miennes", "r": d["r"], "boucle": [["201", 0], ["202", 1]]}
+bon = {"dossiers": ["2"], "heures": d["heures"], "textes": ["a"], "mode": "miennes", "r": d["r"], "boucle": [["201", 0], ["202", 1]], "exclus": ["203", "203"]}
 ok(api("garder", bon) == {"ok": True} and api("lire")["garde"]["boucle"] == [["201", 0], ["202", 1]], "sa boucle est gardee")
+ok(api("lire")["garde"]["exclus"] == ["203"], "les photos retirees aussi")
 ok("maximum de MYM" in api("garder", {**bon, "heures": [[f"1{i}:00", False] for i in range(6)]})["erreur"], "6 posts publics refuses")
 ok("illisible" in api("garder", {**bon, "r": {**d["r"], "hasard": 99}})["erreur"] and "heures valides" in api("garder", {**bon, "heures": [["25:00", False]]})["erreur"]
    and "illisible" in api("garder", {"x": 1})["erreur"], "demandes fausses refusees")
 ok(api("lire")["garde"]["r"]["hasard"] == 7 and api("lire", m="emma")["garde"] is None, "un refus n'abime rien, chaque model a sa boucle")
+# --- reperer la nudite : signaler, jamais desactiver
+pp._vignette = lambda u: None if u.endswith("/3.jpg") else u.encode()
+lots = []
+
+
+def avis(images, cle):
+    lots.append(len(images))
+    if any(b.endswith(b"/1.jpg") for b in images):
+        return None                                  # l'IA refuse ce lot
+    return [b.endswith(b"/2.jpg") for b in images]
+
+
+pp._demander = avis
+r = api("nudite", {"id": "2", "medias": ["200", "201", "202", "203", "999"]})
+ok(r["nu"] == ["201", "202"] and r["pas_vus"] == ["203"], "reperees, refusee = a revoir, illisible comptee")
+ok(api("lire")["garde"]["exclus"] == ["203"] and set(api("lire")["nu"]) == {"201", "202"}, "rien n'est desactive a sa place")
+n = len(lots)
+api("nudite", {"id": "2", "medias": ["200", "201"]})
+ok(len(lots) == n, "une photo deja vue n'est pas repayee")
+ok("ne peut pas" in api("nudite", {"id": "4", "medias": ["400"]})["erreur"], "dossiers bloques refuses")
+
+
+def casse(images, cle):
+    raise RuntimeError("503")
+
+
+pp._demander = casse
+ok("pas répondu" in api("nudite", {"id": "5", "medias": ["500"]})["erreur"], "panne dite clairement")
+
 # --- des textes neufs, d'apres Posts du feed
 rs.recevoir_mym([{"texte": "mon abo est gratuit ce soir viens vite", "likes": 80, "compte": "x"}, {"texte": "coucou toi", "likes": 31, "compte": "y"}])
 rs.trier([rs.charger()["feed"]["attente"][0]["id"]], True)
