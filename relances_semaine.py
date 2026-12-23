@@ -28,10 +28,14 @@ import safe_json
 
 FICHIER = Path("data") / "relances_semaines.json"
 PARIS = ZoneInfo("Europe/Paris")
-# Julia d'abord ; ajouter une ligne ici suffit pour ouvrir une autre model.
+# Julia seule au debut ; toutes le 24/12/2026 (« pourquoi à gauche il n'y a pas
+# les Emma, les Alicia, etc. »). La cle est « <photo>-<plateforme> ». Lia, sur
+# le marche US, n'y est pas.
 MODELES: Dict[str, Dict[str, Any]] = {
-    "julia-of": {"nom": "Julia", "plateforme": "OF", "id": 3109},
-    "julia-mym": {"nom": "Julia", "plateforme": "MYM", "id": 679},
+    f"{nom.lower()}-{p.lower()}": {"nom": nom, "plateforme": p, "id": i}
+    for nom, p, i in (("Alicia", "MYM", 2896), ("Emma", "MYM", 1733), ("Lola", "OF", 3673), ("Lola", "MYM", 1116),
+                      ("Amelia", "OF", 3106), ("Amelia", "MYM", 769), ("Julia", "OF", 3109), ("Julia", "MYM", 679),
+                      ("Sarah", "MYM", 1469))
 }
 N_MAX = 8                       # par jour : 56 messages tiennent dans une reponse
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]

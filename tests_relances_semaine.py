@@ -60,6 +60,8 @@ rs._appeler = lambda cle, s, m: (vu.update(s=s, m=m), rep.pop(0))[1]
 rq = c.get("/push-planning")
 t = rq.get_data(as_text=True)
 ok(not re.search(r"\{\{|/\*CFG", t) and '"julia-mym"' in t, "gabarit rempli")
+ok(len(sem.MODELES) == 9 and {m["nom"] for m in sem.MODELES.values()} == {"Alicia", "Emma", "Lola", "Amelia", "Julia", "Sarah"}
+   and 3992 not in {m["id"] for m in sem.MODELES.values()}, "les six models, sans Lia")
 ok(rq.headers["X-Frame-Options"] == "SAMEORIGIN", "la page s'ouvre dans le site, et nulle part ailleurs")
 js = T / "p.js"
 js.write_text(re.search(r"<script>(.*)</script>", t, re.S).group(1), encoding="utf-8")
