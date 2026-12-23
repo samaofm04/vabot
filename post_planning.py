@@ -31,6 +31,9 @@ MODELES: Dict[str, Dict[str, Any]] = {
 }
 Mcp = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 _VERROU = threading.RLock()
+# « je choisis nombre de publications et nombre de trucs en privé » : 5 publics
+# (le maximum de MYM) et 5 prives. MyPuls conseille des heures de 1 a 10 posts.
+HEURES_MAX = 10
 _CACHE_S = 1200                 # les vignettes signees tiennent 48 h
 _cache: Dict[Any, Any] = {}
 
@@ -98,10 +101,10 @@ def base(modele: str, mcp: Mcp) -> Dict[str, Any]:
     i = MODELES[modele]["id"]
 
     def lire():
-        with ThreadPoolExecutor(5) as t:
+        with ThreadPoolExecutor(6) as t:
             fc = t.submit(_campagne, mcp, i)
             fd = t.submit(_lire, mcp, "list_media_collections", {"creator_id": i})
-            fh = [t.submit(_lire, mcp, "get_posting_time_advice", {"creator_id": i, "slots": n}) for n in (4, 5, 6)]
+            fh = [t.submit(_lire, mcp, "get_posting_time_advice", {"creator_id": i, "slots": n}) for n in range(1, HEURES_MAX + 1)]
             c, cols, H = fc.result(), fd.result().get("collections") or [], [f.result() for f in fh]
         ventes = [0] * 24
         for h in H[0].get("sales_by_hour") or []:
@@ -278,8 +281,8 @@ def garder(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
                       "exclus": sorted({str(int(m)) for m in j.get("exclus") or []})[:10000]}
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError("Demande illisible : recharge la page.") from e
-        if not 1 <= len(heures) <= 6 or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h, _ in heures):
-            raise ValueError("Il faut entre 1 et 6 heures valides.")
+        if not 1 <= len(heures) <= HEURES_MAX or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h, _ in heures):
+            raise ValueError(f"Il faut entre 1 et {HEURES_MAX} heures valides.")
         if sum(not p for _, p in heures) > 5:
             raise ValueError("5 posts publics par jour, c'est le maximum de MYM.")
     with _VERROU:

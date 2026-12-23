@@ -91,7 +91,7 @@ ok(d["heures"] == [["20:00", False], ["15:00", True]] and d["textes"] == ["un", 
 ok(d["r"]["supprap"] == 100 and d["r"]["pubmax"] == 3 and d["r"]["smart"] is True and set(d["r"]) == set(pp.REGLAGES), "tous ses reglages")
 ok(d["source"] == ["2"] and d["repos"] == ["200"], "le dossier de sa boucle est retrouve a ses photos, meme sans « feed » dans le nom")
 ok([x["g"] for x in d["dossiers"]] == ["copies", "autres", "scripts", "sextape", "feed", "stories"], "dossiers ranges")
-ok(d["ventes"][21] == 9.5 and [len(x) for x in d["prop"]] == [4, 5, 6], "heures proposees")
+ok(d["ventes"][21] == 9.5 and [len(x) for x in d["prop"]] == list(range(1, 11)), "heures proposees, de 1 a 10 posts par jour")
 n = len(outils)
 api("lire")
 ok(len(outils) == n, "MyPuls : lu une fois, garde 20 minutes")
@@ -106,6 +106,10 @@ bon = {"dossiers": ["2"], "heures": d["heures"], "textes": ["a"], "mode": "mienn
 ok(api("garder", bon) == {"ok": True} and api("lire")["garde"]["boucle"] == [["201", 0], ["202", 1]], "sa boucle est gardee")
 ok(api("lire")["garde"]["exclus"] == ["203"], "les photos retirees aussi")
 ok("maximum de MYM" in api("garder", {**bon, "heures": [[f"1{i}:00", False] for i in range(6)]})["erreur"], "6 posts publics refuses")
+h10 = [[f"{10 + i}:00", i > 4] for i in range(10)]
+ok(api("garder", {**bon, "heures": h10})["ok"] and api("lire")["garde"]["heures"] == h10
+   and "entre 1 et 10" in api("garder", {**bon, "heures": h10 + [["09:00", True]]})["erreur"], "5 publics et 5 prives, pas plus")
+api("garder", bon)
 ok("illisible" in api("garder", {**bon, "r": {**d["r"], "hasard": 99}})["erreur"] and "heures valides" in api("garder", {**bon, "heures": [["25:00", False]]})["erreur"]
    and "illisible" in api("garder", {"x": 1})["erreur"], "demandes fausses refusees")
 ok(api("lire")["garde"]["r"]["hasard"] == 7 and api("lire", m="emma")["garde"] is None, "un refus n'abime rien, chaque model a sa boucle")
