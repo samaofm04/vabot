@@ -64829,6 +64829,18 @@ def create_app():
                 print(f"[pointage-discord] route : {type(_e_ptg).__name__}: {_e_ptg}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Couper / remettre un chatteur depuis le salon des connexions MyPuls
+        # (connexions_discord, 23/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("cnx:"):
+            try:
+                import connexions_discord as _cnx
+                _rep_cnx = _cnx.traiter(charge)
+                if _rep_cnx is not None:
+                    return jsonify(_rep_cnx)
+            except Exception as _e_cnx:
+                print(f"[connexions] route : {type(_e_cnx).__name__}: {_e_cnx}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, rien n'a été coupé. Réessaie dans un instant.",
+                                                    "flags": 64}})
         # Le bouton « Confirmer le VA » posé sous l'accueil de son salon perso.
         try:
             import tickets_discord as _tk
@@ -73958,6 +73970,25 @@ def create_app():
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_fans, daemon=True, name="alertes-fans").start()
 
+        # Le tableau « connecté / pas connecté » de chaque horaire
+        # (connexions_shifts, 23/12/2026), chaque minute.
+        def _equipe_du_shift(marche, jour, shift):
+            return [{**c, "did": str((_membre_chatting(c.get("discord") or "") or {}).get("id") or "")}
+                    for c in _rm_chatteurs(jour, marche, shift)]
+
+        def _boucle_connexions():
+            import connexions_shifts as _cs
+            time.sleep(150)
+            while True:
+                debut = time.time()
+                try:
+                    _cs.un_tour(_equipe_du_shift)
+                    _cs.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _cs.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, 60 - (time.time() - debut)))
+        _th.Thread(target=_boucle_connexions, daemon=True, name="connexions-shifts").start()
+
         def _boucle_revenus():
             import revenus_chatteurs as _rcp
             time.sleep(240)                             # apres le demarrage, deja charge
@@ -74464,7 +74495,7 @@ def create_app():
             e = _ma.charger()
             e["couper"] = on
             _ma.sauver(e)
-        print(f"[acces-mypuls] coupure auto {'allumée' if on else 'éteinte'} par {session.get('username')}", flush=True)
+        print(f"[acces-mypuls] anti double appareil {'allumée' if on else 'éteinte'} par {session.get('username')}", flush=True)
         return jsonify({"ok": True, "auto": on})
 
     # ─── Recrutement : les recrues à confirmer (03/12/2026) ───

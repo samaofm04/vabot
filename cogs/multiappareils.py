@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """Chaque minute : qui est connecte a MyPuls depuis deux endroits a la fois.
 
+OU PARTENT LES MESSAGES : dans le salon de la direction sur YouLab AGENCY
+(connexions_discord.py, poste par Siri). Le proprietaire recoit en plus, en
+prive, chaque coupure automatique avec son bouton « Reactiver », et tout
+ce que le salon n'a pas pu prendre.
+
 CE COG NE FAIT QUE TOURNER ET ENVOYER. Le jugement (meme endroit ou pas,
 qui est intouchable, la coupure et la remise) vit dans multi_appareils.py,
 qui se teste sans bot (tests_multi_appareils.py).
@@ -30,6 +35,7 @@ from zoneinfo import ZoneInfo
 import discord
 from discord.ext import commands, tasks
 
+import connexions_discord as cnx
 import multi_appareils as ma
 
 log = logging.getLogger("vabot.multiappareils")
@@ -123,6 +129,11 @@ class MultiAppareils(commands.Cog):
         if not msgs:
             return
         noms = await asyncio.to_thread(self.noms)
+        rates = await asyncio.to_thread(cnx.publier, msgs, noms)
+        # Une connexion ordinaire ratee ne vaut pas un message prive.
+        msgs = [m for m in msgs if m["genre"] == "coupe" or (m in rates and m["genre"] != "connexions")]
+        if not msgs:
+            return
         try:
             dest = await self.bot.fetch_user(await self.proprio())
         except Exception:
@@ -149,6 +160,11 @@ class MultiAppareils(commands.Cog):
             await dest.send(embed=discord.Embed(colour=VERT, title="👁️ Surveillance des appareils MyPuls reprise"))
             return
         e = discord.Embed(description=_lignes_appareils(m["appareils"]))
+        if g == "nouveau":
+            e.colour = ORANGE
+            e.title = "⚠️ Nouvel appareil : %s" % m["nom"]
+            await dest.send(embed=e)
+            return
         if g == "signale":
             e.colour = ORANGE
             e.title = "⚠️ %s connecté à %d endroits, pas coupé" % (m["nom"], len(m["appareils"]))

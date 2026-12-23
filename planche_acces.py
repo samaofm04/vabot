@@ -42,7 +42,7 @@ def etat() -> Dict[str, Any]:
     direct = {int(m.get("userId") or 0): m for m in (lu.get("membres") or [])} if lu.get("ok") else {}
     out["direct"] = {"ok": bool(lu.get("ok")), "erreur": lu.get("erreur", "")}
     e_ma = ma.charger()
-    out["auto"] = bool(e_ma.get("couper", True))
+    out["auto"] = bool(e_ma.get("couper", False))
     coupes = {}
     for cid, c in e_ma["coupes"].items():
         if c.get("etat") == "coupe":
@@ -133,8 +133,8 @@ tr.admin td,tr.admin th{opacity:.55}
 </style></head><body>
 <div class="tete"><div><h1>Accès MyPuls</h1>
 <div class="sous">Couper ou remettre le chat, et voir qui est connecté d'où. Se met à jour toutes les 15 s.</div></div>
-<div class="auto"><button class="inter" id="auto" role="switch" aria-checked="false" aria-label="Coupure automatique"></button>
-<div><b>Coupure auto</b><div class="sous" style="margin:0;font-size:12px">connecté à 2 endroits (2 IP) → chat retiré</div></div></div></div>
+<div class="auto"><button class="inter" id="auto" role="switch" aria-checked="false" aria-label="Anti double appareil"></button>
+<div><b>Anti double appareil <span id="autoetat"></span></b><div class="sous" style="margin:0;font-size:12px">allumé : connecté à 2 endroits → chat retiré tout seul. Éteint : à la main.</div></div></div></div>
 <div id="alertes"></div>
 <div class="barre" id="filtres"></div>
 <div class="legende"><span class="case chat" style="display:inline-block;width:auto;height:auto;padding:0 6px">●</span> chat ·
@@ -158,6 +158,7 @@ function envoyer(url,corps,cle){
   .then(function(j){
     delete ATT[cle];
     if(j.erreur){toast(j.erreur,1);}
+    else if(j.auto!==undefined){toast('Anti double appareil '+(j.auto?'allumé : 2 endroits = chat retiré tout seul.':'éteint : plus rien n\u2019est coupé tout seul.'));}
     else{
       var msg=[];
       if(j.faits&&j.faits.length)msg.push((corps.on?'Remis sur ':'Coupé sur ')+j.faits.map(nomCompte).join(', '));
@@ -188,7 +189,7 @@ function filtres(){
 }
 function alertes(){
   var a=document.getElementById('alertes');a.textContent='';
-  if(!E.direct.ok)a.appendChild(el('div','alerte','Appareils illisibles : '+E.direct.erreur+'. La coupure auto ne voit rien tant que ça dure.'));
+  if(!E.direct.ok)a.appendChild(el('div','alerte','Appareils illisibles : '+E.direct.erreur+'. L\u2019anti double appareil ne voit rien tant que ça dure.'));
   (E.erreurs||[]).forEach(function(x){a.appendChild(el('div','alerte o',x));});
 }
 function ligneMembre(m){
@@ -224,7 +225,7 @@ function ligneMembre(m){
 }
 function dessiner(){
   if(!E)return;
-  var au=document.getElementById('auto');au.setAttribute('aria-checked',E.auto?'true':'false');
+  var au=document.getElementById('auto');au.setAttribute('aria-checked',E.auto?'true':'false');document.getElementById('autoetat').textContent=E.auto?'· allumé':'· éteint';
   alertes();filtres();
   var th=document.getElementById('th');th.textContent='';var tr=el('tr');tr.appendChild(el('th','mem','Membre'));
   E.comptes.forEach(function(c){var h=el('th',null,c.nom.length>12?c.nom.slice(0,11)+'…':c.nom);h.title=c.nom+' '+c.plateforme+(c.intouchable?' — jamais touché':'');h.appendChild(el('small',null,c.plateforme+(c.intouchable?' 🔒':'')));tr.appendChild(h);});
@@ -248,7 +249,7 @@ function charger(){
 }
 document.getElementById('auto').onclick=function(){
   if(!E)return;var on=!E.auto;
-  if(!confirm(on?'Rallumer la coupure automatique ?':'Éteindre la coupure automatique ? Les membres à 2 endroits seront seulement signalés.'))return;
+  if(!confirm(on?'Allumer l\u2019anti double appareil ? Tout chatteur connecté à 2 endroits perdra le chat tout seul.':'Éteindre l\u2019anti double appareil ? Plus personne ne sera coupé tout seul.'))return;
   envoyer('/acces-mypuls/auto',{on:on},'auto');
 };
 charger();setInterval(function(){if(!document.hidden&&!Object.keys(ATT).length)charger();},15000);

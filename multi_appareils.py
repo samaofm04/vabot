@@ -5,6 +5,12 @@ Le proprietaire soupconnait des comptes de chatteurs pirates ou pretes : un
 meme identifiant ouvert sur deux appareils en meme temps, dont un ailleurs.
 Il veut que le serveur coupe tout seul, et pouvoir remettre d'un clic.
 
+ETEINT PAR DEFAUT (23/12/2026) : « pour le moment ne coupe pas, mets un
+bouton anti double appareil, et quand je l'active ca fait ca, sinon c'est a
+la mano ». Tant que l'interrupteur de /acces-mypuls est eteint, rien n'est
+coupe : le salon de la direction (connexions_discord.py) dit qui se
+connecte et quel appareil est nouveau, et un manager coupe au bouton.
+
 D'OU VIENT L'INFORMATION
 
 De la page « Equipe en direct » de MyPuls (/creator/team-live), qui se
@@ -37,8 +43,9 @@ proprietaire ne veut pas qu'on touche aux personnes de ce compte.
 NE JAMAIS ECARTER EN SILENCE
 
 Un membre a deux appareils dont une IP manque, une coupure refusee par
-MyPuls, une page qui ne repond plus : tout part en message au proprietaire.
-Le cog (cogs/multiappareils.py) ne fait qu'envoyer ce que tour() rend.
+MyPuls, une page qui ne repond plus : tout part dans le salon de la
+direction. Le cog (cogs/multiappareils.py) ne fait qu'envoyer ce que tour()
+rend.
 """
 from __future__ import annotations
 
@@ -53,6 +60,8 @@ import safe_json
 
 DATA = Path(__file__).resolve().parent / "data"
 ETAT = DATA / "multi_appareils.json"
+#: Les appareils deja vus de chaque membre : ce qui permet de dire « nouveau ».
+CONNUS = DATA / "appareils_mypuls.json"
 
 URL_DIRECT = "https://mypuls.app/creator/team-live/data"
 #: Le seul compte dont un acces suffit a rendre le membre intouchable.
@@ -64,6 +73,9 @@ RAPPEL_SIGNALEMENT_S = 6 * 3600
 #: La page des acces et la boucle lisent la meme page MyPuls : une lecture
 #: sert 10 s (MyPuls lui-meme ne se met a jour que toutes les 10 s).
 CACHE_DIRECT_S = 10
+#: Une page rechargee ou un ecran en veille fait disparaitre un membre une
+#: minute ou deux : en dessous de cette absence, ce n'est pas une connexion.
+ABSENCE_S = 30 * 60
 
 #: tour() et reactiver() lisent puis ecrivent le meme fichier, depuis deux
 #: fils du bot (la boucle et le clic du bouton) : sans ce verrou, la fin
@@ -75,7 +87,7 @@ _cache_direct: Dict[str, Any] = {"t": 0.0, "lu": None}
 # ---------------------------------------------------------------- etat ----
 
 def _etat_vide() -> Dict[str, Any]:
-    return {"couper": True, "coupes": {}, "tolerances": {}, "signales": {},
+    return {"couper": False, "coupes": {}, "tolerances": {}, "signales": {},
             "lecture": {"ok": None, "depuis": 0, "erreur": ""}}
 
 
@@ -189,6 +201,7 @@ def appareils_lisibles(membre: Dict[str, Any]) -> List[Dict[str, Any]]:
             "cle": str(d.get("key") or ""),
             "appareil": "%s sur %s" % (d.get("browser") or "?", d.get("os") or "?"),
             "type": d.get("type") or "",
+            "pays": d.get("countryName") or d.get("country") or "",
             "lieu": ", ".join(x for x in (d.get("city"), d.get("countryName") or d.get("country")) if x) or "lieu inconnu",
             "operateur": (d.get("holder") or "").split(" - ")[0][:40],
             "ip": masquer(d.get("ip") or ""),
@@ -196,6 +209,77 @@ def appareils_lisibles(membre: Dict[str, Any]) -> List[Dict[str, Any]]:
             "comptes": sorted({str(o.get("creator") or "?") for o in onglets}),
         })
     return out
+
+
+def pourquoi_pas_couper(info: Optional[Dict[str, Any]]) -> str:
+    """« » si l'on peut couper ce membre, sinon la raison. Une seule regle
+    pour la coupure automatique et pour le bouton du salon."""
+    if info is None:
+        return "membre absent de la liste de l'équipe MyPuls"
+    if info["admin"] or info["api"]:
+        return acces.touchable(info, 0)
+    if acces.etat_compte(info["accounts"].get(COMPTE_A_PART)) != "aucun":
+        return "a accès à Amelia_xoxo MYM : on n'y touche pas"
+    if not acces.comptes_coupables(info):
+        return "aucun compte où lui retirer le chat (Lia seule, ou déjà coupé)"
+    return ""
+
+
+# ------------------------------------------------- appareils deja vus ----
+
+def suivre(membres: List[Dict[str, Any]], maintenant: float, reprise: bool = False) -> Dict[str, Any]:
+    """Qui vient de se connecter, et avec quel appareil jamais vu.
+
+    Rend {"connexions": [...], "nouveaux": {uid: {...}}}. Le tout premier
+    releve apprend sans rien annoncer (tout y serait « nouveau »), et le
+    premier appareil d'un membre est appris lui aussi. `reprise` : la page
+    etait illisible, personne ne vient vraiment de se connecter."""
+    d = safe_json.load(CONNUS, None)
+    d = d if isinstance(d, dict) else {}
+    fiches = d.setdefault("membres", {})
+    premier_releve = not fiches
+    connexions: List[Dict[str, Any]] = []
+    nouveaux: Dict[int, Dict[str, Any]] = {}
+    for m in membres:
+        if (m.get("role") or "team") != "team":
+            continue                                    # le proprietaire lui-meme
+        apps = appareils_lisibles(m)
+        if not apps:
+            continue
+        uid = int(m.get("userId") or 0)
+        fiche = fiches.setdefault(str(uid), {"vu": 0, "appareils": {}})
+        connus = fiche["appareils"]
+        avant = sorted(connus.values(), key=lambda a: -float(a.get("dernier") or 0))
+        pays_connus = {a.get("pays") for a in avant if a.get("pays")}
+        inedits = []
+        for a in apps:
+            if avant and a["cle"] not in connus:
+                # Meme navigateur, meme operateur : souvent ses cookies
+                # effaces. On le DIT au lieu de se taire : un pirate sous
+                # Chrome chez le meme operateur aurait la meme allure.
+                semblable = any(x.get("appareil") == a["appareil"] and x.get("operateur") == a["operateur"]
+                                for x in avant)
+                inedits.append(dict(a, motif="appareil", semblable=semblable))
+            elif a["pays"] and pays_connus and a["pays"] not in pays_connus:
+                inedits.append(dict(a, motif="pays", semblable=False))
+        base = {"user_id": uid, "nom": m.get("name") or str(uid), "appareils": apps}
+        if inedits and not premier_releve:
+            nouveaux[uid] = dict(base, genre="nouveau", inedits=inedits, avant=avant[:3])
+        elif not premier_releve and not reprise and maintenant - float(fiche.get("vu") or 0) >= ABSENCE_S:
+            connexions.append(dict(base, premier=not avant))
+        fiche["nom"], fiche["vu"] = base["nom"], maintenant
+        for a in apps:
+            vieux = connus.get(a["cle"]) or {}
+            connus[a["cle"]] = {
+                "appareil": a["appareil"], "type": a["type"], "ip": a["ip"], "comptes": a["comptes"],
+                # MyPuls perd parfois la ville d'une minute a l'autre : on
+                # garde la derniere connue plutot que d'oublier son pays.
+                "lieu": a["lieu"] if a["pays"] or not vieux.get("pays") else vieux["lieu"],
+                "pays": a["pays"] or vieux.get("pays", ""),
+                "operateur": a["operateur"] or vieux.get("operateur", ""),
+                "premier": vieux.get("premier", maintenant), "dernier": maintenant}
+    safe_json.write(CONNUS, d)
+    return {"connexions": connexions, "nouveaux": nouveaux}
 
 
 # ------------------------------------------------------------ actions ----
@@ -238,7 +322,7 @@ def apres_remise(uid: int, par: str) -> None:
 # --------------------------------------------------------------- tour ----
 
 def tour(maintenant: Optional[float] = None) -> List[Dict[str, Any]]:
-    """Un passage. Rend les messages a envoyer au proprietaire."""
+    """Un passage. Rend les messages a envoyer (salon de la direction)."""
     with _VERROU:
         return _tour(maintenant)
 
@@ -260,6 +344,11 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         msgs.append({"genre": "revu"})
     etat["lecture"] = {"ok": True, "depuis": maintenant, "erreur": ""}
 
+    vus = suivre(lu["membres"], maintenant, reprise=avant_ok is False)
+    if vus["connexions"]:
+        msgs.append({"genre": "connexions", "membres": vus["connexions"]})
+    nouveaux = vus["nouveaux"]
+
     for m in lu["membres"]:
         verdict = juger(m)
         if verdict in (None, "meme_endroit"):
@@ -271,30 +360,29 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         base = {"user_id": uid, "nom": m.get("name") or str(uid),
                 "appareils": appareils_lisibles(m), "cles": ks}
 
+        # Un seul message par membre : l'appareil inedit se dit dans l'alerte
+        # « deux endroits », pas dans une deuxieme alerte a cote.
+        nouveau = nouveaux.pop(uid, None)
+        if nouveau:
+            base.update(inedits=nouveau["inedits"], avant=nouveau["avant"])
+
         raison_sans_coupe = ""
         info = None
         if verdict == "ip_manquante":
             raison_sans_coupe = "MyPuls ne donne pas l'IP d'un des appareils : impossible de dire si c'est le même endroit"
-        elif not etat.get("couper", True):
-            raison_sans_coupe = "coupure automatique éteinte (mode essai)"
+        elif not etat.get("couper", False):
+            raison_sans_coupe = "« Anti double appareil » est éteint"
         else:
             try:
                 info = acces.equipe().get(uid)
+                raison_sans_coupe = pourquoi_pas_couper(info)
             except Exception as ex:
                 raison_sans_coupe = str(ex)
-            if info is None and not raison_sans_coupe:
-                raison_sans_coupe = "membre absent de la liste de l'équipe MyPuls"
-            elif info and (info["admin"] or info["api"]):
-                raison_sans_coupe = acces.touchable(info, 0)
-            elif info and acces.etat_compte(info["accounts"].get(COMPTE_A_PART)) != "aucun":
-                raison_sans_coupe = "a accès à Amelia_xoxo MYM : on n'y touche pas"
-            elif info and not acces.comptes_coupables(info):
-                raison_sans_coupe = "aucun compte où lui retirer le chat (Lia seule, ou déjà coupé)"
 
         if raison_sans_coupe:
             cle_sig = "%s|%s" % (uid, ",".join(ks))
             deja = etat["signales"].get(cle_sig)
-            if deja is None or maintenant - float(deja) >= RAPPEL_SIGNALEMENT_S:
+            if nouveau or deja is None or maintenant - float(deja) >= RAPPEL_SIGNALEMENT_S:
                 etat["signales"][cle_sig] = maintenant
                 msgs.append(dict(base, genre="signale", raison=raison_sans_coupe))
             continue
@@ -307,12 +395,13 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         msgs.append(dict(base, genre="coupe", coupe_id=cid, faits=res["faits"],
                          echecs=res["echecs"]))
 
+    msgs.extend(nouveaux.values())
+
     # Les signalements de plus de deux jours ne servent plus a rien.
     etat["signales"] = {k: v for k, v in etat["signales"].items()
                         if maintenant - float(v) < 2 * 86400}
     sauver(etat)
     return msgs
-
 
 
 def noms_comptes() -> Dict[int, str]:
