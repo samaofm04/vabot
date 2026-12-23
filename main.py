@@ -53,6 +53,10 @@ MAIN_COGS = ["welcome", "onboarding", "autopost", "general", "user", "cta_remind
              # couverture, qui est ce qui permettra de juger sans accuser
              # a tort.
              "presenceshift",
+             # Coupe le chat MyPuls d un membre connecte depuis deux endroits
+             # (deux IP) et envoie au proprietaire un bouton pour le remettre
+             # (multi_appareils.py). ZERO commande slash.
+             "multiappareils",
              # Categorie « 🧰 Outils » du serveur FR (salons communs spoofer
              # et download) : ZERO commande slash, comme spoofer.
              "outils",
