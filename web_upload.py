@@ -85280,6 +85280,20 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _ts_e:
         log.error(f"tenues_site register échoué: {_ts_e}")
 
+    # Relances et posts du feed (relances_site.py) : youl4b.com/relances et
+    # youl4b.com/posts-feed. Admins seulement ; l'extension MYM depose ses
+    # posts dans la seconde.
+    try:
+        import relances_site
+
+        def _comptes_mym_a_nous():
+            import acces_mypuls as _acm
+            return [c["nom"] for c in _acm.comptes().values() if c["plateforme"] == "MYM"]
+        relances_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin, "cle": _anthropic_key,
+                                     "comptes_mym": _comptes_mym_a_nous})
+    except Exception as _rs_e:
+        log.error(f"relances_site register échoué: {_rs_e}")
+
     # Dossier Drive « TENUES » : les photos livrées sur Telegram, copiées en
     # Feed / Push / Stories / Día a día (tenues_drive.py). Sur le VPS seulement :
     # deux machines sur le même dossier copieraient chaque photo en double.

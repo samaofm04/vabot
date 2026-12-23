@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Posts MYM → youl4b",
+  "version": "1.0",
+  "description": "Sur MYM, un bouton prend les textes des posts à plus de 30 likes du fil et les met à valider sur youl4b.com/posts-feed.",
+  "host_permissions": ["https://youl4b.com/*"],
+  "background": { "service_worker": "fond.js" },
+  "content_scripts": [
+    { "matches": ["https://mym.fans/*"], "js": ["lecture.js", "bouton.js"], "run_at": "document_idle" }
+  ]
+}
