@@ -35,12 +35,13 @@ button:disabled{opacity:.4;cursor:default}
 #av{border:1px solid #6b2b30}
 #av .tete span{color:#ff9d94}
 #av>.tete+p{margin-bottom:12px}
-.v{border-top:1px solid var(--trait);padding-block:12px}.v b{display:block;font-weight:500;font-size:16px;line-height:1.45;overflow-wrap:anywhere}
+.v{border-top:1px solid var(--trait);padding-block:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center}.v b{display:block;font-weight:500;font-size:16px;line-height:1.45;overflow-wrap:anywhere}
 .v.rouge b{color:#ff8078}.v small{color:var(--soft);font-size:13px}
-.v div{display:flex;gap:8px;margin-top:8px}.v .oui{background:var(--bleu);color:#fff}.v .oui:hover{background:#0958d9}.v .non{background:var(--trait)}
+.v div{display:flex;gap:8px}.v .oui{background:var(--bleu);color:#fff}.v .oui:hover{background:#0958d9}.v .non{background:var(--trait)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;margin-top:8px;font-weight:500;text-align:left}
 .sw i{width:46px;height:26px;border-radius:13px;background:var(--trait);position:relative;flex:none}.sw i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
 .sw[aria-checked=true] i{background:var(--bleu)}.sw[aria-checked=true] i::after{left:23px}
+@media(max-width:560px){.v{grid-template-columns:minmax(0,1fr)}}
 .vide{padding:4px 0 14px 48px}
 details{border-top:1px solid var(--trait);margin-top:14px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--soft);font-size:14px;font-weight:600}summary::before{content:'▸';margin-right:8px}details[open] summary::before{content:'▾'}
 #col{display:block;width:100%;min-height:84px;margin:14px 0 10px;background:var(--creux);border:1px solid var(--bord);border-radius:12px;padding:12px 14px;resize:vertical;font-size:16px;line-height:1.45}
@@ -142,10 +143,12 @@ $('#ajout').onclick=async()=>{const v=$('#col').value.trim();if(!v){$('#col').fo
  try{const j=await poster('ajouter',{textes:out.map(x=>({texte:x.texte,moment:momH(x.h)||''}))});$('#col').value='';rendreEx();dire2(`${j.ajoutes} ajouté${j.ajoutes>1?'s':''}`+(j.deja?`, ${j.deja} déjà dans la liste`:'')+(ign?`, ${ign} ligne${ign>1?'s':''} laissée${ign>1?'s':''} de côté (date, prix, « Vu » ou promo)`:'')+'.')}
  catch(e){dire2(e.message,1)}$('#ajout').disabled=false};
 // ---- posts trouves sur MYM, a valider
-let ouvert=false;
+// quatre a la fois : avec 27 posts d'un coup, la journee generee tombait tout en bas
+let ouvert=false,tous=false;
 const rendreAv=()=>{if(!FEED)return;const box=$('#av');box.hidden=!att.length;if(!att.length)return;const R=att.filter(e=>e.fort).sort((a,b)=>b.likes-a.likes),A=att.filter(e=>!e.fort).sort((a,b)=>b.likes-a.likes);
- const une=e=>{const d=el('div','v'+(e.fort?' rouge':'')),a=el('div'),o=el('button','oui','Garder'),n=el('button','non','Jeter');d.append(el('b','',e.texte),el('small','',e.likes+' likes · '+e.compte));const f=g=>async()=>{o.disabled=n.disabled=true;try{await poster('trier',{ids:[e.id],garder:g});rendreAv();rendreEx();dire('')}catch(q){o.disabled=n.disabled=false;dire(q.message,1)}};o.onclick=f(true);n.onclick=f(false);a.append(o,n);d.append(a);return d};
- const t=el('div','tete');t.append(el('h2','','À valider'),el('span','',R.length+' accroche'+(R.length>1?'s':'')));box.replaceChildren(t,el('p','','Posts MYM à plus de '+CFG.likes+' likes. « Garder » l’ajoute à tes exemples.'),...R.map(une));
+ const une=e=>{const d=el('div','v'+(e.fort?' rouge':'')),a=el('div'),o=el('button','oui','Garder'),n=el('button','non','Jeter');const g0=el('span');g0.append(el('b','',e.texte),el('small','',e.likes+' likes · '+e.compte));d.append(g0);const f=g=>async()=>{o.disabled=n.disabled=true;try{await poster('trier',{ids:[e.id],garder:g});rendreAv();rendreEx();dire('')}catch(q){o.disabled=n.disabled=false;dire(q.message,1)}};o.onclick=f(true);n.onclick=f(false);a.append(o,n);d.append(a);return d};
+ const t=el('div','tete');t.append(el('h2','','À valider'),el('span','',R.length+' accroche'+(R.length>1?'s':'')+' en rouge'));box.replaceChildren(t,el('p','','Posts MYM à plus de '+CFG.likes+' likes. « Garder » l’ajoute à tes exemples.'),...(tous?R:R.slice(0,4)).map(une));
+ if(!tous&&R.length>4){const b=el('button','lien',R.length>5?'Voir les '+(R.length-4)+' autres accroches':'Voir la dernière accroche');b.onclick=()=>{tous=true;rendreAv()};box.append(b)}
  if(A.length){const d=el('details');d.open=ouvert||!R.length;d.ontoggle=()=>ouvert=d.open;d.append(el('summary','',A.length+' autre'+(A.length>1?'s':'')+', plus ordinaire'+(A.length>1?'s':'')),...A.map(une));box.append(d)}};
 rendre();rendreEx();rendreAv();
 }

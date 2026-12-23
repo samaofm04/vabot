@@ -119,6 +119,8 @@ poster("/posts-feed/api/generer", {**L, "gratuit": False})
 ok("n'écris jamais « gratuit »" in vu["m"] and "feed" in vu["s"], "abo payant : interdit d'annoncer du gratuit")
 vu["rep"] = "1|rejoins moi @snap\n2|ok toi ?"
 ok(poster("/relances/api/generer", L)[1]["textes"] == ["", "ok toi ?"], "une ligne avec un pseudo est ecartee")
+vu["rep"] = "1|là, t'as pas le droit de dire non 😉\n2|ok toi ?"
+ok(poster("/relances/api/generer", L)[1]["textes"] == ["", "ok toi ?"], "un message pressant est ecarte")
 vu["rep"] = "désolé"
 ok("erreur" in poster("/relances/api/generer", L)[1], "reponse inutilisable : erreur claire")
 vu.update(rep="", err="Claude est saturé")

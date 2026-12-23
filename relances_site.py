@@ -92,7 +92,7 @@ _FORT = re.compile(
 _INTERDIT = re.compile(
     r"mineur|\bado(s|lescente?s?)?\b|coll[ée]gi|\blyc[ée]e|\blyc[ée]enn|\b[ée]coli[èe]re|\b[ée]cole\b|"
     r"\b(1[0-7]|[6-9])\s?ans\b|\bteens?\b|barely|\bpapa\b|\bdaddy\b|\bfr[èe]re\b|\bs(œ|oe)ur\b|\bmaman\b|\bcousine?\b|"
-    r"\bviol\b|\bforc[ée]e?\b|\bivre\b|\bbourr[ée]e?\b|\bdrogu", re.I)
+    r"\bviol\b|\bforc[ée]e?\b|droit de dire non|droit de refuser|pas le choix|\bivre\b|\bbourr[ée]e?\b|\bdrogu", re.I)
 # Un pseudo, un lien, ou l'appel vers une autre application : interdit aussi.
 _LIEN = re.compile(r"@[a-z0-9_.]{2,}|https?://|www\.|\bsfs\b|\bsnap(chat)?\b|\binsta(gram)?\b|\btelegram\b|\bwhats?app\b", re.I)
 
@@ -238,7 +238,7 @@ def trier(ids: Any, garder: bool) -> int:
 # ───────────────────────── generation ─────────────────────────
 
 _COMMUN = """Pas de prénom, de prix inventé, de lien ni de hashtag. Tous différents, pas deux débuts pareils, jamais un exemple recopié.
-Interdit : rencontre en vrai, appel, autre application ou réseau, paiement ailleurs, autre créatrice, tout ce qui évoque un âge mineur, l'école, la famille, la contrainte, l'alcool ou la drogue."""
+Interdit : rencontre en vrai, appel, autre application ou réseau, paiement ailleurs, autre créatrice, tout ce qui évoque un âge mineur, l'école, la famille, la contrainte (jamais « tu n'as pas le choix » ni « pas le droit de dire non »), l'alcool ou la drogue."""
 
 _ROLES = {
     "relances": """Tu écris des messages privés de relance pour une créatrice de contenu pour adultes (MYM, OnlyFans). Ils partent en son nom à tous ses abonnés, tous majeurs, pour leur donner envie de répondre.
