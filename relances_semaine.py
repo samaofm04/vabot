@@ -242,7 +242,8 @@ def _ecrire(modele: str, L: List[Dict[str, Any]], evite: List[str], cle: str) ->
 
 # ───────────────────────── l'analyse ─────────────────────────
 
-_MATIN = re.compile(r"\bce matin\b|bien dormi|r[ée]veill[ée]e?\b|bonjour", re.I)
+_MATIN = re.compile(r"\bce matin\b|bien dormi|bonjour", re.I)
+_REVEIL = re.compile(r"r[ée]veill[ée]e?\b", re.I)          # la nuit, « encore réveillé ? » est normal
 _MIDI = re.compile(r"\bmidi\b|d[ée]jeuner|pause d[ée]j", re.I)
 
 
@@ -261,7 +262,7 @@ def controles(L: List[Dict[str, Any]], partis: List[str]) -> Dict[str, str]:
             out[x["id"]] = "pas écrit"
         elif len(t) > 180:
             out[x["id"]] = "trop long"
-        elif x["k"] in ("aprem", "soir", "nuit") and _MATIN.search(t):
+        elif x["k"] in ("aprem", "soir", "nuit") and (_MATIN.search(t) or x["k"] != "nuit" and _REVEIL.search(t)):
             out[x["id"]] = "parle du matin"
         elif x["k"] != "midi" and _MIDI.search(t):
             out[x["id"]] = "parle de midi"

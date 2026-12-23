@@ -114,7 +114,9 @@ j = api("analyser")
 ok(not j["semaine"]["lignes"][2]["avis"] and j["semaine"]["lignes"][1]["avis"] and "panne" in j["note"],
    "« C'est bon » tient, et Claude en panne laisse les controles simples")
 
-ok(not sem._MATIN.search("un truc pour le réveiller ?") and sem._MATIN.search("t'es réveillé ?"), "« réveiller » n'est pas le matin")
+C = [{"id": i, "jour": D[i], "h": 1200, "k": k, "t": t} for i, (k, t) in enumerate(
+    [("soir", "un truc pour le réveiller ?"), ("nuit", "encore réveillé toi ? 😈"), ("soir", "alors, bien réveillé ?"), ("nuit", "bien dormi ?")])]
+ok(sem.controles(C, []) == {2: "parle du matin", 3: "parle du matin"}, "« réveiller », et « encore réveillé » la nuit : pas d'alerte")
 sem.ATTENTE_S, rs0, rep0 = 0.1, rs._appeler, "\n".join(f"{i}|{t} b" for i, t in enumerate(R, 1))
 rs._appeler = lambda *a: (time.sleep(.5), (rep0, ""))[1]
 j1, j2 = api("generer", {"lignes": L}), api("generer", {"lignes": L})
