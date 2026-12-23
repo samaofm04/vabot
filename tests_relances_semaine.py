@@ -79,6 +79,9 @@ ok([e["texte"] for e in j["envois"]] == ["Hello tes la ?", "Ma pote & moi https:
    "envois : doublon regroupe, entites et caractere casse nettoyes")
 n1 = len(ecrits)
 ok([e["sfs"] for e in j["envois"]] == [False, True, False], "les SFS sont reperes")
+ok(all(map(sem.est_sfs, ("Ma copine Marie vient de se lancer", "SON ABO EST GRATUIT ICI", "Zoé, 18 ans " + "x" * 230 + "…")))
+   and not any(map(sem.est_sfs, ("tu viens voir ta copine ce soir ? 😈", "T'es là mon chaton…"))), "SFS dont MyPuls a coupe le lien, sans cacher une relance")
+ok("!e.sfs&&" in t, "les SFS ne sont pas dans le calendrier")
 api("mypuls")
 ok(len(ecrits) == n1 > 0, "MyPuls : lu une fois, garde 5 minutes, jamais ecrit")
 vu["mp"] = {"erreur": "HTTP 500"}

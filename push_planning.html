@@ -69,7 +69,7 @@ const post=async(url,corps)=>{let r,j;try{r=await fetch(url,{method:'POST',crede
  if(j.erreur||j.error)throw new Error(j.erreur||j.error);return j};
 const api=(q,c,k)=>post('/push-planning/api/'+(k||K)+'/'+q,c);
 const dire=(t,err,defaire)=>{const p=$('#etat');p.textContent=t||'';p.classList.toggle('err',!!err);if(defaire&&D[K].semaine?.avant){const b=el('button','lien','Annuler');b.onclick=()=>agir('annuler',{},'Annulé.');p.append(' ',b)}};
-const sem=()=>D[K].semaine?.lignes||[],lu=()=>lus[K+mois],env=j=>(lu()?.envois||[]).filter(e=>e.le.slice(0,10)===j).reverse(),pre=j=>sem().filter(x=>x.jour===j);
+const sem=()=>D[K].semaine?.lignes||[],lu=()=>lus[K+mois],env=j=>(lu()?.envois||[]).filter(e=>!e.sfs&&e.le.slice(0,10)===j).reverse(),pre=j=>sem().filter(x=>x.jour===j);
 const lire=async()=>{const k=K,m=mois,c=k+m;if(lus[c]&&!lus[c].erreur)return;lus[c]={attente:1};R();try{lus[c]=await api('mypuls',{mois:m},k)}catch(e){lus[c]={erreur:e.message}}R()};
 const R=()=>{
  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===D[K].plateforme));
@@ -81,9 +81,9 @@ const R=()=>{
  const c=$('#cal'),d1=mois+'-01',der=iso(new Date(+mois.slice(0,4),+mois.slice(5),0,12));c.replaceChildren(...'LMMJVSD'.split('').map(x=>el('h5','',x)));
  for(let j=plus(d1,-((dt(d1).getDay()+6)%7)),i=0;i%7||j<=der;i++,j=plus(j,1)){const jj=j,b=el('button','d'+(j.slice(0,7)!==mois?' hors':'')+(j===J?' on':'')+(j===AUJ?' hui':'')),e=env(j).length,p=pre(j),r=p.filter(x=>x.avis).length,dit=[nom(j)];b.append(el('span','',dt(j).getDate()));
   const pu=(k,v,w)=>{if(v){const q=el('i','p '+k,v);q.title=w;dit.push(w);b.append(q)}};pu('e',e,s(e,'envoyé'));pu('g',p.length,s(p.length,'préparé'));pu('r',r,r+' à revoir');b.setAttribute('aria-label',dit.join(', '));b.onclick=()=>{J=jj;ouvert='';R();voir()};c.append(b)}
- const l=lu()||{},n=$('#lu');n.classList.toggle('err',!!l.erreur);n.textContent=l.attente?'Lecture de MyPuls…':l.erreur?l.erreur+' ':l.complet===false?'Trop d’envois ce mois-ci : les plus anciens ne sont pas affichés.':'Les messages programmés dans MyPuls n’apparaissent pas ici.';if(l.erreur){const b=el('button','lien','Réessayer');b.onclick=lire;n.append(b)}
+ const l=lu()||{},n=$('#lu');n.classList.toggle('err',!!l.erreur);n.textContent=l.attente?'Lecture de MyPuls…':l.erreur?l.erreur+' ':l.complet===false?'Trop d’envois ce mois-ci : les plus anciens ne sont pas affichés.':'Les messages programmés et les SFS n’apparaissent pas ici.';if(l.erreur){const b=el('button','lien','Réessayer');b.onclick=lire;n.append(b)}
  const E=env(J),Q=pre(J);$('#jt').textContent=nom(J);$('#jn').textContent=[E.length?s(E.length,'envoyé'):'',Q.length?s(Q.length,'préparé'):''].filter(Boolean).join(' · ');
- $('#ms').replaceChildren(...E.map(e=>{const m=el('div','m'),t=el('small');t.append(el('b','',e.le.slice(11,16)),el('span','',(e.sfs?'SFS · ':'')+e.recus.toLocaleString('fr-FR')+' envoyés'+(e.vus!=null&&e.recus?' · '+(100*e.vus/e.recus).toFixed(1).replace('.',',')+' % lus':'')));m.append(t,el('p','',e.texte||'(sans texte)'));return m}),...Q.map(carte));
+ $('#ms').replaceChildren(...E.map(e=>{const m=el('div','m'),t=el('small');t.append(el('b','',e.le.slice(11,16)),el('span','',e.recus.toLocaleString('fr-FR')+' envoyés'+(e.vus!=null&&e.recus?' · '+(100*e.vus/e.recus).toFixed(1).replace('.',',')+' % lus':'')));m.append(t,el('p','',e.texte||'(sans texte)'));return m}),...Q.map(carte));
  if(!E.length&&!Q.length)$('#ms').append(el('p','note',l.attente&&J<=AUJ?'Lecture de MyPuls…':'Aucun message ce jour-là.'));
  $('#f').hidden=!sem().length;for(const x of $('#f').children)x.disabled=!!occupe};
 const carte=x=>{const att=occupe===x.id,m=el('div','m g'+(x.avis?' r':'')+(neufs.includes(x.id)?' neuf':'')+(att?' att':'')),t=el('small');t.append(el('b','',H(x.h)));m.append(t);

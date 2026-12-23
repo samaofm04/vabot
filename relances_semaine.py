@@ -101,6 +101,16 @@ def envoyes(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]], m
     return r
 
 
+# MyPuls coupe les textes longs a 280 signes et finit par « … » : le lien d'un
+# SFS disparait souvent. Aucune relance n'est aussi longue (24/12/2026).
+_SFS = re.compile(r"https?|onlyfans|mym\.fans|@[a-z0-9_.]{3,}|abo(nnement)?s? (est )?(100 ?% )?gratuit|"
+                  r"\bma (meilleure? )?(copine|pote|bff|amie)\b|\bson of\b", re.I)
+
+
+def est_sfs(t: str) -> bool:
+    return bool(_SFS.search(t)) or (len(t) > 200 and t.endswith(("…", "...")))
+
+
 def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any) -> Optional[Dict[str, Any]]:
     try:
         d = datetime.fromisoformat(str(le)).astimezone(PARIS)
@@ -109,7 +119,7 @@ def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any) -> Op
         return None
     t = re.sub(r"\s+", " ", html.unescape(str(texte or "")).replace("\ufffd", "")).strip()
     return {"le": d.isoformat(), "texte": t, "recus": int(recus or 0), "vus": vus, "par": str(par or ""),
-            "prix": prix or 0, "sfs": bool(re.search(r"https?://|onlyfans\.com|mym\.fans|@[a-z0-9_.]{3,}", t, re.I))}
+            "prix": prix or 0, "sfs": est_sfs(t)}
 
 
 # ───────────────────────── la semaine ─────────────────────────
