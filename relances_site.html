@@ -45,6 +45,7 @@ button:disabled{opacity:.4;cursor:default}
 .vide{padding:4px 0 14px 48px}
 details{border-top:1px solid var(--trait);margin-top:14px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--soft);font-size:14px;font-weight:600}summary::before{content:'▸';margin-right:8px}details[open] summary::before{content:'▾'}
 #col{display:block;width:100%;min-height:84px;margin:14px 0 10px;background:var(--creux);border:1px solid var(--bord);border-radius:12px;padding:12px 14px;resize:vertical;font-size:16px;line-height:1.45}
+.pour{display:flex;align-items:center;gap:12px;margin-bottom:10px;color:var(--soft);font-size:14px;font-weight:600}#pour{flex:1;height:44px;font:inherit;font-size:16px;font-weight:500;color:var(--ink);background:var(--creux);border:1px solid var(--bord);border-radius:10px;padding:0 12px}
 .bleu{background:var(--bleu);color:#fff;width:100%}.bleu:hover{background:#0958d9}
 .lien{color:var(--lien);padding:0 8px}
 #exs{max-height:440px;overflow-y:auto;margin:16px -12px -8px 0;padding-right:12px;scrollbar-width:thin;scrollbar-color:#555 transparent}
@@ -74,7 +75,7 @@ section h3{display:flex;align-items:center;gap:12px;padding-bottom:12px}
  <button class="sw" id="gratuit" role="switch" aria-checked="true" hidden>Abo à 0 € en ce moment<i></i></button>
  <button id="go">Générer</button><p id="etat" role="status"></p></div>
  <div class="carte"><div class="tete"><h2><label for="col">Tes exemples</label></h2><span id="nex"></span></div>
- <textarea id="col"></textarea><button class="bleu" id="ajout">Ajouter</button><p id="etat2" role="status"></p>
+ <textarea id="col"></textarea><label class="pour">Pour<select id="pour"></select></label><button class="bleu" id="ajout">Ajouter</button><p id="etat2" role="status"></p>
  <div id="exs"></div></div>
 </div>
 <main class="droite"><div class="pile"><div class="carte" id="av" hidden></div><div class="pile" id="jour"></div></div><button class="lien" id="tout" style="margin-top:10px">Copier toute la journée</button></main>
@@ -127,7 +128,8 @@ $('#gratuit').hidden=!FEED;$('#gratuit').onclick=()=>{S.gratuit=!S.gratuit;rendr
 $('#tout').onclick=e=>copier([...S.msgs].sort((a,b)=>a.h-b.h).map(m=>hm(m.h)+'\n'+m.t).join('\n\n'),e.currentTarget);
 // ---- exemples
 $('#col').placeholder=FEED?'Colle ici tes textes de posts, un par ligne':'Colle ici d’autres messages, ils s’ajoutent à la liste';
-const TITRE={...Object.fromEntries(M.map(m=>[m[0],m[1]])),sans:FEED?'À toute heure':'Sans heure'},CLES=Object.keys(TITRE);
+const TITRE={...Object.fromEntries(M.map(m=>[m[0],m[1]])),sans:'Toute la journée'},CLES=Object.keys(TITRE);
+$('#pour').replaceChildren(...['sans',...M.map(m=>m[0])].map(k=>{const x=el('option','',k==='sans'?'Toute la journée':TITRE[k]);x.value=k==='sans'?'':k;return x}));
 const mom=e=>TITRE[e.moment]?e.moment:'sans';
 const dire2=(t,err,undo)=>{const p=$('#etat2');p.textContent=t;p.classList.toggle('err',!!err);if(undo){const b=el('button','lien','Annuler');b.onclick=undo;p.append(' ',b)}};
 const rendreEx=()=>{$('#nex').textContent=exs.length+' '+NOM+(exs.length>1?'s':'');const box=$('#exs'),y=box.scrollTop;
@@ -140,7 +142,7 @@ const lireCol=brut=>{const L=brut.replace(/\r/g,'').split('\n').map(l=>l.trim())
  for(const l of L){const m=HEURE.exec(l);if(m&&+m[1]<24&&+m[2]<60)poser(+m[1]);else if(BRUIT.test(l)){ign++;if(avec&&b.length)poser(null)}else{b.push(l);if(!avec)poser(null)}}poser(null);return{out,ign}};
 const momH=h=>h==null?null:h<6||h>=22?'nuit':h<11?'matin':h<14?'midi':h<18?'aprem':'soir';
 $('#ajout').onclick=async()=>{const v=$('#col').value.trim();if(!v){$('#col').focus();return}const{out,ign}=lireCol(v);$('#ajout').disabled=true;
- try{const j=await poster('ajouter',{textes:out.map(x=>({texte:x.texte,moment:momH(x.h)||''}))});$('#col').value='';rendreEx();dire2(`${j.ajoutes} ajouté${j.ajoutes>1?'s':''}`+(j.deja?`, ${j.deja} déjà dans la liste`:'')+(ign?`, ${ign} ligne${ign>1?'s':''} laissée${ign>1?'s':''} de côté (date, prix, « Vu » ou promo)`:'')+'.')}
+ try{const j=await poster('ajouter',{textes:out.map(x=>({texte:x.texte,moment:momH(x.h)||$('#pour').value}))});$('#col').value='';rendreEx();dire2(`${j.ajoutes} ajouté${j.ajoutes>1?'s':''}`+(j.deja?`, ${j.deja} déjà dans la liste`:'')+(ign?`, ${ign} ligne${ign>1?'s':''} laissée${ign>1?'s':''} de côté (date, prix, « Vu » ou promo)`:'')+'.')}
  catch(e){dire2(e.message,1)}$('#ajout').disabled=false};
 // ---- posts trouves sur MYM, a valider
 // quatre a la fois : avec 27 posts d'un coup, la journee generee tombait tout en bas

@@ -70,7 +70,7 @@
         else {
           const cote = [[j.deja, "déjà vu"], [j.a_nous, "de tes comptes"], [j.sans_texte, "sans texte"], [j.ecartes, "écarté"]]
             .filter((c) => c[0]).map((c) => c[0] + " " + c[1]).join(", ");
-          dire(s(j.nouveaux, "nouveau") .replace(/nouveaus$/, "nouveaux") + ", dont " + j.rouges + " en rouge." + (cote ? " De côté : " + cote + "." : ""), false, true);
+          dire((j.nouveaux ? j.nouveaux + (j.nouveaux > 1 ? " nouveaux" : " nouveau") + ", dont " + j.rouges + " en rouge." : "Rien de nouveau.") + (cote ? " De côté : " + cote + "." : ""), false, true);
         }
       }
     } catch (e) {

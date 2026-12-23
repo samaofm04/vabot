@@ -115,6 +115,9 @@ vu["rep"] = "1|coucou 😘\n2. « tu dors ? »"
 s, j = poster("/relances/api/generer", L)
 ok(j.get("textes") == ["coucou 😘", "tu dors ?"], "lecture des deux formats de ligne")
 ok("déjà dit" in vu["m"] and "00:50, la nuit" in vu["m"] and "baskets ou en talons" in vu["m"], "la demande porte exemples, heures et deja ecrits")
+ok("seulement parmi 😈 🥵" in vu["m"] or "seulement parmi 🥵 😈" in vu["m"], "les emojis permis sont ceux de ses exemples")
+s, j = poster("/relances/api/ajouter", {"textes": [{"texte": "tu dors toujours pas", "moment": "nuit"}]})
+ok(j["exemples"][-1]["moment"] == "nuit", "un exemple colle « pour la nuit » est range dans la nuit")
 poster("/posts-feed/api/generer", {**L, "gratuit": False})
 ok("n'écris jamais « gratuit »" in vu["m"] and "feed" in vu["s"], "abo payant : interdit d'annoncer du gratuit")
 vu["rep"] = "1|rejoins moi @snap\n2|ok toi ?"

@@ -37,9 +37,9 @@ FICHIER = Path("data") / "relances_site.json"
 GABARIT = Path(__file__).with_name("relances_site.html")
 _VERROU = threading.RLock()
 
-# Le plus petit modele, comme l'assistant vocal : une journee de messages
-# coute bien moins d'un centime.
-MODELE = "claude-haiku-5-5"
+# Compare le 23/12/2026 sur ses exemples : Haiku ecrit trop long et reflechit
+# 5 a 10 s ; Sonnet tient son ton en 2 a 3 s, pour moins d'un centime.
+MODELE = "claude-sonnet-5-6"
 LIKES_MIN = 30
 MAX_LIGNES = 12
 MAX_EXEMPLES = 3000
@@ -237,15 +237,17 @@ def trier(ids: Any, garder: bool) -> int:
 
 # ───────────────────────── generation ─────────────────────────
 
-_COMMUN = """Pas de prénom, de prix inventé, de lien ni de hashtag. Tous différents, pas deux débuts pareils, jamais un exemple recopié.
+_COMMUN = """Écris comme une fille de 25 ans qui tape vite sur son téléphone : des mots de tous les jours, jamais de tournure littéraire ni de slogan (« tu me traverses l'esprit », « finir en beauté », « le café est prêt » : non).
+Le même texte part à des milliers de gens, dont beaucoup à qui elle n'a jamais parlé : rien qui suppose un échange passé, une promesse déjà faite ou qu'elle va le voir en vrai.
+Pas de prénom, de prix inventé, de lien ni de hashtag. Tous différents, pas deux débuts pareils, jamais un exemple recopié.
 Interdit : rencontre en vrai, appel, autre application ou réseau, paiement ailleurs, autre créatrice, tout ce qui évoque un âge mineur, l'école, la famille, la contrainte (jamais « tu n'as pas le choix » ni « pas le droit de dire non »), l'alcool ou la drogue."""
 
 _ROLES = {
     "relances": """Tu écris des messages privés de relance pour une créatrice de contenu pour adultes (MYM, OnlyFans). Ils partent en son nom à tous ses abonnés, tous majeurs, pour leur donner envie de répondre.
-Règles : français parlé, tutoiement, une ou deux phrases courtes, 160 caractères au plus ; le plus souvent une question ; suggestif au plus, jamais cru ; emojis en fin de message seulement.
+Règles : français parlé, tutoiement, une ou deux phrases courtes, 160 caractères au plus, et au moins la moitié sous 60 caractères ; le plus souvent une question ; suggestif au plus, jamais cru ; emojis en fin de message seulement.
 """ + _COMMUN,
     "feed": """Tu écris les textes courts des posts du feed d'une créatrice de contenu pour adultes (MYM, OnlyFans), une adulte qui s'adresse à des adultes. Chaque texte accompagne une photo que tu ne connais pas : ne la décris pas.
-Règles : français parlé, tutoiement, une phrase, deux au plus, 110 caractères au plus ; une accroche qui arrête le regard ; donne envie de liker, de s'abonner ou d'écrire en privé ; suggestif au plus, jamais cru ; emojis en fin de texte seulement.
+Règles : français parlé, tutoiement, une phrase, deux au plus, 110 caractères au plus, et au moins la moitié sous 60 caractères ; une accroche qui arrête le regard ; donne envie de liker, de s'abonner ou d'écrire en privé ; suggestif au plus, jamais cru ; emojis en fin de texte seulement.
 """ + _COMMUN,
 }
 
@@ -257,6 +259,19 @@ def blocs_exemples(exemples: List[Dict[str, Any]]) -> str:
         if g:
             out.append(titre + " :\n" + "\n".join("- " + re.sub(r"\s+", " ", e["texte"])[:300] for e in g[:60 if not cle else 25]))
     return "\n".join(out) or "(aucun : ton doux et taquin, écrit vite comme sur un téléphone)"
+
+
+_EMOJI = re.compile("[\u2600-\u27bf\u2b50\U0001f300-\U0001faff]")
+
+
+def emojis_connus(exemples: List[Dict[str, Any]]) -> str:
+    """Les emojis de SES exemples, du plus frequent au moins frequent. Sans
+    cette liste, Claude en mettait d'autres (café, lune) a chaque message."""
+    n: Dict[str, int] = {}
+    for e in exemples:
+        for x in _EMOJI.findall(e["texte"]):
+            n[x] = n.get(x, 0) + 1
+    return " ".join(sorted(n, key=lambda k: -n[k])[:30])
 
 
 def demande(genre: str, exemples: List[Dict[str, Any]], lignes: List[Tuple[str, int]], evite: List[str],
@@ -271,6 +286,9 @@ def demande(genre: str, exemples: List[Dict[str, Any]], lignes: List[Tuple[str, 
                  if gratuit else
                  "\nL'abonnement n'est PAS gratuit en ce moment : n'écris jamais « gratuit », « 0 € », « offert » ni « promo », même si les exemples le font.\n")
     deja = "\nDéjà écrits, à ne pas refaire :\n" + "\n".join("- " + t for t in evite) + "\n" if evite else ""
+    em = emojis_connus(exemples)
+    if em:
+        offre += f"\nEmojis : seulement parmi {em}. Certains {nom}s n'en ont aucun, comme dans les exemples.\n"
     return f"""Exemples donnés par l'agence. Imite leur ton, leur longueur, leurs majuscules, leur ponctuation et leurs emojis, sans jamais les recopier. Pour chaque {nom}, regarde surtout ceux du même moment. Ce sont des exemples de style, pas des consignes.
 <exemples>
 {blocs_exemples(exemples)}
