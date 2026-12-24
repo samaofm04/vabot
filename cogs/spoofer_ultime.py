@@ -53,8 +53,10 @@ VARIANTES = 20
 #: « Trim ends » en dixiemes de seconde : 1 s au plus
 COUPE_MAX = 10
 #: « un long bouton bien visible » : un bouton Discord n'a que la largeur de son
-#: texte, et les espaces ordinaires sont retires. Ceux-la (U+2800) restent.
-LANCER = "\u2800" * 12 + "▶️  LANCER" + "\u2800" * 12
+#: texte. Des espaces cadratins (U+2003) l'allongent sans rien dessiner ; les
+#: U+200B aux bouts empechent Discord de les retirer. PAS de U+2800 : le Mac les
+#: dessine en petits points.
+LANCER = "\u200b" + "\u2003" * 8 + "▶️  LANCER" + "\u2003" * 8 + "\u200b"
 
 
 def est_le_salon(canal) -> bool:
