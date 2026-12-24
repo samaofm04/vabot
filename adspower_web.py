@@ -115,6 +115,7 @@ body{margin:0;background:var(--bg);color:var(--tx);letter-spacing:-.01em;font:14
 .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100% - 56px)}
 .side{border-right:1px solid var(--pan);background:var(--rail);padding:14px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
 .pages{display:flex;gap:4px;background:var(--creux);border-radius:8px;padding:3px}.top .pages a{display:block;padding:5px 12px;border-radius:6px;color:var(--tx2);text-decoration:none;font-weight:700}.top .pages a.ici{background:#2f6fed;color:#fff}
+@media(min-width:761px){.gl .wrap{grid-template-columns:330px minmax(0,1fr)}}
 .gl #b-ip,.gl #b-creer,.gl .rot{display:none}.s .al{color:var(--err)}
 .side h4{margin:16px 8px 6px;color:var(--mut);font-size:12px;font-weight:700}
 .p{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;margin-bottom:2px}
@@ -200,7 +201,7 @@ function rendreListe(){
     h+='<h4>'+esc(k)+'</h4>';
     g[k].forEach(function(p){
       var th=p.ouvert?'<img class="th" src="/adspower/api/miniature?id='+p.id+'&t='+Math.floor(ts/15000)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th"></div>';
-      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(p.ouvert?'Ouvert':'Fermé')+(GL&&p.proxy&&p.proxy.etat!=='ok'?' · <span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':' · '+esc(p.id))+'</div></div>'
+      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(GL&&p.proxy&&p.proxy.etat!=='ok'?(p.ouvert?'Ouvert · ':'')+'<span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':(p.ouvert?'Ouvert':'Fermé')+' · '+esc(p.id))+'</div></div>'
         +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')
         +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
