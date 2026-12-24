@@ -377,7 +377,12 @@ def register(app, deps: Dict[str, Any]) -> None:
     def assistant_models_page():
         if not deps["is_auth"]() or not deps["is_proprio"]():
             return redirect("/")
-        cfg = {"types": [[k, v[0], v[1]] for k, v in TYPES.items()], "cat": CATEGORIES}
+        # ses comptes, pour montrer sa vraie photo : MYM et OnlyFans n'ont pas la meme
+        import relances_semaine as sem
+        comptes: Dict[str, List[Any]] = {}
+        for x in sorted(sem.MODELES.values(), key=lambda x: x["plateforme"]):
+            comptes.setdefault(x["nom"].lower(), []).append([x["plateforme"], x["id"]])
+        cfg = {"types": [[k, v[0], v[1]] for k, v in TYPES.items()], "cat": CATEGORIES, "comptes": comptes}
         t = (Path(__file__).parent / "assistant_models.html").read_text(encoding="utf-8")
         return rendre(t.replace("/*CFG*/null", json.dumps(cfg, ensure_ascii=False).replace("<", "\\u003c")), mime="text/html")
 

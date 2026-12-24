@@ -120,6 +120,7 @@ am._ecrire(g)
 ok(am.etats()["a"]["messages"] == {}, "les messages d'une autre semaine ne reviennent pas")
 
 page = W.get("/assistant-models")
+ok('"lola": [["MYM", 1116], ["OF", 3673]]' in page.get_data(as_text=True), "la photo MYM et la photo OF de chacune")
 ok(page.status_code == 200 and "/*CFG*/" not in page.get_data(as_text=True), "la page")
 if shutil.which("node"):
     js = page.get_data(as_text=True).split("<script>")[1].split("</script>")[0]
