@@ -511,6 +511,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return rendre({"erreur": "Action inconnue."}, 404)
         return vue
 
+    import relances_bilan as rb
     import relances_equipe as eq
     import relances_mypuls as rm
     import relances_semaine as sem
@@ -535,6 +536,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return rendre({"erreur": "Demande illisible."}, 400)
         ident = str(j.get("id") or "")
         faire = {"mypuls": lambda: sem.envoyes(modele, deps["mypuls"], str(j.get("mois") or "")),
+                 "marche": lambda: rb.lire(modele, deps["mypuls"]),
                  "nombre": lambda: sem.regler_nombre(modele, j.get("n")),
                  "photos": lambda: sem.photos(modele, deps["mypuls"]),
                  "photo": lambda: sem.changer_photo(modele, ident, j.get("ph")),

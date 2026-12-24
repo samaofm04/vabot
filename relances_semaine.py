@@ -96,7 +96,7 @@ def envoyes(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]], m
         A, B = d.get("campaigns") or [], d.get("native_mass_dms") or []
         complet = complet and max(len(A), len(B)) < 50
         for e in [_envoi(c.get("sent_at"), c.get("content"), (c.get("recipients") or {}).get("delivered"), None,
-                         c.get("sent_by"), c.get("price")) for c in A] \
+                         c.get("sent_by"), c.get("price"), c.get("insights")) for c in A] \
                 + [_envoi(c.get("sent_at"), c.get("text"), c.get("sent"), c.get("viewed"), "", c.get("price")) for c in B]:
             if e:
                 uniques.setdefault((e["le"][:16], rs.norme(e["texte"])[:60]), e)
@@ -118,7 +118,14 @@ def est_sfs(t: str) -> bool:
     return bool(_SFS.search(t)) or (len(t) > 200 and t.endswith(("…", "...")))
 
 
-def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any) -> Optional[Dict[str, Any]]:
+def _reponses(i: Any) -> Dict[str, Any]:
+    """Fans qui ont repondu dans l'heure. MyPuls mesure 6 h apres l'envoi, puis
+    jusqu'a 72 h ; ce nombre-la ne bouge plus et se compare d'un envoi a l'autre."""
+    n = (((i or {}).get("latest") or {}).get("replies") or {}).get("within_1h")
+    return {"rep": n} if n is not None else {"mesure": 1} if (i or {}).get("state") == "waiting" else {}
+
+
+def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any, mesures: Any = None) -> Optional[Dict[str, Any]]:
     try:
         d = datetime.fromisoformat(str(le)).astimezone(PARIS)
     except ValueError:
@@ -126,7 +133,7 @@ def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any) -> Op
         return None
     t = re.sub(r"\s+", " ", html.unescape(str(texte or "")).replace("\ufffd", "")).strip()
     return {"le": d.isoformat(), "texte": t, "recus": int(recus or 0), "vus": vus, "par": str(par or ""),
-            "prix": prix or 0, "sfs": est_sfs(t)}
+            "prix": prix or 0, "sfs": est_sfs(t), **_reponses(mesures)}
 
 
 # ───────────────────────── les photos (OnlyFans) ─────────────────────────
