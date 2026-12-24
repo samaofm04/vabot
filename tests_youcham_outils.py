@@ -938,10 +938,11 @@ try:
     courir(oc.assurer(gfr, bot)); courir(oc.assurer(gus, bot))
     _menu = lambda gg: oc.salon_outil(gg, "menu")  # noqa: E731
     _pfr = du_bot(_menu(gfr))
-    check("You FR : UN panneau, « 📋 Ouvrir mon menu » puis « 🔗 Lien » en dessous, aucun texte",
-          len(_pfr) == 1 and _ids(_pfr[0].vue) == [oc.MENU_ID, oc.LIEN_ID]
-          and len(_pfr[0].vue.children) == 2
-          and [c.label for c in _pfr[0].vue.walk_children() if getattr(c, "custom_id", None)] == ["Ouvrir mon menu", "Lien"]
+    check("You FR : UN panneau, « Ouvrir mon menu », « Lien OpenScale » puis « Lien GetMySocial », aucun texte",
+          len(_pfr) == 1 and _ids(_pfr[0].vue) == [oc.MENU_ID, oc.LIEN_ID, oc.LIEN_GMS_ID]
+          and len(_pfr[0].vue.children) == 3
+          and [c.label for c in _pfr[0].vue.walk_children() if getattr(c, "custom_id", None)]
+          == ["Ouvrir mon menu", "Lien OpenScale", "Lien GetMySocial"]
           and not any(isinstance(x, discord.ui.TextDisplay) for x in _pfr[0].vue.walk_children()),
           _ids(_pfr[0].vue) if _pfr else None)
     check("You US et YouCham : pas de bouton Lien",
@@ -1028,7 +1029,8 @@ try:
     check("bouton du menu : vue persistante (custom_id fixe, sans délai)",
           vue.is_persistent() and _ids(vue) == [oc.MENU_ID])
     check("avec le lien : vue persistante, deux boutons",
-          oc.PanneauMenu(lien=True).is_persistent() and _ids(oc.PanneauMenu(lien=True)) == [oc.MENU_ID, oc.LIEN_ID])
+          oc.PanneauMenu(lien=True).is_persistent()
+          and _ids(oc.PanneauMenu(lien=True)) == [oc.MENU_ID, oc.LIEN_ID, oc.LIEN_GMS_ID])
     # le cog Outils l'enregistre au démarrage et lance l'entretien
     import cogs.outils as co  # noqa: E402
 

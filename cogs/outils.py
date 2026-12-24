@@ -526,11 +526,13 @@ class Outils(commands.Cog):
         # sans add_view, le VA lisait « l'application n'a pas repondu ».
         try:
             import outils_communs as oc
-            # Avec « 🔗 Lien » : la vue enregistree sert les deux boutons,
+            # Avec les boutons « 🔗 Lien » : la vue enregistree les sert tous,
             # y compris sur les serveurs dont le panneau n'a que le premier.
             self.bot.add_view(oc.PanneauMenu(lien=True))
             # le menu des liens (✏️, ➕, choix de la model) : même raison
             self.bot.add_dynamic_items(oc.BoutonLiens, oc.ChoixModel)
+            import liens_gms_pole as lgp
+            self.bot.add_dynamic_items(lgp.BoutonGms, lgp.ChoixGms)
         except Exception as e:                               # noqa: BLE001
             print(f"[outils-communs] bouton du menu non rattache : {type(e).__name__}: {e}",
                   flush=True)

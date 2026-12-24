@@ -825,6 +825,9 @@ def _ids(message) -> set:
 #: 12/12/2026 : « juste en bas de menu […] tu l'appelles lien. Comme ca, il
 #: peut avoir directement acces a leur lien. Des qu'il clique ».
 LIEN_ID = "ocm:lien"
+#: « 🔗 Lien GetMySocial », juste dessous (24/12/2026 : « change le nom de lien
+#: en lien OpenScale et mets en bas lien GetMySocial ») : liens_gms_pole.
+LIEN_GMS_ID = "ocm:lien-gms"
 PAS_DE_LIEN = "Tu n'as pas encore de lien."
 
 
@@ -1234,10 +1237,11 @@ async def montrer_lien(interaction) -> None:   # noqa: F811
 
 class PanneauMenu(discord.ui.LayoutView):
     """Le panneau du salon 📋・menu : UN bouton, sans texte (le proprietaire
-    deteste les notices) ; avec `lien`, « 🔗 Lien » juste en dessous.
-    Persistant : custom_id fixes, timeout None, vue enregistree au demarrage
-    AVEC les deux boutons (cogs/outils.Outils.cog_load) -- discord.py sert un
-    clic par son custom_id, quel que soit le message."""
+    deteste les notices) ; avec `lien`, « 🔗 Lien OpenScale » puis « 🔗 Lien
+    GetMySocial » en dessous. Persistant : custom_id fixes, timeout None, vue
+    enregistree au demarrage AVEC tous les boutons (cogs/outils.Outils
+    .cog_load) -- discord.py sert un clic par son custom_id, quel que soit le
+    message."""
 
     def __init__(self, lien=False):
         super().__init__(timeout=None)
@@ -1246,10 +1250,14 @@ class PanneauMenu(discord.ui.LayoutView):
         b.callback = self._ouvrir
         self.add_item(discord.ui.ActionRow(b))
         if lien:
-            b2 = discord.ui.Button(label="Lien", emoji="🔗",
+            b2 = discord.ui.Button(label="Lien OpenScale", emoji="🔗",
                                    style=discord.ButtonStyle.secondary, custom_id=LIEN_ID)
             b2.callback = self._lien
             self.add_item(discord.ui.ActionRow(b2))
+            b3 = discord.ui.Button(label="Lien GetMySocial", emoji="🔗",
+                                   style=discord.ButtonStyle.secondary, custom_id=LIEN_GMS_ID)
+            b3.callback = self._lien_gms
+            self.add_item(discord.ui.ActionRow(b3))
 
     async def _ouvrir(self, interaction):
         from cogs.user import ouvrir_menu_commun
@@ -1258,11 +1266,16 @@ class PanneauMenu(discord.ui.LayoutView):
     async def _lien(self, interaction):
         await montrer_lien(interaction)
 
+    async def _lien_gms(self, interaction):
+        import liens_gms_pole as lgp
+        await lgp.montrer(interaction)
+
 
 async def _accorder_lien(message, voulu) -> None:
-    """Le panneau deja pose suit le reglage du serveur : le bouton « 🔗 Lien »
-    y est ajoute (ou retire) par MODIFICATION -- jamais un second panneau."""
-    if (LIEN_ID in _ids(message)) == bool(voulu):
+    """Le panneau deja pose suit le reglage du serveur : les boutons « 🔗 Lien »
+    y sont ajoutes (ou retires) par MODIFICATION -- jamais un second panneau."""
+    la = _ids(message) & {LIEN_ID, LIEN_GMS_ID}
+    if la == ({LIEN_ID, LIEN_GMS_ID} if voulu else set()):
         return
     try:
         await message.edit(view=PanneauMenu(lien=voulu))
