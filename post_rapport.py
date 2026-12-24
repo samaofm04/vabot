@@ -14,7 +14,9 @@ et Sarah : memes posts, a la minute pres.
 Un post est supprime tout seul apres quelques jours, et sa limitation avec lui :
 ce qui est vu est donc garde dans data/post_rapport.json.
 
-RIEN N'EST MODIFIE dans MyPuls : ce fichier n'y fait que lire.
+UNE SEULE ECRITURE dans MyPuls : `retirer` sort des campagnes MYM les medias que
+MYM a bloques. Demande du 24/12 : « de base, ca les remove automatiquement de la
+campagne ». Un media qu'il a remis lui-meme n'est jamais retire.
 """
 from __future__ import annotations
 
@@ -126,6 +128,82 @@ def relever(mcp: pp.Mcp) -> int:
     return n
 
 
+# En dessous, une campagne n'aurait presque plus rien a publier : on previent, on ne vide pas.
+MIN_BOUCLE = 6
+
+
+def _reprendre(mcp: pp.Mcp) -> None:
+    """Relance les campagnes mises en pause par `retirer`. La pause est notee
+    AVANT d'etre demandee : un redemarrage du site au milieu laissait sinon la
+    model sans aucun post, sans que personne le voie."""
+    for cle, ident in list((charger().get("_pause") or {}).items()):
+        pp._lire(mcp, "set_publication_campaign_active", {"creator_id": ident, "campaign_id": int(cle), "active": True})
+        _pause(cle, None)
+
+
+def _pause(cle: str, ident: Any) -> None:
+    with _VERROU:
+        d = charger()
+        P = d.setdefault("_pause", {})
+        if ident is None:
+            P.pop(cle, None)
+        else:
+            P[cle] = ident
+        if not safe_json.write(FICHIER, d):
+            raise OSError("fichier non écrit")
+
+
+def retirer(mcp: pp.Mcp) -> int:
+    """Sort des campagnes actives (feed et stories) les medias bloques par MYM."""
+    n = 0
+    try:
+        _reprendre(mcp)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[post-rapport] campagne pas relancée, je réessaie au prochain tour ({e})", flush=True)
+        return 0
+    for m, x in pp.MODELES.items():
+        try:
+            vises = set(connus(m)) - set((pp.charger().get(m) or {}).get("remis") or [])
+            if not vises:
+                continue
+            i = x["id"]
+            for genre in ("feed", "story"):
+                for c in pp._lire(mcp, "list_publication_campaigns", {"creator_id": i, "type": genre}).get("campaigns") or []:
+                    if c.get("active"):
+                        n += _nettoyer(mcp, m, i, genre, c["id"], vises)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[post-rapport] {m} : médias bloqués pas retirés ({type(e).__name__}: {e})", flush=True)
+    return n
+
+
+def _nettoyer(mcp: pp.Mcp, m: str, i: int, genre: str, camp: int, vises: set) -> int:
+    d = pp._lire(mcp, "get_publication_campaign", {"creator_id": i, "campaign_id": camp, "rotation_limit": 500})
+    la = [str(z["media_id"]) for z in ((d.get("campaign") or d).get("rotation") or {}).get("items") or [] if not z.get("retired")]
+    L = [z for z in la if z in vises]
+    if not L:
+        return 0
+    if len(la) - len(L) < MIN_BOUCLE:
+        print(f"[post-rapport] {m} campagne {camp} : {len(L)} bloqué(s) laissé(s), il ne resterait que {len(la) - len(L)} média(s)", flush=True)
+        return 0
+    jour = dt.date.today()
+    prevus = pp._lire(mcp, "get_publication_calendar", {"creator_id": i, "from": str(jour), "to": str(jour + dt.timedelta(days=8)),
+                                                        "type": genre, "status": "scheduled"}).get("publications") or []
+    # Les posts deja prevus gardent leur media : seule une pause puis une reprise les reecrit.
+    pause = any((p.get("campaign") or {}).get("id") == camp and str((p.get("media") or {}).get("media_id")) in vises for p in prevus)
+    if pause:
+        _pause(str(camp), i)
+    try:
+        if pause:
+            pp._lire(mcp, "set_publication_campaign_active", {"creator_id": i, "campaign_id": camp, "active": False})
+        pp._lire(mcp, "update_publication_campaign_media", {"creator_id": i, "campaign_id": camp, "remove": [int(z) for z in L]})
+    finally:
+        if pause:
+            _reprendre(mcp)
+    pp._cache.pop(m, None)
+    print(f"[post-rapport] {m} campagne {camp} : {len(L)} média(s) bloqué(s) retiré(s) de MyPuls", flush=True)
+    return len(L)
+
+
 _DEMARRE: List[bool] = []
 
 
@@ -140,6 +218,7 @@ def demarrer(mcp: pp.Mcp) -> bool:
         time.sleep(420)                 # laisser le site et les autres releves se lever
         while True:
             relever(mcp)
+            retirer(mcp)
             time.sleep(PERIODE_S)
 
     threading.Thread(target=boucle, daemon=True, name="post-rapport").start()

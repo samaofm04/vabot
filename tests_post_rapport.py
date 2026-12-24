@@ -97,6 +97,55 @@ except ValueError as e:
 ok(pr.relever(mcp) == 0 and len(pr.connus("lola")) == 3, "MyPuls en panne : le releve continue, rien n'est perdu")
 ok(all(o.startswith(("get_", "list_")) for o in outils), "aucune ecriture dans MyPuls")
 
+# ── le retrait automatique dans MyPuls ──
+CAMP = {("feed", 1): dict(active=True, rot=[201, 206] + list(range(300, 310)), prevus=[201]),
+        ("story", 2): dict(active=True, rot=[206, 400, 401], prevus=[]),        # trop courte : on n'y touche pas
+        ("feed", 3): dict(active=False, rot=[201] + list(range(500, 510)), prevus=[])}
+fait, casse = [], []
+
+
+def mcp2(o, a):
+    if a["creator_id"] != pp.MODELES["lola"]["id"]:
+        return {"campaigns": [], "publications": []}
+    if o in casse:
+        return {"erreur": "MyPuls en panne"}
+    if o == "list_publication_campaigns":
+        return {"campaigns": [{"id": i, "active": c["active"]} for (t, i), c in CAMP.items() if t == a["type"]]}
+    c = next((c for (t, i), c in CAMP.items() if i == a.get("campaign_id")), None)
+    if o == "get_publication_campaign":
+        return {"campaign": {"rotation": {"items": [{"media_id": m} for m in c["rot"]] + [{"media_id": 201, "retired": True}]}}}
+    if o == "get_publication_calendar":
+        return {"publications": [{"campaign": {"id": i}, "media": {"media_id": m}} for (t, i), c in CAMP.items() if t == a["type"] for m in c["prevus"]]}
+    fait.append((o, a["campaign_id"], a.get("active", a.get("remove"))))
+    if o == "set_publication_campaign_active":
+        c["active"] = a["active"]
+        if a["active"]:
+            c["prevus"] = c["rot"][:1]
+    else:
+        c["rot"] = [m for m in c["rot"] if m not in a["remove"]]
+    return {"saved": True}
+
+
+safe_garde = pp.charger
+pp.charger = lambda: {"lola": {"remis": ["206"]}}
+ok(pr.retirer(mcp2) == 1 and fait == [("set_publication_campaign_active", 1, False), ("update_publication_campaign_media", 1, [201]),
+                                      ("set_publication_campaign_active", 1, True)], "retire, et reecrit les posts deja prevus ; ce qu'il a remis reste")
+ok(206 in CAMP[("feed", 1)]["rot"] and 201 in CAMP[("feed", 3)]["rot"] and not pr.charger()["_pause"], "campagne en pause intacte, rien ne reste en pause")
+ok(pr.retirer(mcp2) == 0 and len(fait) == 3, "deuxieme passage : plus rien a faire")
+pp.charger = lambda: {}
+ok(pr.retirer(mcp2) == 1 and CAMP[("story", 2)]["rot"] == [206, 400, 401], "une campagne presque vide n'est pas videe")
+# coupure au pire moment : la campagne en pause est relancee au tour suivant
+CAMP[("feed", 1)].update(rot=[201] + list(range(300, 310)), prevus=[201])
+casse.append("update_publication_campaign_media")
+vrai = pr._reprendre
+pr._reprendre = lambda m: None
+pr.retirer(mcp2)
+ok(not CAMP[("feed", 1)]["active"] and pr.charger()["_pause"] == {"1": pp.MODELES["lola"]["id"]}, "la pause est notee")
+pr._reprendre = vrai
+casse.clear()
+ok(pr.retirer(mcp2) == 1 and CAMP[("feed", 1)]["active"] and not pr.charger()["_pause"], "relancee au tour suivant, puis nettoyee")
+pp.charger = safe_garde
+
 shutil.rmtree(T)
 print(f"\n{len(ECHECS)} echec(s)")
 raise SystemExit(1 if ECHECS else 0)
