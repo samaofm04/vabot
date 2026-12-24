@@ -5,8 +5,15 @@ et les reglages.
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
     choisir directement a partir d'ici les reglages ». Le miroir, ecarte
-    d'abord, puis redemande (« quand meme le truc miroir un peu ») : « Non » par
-    defaut, une partie des versions, ou toutes.
+    d'abord, puis redemande (« quand meme le truc miroir un peu [...] avec un
+    pourcentage ») : 0 % par defaut.
+
+LE MEME MENU QU'OOPSIE
+    « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
+    Mirror). Pas de case « Image » : la force suffit, l'image est toujours
+    retouchee. « Parallel spoofs » ne change rien au resultat : laisse de cote.
+    Une fenetre Discord a cinq lignes au plus : Speed shift et Trim ends
+    partagent la meme.
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -33,12 +40,13 @@ SALON = "spoofer-ultime"
 #: ceux-la
 MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
-RETOUCHES = (("image", "Image (ce qu'on voit)", "Zoom, image un peu penchée, couleurs, grain"),
-             ("vitesse", "Vitesse", "Un peu plus ou moins vite (avec Image)"),
-             ("coupe", "Coupe", "Un petit bout retiré au début et à la fin"))
+OPTIONS = (("vitesse", "Speed shift", "Change un peu la vitesse", True),
+           ("coupe", "Trim ends", "Coupe 0,2 s au début et à la fin", False))
 VIDEOS = (".mp4", ".mov", ".m4v")
 #: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
-MIROIRS = (("0", "Non"), ("50", "Une partie des versions"), ("100", "Toutes les versions"))
+MIROIRS = (0, 25, 50, 75, 100)
+#: « Variants » : une liste Discord tient au plus 25 choix
+VARIANTES = 20
 
 
 def est_le_salon(canal) -> bool:
@@ -47,11 +55,17 @@ def est_le_salon(canal) -> bool:
 
 
 def reglages(texte: str):
-    """(nombre, force) ecrits avec une video deposee a la main : « 5 hard »."""
+    """(nombre, force, miroir) ecrits avec une video deposee a la main :
+    « 5 hard miroir 50 »."""
     t = str(texte or "").lower().replace("ê", "e")
-    n = re.search(r"(?<!\d)[1-5](?!\d)", t)
+    m = re.search(r"(?:miroir|mirror)\s*(\d{1,3})?", t)
+    miroir = 0
+    if m:
+        miroir = min(100, int(m.group(1) or 100))
+        t = t[:m.start()] + " " + t[m.end():]
+    n = re.search(r"(?<!\d)(?:20|1\d|[1-9])(?!\d)", t)
     force = next((c for c, _n in reversed(FORCES) if c in t), "medium")
-    return (int(n.group()) if n else 3), force
+    return (int(n.group()) if n else 3), force, miroir
 
 
 async def salon_de(guilde, membre):
@@ -64,15 +78,15 @@ async def salon_de(guilde, membre):
         return None
 
 
-def texte_demande(q: int, force: str, retouches, cible: int, url: str = "",
+def texte_demande(q: int, force: str, options, cible: int, url: str = "",
                   miroir: int = 0) -> str:
     """La ligne lue par le programme du Mac. `url` : la video quand elle n'est
     pas rejointe au message."""
-    choisies = [cle for cle, _n, _d in RETOUCHES if cle in set(retouches)]
+    choisies = [cle for cle, _n, _d, _defaut in OPTIONS if cle in set(options)]
     if miroir:
         choisies.append(f"miroir {miroir}")
     ligne = (f"{MARQUE} {q} version{'s' if q > 1 else ''} · {force} · "
-             f"{', '.join(choisies) if choisies else 'infos cachées seulement'} → <#{cible}>")
+             f"{', '.join(choisies) or 'sans option'} → <#{cible}>")
     return f"{ligne}\n[ta vidéo]({url})" if url else ligne
 
 
@@ -81,22 +95,25 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
         super().__init__(custom_id=f"ult:fen:{discord.utils.utcnow().timestamp():.0f}")
         self.video = discord.ui.FileUpload(custom_id="ult:video", min_values=1, max_values=1,
                                            required=True)
-        self.nombre = discord.ui.Select(custom_id="ult:nombre", options=[
-            discord.SelectOption(label=str(n), value=str(n), default=n == 3) for n in range(1, 6)])
         self.force = discord.ui.Select(custom_id="ult:force", options=[
             discord.SelectOption(label=nom, value=cle, default=cle == "medium")
             for cle, nom in FORCES])
-        self.retouches = discord.ui.CheckboxGroup(
-            custom_id="ult:retouches", min_values=0, max_values=len(RETOUCHES), required=False,
-            options=[discord.CheckboxGroupOption(label=n, value=c, description=d, default=True)
-                     for c, n, d in RETOUCHES])
+        self.nombre = discord.ui.Select(custom_id="ult:nombre", options=[
+            discord.SelectOption(label=str(n), value=str(n), default=n == 3)
+            for n in range(1, VARIANTES + 1)])
+        self.options = discord.ui.CheckboxGroup(
+            custom_id="ult:options", min_values=0, max_values=len(OPTIONS), required=False,
+            options=[discord.CheckboxGroupOption(label=n, value=c, description=d, default=defaut)
+                     for c, n, d, defaut in OPTIONS])
         self.miroir = discord.ui.Select(custom_id="ult:miroir", options=[
-            discord.SelectOption(label=nom, value=val, default=val == "0") for val, nom in MIROIRS])
+            discord.SelectOption(label=f"{p} %", value=str(p), default=p == 0) for p in MIROIRS])
         self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
-        self.add_item(discord.ui.Label(text="Nombre de versions", component=self.nombre))
-        self.add_item(discord.ui.Label(text="Force", component=self.force))
-        self.add_item(discord.ui.Label(text="Retouches", component=self.retouches))
-        self.add_item(discord.ui.Label(text="Miroir", description="Retourne aussi le texte écrit sur la vidéo",
+        self.add_item(discord.ui.Label(text="Strength", description="La force des changements",
+                                       component=self.force))
+        self.add_item(discord.ui.Label(text="Variants", description="Nombre de versions",
+                                       component=self.nombre))
+        self.add_item(discord.ui.Label(text="Speed shift / Trim ends", component=self.options))
+        self.add_item(discord.ui.Label(text="Mirror", description="Part des versions retournées (texte compris)",
                                        component=self.miroir))
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -112,7 +129,7 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
         piece = pieces[0]
         q = int((self.nombre.values or ["3"])[0])
         force = (self.force.values or ["medium"])[0]
-        retouches = list(self.retouches.values or [])
+        options = list(self.options.values or [])
         miroir = int((self.miroir.values or ["0"])[0])
         cible = await salon_de(interaction.guild, interaction.user)
         if cible is None:
@@ -129,11 +146,11 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
                 print(f"[spoofer-ultime] video non reprise : {type(e).__name__}: {e}", flush=True)
         try:
             if fichier is not None:
-                await interaction.channel.send(texte_demande(q, force, retouches, cible.id, miroir=miroir),
+                await interaction.channel.send(texte_demande(q, force, options, cible.id, miroir=miroir),
                                                file=fichier)
             else:
                 await interaction.channel.send(
-                    texte_demande(q, force, retouches, cible.id, piece.url, miroir),
+                    texte_demande(q, force, options, cible.id, piece.url, miroir),
                     suppress_embeds=True)
         except Exception as e:                               # noqa: BLE001
             print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
@@ -191,11 +208,10 @@ class SpooferUltime(commands.Cog):
         if cible is None:
             await message.reply("Ton salon perso n'a pas pu être créé.", mention_author=False)
             return
-        q, force = reglages(message.content)
-        tout = [c for c, _n, _d in RETOUCHES]
+        q, force, miroir = reglages(message.content)
+        defaut = [c for c, _n, _d, coche in OPTIONS if coche]
         # une video par message : le Mac retire le message avec la demande
-        miroir = 100 if "miroir" in message.content.lower() else 0
-        await message.reply(texte_demande(q, force, tout, cible.id, videos[0].url, miroir),
+        await message.reply(texte_demande(q, force, defaut, cible.id, videos[0].url, miroir),
                             mention_author=False, suppress_embeds=True)
 
 
