@@ -157,5 +157,7 @@ ok(api("lire")["garde"] is None, "effacer")
 ok(all(re.match(r"(get|list)_", o) for o in outils), "aucune ecriture dans MyPuls, du debut a la fin")
 
 shutil.rmtree(T)
+ok(len({m.get("page") for m in pp.MODELES.values()}) == len(pp.MODELES), "chaque compte a sa propre adresse MyPuls pour lire ses videos")
+
 print(f"\n{len(ECHECS)} echec(s)")
 raise SystemExit(1 if ECHECS else 0)

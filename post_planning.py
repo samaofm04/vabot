@@ -24,10 +24,12 @@ import safe_json
 
 FICHIER = Path("data") / "post_planning.json"
 # MYM seulement : OnlyFans n'a ni post prive ni verification avant publication.
+# « page » : l'adresse du compte dans MyPuls. L'API ne donne que l'image d'une
+# video ; la video elle-meme se lit a /c/<page>/stream/<id>.m3u8, connecte.
 MODELES: Dict[str, Dict[str, Any]] = {
-    "alicia": {"nom": "Alicia", "id": 2896}, "emma": {"nom": "Emma", "id": 1733},
-    "lola": {"nom": "Lola", "id": 1116}, "amelia": {"nom": "Amelia", "id": 769},
-    "julia": {"nom": "Julia", "id": 679}, "sarah": {"nom": "Sarah", "id": 1469},
+    "alicia": {"nom": "Alicia", "id": 2896, "page": "6eoQjKua8JHd"}, "emma": {"nom": "Emma", "id": 1733, "page": "HC1Up5EGd2hn"},
+    "lola": {"nom": "Lola", "id": 1116, "page": "jiqsRBar1yb7"}, "amelia": {"nom": "Amelia", "id": 769, "page": "a4moRLfAxkuE"},
+    "julia": {"nom": "Julia", "id": 679, "page": "4tHmnqgaLiAZ"}, "sarah": {"nom": "Sarah", "id": 1469, "page": "Y5emay9CNkCU"},
 }
 Mcp = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 _VERROU = threading.RLock()

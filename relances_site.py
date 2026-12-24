@@ -552,7 +552,7 @@ def register(app, deps: Dict[str, Any]) -> None:
     def post_planning():
         if not deps["is_auth"]() or not deps["is_proprio"]():
             return redirect("/")
-        r = rendre(_page("post_planning.html", {"modeles": {k: m["nom"] for k, m in pp.MODELES.items()}, "ids": {k: m["id"] for k, m in pp.MODELES.items()},
+        r = rendre(_page("post_planning.html", {"modeles": {k: m["nom"] for k, m in pp.MODELES.items()}, "ids": {k: m["id"] for k, m in pp.MODELES.items()}, "pages": {k: m["page"] for k, m in pp.MODELES.items()},
                                                 "bloques": list(pp.BLOQUES)}, {}), mime="text/html")
         r.headers["X-Frame-Options"] = "SAMEORIGIN"     # ouvert DANS le site
         return r
