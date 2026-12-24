@@ -2,7 +2,7 @@
 
 /gologin montre le groupe AdsPower « GoLogin » (copies des profils GoLogin, 24/12) et
 /adspower tout le reste : même page, même relais, seuls la liste et le bouton Proxy changent
-(proxy commun côté ChatNow, un proxy par model côté GoLogin).
+(plusieurs proxys répartis côté ChatNow, un proxy par model côté GoLogin).
 
 AdsPower et ses navigateurs tournent sur le Mac du propriétaire. Le site ne les
 voit qu'à travers un relais (~/Documents/ADSPOWER-chatnow/relais.mjs, Mac
@@ -22,17 +22,17 @@ from pathlib import Path
 
 RELAIS = os.environ.get("ADSPOWER_RELAIS", "http://127.0.0.1:43011")
 SECRET = Path("data") / "adspower_relais.secret"
-# Le CRM des convs ChatNow lit avec le MEME proxy, mais garde sa propre copie : sans
-# cet envoi, changer le proxy des profils laissait la lecture des convs sur l'ancien.
+# Le CRM des convs ChatNow lit avec les MEMES proxys, mais garde sa propre copie : sans
+# cet envoi, changer les proxys des profils laissait la lecture des convs sur les anciens.
 CRM = os.environ.get("CONVS_CHATNOW", "http://127.0.0.1:8795")
 
 # Ce que la page a le droit de demander au relais, et le délai de chacun.
 # /lancer attend qu'AdsPower ait ouvert le navigateur (jusqu'à ~1 min au premier lancement).
-_OPS_GET = {"proxy": 30, "profils": 30, "onglets": 10, "image": 6, "miniature": 12}
+_OPS_GET = {"proxys": 45, "profils": 30, "onglets": 10, "image": 6, "miniature": 12}
 # /creer crée le profil puis le lance : deux attentes AdsPower à la suite.
-# /rotation demande une nouvelle IP à HexaProxy (proxy commun à tous les profils).
-# /proxy teste le nouveau (20 s au plus) puis le pose profil par profil.
-_OPS_POST = {"proxy": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
+# /rotation demande une nouvelle IP à HexaProxy pour le proxy du profil choisi.
+# /proxys teste la liste (20 s au plus) puis répartit les profils ChatNow dessus.
+_OPS_POST = {"proxys": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
 
 
@@ -76,12 +76,13 @@ def register(app, h):
             )
         except requests.RequestException:
             return jsonify({"ok": False, "erreur": "Le Mac ne répond pas : tunnel coupé, relais arrêté ou Mac en veille"}), 502
-        if op == "proxy" and request.method == "POST" and r.ok:
+        if op == "proxys" and request.method == "POST" and r.ok:
             # Pose chez AdsPower : on le donne aussi au CRM, et on dit si ca rate.
             rep = r.json()
             try:
-                c = requests.post(f"{CRM}/admin/proxy", timeout=10, headers={"X-CRM": "1"},
-                                  json={"proxy": (request.get_json(silent=True) or {}).get("proxy", "")})
+                c = requests.post(f"{CRM}/admin/proxys", timeout=10, headers={"X-CRM": "1"},
+                                  json={"proxys": (request.get_json(silent=True) or {}).get("proxys", ""),
+                                        "vivants": [f"{p['hote']}:{p['port']}" for p in rep.get("proxys", []) if p.get("ip")]})
                 rep["crm"] = bool(c.ok)
             except requests.RequestException:
                 rep["crm"] = False
@@ -115,8 +116,9 @@ body{margin:0;background:var(--bg);color:var(--tx);letter-spacing:-.01em;font:14
 .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100% - 56px)}
 .side{border-right:1px solid var(--pan);background:var(--rail);padding:14px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
 .pages{display:flex;gap:4px;background:var(--creux);border-radius:8px;padding:3px}.top .pages a{display:block;padding:5px 12px;border-radius:6px;color:var(--tx2);text-decoration:none;font-weight:700}.top .pages a.ici{background:#2f6fed;color:#fff}
-@media(min-width:761px){.gl .wrap{grid-template-columns:330px minmax(0,1fr)}}
-.gl #b-ip,.gl #b-creer,.gl .rot{display:none}.s .al{color:var(--err)}
+@media(min-width:761px){.wrap{grid-template-columns:330px minmax(0,1fr)}}
+.gl #b-ip,.gl #b-creer,.gl .rot,.gl #px-l{display:none}body:not(.gl) #px-t,body:not(.gl) label[for=px-t]{display:none}
+.px-r{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--bd);font-size:13px}.px-r b{width:16px}.px-r span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.px-r .ko{color:var(--err)}#px-l{margin-top:10px}#px-m6{height:96px}.s .al{color:var(--err)}
 .side h4{margin:16px 8px 6px;color:var(--mut);font-size:12px;font-weight:700}
 .p{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;margin-bottom:2px}
 .p:hover{background:#141414}.p.on{background:var(--sel);box-shadow:0 0 0 1px rgba(59,130,246,.2) inset}.p.on .n{color:var(--clair)}
@@ -151,7 +153,7 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 @media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:190px;border-right:0;border-bottom:1px solid var(--bd)}.top{gap:8px;padding:0 10px}.top a,.top .logo{display:none}.top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.top .btn{padding:0 8px;font-size:12px}#etat{display:none}.bar{flex-wrap:wrap}.url{order:9;flex-basis:100%}}
 </style></head><body class="">
 <div class="top"><span class="logo"><i></i></span><nav class="pages"><a href="/adspower" class="ici">ChatNow</a><a href="/gologin">GoLogin</a></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
-<a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer le proxy des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour tous les profils (proxy commun)">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
+<a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer les proxys des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour le proxy du profil choisi">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
 <div class="wrap">
  <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><div id="liste"></div></aside>
  <section class="main">
@@ -168,9 +170,9 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 </div>
 <dialog id="dlg"><form method="dialog"><p style="margin-top:0">Texte à coller dans le champ sélectionné du profil :</p>
 <textarea id="dlg-t"></textarea><p style="text-align:right;margin-bottom:0"><button class="btn" value="">Annuler</button> <button class="btn fort" value="ok">Coller</button></p></form></dialog>
-<dialog id="dpx"><h3>Proxy HexaProxy</h3><p id="px-etat" class="px-e">…</p>
+<dialog id="dpx"><h3>Proxys HexaProxy</h3><p id="px-etat" class="px-e">…</p><div id="px-l"></div>
 <form id="px-f"><label for="px-t">Nouveau proxy</label><input class="url" id="px-t" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false">
-<div class="rot"><label for="px-r">Lien de changement d'IP <span>(facultatif, vide = on garde l'actuel)</span></label><input class="url" id="px-r" placeholder="https://…" autocomplete="off" spellcheck="false">
+<div class="rot"><label for="px-m6">Remplacer la liste <span>(facultatif : un proxy par ligne, vide = on garde les actuels)</span></label><textarea id="px-m6" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false"></textarea>
 </div><p id="px-m" class="px-e" role="status"></p>
 <p class="px-b"><button class="btn" type="button" id="px-x">Fermer</button> <button class="btn fort" id="px-ok">Tester et appliquer</button></p></form></dialog>
 <script>
@@ -201,7 +203,7 @@ function rendreListe(){
     h+='<h4>'+esc(k)+'</h4>';
     g[k].forEach(function(p){
       var th=p.ouvert?'<img class="th" src="/adspower/api/miniature?id='+p.id+'&t='+Math.floor(ts/15000)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th"></div>';
-      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(GL&&p.proxy&&p.proxy.etat!=='ok'?(p.ouvert?'Ouvert · ':'')+'<span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':(p.ouvert?'Ouvert':'Fermé')+' · '+esc(p.id))+'</div></div>'
+      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(GL&&p.proxy&&p.proxy.etat!=='ok'?(p.ouvert?'Ouvert · ':'')+'<span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':(p.ouvert?'Ouvert':'Fermé')+(GL||!p.proxy?' · '+esc(p.id):p.proxy.n?' · proxy '+p.proxy.n:' · <span class="al">hors liste de proxys</span>'))+'</div></div>'
         +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')
         +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
@@ -221,7 +223,7 @@ function lancer(id,b){
   // Sans proxy, le site visité verrait l'adresse du Mac : on prévient avant, pas après.
   if(GL&&q&&q.proxy&&q.proxy.etat==='aucun'&&!confirm('« '+q.nom+' » n’a pas de proxy : il sortira avec l’adresse du Mac. Ouvrir quand même ?'))return;
   b.disabled=true;b.textContent='…';msg('Lancement du profil… (jusqu’à une minute)');
-  api('lancer',{id:id}).then(function(){msg('Profil lancé.');return charger();}).then(function(){choisir(id);})
+  api('lancer',{id:id}).then(function(j){msg(j.proxy?'Son proxy ne répondait plus : le profil est passé sur le proxy '+j.proxy+'.':'Profil lancé.');return charger();}).then(function(){choisir(id);})
    .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='▶';});
 }
 // Supprime le profil AdsPower (fermé d'abord) : ses cookies partent avec, le compte ChatNow reste dans le CRM.
@@ -337,22 +339,24 @@ $('b-fer').onclick=function(){var p=profil();if(!p||!p.ouvert)return;
   if(!confirm('Fermer le navigateur du profil « '+(p.nom||p.id)+' » ?'))return;
   S.gen++;api('fermer',{id:S.id}).then(function(){msg('Profil fermé.');return charger();}).then(function(){choisir(S.id);}).catch(function(e){msg(e.message,true)});};
 $('maj').onclick=charger;
-// Le proxy est commun : tous les profils ouverts et le lecteur du CRM changent d'IP en même temps.
+// Chaque profil garde le même proxy : on ne change que l'IP du sien. Les téléphones des VA passent par ces mêmes proxys.
 $('b-ip').onclick=function(){
-  if(!confirm('Changer l’IP du proxy ? Tous les profils ouverts passent sur la nouvelle IP.'))return;
+  var p=profil();if(!p){msg('Choisissez d’abord un profil à gauche.',true);return;}
+  if(!confirm('Changer l’IP du proxy de « '+p.nom+' » ? Les autres profils et les téléphones de VA qui passent par ce proxy changent aussi.'))return;
   var b=$('b-ip');b.disabled=true;b.textContent='🔄 …';
-  api('rotation',{}).then(function(){msg('Nouvelle IP demandée à HexaProxy.');},function(e){msg(e.message,true);})
+  api('rotation',{id:p.id}).then(function(j){msg('Nouvelle IP demandée pour le proxy '+j.n+'.');},function(e){msg(e.message,true);})
    .then(function(){b.disabled=false;b.textContent='🔄 Changer d’IP';});
 };
 // Proxy : ce que les profils utilisent, et son remplacement (profils + lecteur des convs, d'un coup).
 function pxDire(i,t,c){var e=$(i);e.textContent=t;e.className='px-e '+(c||'');}
+function pxListe(l){
+  var ok=l.filter(function(p){return p.ip;}).length;
+  pxDire('px-etat',l.length?ok+' sur '+l.length+' répondent.':'Aucun proxy enregistré.',l.length&&ok===l.length?'bon':ok?'':'err');
+  $('px-l').innerHTML=l.map(function(p){return '<div class="px-r"><b>'+p.n+'</b><span>'+esc(p.hote+':'+p.port)+'</span><span class="'+(p.ip?'':'ko')+'">'+(p.ip?esc(p.ip):'ne répond pas, mis de côté')+'</span><span>'+p.profils+' profil'+(p.profils>1?'s':'')+'</span></div>';}).join('');
+}
 function pxEtat(){
-  pxDire('px-etat','Test du proxy actuel…');
-  api('proxy').then(function(j){
-    var p=j.proxy;if(!p||!p.present){pxDire('px-etat','Aucun proxy enregistré.','err');return;}
-    var n=p.hote+':'+p.port;
-    if(j.ip)pxDire('px-etat','Actuel : '+n+' · marche, IP '+j.ip,'bon');else pxDire('px-etat','Actuel : '+n+' · '+(j.panne||'ne répond pas'),'err');
-  }).catch(function(e){pxDire('px-etat',e.message,'err');});
+  pxDire('px-etat','Test des proxys… (jusqu’à 20 secondes)');$('px-l').innerHTML='';
+  api('proxys').then(function(j){pxListe(j.proxys);}).catch(function(e){pxDire('px-etat',e.message,'err');});
 }
 function pxProfil(){
   var p=profil();if(!p)return;var x=p.proxy||{};
@@ -361,11 +365,11 @@ function pxProfil(){
 }
 $('b-px').onclick=function(){
   if(GL){if(!profil()){msg('Choisissez d’abord un profil à gauche.',true);return;}pxDire('px-m','');$('dpx').showModal();$('px-t').focus();pxProfil();return;}
-  pxDire('px-m','');$('dpx').showModal();$('px-t').focus();pxEtat();};
+  pxDire('px-m','');$('dpx').showModal();$('px-ok').textContent='Tester et répartir';pxEtat();};
 $('px-x').onclick=function(){$('dpx').close();};
 $('px-f').addEventListener('submit',function(e){
   e.preventDefault();var t=$('px-t').value.trim(),b=$('px-ok');
-  if(!t){pxDire('px-m','Collez le proxy d’abord.','err');return;}
+  if(GL&&!t){pxDire('px-m','Collez le proxy d’abord.','err');return;}
   b.disabled=true;b.textContent='Test puis pose… (jusqu’à une minute)';pxDire('px-m','');
   if(GL){
     api('proxy-profil',{id:S.id,proxy:t}).then(function(j){
@@ -376,17 +380,17 @@ $('px-f').addEventListener('submit',function(e){
      .then(function(){b.disabled=false;b.textContent='Tester et appliquer';});
     return;
   }
-  api('proxy',{proxy:t,rotation:$('px-r').value.trim()}).then(function(j){
-    $('px-t').value='';$('px-r').value='';
-    var rates=(j.rates||[]),m='Proxy changé : IP '+j.ip+', '+j.profils+' profils.';
-    if(j.ouverts)m+=' Fermez puis relancez les '+j.ouverts+' profils ouverts.';
-    if(rates.length)m+=' Pas posé sur : '+rates.join(', ')+'.';
-    if(!j.crm)m+=' Le lecteur des convs ChatNow garde l’ancien : à changer dans son bouton Proxy.';
-    pxDire('px-m',m,rates.length||!j.crm?'err':'bon');pxEtat();
+  api('proxys',{proxys:$('px-m6').value}).then(function(j){
+    $('px-m6').value='';pxListe(j.proxys);
+    var m=j.changes?j.changes+' profil'+(j.changes>1?'s ont':' a')+' changé de proxy.':'Rien à changer, c’est déjà réparti.';
+    if(j.rouvrir.length)m+=' Fermez puis relancez : '+j.rouvrir.join(', ')+'.';
+    if(j.rates.length)m+=' Pas posé sur : '+j.rates.join(', ')+'.';
+    if(!j.crm)m+=' Le lecteur des convs ChatNow garde les anciens proxys : recommencez.';
+    pxDire('px-m',m,j.rates.length||!j.crm?'err':'bon');
   }).catch(function(e){pxDire('px-m','Rien n’est confirmé : '+e.message,'err');})
-   .then(function(){b.disabled=false;b.textContent='Tester et appliquer';});
+   .then(function(){b.disabled=false;b.textContent='Tester et répartir';});
 });
-// Même profil que `ads.py "<nom>"` (groupe ChatNow, proxy du CRM, Chrome Windows) : il s'ouvre sur chatnow.fr,
+// Même profil que `ads.py "<nom>"` (groupe ChatNow, le proxy le moins chargé, Chrome Windows) : il s'ouvre sur chatnow.fr,
 // prêt pour « 📧 Mail auto ». Le nom proposé suit le plus grand « ChatNow N » existant.
 $('b-creer').onclick=function(){
   var n=1;S.profils.forEach(function(p){var m=/^ChatNow (\d+)$/.exec(p.nom||'');if(m&&+m[1]>=n)n=+m[1]+1;});
