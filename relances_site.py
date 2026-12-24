@@ -547,6 +547,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     import post_planning as pp
+    import post_rapport
 
     @app.route("/post-planning")
     def post_planning():
@@ -573,6 +574,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         faire = {"lire": lire,
                  "textes": lambda: textes_posts(j, deps["cle"]()),
                  "dossier": lambda: pp.lire_dossier(modele, j.get("id"), deps["mypuls"]),
+                 "rapport": lambda: post_rapport.rapport(modele, deps["mypuls"]),
                  "nudite": lambda: pp.nudite(modele, j, deps["mypuls"], deps["cle"]()),
                  "garder": lambda: pp.garder(modele, j)}.get(quoi)
         return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)

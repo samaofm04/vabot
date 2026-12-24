@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+"""Bilan des posts MYM d'une model, dans Post Planning.
+
+Demande du 24/12/2026 : « des reports par rapport à tout ce qui est post. Posts
+qui ont globalement bien marché, posts qui sont supprimés, proposer à les
+retirer justement des campagnes ».
+
+MYM ne supprime presque jamais un post : il le LIMITE. Prevu public, il devient
+prive, donc invisible pour les nouveaux. L'API de MyPuls n'expose pas la page
+« Modération MYM », mais le meme fait s'y lit : une publication faite en public
+que le feed montre en prive. Compare a cette page le 24/12/2026 sur Lola, Emma
+et Sarah : memes posts, a la minute pres.
+
+Un post est supprime tout seul apres quelques jours, et sa limitation avec lui :
+ce qui est vu est donc garde dans data/post_rapport.json.
+
+RIEN N'EST MODIFIE dans MyPuls : ce fichier n'y fait que lire.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Dict, List
+
+import post_planning as pp
+import safe_json
+
+FICHIER = Path("data") / "post_rapport.json"        # model -> media -> {le, fois: [posts], x: supprime}
+_VERROU = threading.RLock()
+JOURS = 30
+# Sous 3 posts, MyPuls dit lui-meme de ne rien conclure ; sous 5 likes de
+# moyenne (Julia, Sarah), un like de plus ou de moins ferait tout basculer.
+MIN_POSTS, MIN_LIKES = 3, 5
+BON, FAIBLE, MAX = 1.25, 0.75, 6
+
+
+def charger() -> Dict[str, Any]:
+    d = safe_json.load(FICHIER, None)
+    return d if isinstance(d, dict) else {}
+
+
+def _feed(mcp: pp.Mcp, ident: int):
+    out, cur, lu = [], None, None
+    for _ in range(20):
+        d = pp._lire(mcp, "list_feed_posts", {"creator_id": ident, "limit": 100, **({"cursor": cur} if cur else {})})
+        out += d.get("posts") or []
+        lu = (d.get("inventory") or {}).get("read_at") or lu
+        cur = d.get("next_cursor")
+        if not cur:
+            return out, lu, True
+    return out, lu, False
+
+
+def bloques(pubs: List[Dict[str, Any]], posts: List[Dict[str, Any]], lu: Any, entier: bool) -> List[Dict[str, Any]]:
+    """Les publications limitees (public devenu prive) ou disparues sans MyPuls."""
+    if not lu or not posts:
+        return []                        # feed jamais lu : tout semblerait supprime
+    ici = {p["post_id"]: p for p in posts}
+    # un post publie juste avant la lecture du feed peut ne pas y etre encore
+    fin = dt.datetime.fromisoformat(lu) - dt.timedelta(minutes=30)
+    out = []
+    for x in pubs:
+        post, m, a = x.get("platform_post_id"), x.get("media") or {}, x.get("after_publication") or {}
+        if x.get("status") != "published" or not post or not m.get("media_id") or dt.datetime.fromisoformat(x["at"]) > fin:
+            continue
+        # MyPuls a deja agi dessus (supprime, passe en prive) : c'est son reglage
+        if a.get("status"):
+            continue
+        prive = ici.get(post, {}).get("visibility") == "private"
+        if x.get("visibility") == "public" and prive and a.get("action") in (None, "delete"):
+            out.append({"media": str(m["media_id"]), "post": str(post), "le": x["at"], "x": False})
+        elif post not in ici and entier:
+            out.append({"media": str(m["media_id"]), "post": str(post), "le": x["at"], "x": True})
+    return out
+
+
+def _noter(modele: str, L: List[Dict[str, Any]]) -> Dict[str, Any]:
+    with _VERROU:
+        d = charger()
+        M = d.setdefault(modele, {})
+        neuf = False
+        for b in L:
+            e = M.setdefault(b["media"], {"le": "", "fois": []})
+            if b["post"] in e["fois"]:
+                continue
+            neuf = True
+            e["fois"] = (e["fois"] + [b["post"]])[-200:]
+            e["le"] = max(e["le"], b["le"])
+            if b["x"]:
+                e["x"] = True
+        if neuf and not safe_json.write(FICHIER, d):
+            raise OSError("fichier non écrit")
+        return M
+
+
+def classer(mesures: Dict[str, List[int]]) -> Dict[str, Any]:
+    """Ce qui marche et ce qui ne marche pas, en likes par post."""
+    M = {k: v for k, v in mesures.items() if v[0] >= MIN_POSTS}
+    n = sum(v[0] for v in M.values())
+    moy = sum(v[0] * v[1] for v in M.values()) / n if n else 0
+    r = {"moyenne": round(moy), "mesures": len(M), "peu": moy < MIN_LIKES, "bons": [], "faibles": []}
+    if not r["peu"]:
+        L = sorted(M, key=lambda k: -M[k][1])
+        r["bons"] = [k for k in L if M[k][1] >= BON * moy][:MAX]
+        r["faibles"] = [k for k in reversed(L) if M[k][1] <= FAIBLE * moy][:MAX]
+    return r
+
+
+def rapport(modele: str, mcp: pp.Mcp) -> Dict[str, Any]:
+    i, jour = pp.MODELES[modele]["id"], dt.date.today()
+
+    def lire():
+        with ThreadPoolExecutor(3) as t:
+            fp = t.submit(pp._lire, mcp, "get_publication_calendar", {
+                "creator_id": i, "from": str(jour - dt.timedelta(days=JOURS)), "to": str(jour), "type": "feed", "status": "all"})
+            ff, fb = t.submit(_feed, mcp, i), t.submit(pp.base, modele, mcp)
+            pubs, (posts, lu, entier), b = fp.result().get("publications") or [], ff.result(), fb.result()
+        M = _noter(modele, bloques(pubs, posts, lu, entier))
+        c = classer({k: v for k, v in b["mesures"].items() if k not in M})
+        L = sorted(M, key=lambda k: (-len(M[k]["fois"]), k))
+        ids = list(dict.fromkeys(L + c["bons"] + c["faibles"]))
+
+        def image(k):
+            try:
+                m = pp._lire(mcp, "get_media", {"creator_id": i, "media_id": k}).get("media") or {}
+                return k, [m.get("type") == "video", m.get("thumb_url") or ""]
+            except ValueError as e:                    # media efface de MyPuls : la ligne reste, sans image
+                print(f"[post-rapport] {modele} media {k} : {e}", flush=True)
+                return k, [False, ""]
+        with ThreadPoolExecutor(8) as t:
+            images = dict(t.map(image, ids))
+        refus: Dict[str, int] = {}
+        for x in pubs:
+            if x.get("status") == "error":
+                e = str(x.get("error") or "raison inconnue")
+                e = "limite de 5 posts publics par jour atteinte" if "limit of 5 public" in e else e[:140]
+                refus[e] = refus.get(e, 0) + 1
+        boucle = set(b["rotation"]) - set(b["repos"])
+        return {**c, "limites": [{"id": k, "n": len(M[k]["fois"]), "le": M[k]["le"], "x": bool(M[k].get("x")), "la": k in boucle} for k in L],
+                "likes": {k: b["mesures"][k][:2] for k in c["bons"] + c["faibles"]}, "medias": images,
+                "refus": sorted(refus.items(), key=lambda z: -z[1]), "posts": sum(x.get("status") == "published" for x in pubs),
+                "jours": JOURS, "lu": lu, "active": b["campagne"]["active"]}
+    return pp._garder((modele, "rapport"), lire)

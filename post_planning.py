@@ -119,6 +119,7 @@ def base(modele: str, mcp: Mcp) -> Dict[str, Any]:
                 "dossiers": [{"id": str(x["id"]), "n": str(x.get("name") or "").strip(), "g": groupe(str(x.get("name") or "")),
                               "p": x.get("photos") or 0, "v": x.get("videos") or 0} for x in cols],
                 "rotation": [str(x["media_id"]) for x in rot], "repos": [str(x["media_id"]) for x in rot if x.get("retired")],
+                "mesures": {str(x["media_id"]): [x["measured"].get("posts") or 0, x["measured"].get("avg_likes") or 0] for x in rot if x.get("measured")},
                 "prop": [list(h.get("suggested_hours") or []) for h in H], "ventes": ventes,
                 "heures": [[s["time"][:5], s.get("visibility") == "private"] for s in c.get("slots") or [] if s.get("active", True)],
                 "textes": list(dict.fromkeys(str(x.get("text") or "").strip() for x in c.get("caption_list") or [] if x.get("text"))),
