@@ -44,6 +44,8 @@ PREFIX = os.getenv("PREFIX", "!")
 MAIN_COGS = ["welcome", "onboarding", "autopost", "general", "user", "cta_reminder", "noctustest", "clickrecap", "sheetssync", "telechargement",
              # Salon -spoofer des VA : ZERO commande slash (le bot est a 100/100).
              "spoofer", "reportcomptes", "noctuspool", "sessionsvoc",
+             # Fenetre du salon spoofer-ultime (POLE IG) : ZERO commande slash.
+             "spoofer_ultime",
              # Releve qui est en vocal pendant son shift de chatting. Il
              # declare ZERO commande slash : le bot en porte deja 101 pour
              # un plafond de 100, et un cog qui en ajouterait une ferait
