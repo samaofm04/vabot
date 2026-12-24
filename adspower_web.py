@@ -32,7 +32,8 @@ _OPS_GET = {"proxys": 45, "profils": 30, "onglets": 10, "image": 6, "miniature":
 # /creer crée le profil puis le lance : deux attentes AdsPower à la suite.
 # /rotation demande une nouvelle IP à HexaProxy pour le proxy du profil choisi.
 # /proxys teste la liste (20 s au plus) puis répartit les profils ChatNow dessus.
-_OPS_POST = {"proxys": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
+# /reconnecter rend tout de suite : la reconnexion continue sur le Mac et se lit dans /profils.
+_OPS_POST = {"reconnecter": 30, "proxys": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
 
 
@@ -55,6 +56,14 @@ def register(app, h):
             return redirect("/")
         return Response(PAGE_GOLOGIN, mimetype="text/html")
 
+    def _comptes_crm():
+        """Comptes ChatNow vus par le serveur des convs, {uid: (nom, tombe)} ; None s'il ne repond pas."""
+        try:
+            l = requests.get(f"{CRM}/comptes", timeout=8).json()["comptes"]
+        except (requests.RequestException, ValueError, KeyError):
+            return None
+        return {c["uid"]: (c.get("nom") or "", "refus" in ((c.get("lecteur") or {}).get("statut") or "")) for c in l}
+
     @app.route("/adspower/api/<op>", methods=["GET", "POST"])
     def adspower_api(op):
         if not _ok():
@@ -67,15 +76,30 @@ def register(app, h):
         except OSError:
             # Sans secret, le relais refuserait tout : autant le dire tout de suite.
             return jsonify({"ok": False, "erreur": "secret du relais absent sur le serveur (data/adspower_relais.secret)"}), 503
+        corps = (request.get_json(silent=True) or {}) if request.method == "POST" else None
+        if op == "reconnecter":
+            # Seul le serveur des convs sait quels comptes ChatNow a refuses : la page ne choisit pas la liste.
+            crm = _comptes_crm()
+            if crm is None:
+                return jsonify({"ok": False, "erreur": "le serveur des convs ChatNow ne répond pas"}), 502
+            corps = {"noms": {u: n for u, (n, _) in crm.items()},
+                     **({"id": corps["id"]} if corps.get("id") else {"uids": [u for u, (_, t) in crm.items() if t]})}
         try:
             r = requests.request(
                 request.method, f"{RELAIS}/{op}",
                 params=request.args if request.method == "GET" else None,
-                json=(request.get_json(silent=True) or {}) if request.method == "POST" else None,
+                json=corps,
                 headers={"X-Ads-Gate": gate}, timeout=delais[op],
             )
         except requests.RequestException:
             return jsonify({"ok": False, "erreur": "Le Mac ne répond pas : tunnel coupé, relais arrêté ou Mac en veille"}), 502
+        if op == "profils" and r.ok:
+            rep, crm = r.json(), _comptes_crm()
+            for p in rep.get("profils", []):
+                c = p.get("compte")
+                if c and crm and c["uid"] in crm:
+                    c["nom"], c["tombe"] = c["nom"] or crm[c["uid"]][0], crm[c["uid"]][1]
+            return jsonify(rep)
         if op == "proxys" and request.method == "POST" and r.ok:
             # Pose chez AdsPower : on le donne aussi au CRM, et on dit si ca rate.
             rep = r.json()
@@ -117,7 +141,7 @@ body{margin:0;background:var(--bg);color:var(--tx);letter-spacing:-.01em;font:14
 .side{border-right:1px solid var(--pan);background:var(--rail);padding:14px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
 .pages{display:flex;gap:4px;background:var(--creux);border-radius:8px;padding:3px}.top .pages a{display:block;padding:5px 12px;border-radius:6px;color:var(--tx2);text-decoration:none;font-weight:700}.top .pages a.ici{background:#2f6fed;color:#fff}
 @media(min-width:761px){.wrap{grid-template-columns:330px minmax(0,1fr)}}
-.gl #b-ip,.gl #b-creer,.gl .rot,.gl #px-l{display:none}body:not(.gl) #px-t,body:not(.gl) label[for=px-t]{display:none}
+.gl #b-ip,.gl #b-creer,.gl #b-reco,.gl .rot,.gl #px-l{display:none}body:not(.gl) #px-t,body:not(.gl) label[for=px-t]{display:none}
 .px-r{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--bd);font-size:13px}.px-r b{width:16px}.px-r span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.px-r .ko{color:var(--err)}#px-l{margin-top:10px}#px-m6{height:96px}.s .al{color:var(--err)}
 .side h4{margin:16px 8px 6px;color:var(--mut);font-size:12px;font-weight:700}
 .p{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;margin-bottom:2px}
@@ -155,7 +179,7 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 <div class="top"><span class="logo"><i></i></span><nav class="pages"><a href="/adspower" class="ici">ChatNow</a><a href="/gologin">GoLogin</a></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
 <a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer les proxys des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour le proxy du profil choisi">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
 <div class="wrap">
- <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><div id="liste"></div></aside>
+ <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><button class="btn" id="b-reco" style="width:100%;margin-top:8px" hidden></button><div id="liste"></div></aside>
  <section class="main">
   <div class="tabs" id="tabs"></div>
   <div class="bar">
@@ -203,14 +227,30 @@ function rendreListe(){
     h+='<h4>'+esc(k)+'</h4>';
     g[k].forEach(function(p){
       var th=p.ouvert?'<img class="th" src="/adspower/api/miniature?id='+p.id+'&t='+Math.floor(ts/15000)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th"></div>';
-      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(GL&&p.proxy&&p.proxy.etat!=='ok'?(p.ouvert?'Ouvert · ':'')+'<span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':(p.ouvert?'Ouvert':'Fermé')+(GL||!p.proxy?' · '+esc(p.id):p.proxy.n?' · proxy '+p.proxy.n:' · <span class="al">hors liste de proxys</span>'))+'</div></div>'
+      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s">'+recoTexte(p)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(GL&&p.proxy&&p.proxy.etat!=='ok'?(p.ouvert?'Ouvert · ':'')+'<span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':(p.ouvert?'Ouvert':'Fermé')+(GL||!p.proxy?' · '+esc(p.id):p.proxy.n?' · proxy '+p.proxy.n:' · <span class="al">hors liste de proxys</span>'))+'</div></div>'
         +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')
         +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
   });
   h=h||'<p class="vide" style="padding:8px">Aucun profil.</p>';
   if(h!==S.listeH){S.listeH=h;$('liste').innerHTML=h;}
+  var tb=S.profils.filter(function(p){return p.compte&&p.compte.tombe&&p.compte.mail&&!recoOccupe(p)}).length,oc=S.profils.filter(recoOccupe).length,b=$('b-reco');
+  b.hidden=!tb&&!oc;b.disabled=!tb;b.textContent=oc?'🔑 Reconnexion en cours : '+oc:'🔑 Reconnecter les comptes tombés ('+tb+')';
 }
+// Reconnexion ChatNow : le Mac suit le lien reçu par mail en arrière-plan, rien ne s'ouvre à l'écran.
+function recoOccupe(p){var r=p.compte&&p.compte.reco;return !!r&&(r.etat==='attente'||r.etat==='cours');}
+function recoTexte(p){
+  var c=p.compte;if(!c||!c.nom)return '';var r=c.reco||{};
+  if(recoOccupe(p))return esc(c.nom)+(r.etat==='cours'?' · reconnexion… ':' · en file ');
+  if(!c.tombe)return esc(c.nom)+' ';
+  return '<span class="al" title="'+esc(r.etat==='rate'?r.msg:c.mail?'ChatNow a déconnecté ce compte':'Pas de mail enregistré : à reconnecter à la main')+'">'+esc(c.nom)+(r.etat==='rate'?' · essai raté':c.mail?' · déconnecté':' · sans mail')+'</span> ';
+}
+function reconnecter(){
+  msg('Reconnexion demandée…');
+  api('reconnecter',{}).then(function(j){msg(j.n?j.n+' compte'+(j.n>1?'s':'')+' en reconnexion, environ 40 secondes chacun.':'Aucun compte à reconnecter.');return charger();})
+   .catch(function(e){msg(e.message,true);});
+}
+$('b-reco').onclick=function(){reconnecter();};
 $('liste').addEventListener('click',function(e){
   var l=e.target.closest('[data-lancer]');
   if(l){e.stopPropagation();lancer(l.getAttribute('data-lancer'),l);return;}
