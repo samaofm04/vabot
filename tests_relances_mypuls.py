@@ -32,9 +32,25 @@ GROUPES = [{"id": 5502, "name": "SPENDER"}, {"id": 2760, "name": "Non Masse DM"}
 
 
 def page(groupes=GROUPES, plateforme="mym", dates="true"):
-    return f'''<script>window.MESSAGE_STUDIO = {{ platform: "{plateforme}", locale: "fr", csrf: "csrf-token",
-      urls: {{ count: "\\/c\\/x\\/message\\/campaign\\/count" }}, audiences: ["active","inactive","interested"],
-      features: {{ massDm: true, schedule: {dates} }}, groups: {json.dumps(groupes)}, templates: [{{"id":1,"title":"groups: [] csrf: \\"non\\""}}] }};</script>'''
+    """La forme exacte de la vraie page, relevee le 24/12/2026."""
+    g = "".join(f'            {{ id: {x["id"]}, name: {json.dumps(x["name"])}, color: "#364574", size: null }},' for x in groupes)
+    return f'''<script>window.MESSAGE_STUDIO = {{
+        platform: "{plateforme}",
+        locale: "fr",
+        csrf: "csrf-token",
+        urls: {{
+            count: "\\/c\\/x\\/message\\/campaign\\/count",
+        }},
+                audiences: ["active","inactive","interested"],
+        features: {{
+            massDm: true,
+                        schedule: {dates}
+        }},
+        templates: [{{"id":1,"title":"groups: [] csrf: \\"non\\" schedule: true"}}],
+        groups: [{g}        ],
+        t: {{
+            "groups.include": "Limiter",
+        }} }};</script>'''
 
 
 class Rep:
@@ -105,10 +121,11 @@ def etats():
 
 s = rm.lire_studio(page())
 ok(s["jeton"] == "csrf-token" and s["groupes"] == GROUPES and s["dates"] and s["plateforme"] == "mym", "la page Mass DM est lue, groupes compris")
+ok(rm.lire_studio(page([]))["groupes"] == [] and rm.lire_studio(page().replace("groups: [", "groups: [oups")) is None, "aucun groupe, ou une liste illisible : pas confondus")
 ok(rm.lire_studio("<html>autre</html>") is None, "une page inconnue n'est pas devinee")
 semaine()
 j = api("ouvrir")
-ok(len(j["messages"]) == 5 and j["groupes"] == {"limiter": [], "exclure": [2760]} and j["fans"] == 99 and j["listes"] == GROUPES, "la fenetre : messages, groupes, fans")
+ok(len(j["messages"]) == 5 and j["groupes"] == {"limiter": [], "exclure": [2760]} and j["fans"] == 99 and [{"id": x["id"], "name": x["name"]} for x in j["listes"]] == GROUPES, "la fenetre : messages, groupes, fans")
 ok(not F.envois() and not F.envois("create"), "ouvrir ne cree et n'envoie rien")
 ok(api("compter", {"limiter": [], "exclure": [2760, 5502]})["fans"] == 98 and api("ouvrir")["groupes"]["exclure"] == [2760, 5502], "les groupes sont comptes et retenus")
 G = {"limiter": [], "exclure": [5502]}
@@ -146,6 +163,14 @@ for p, mot in ((Rep(302, ""), "Cookies"), (Rep(200, "autre"), "changé"), (Rep(2
 ok(all(x[0] == "GET" for x in F.recu[n:]), "sans la bonne page, aucune ecriture")
 F.page = Rep(200, page())
 ok("OnlyFans" in api("ouvrir", m="lola-of")["erreur"] and "erreur" in api("programmer", {**G, "ids": []}), "OnlyFans ou liste vide : refuse")
+F.page = Rep(200, page(GROUPES + [{"id": 66, "name": "MINEUR"}, {"id": 67, "name": "Pas de masse mineur"}]))
+semaine()
+ok({66, 67} <= set(api("ouvrir")["groupes"]["exclure"]) and api("compter", {"limiter": [], "exclure": []})["fans"] == 98, "groupes « mineur » : exclus d'office")
+r = finir({"limiter": [], "exclure": [], "ids": ["l0"]})
+ok(r["faits"] == 1 and F.envois()[-1]["excluded_group_ids"] == [66, 67], "meme si la page ne les envoie pas")
+n = len(F.envois())
+r = finir({"limiter": [66], "exclure": [], "ids": ["l1"]})
+ok(r["faits"] == 0 and len(F.envois()) == n, "impossible de s'y limiter")
 PROPRIO[0] = False
 ok(c.post("/push-planning/api/lola-mym/programmer", json={**G, "ids": ["l1"]}).status_code == 403, "le proprietaire seul")
 

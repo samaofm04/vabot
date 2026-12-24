@@ -25,6 +25,10 @@ PAUSE_429_S = 20
 _VERROU = threading.Lock()
 _travaux: Dict[str, Dict[str, Any]] = {}
 
+# Des groupes « Mineur » existent chez trois models (24/12/2026). Aucune relance
+# ne leur part, quel que soit le reglage : ce n'est pas un choix a cocher.
+_MINEURS = re.compile(r"mineur|minor|underage|moins de 18|-\s*18\b", re.I)
+
 RELIER = "MyPuls ne reconnaît plus le site. Clique ton extension Cookies, puis réessaie."
 
 
@@ -44,6 +48,26 @@ def _page(modele: str) -> str:
     return f"/c/{pp.MODELES[modele.split('-')[0]]['page']}/message/"
 
 
+_JETON_JS = re.compile(r'"(?:[^"\\]|\\.)*"|([A-Za-z_]\w*)\s*:|[\[\]{}]|,\s*(?=[\]}])')
+
+
+def _valeur(t: str, i: int) -> Any:
+    """Une valeur ecrite en JavaScript : MyPuls pose ses groupes en
+    `{ id: 2634, name: "Fann" }`, sans guillemets aux cles (24/12/2026)."""
+    prof, out, fin = 0, [], i
+    for m in _JETON_JS.finditer(t, i):
+        out.append(t[fin:m.start()])
+        fin, x = m.end(), m[0]
+        out.append('"' + m[1] + '":' if m[1] else "" if x[0] == "," else x)
+        prof += (x in ("[", "{")) - (x in ("]", "}"))
+        if prof <= 0:
+            break
+    try:
+        return json.loads("".join(out))
+    except ValueError:
+        return None
+
+
 def lire_studio(texte: str) -> Optional[Dict[str, Any]]:
     """Les reglages « Mass DM » poses dans la page. None = page inconnue."""
     i = texte.find("window.MESSAGE_STUDIO")
@@ -52,18 +76,15 @@ def lire_studio(texte: str) -> Optional[Dict[str, Any]]:
     bloc = texte[i:]
 
     def lire(cle: str) -> Any:
-        m = re.search(r"\b" + cle + r":\s*(?=[\[\"])", bloc)
-        if not m:
-            return None
-        try:
-            return json.JSONDecoder().raw_decode(bloc, m.end())[0]
-        except ValueError:
-            return None
+        # en debut de ligne : les textes des anciens messages sont dans la
+        # meme page, et un JSON n'a jamais de vrai retour a la ligne dedans
+        m = re.search(r"^\s*(?:window\.MESSAGE_STUDIO\s*=\s*\{\s*)?" + cle + r":\s*(?=[\[\"])", bloc, re.M)
+        return _valeur(bloc, m.end()) if m else None
     jeton, groupes, aud = lire("csrf"), lire("groups"), lire("audiences")
     if not isinstance(jeton, str) or not isinstance(groupes, list) or not isinstance(aud, list):
         return None
     return {"jeton": jeton, "plateforme": lire("platform"), "audiences": aud,
-            "dates": bool(re.search(r"\bschedule:\s*true", bloc)),
+            "dates": bool(re.search(r"^\s*schedule:\s*true", bloc, re.M)),
             "groupes": [{"id": int(g["id"]), "name": str(g.get("name") or "")} for g in groupes if isinstance(g, dict) and g.get("id")]}
 
 
@@ -90,6 +111,8 @@ class MyPuls:
             print(f"[relances-mypuls] page Mass DM inattendue ({r.status_code}, {'lue' if st else 'illisible'})", flush=True)
             raise ValueError("MyPuls a changé sa page Mass DM : rien n'a été programmé. Dis-le-moi, je corrige.")
         self.jeton, self.groupes = st["jeton"], st["groupes"]
+        for g in self.groupes:
+            g["interdit"] = bool(_MINEURS.search(g["name"]))
 
     def garder(self) -> None:
         try:
@@ -152,21 +175,27 @@ def demande(mid: int, g: Dict[str, List[int]]) -> Dict[str, Any]:
             "pricing": "fixed", "price_min": "", "price_max": ""}
 
 
+def _regles(L: Dict[str, Any], mp: MyPuls) -> Dict[str, List[int]]:
+    """Les groupes qui existent encore, et les mineurs toujours exclus."""
+    la, non = {g["id"] for g in mp.groupes}, {g["id"] for g in mp.groupes if g["interdit"]}
+    return {"limiter": [i for i in L["limiter"] if i in la - non],
+            "exclure": sorted({i for i in L["exclure"] if i in la} | non)}
+
+
 def _choix(L: Dict[str, Any], mp: MyPuls) -> Dict[str, List[int]]:
     """Un groupe supprime dans MyPuls : si on s'y limitait, tous les fans
     recevraient. On s'arrete au lieu de l'oublier."""
-    la = {g["id"] for g in mp.groupes}
-    if set(L["limiter"]) - la:
+    r = _regles(L, mp)
+    if len(r["limiter"]) != len(set(L["limiter"])):
         raise ValueError("Un groupe choisi dans « Limiter » n'existe plus dans MyPuls. Vérifie tes groupes.")
-    return {"limiter": list(L["limiter"]), "exclure": [i for i in L["exclure"] if i in la]}
+    return r
 
 
 def ouvrir(modele: str, session, garder) -> Dict[str, Any]:
     """La fenetre « Programmer » : messages prets, groupes de MyPuls, fans."""
     mp = MyPuls(modele, session, garder)
     r = sem.a_programmer(modele, mp.groupes)
-    la, g = {x["id"] for x in mp.groupes}, r["groupes"]
-    r["groupes"] = {c: [i for i in g[c] if i in la] for c in ("limiter", "exclure")}
+    g, r["groupes"] = r["groupes"], _regles(r["groupes"], mp)
     if len(r["groupes"]["limiter"]) != len(g["limiter"]):
         r["attention"] = "Un groupe de « Limiter » n'existe plus dans MyPuls. Vérifie tes groupes."
     r["listes"] = mp.groupes
