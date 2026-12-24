@@ -173,11 +173,20 @@ body{margin:0;background:var(--bg);color:var(--tx);letter-spacing:-.01em;font:14
 dialog{background:var(--pan);color:var(--tx);border:1px solid var(--bd);border-radius:12px;padding:20px;width:min(520px,92vw)}dialog::backdrop{background:#000a}
 dialog h3{margin:0 0 6px;font-size:18px;letter-spacing:-.3px}dialog label{display:block;margin:14px 0 6px;font-weight:600;font-size:13px}dialog label span{color:var(--mut);font-weight:400}dialog input.url{width:100%;min-height:40px}
 .px-e{margin:0;color:var(--tx2)}#px-m{margin-top:12px;min-height:20px}.px-e.err{color:var(--err)}.px-e.bon{color:var(--ok)}.px-b{margin:14px 0 0;text-align:right}
+.cap{border:0;font-family:inherit;cursor:pointer;min-height:28px}
+#dnt{width:min(580px,94vw)}.nt-r{width:100%;accent-color:var(--err);height:28px;cursor:pointer}
+.nt-l{max-height:44vh;overflow:auto;border:1px solid var(--bd);border-radius:8px;margin-top:6px}
+dialog label.nt-p{display:flex;gap:10px;align-items:center;margin:0;padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:400;font-size:13px;cursor:pointer}
+dialog label.nt-p:last-child{border-bottom:0}dialog label.nt-p.on{background:rgba(248,113,113,.14)}
+.nt-p input{accent-color:var(--err);width:16px;height:16px;flex:none}.nt-p i{font-style:normal;color:var(--mut);width:30px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+.nt-p strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}dialog label.nt-p span{font-size:12px;white-space:nowrap}
+.nt-p em{font-style:normal;font-size:11px;font-weight:700;color:var(--ok);flex:none}
+.gl #b-net{display:none}
 dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);border:1px solid #333;border-radius:6px;padding:10px 12px;font:inherit}
-@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:190px;border-right:0;border-bottom:1px solid var(--bd)}.top{gap:8px;padding:0 10px}.top a,.top .logo{display:none}.top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.top .btn{padding:0 8px;font-size:12px}#etat{display:none}.bar{flex-wrap:wrap}.url{order:9;flex-basis:100%}}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:190px;border-right:0;border-bottom:1px solid var(--bd)}.top{gap:8px;padding:0 10px}.top a,.top .logo{display:none}.top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.top .btn{padding:0 8px;font-size:12px}#etat{display:none}body{display:flex;flex-direction:column}.top{height:auto;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.top>span[style]{display:none}.wrap{flex:1;min-height:0;height:auto}dialog label.nt-p{flex-wrap:wrap}dialog label.nt-p span{order:9;flex-basis:100%;padding-left:66px;font-size:11px}.bar{flex-wrap:wrap}.url{order:9;flex-basis:100%}}
 </style></head><body class="">
 <div class="top"><span class="logo"><i></i></span><nav class="pages"><a href="/adspower" class="ici">ChatNow</a><a href="/gologin">GoLogin</a></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
-<a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer les proxys des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour le proxy du profil choisi">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
+<a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer les proxys des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour le proxy du profil choisi">🔄 Changer d'IP</button> <button class="btn" id="b-net" title="Supprimer plusieurs profils d’un coup">🧹<span class="mot"> Nettoyer</span></button> <button class="btn" id="maj" title="Recharger la liste">⟳</button> <button class="pill cap" id="b-cap" title="Profils AdsPower et profils ouverts. Cliquez pour indiquer la limite de votre forfait.">…</button></div>
 <div class="wrap">
  <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><button class="btn" id="b-reco" style="width:100%;margin-top:8px" hidden></button><div id="liste"></div></aside>
  <section class="main">
@@ -194,6 +203,10 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 </div>
 <dialog id="dlg"><form method="dialog"><p style="margin-top:0">Texte à coller dans le champ sélectionné du profil :</p>
 <textarea id="dlg-t"></textarea><p style="text-align:right;margin-bottom:0"><button class="btn" value="">Annuler</button> <button class="btn fort" value="ok">Coller</button></p></form></dialog>
+<dialog id="dnt"><h3>Supprimer des profils</h3><p class="px-e">Du plus ancien au plus récent. Montez le curseur, puis cochez ou décochez. Le curseur ne prend pas les profils ouverts.</p>
+<label for="nt-r" id="nt-t"></label><input type="range" class="nt-r" id="nt-r" min="0" value="0"><div class="nt-l" id="nt-l"></div>
+<p id="nt-m" class="px-e" role="status" style="margin-top:10px"></p>
+<p class="px-b"><button class="btn" type="button" id="nt-x">Fermer</button> <button class="btn rd" type="button" id="nt-ok">Supprimer</button></p></dialog>
 <dialog id="dpx"><h3>Proxys HexaProxy</h3><p id="px-etat" class="px-e">…</p><div id="px-l"></div>
 <form id="px-f"><label for="px-t">Nouveau proxy</label><input class="url" id="px-t" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false">
 <div class="rot"><label for="px-m6">Remplacer la liste <span>(facultatif : un proxy par ligne, vide = on garde les actuels)</span></label><textarea id="px-m6" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false"></textarea>
@@ -217,8 +230,8 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 
 /* ---- liste des profils ---- */
 function charger(){
-  return api('profils').then(function(j){S.profils=j.profils.filter(function(p){return (p.groupe==='GoLogin')===GL});etat('● Mac relié','ok');rendreListe();})
-   .catch(function(e){etat('Mac injoignable','ko');$('liste').innerHTML='<p class="err" style="padding:8px">'+esc(e.message)+'</p>';});
+  return api('profils').then(function(j){S.tous=j.profils;compteur();S.profils=j.profils.filter(function(p){return (p.groupe==='GoLogin')===GL});etat('● Mac relié','ok');rendreListe();})
+   .catch(function(e){etat('Mac injoignable','ko');$('b-cap').textContent='—';$('liste').innerHTML='<p class="err" style="padding:8px">'+esc(e.message)+'</p>';});
 }
 function rendreListe(){
   var g={};S.profils.forEach(function(p){(g[p.groupe||'Sans groupe']=g[p.groupe||'Sans groupe']||[]).push(p)});
@@ -275,6 +288,88 @@ function supprimer(id,b){
    .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='🗑';});
 }
 function profil(){return S.profils.filter(function(p){return p.id===S.id})[0];}
+
+/* ---- compteur : tous les profils du compte (la limite du forfait porte sur ChatNow et GoLogin ensemble) ---- */
+// AdsPower ne donne pas la limite par son API : on la saisit une fois, elle reste dans ce navigateur.
+function limite(){try{return +localStorage.getItem('ads-limite')||0}catch(e){return 0}}
+function compteur(){
+  var t=S.tous||[],n=t.length,o=t.filter(function(p){return p.ouvert}).length,max=limite(),e=$('b-cap');
+  e.innerHTML=n+' / '+(max||'?')+'<span class="mot"> profils</span> · '+o+' <span class="mot">ouvert'+(o>1?'s':'')+'</span>';
+  e.className='pill cap'+(max&&n>=max?' ko':'');
+}
+$('b-cap').onclick=function(){
+  var v=prompt('Combien de profils permet votre forfait AdsPower ?',limite()||'');if(v===null)return;
+  v=parseInt(v,10);try{if(v>0)localStorage.setItem('ads-limite',v);else localStorage.removeItem('ads-limite');}catch(e){}
+  compteur();
+};
+
+/* ---- nettoyer : plusieurs profils d'un coup, du plus ancien au plus récent ---- */
+var NT={liste:[],coche:{},encours:false,stop:false};
+function jour(t){return t?new Date(t*1000).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}):'';}
+function ntChoisis(){return NT.liste.filter(function(p){return NT.coche[p.id]});}
+function ntRendre(){
+  $('nt-l').innerHTML=NT.liste.map(function(p){
+    var on=!!NT.coche[p.id],d=p.cree?'créé le '+jour(p.cree)+' · '+(p.vu?'ouvert le '+jour(p.vu):'jamais ouvert'):'';
+    return '<label class="nt-p'+(on?' on':'')+'"><input type="checkbox" data-nt="'+p.id+'"'+(on?' checked':'')+(NT.encours?' disabled':'')+'><i>'+esc(p.numero)+'</i><strong>'+esc(p.nom||p.id)+'</strong><span>'+d+'</span>'+(p.ouvert?'<em>ouvert</em>':'')+'</label>';
+  }).join('')||'<p class="px-e" style="padding:10px">Aucun profil.</p>';
+  ntBouton();
+}
+function ntBouton(){
+  var n=ntChoisis().length,b=$('nt-ok'),k=+$('nt-r').value;
+  b.textContent=n?'Supprimer '+n+' profil'+(n>1?'s':''):'Supprimer';b.disabled=!n||NT.encours;$('nt-r').disabled=NT.encours;
+  $('nt-t').textContent='Curseur : '+(k?(k>1?'les '+k+' plus anciens':'le plus ancien'):'aucun');
+  if(!NT.encours){var o=ntChoisis().filter(function(p){return p.ouvert}).length;
+    $('nt-m').className='px-e'+(o?' err':'');$('nt-m').textContent=o?o+' profil'+(o>1?'s ouverts sont cochés : leur fenêtre sera fermée.':' ouvert est coché : sa fenêtre sera fermée.'):'';}
+}
+$('b-net').onclick=function(){
+  if(!NT.encours){
+    NT.coche={};
+    NT.liste=S.profils.slice().sort(function(a,b){return (a.cree||0)-(b.cree||0)||(+a.numero||0)-(+b.numero||0);});
+    $('nt-r').max=NT.liste.filter(function(p){return !p.ouvert}).length;$('nt-r').value=0;ntRendre();
+  }
+  $('dnt').showModal();
+};
+$('nt-r').addEventListener('input',function(){
+  var l=NT.liste.filter(function(p){return !p.ouvert}).slice(0,+this.value);
+  NT.coche={};l.forEach(function(p){NT.coche[p.id]=1;});ntRendre();
+  var dernier=l.length&&$('nt-l').querySelector('[data-nt="'+l[l.length-1].id+'"]');
+  if(dernier)dernier.parentNode.scrollIntoView({block:'nearest'});
+});
+$('nt-l').addEventListener('change',function(e){
+  var c=e.target.closest('[data-nt]');if(!c)return;
+  if(c.checked)NT.coche[c.getAttribute('data-nt')]=1;else delete NT.coche[c.getAttribute('data-nt')];
+  c.parentNode.classList.toggle('on',c.checked);ntBouton();
+});
+$('nt-x').onclick=function(){
+  if(!NT.encours){$('dnt').close();return;}
+  NT.stop=true;$('nt-m').textContent='Arrêt après le profil en cours…';
+};
+// Fenêtre fermée (Échap compris) pendant la suppression : on s'arrête, on ne continue pas dans son dos.
+$('dnt').addEventListener('close',function(){if(NT.encours)NT.stop=true;});
+$('nt-ok').onclick=function(){
+  var l=ntChoisis();if(!l.length||NT.encours)return;
+  var noms=l.map(function(p){return p.nom||p.id}).join(', ');
+  if(!confirm('Supprimer '+l.length+' profil'+(l.length>1?'s':'')+' d’AdsPower ?\n\n'+noms+'\n\nC’est définitif : leurs cookies partent avec.'))return;
+  NT.encours=true;NT.stop=false;ntRendre();$('nt-x').textContent='Arrêter';
+  var faits=0,rates=[],tentes=0,suite=Promise.resolve();
+  l.forEach(function(p,i){suite=suite.then(function(){
+    if(NT.stop)return;
+    tentes++;$('nt-m').className='px-e';$('nt-m').textContent='Suppression '+(i+1)+' sur '+l.length+' : '+(p.nom||p.id)+'…';
+    return api('supprimer',{id:p.id}).then(function(){
+      faits++;delete NT.coche[p.id];NT.liste=NT.liste.filter(function(x){return x.id!==p.id});ntRendre();
+      if(S.id===p.id){S.id=null;S.gen++;montrer(null,'Choisissez un profil à gauche.');$('tabs').innerHTML='';S.tabsH='';}
+    },function(e){rates.push((p.nom||p.id)+' ('+e.message+')');});
+  });});
+  suite.then(function(){
+    NT.encours=false;NT.coche={};$('nt-x').textContent='Fermer';$('nt-r').value=0;
+    $('nt-r').max=NT.liste.filter(function(p){return !p.ouvert}).length;ntRendre();
+    var m=faits+' profil'+(faits>1?'s supprimés.':' supprimé.');
+    if(rates.length)m+=' Pas confirmé : '+rates.join(', ')+'.';
+    if(tentes<l.length)m+=' Arrêté : '+(l.length-tentes)+' pas touché'+(l.length-tentes>1?'s.':'.');
+    $('nt-m').className='px-e '+(rates.length?'err':'bon');$('nt-m').textContent=m;msg(m,rates.length);
+    charger();
+  });
+};
 
 /* ---- profil choisi, onglets ---- */
 function choisir(id){
