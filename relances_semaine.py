@@ -565,10 +565,9 @@ def _heure(txt: str, x: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ───────────────────────── programmer dans MyPuls ─────────────────────────
-# L'API MyPuls ne sait pas creer un message de masse (24/12/2026) : c'est une
-# extension, dans le Chrome du proprietaire, qui remplit « Mass DM ». Le site
-# decide QUOI partir et retient ce qui est parti ; l'extension demande un
-# message a la fois (prendre), puis dit ce qu'il est devenu (fait / rate).
+# Ici : QUOI partir, et ce qui est parti. relances_mypuls parle a MyPuls : il
+# demande un message a la fois (prendre), puis dit ce qu'il est devenu
+# (fait / rate).
 # MYM seulement : sur OnlyFans, MyPuls envoie tout de suite, sans date.
 MARGE_S = 600                   # MyPuls refuse une date a moins d'une minute
 _PAS_DE_MASSE = re.compile(r"\b(pas|non|no)\b.{0,6}\bmass", re.I)
@@ -645,13 +644,8 @@ def regler_groupes(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, **L}
 
 
-def modele_de_page(page: Any) -> Optional[str]:
-    import post_planning as pp
-    return next((f"{k}-mym" for k, m in pp.MODELES.items() if m["page"] == page), None)
-
-
 def a_programmer(modele: str, noms: Any = None) -> Dict[str, Any]:
-    """Ce que l'extension montre avant de demander « tu confirmes ? »."""
+    """Ce que la fenetre montre avant « Oui, programmer »."""
     L = (semaine(modele) or {}).get("lignes", [])
     T = titres(L)
     prets = sorted((x for x in L if x.get("ok") and not _bloque(modele, x)), key=moment)

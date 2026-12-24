@@ -511,6 +511,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return rendre({"erreur": "Action inconnue."}, 404)
         return vue
 
+    import relances_mypuls as rm
     import relances_semaine as sem
 
     @app.route("/push-planning")
@@ -544,6 +545,11 @@ def register(app, deps: Dict[str, Any]) -> None:
                  "texte": lambda: sem.ecrire_texte(modele, ident, j.get("t")),
                  "bon": lambda: sem.valider(modele, ident),
                  "relire": lambda: {"ok": True, "semaine": sem.semaine(modele)},
+                 "ouvrir": lambda: rm.ouvrir(modele, *deps["session_mypuls"]),
+                 "compter": lambda: rm.compter(modele, j, *deps["session_mypuls"]),
+                 "programmer": lambda: rm.lancer(modele, j, *deps["session_mypuls"]),
+                 "avancer": lambda: rm.etat(modele),
+                 "arreter": lambda: rm.arreter(modele),
                  "accorder": lambda: sem.accorder(modele),
                  "liberer": lambda: sem.liberer(modele, ident),
                  "confirmer": lambda: {**sem.resultat(modele, ident, "fait"), "semaine": sem.semaine(modele)},
@@ -553,29 +559,6 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     import post_planning as pp
     import post_rapport
-
-    @app.route("/push-planning/extension/<quoi>", methods=["POST"])
-    def push_planning_extension(quoi):
-        """L'extension « Relances → MyPuls » : elle connait la page MyPuls
-        ouverte, pas nos noms de models."""
-        r = refus(extension=True)
-        if r is None and not deps["is_proprio"]():
-            r = rendre({"erreur": "Cette page est réservée au propriétaire."}, 403)
-        if r is not None:
-            return r
-        j = request.get_json(silent=True)
-        if not isinstance(j, dict):
-            return rendre({"erreur": "Demande illisible."}, 400)
-        modele = sem.modele_de_page(j.get("page"))
-        if not modele:
-            return rendre({"erreur": "Ce compte MyPuls n'est pas dans Push Planning."}, 404)
-        ident = str(j.get("id") or "")
-        faire = {"lire": lambda: sem.a_programmer(modele, j.get("noms")),
-                 "groupes": lambda: sem.regler_groupes(modele, j),
-                 "prendre": lambda: sem.prendre(modele, ident),
-                 "fait": lambda: sem.resultat(modele, ident, "fait", j.get("mid")),
-                 "rate": lambda: sem.resultat(modele, ident, "rate", j.get("mid"))}.get(quoi)
-        return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     @app.route("/post-planning")
     def post_planning():

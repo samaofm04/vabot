@@ -85343,7 +85343,9 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         def _mypuls_lire(outil, args):
             import acces_mypuls as _acm
             return _acm.mcp(outil, args)
+        import mypuls as _mp_rel
         relances_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin, "cle": _anthropic_key,
+                                     "session_mypuls": (_mp_rel._make_session, _mp_rel._save_rotated_cookies),
                                      "comptes_mym": _comptes_mym_a_nous, "mypuls": _mypuls_lire,
                                      "is_proprio": _est_proprietaire})
     except Exception as _rs_e:
