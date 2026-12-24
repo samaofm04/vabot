@@ -11,8 +11,8 @@ POURQUOI (proprietaire, 25/12/2026, dicte)
 LE MEME MENU QU'OOPSIE
     « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
     Mirror). « Image » n'est PAS dans son menu (option de sa ligne de commande,
-    --video-spoof) : gardee a sa demande, et dite « en plus » pour qu'il sache
-    d'ou elle vient. « Parallel spoofs » ne change rien au resultat : laisse de cote.
+    --video-spoof) : gardee a sa demande, sous son seul nom
+    (« pas besoin de l'ecrire, fais juste image »). « Parallel spoofs » ne change rien au resultat : laisse de cote.
     Une fenetre Discord a cinq lignes au plus : Speed shift, Trim ends et
     Image partagent la meme.
 
@@ -43,7 +43,7 @@ MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
 OPTIONS = (("vitesse", "Speed shift", "Change un peu la vitesse (avec Image)", True),
            ("coupe", "Trim ends", "Coupe 0,2 s au début et à la fin", False),
-           ("image", "Image (en plus d'OOPSIE)",
+           ("image", "Image",
             "Zoom, inclinaison, couleurs, grain. Décochée : l'image ne change pas", True))
 VIDEOS = (".mp4", ".mov", ".m4v")
 #: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
