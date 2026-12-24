@@ -5,9 +5,10 @@ Sans réseau et sans rien écrire dans le vrai data/ :
   1. La création reprend les trackings du lien du VA (aucun créé), part en
      Bridge sur un domaine qui accepte encore les liens, garde le 18+.
   2. Hors France → Lexie : seulement pour les VA de Noum.
-  3. L'ancien lien GetMySocial est montré tel quel, en premier.
+  3. L'ancien lien GetMySocial est montré tel quel, après les neufs.
   4. Les ratés : page relue autrement = coupée et jamais donnée ; plafond.
   5. La modification ne renvoie pas les boutons (tracking gardé).
+  6. Un premier lien par model, la photo d'OpenScale, le changement de nom.
 
 Lancement : python tests_liens_gms_pole.py
 """
@@ -137,8 +138,8 @@ check("VA de Noum : hors FR → Lexie sur chaque bouton, la France et la Belgiqu
 # 3. l'ancien lien GetMySocial d'abord
 check("ancien lien JB montré tel quel", lgp.urls(71, "amelia") == ["https://getmysocial.com/ameliapeachy"])
 r = lgp.creer(71, "vieux", "amelia", False)
-check("un de plus : l'ancien reste en premier",
-      lgp.urls(71, "amelia") == ["https://getmysocial.com/ameliapeachy", r["url"]], lgp.urls(71, "amelia"))
+check("un neuf passe devant, l'ancien reste",
+      lgp.urls(71, "amelia") == [r["url"], "https://getmysocial.com/ameliapeachy"], lgp.urls(71, "amelia"))
 
 # 4. les ratés
 avant = lgp.urls(71, "amelia")
@@ -170,18 +171,62 @@ def faux_modifier(gid, uid, pg, lid, equipe, nom, bio, bouton, couleur, photo, f
 
 
 pages_va._modifier = faux_modifier
-r = lgp.modifier(71, "amelia", 1, nom="Mimi")
+ancien = lgp.urls(71, "amelia").index("https://getmysocial.com/ameliapeachy") + 1
+r = lgp.modifier(71, "amelia", ancien, nom="Mimi")
 check("✏️ de l'ancien lien : c'est bien le sien, sans toucher aux boutons",
       r["ok"] and vus["lid"] == "lnk_vieux" and vus["equipe"] == lj.EQUIPE and vus["bouton"] is None
-      and lgp.liens(71, "amelia")[0].get("nom") == "Mimi"
-      and lgp.urls(71, "amelia")[0] == "https://getmysocial.com/ameliapeachy", (r, vus))
+      and lgp.liens(71, "amelia")[ancien - 1].get("nom") == "Mimi"
+      and lgp.urls(71, "amelia")[ancien - 1] == "https://getmysocial.com/ameliapeachy", (r, vus))
 check("numéro inconnu : refusé", not lgp.modifier(71, "amelia", 99, nom="x")["ok"])
+check("l'ancien lien garde son adresse", not lgp.modifier(71, "amelia", ancien, adresse="neuf")["ok"])
+
+# le nom (adresse) d'un lien neuf
+APPELS.clear()
+r = lgp.modifier(72, "amelia", 1, adresse="Emma Cutie")
+maj = [a for n, a in APPELS if n == "update_link"]
+check("changer le nom : « Emma Cutie » devient emmacutie, la nouvelle adresse est montrée",
+      r["ok"] and r["url"].endswith("/emmacutie") and maj and maj[0]["shortcode"] == "emmacutie"
+      and "buttons" not in maj[0] and lgp.urls(72, "amelia")[0] == r["url"], (r, maj))
+faux_avant = gms._call_tool
+gms._call_tool = lambda n, a=None, **k: {"ok": False, "error": "409 shortcode_taken"}
+r = lgp.modifier(72, "amelia", 1, adresse="dejapris")
+gms._call_tool = faux_avant
+check("nom pris : on le dit, rien ne change",
+      not r["ok"] and r["erreur"] == lgp.PRIS and lgp.urls(72, "amelia")[0].endswith("/emmacutie"), r)
+check("nom trop court : refusé", not lgp.modifier(72, "amelia", 1, adresse="a!")["ok"])
+
+# un premier lien par model, pas deux au double clic
+n = len(lgp.urls(72, "amelia"))
+r = lgp.creer(72, "neuf", "amelia", False, premier=True)
+check("premier lien déjà là : rendu, pas recréé", r["ok"] and len(lgp.urls(72, "amelia")) == n, r)
+
+# la photo d'OpenScale
+(TMP / "liens_gms_photos").mkdir()
+(TMP / "liens_gms_photos" / "emma.jpg").write_bytes(b"jpg")
+envois = []
+pages_va.preparer_photo = lambda octets, taille=None: (octets, "")
+pages_va.envoyer_images = lambda equipe, photo=None, fond=None: (
+    envois.append(equipe), {"ok": True, "photo": "https://images.getmysocial.com/e.jpg"})[1]
+safe_json.write(lj.ETAT, {"liens": {f"{u}:emma": {"numero": u, "trackings": {"mym": TRK["mym"]}}
+                                    for u in (81, 82)}})
+APPELS.clear()
+lgp.creer(81, "a", "emma", False)
+lgp.creer(82, "b", "emma", False)
+crees = [a for n, a in APPELS if n == "create_link"]
+check("la photo de la model sur la page, envoyée une seule fois",
+      len(envois) == 1 and [c.get("profile_picture") for c in crees]
+      == ["https://images.getmysocial.com/e.jpg"] * 2, (envois, crees))
 
 # 6. le menu
+safe_json.write(lj.ETAT, {"liens": {}})
 vue = lgp._vue("amelia", lgp.urls(72, "amelia"))
 check("menu : un ✏️ par lien puis ➕, persistant",
       vue.timeout is None and [i.custom_id for i in vue.children]
       == ["gl:pen:amelia:1", "gl:pen:amelia:2", "gl:add:amelia:0"], [i.custom_id for i in vue.children])
+fen = lgp._Fenetre("amelia", 1, {"bridge": True, "shortcode": "emmacutie"})
+check("fenêtre d'un lien neuf : cinq champs, le nom du lien en premier",
+      len(fen.children) == 5 and fen.adresse.default == "emmacutie" and lgp._Fenetre("amelia", 1, {}).adresse is None,
+      len(fen.children))
 check("Noum reconnu à son rôle",
       lgp.est_noum(types.SimpleNamespace(roles=[types.SimpleNamespace(name="Noum")]))
       and not lgp.est_noum(types.SimpleNamespace(roles=[types.SimpleNamespace(name="Amelia")])))
