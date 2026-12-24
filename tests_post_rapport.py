@@ -82,12 +82,19 @@ ok(pr.bloques([pub("z", 1, 50)], [{"post_id": "b", "visibility": "public"}], Non
    and pr.bloques([pub("z", 1, 50)], [], il_y_a(0), True) == [] and pr.bloques([pub("z", 1, 50)], [{"post_id": "b"}], il_y_a(0), False) == [],
    "feed jamais lu, vide ou incomplet : rien n'est dit supprime")
 ok(pr.classer({"1": [9, 3], "2": [9, 1]})["peu"] and pr.classer({})["bons"] == [], "trop peu de likes : aucune conclusion")
+# les blocages sont releves sans ouvrir l'ecran, et rendus par numero
+ok(pr.connus("lola") == {"201": [2, False], "206": [1, True]} and pr.connus("emma") == {}, "les medias bloques, par numero")
+PUBS.append(pub("n", 209, 30)); FEED.append({"post_id": "n", "visibility": "private"}); lu[0] = il_y_a(1)
+pp._cache.clear()
+ok(pr.relever(mcp) >= 1 and pr.connus("lola")["209"] == [1, False] and pr.relever(mcp) == 0, "releve seul, une fois par blocage")
+PUBS.pop(); FEED.pop()
 panne.append(1)
 try:
     pr.rapport("lola", mcp)
     ok(False, "panne dite")
 except ValueError as e:
     ok("MyPuls ne répond pas" in str(e), "panne dite clairement")
+ok(pr.relever(mcp) == 0 and len(pr.connus("lola")) == 3, "MyPuls en panne : le releve continue, rien n'est perdu")
 ok(all(o.startswith(("get_", "list_")) for o in outils), "aucune ecriture dans MyPuls")
 
 shutil.rmtree(T)

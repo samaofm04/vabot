@@ -570,7 +570,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return rendre({"erreur": "Demande illisible."}, 400)
         def lire():
             g = charger()["feed"]
-            return {**pp.lire(modele, deps["mypuls"]), "exemples": len(g["exemples"]), "a_trier": len(g["attente"])}
+            return {**pp.lire(modele, deps["mypuls"]), "bloques": post_rapport.connus(modele), "exemples": len(g["exemples"]), "a_trier": len(g["attente"])}
         faire = {"lire": lire,
                  "textes": lambda: textes_posts(j, deps["cle"]()),
                  "dossier": lambda: pp.lire_dossier(modele, j.get("id"), deps["mypuls"]),

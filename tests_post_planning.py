@@ -105,6 +105,8 @@ for nom, g in (("robe + talom Moyle", "custom"), ("8/26", "feed"), ("PEE", "sext
 bon = {"dossiers": ["2"], "heures": d["heures"], "textes": ["a"], "mode": "miennes", "r": d["r"], "boucle": [["201", 0], ["202", 1]], "exclus": ["203", "203"]}
 ok(api("garder", bon) == {"ok": True} and api("lire")["garde"]["boucle"] == [["201", 0], ["202", 1]], "sa boucle est gardee")
 ok(api("lire")["garde"]["exclus"] == ["203"], "les photos retirees aussi")
+ok(api("lire")["garde"]["remis"] == [] and api("garder", {**bon, "remis": ["205", "205"]})["ok"]
+   and api("lire")["garde"]["remis"] == ["205"], "ce qu'il remet malgre MYM est retenu")
 ok("maximum de MYM" in api("garder", {**bon, "heures": [[f"1{i}:00", False] for i in range(6)]})["erreur"], "6 posts publics refuses")
 h10 = [[f"{10 + i}:00", i > 4] for i in range(10)]
 ok(api("garder", {**bon, "heures": h10})["ok"] and api("lire")["garde"]["heures"] == h10

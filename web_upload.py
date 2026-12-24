@@ -64649,6 +64649,15 @@ def create_app():
             _as_boot.demarrer()
     except Exception as _e:
         log.warning(f"annonce des nouveaux subs non démarrée: {_e}")
+    # Post Planning : les medias que MYM bloque, notes toutes les 6 heures
+    # (post_rapport), en lecture seule dans MyPuls.
+    try:
+        if not os.environ.get("VABOT_BANC_ESSAI") and _machine_proprietaire("post-rapport"):
+            import acces_mypuls as _am_boot
+            import post_rapport as _pr_boot
+            _pr_boot.demarrer(lambda outil, args: _am_boot.mcp(outil, args))
+    except Exception as _e:
+        log.warning(f"relevé des médias bloqués non démarré: {_e}")
     # Les liens de suivi de Jessye par personne : clics US relevés une fois
     # par jour ; le salon « inflow-resultat » (Bixby) reste coupé tant que
     # data/infloww_liens_config.json ne l'active pas.

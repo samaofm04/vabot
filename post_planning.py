@@ -288,7 +288,9 @@ def garder(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
                       "boucle": [[str(int(m)), _entier(t, 0, 10 ** 6)] for m, t in j["boucle"]][:3000],
                       # « des fois il y a des médias que je dois retirer parce
                       # qu'ils sont explicites » : ils ne reviennent jamais seuls
-                      "exclus": sorted({str(int(m)) for m in j.get("exclus") or []})[:10000]}
+                      "exclus": sorted({str(int(m)) for m in j.get("exclus") or []})[:10000],
+                      # bloques par MYM, mais remis par lui : on ne les retire pas une seconde fois
+                      "remis": sorted({str(int(m)) for m in j.get("remis") or []})[:10000]}
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError("Demande illisible : recharge la page.") from e
         if not 1 <= len(heures) <= HEURES_MAX or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h) for h, _ in heures):

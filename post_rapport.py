@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List
@@ -30,6 +31,7 @@ import safe_json
 FICHIER = Path("data") / "post_rapport.json"        # model -> media -> {le, fois: [posts], x: supprime}
 _VERROU = threading.RLock()
 JOURS = 30
+PERIODE_S = 6 * 3600                                # MyPuls relit le feed toutes les 12 h
 # Sous 3 posts, MyPuls dit lui-meme de ne rien conclure ; sous 5 likes de
 # moyenne (Julia, Sarah), un like de plus ou de moins ferait tout basculer.
 MIN_POSTS, MIN_LIKES = 3, 5
@@ -95,6 +97,56 @@ def _noter(modele: str, L: List[Dict[str, Any]]) -> Dict[str, Any]:
         return M
 
 
+def connus(modele: str) -> Dict[str, List[Any]]:
+    """Les medias deja bloques par MYM : numero -> [combien de fois, supprime ?]."""
+    return {k: [len(v["fois"]), bool(v.get("x"))] for k, v in charger().get(modele, {}).items()}
+
+
+def _publies(modele: str, mcp: pp.Mcp) -> List[Dict[str, Any]]:
+    jour = dt.date.today()
+    return pp._lire(mcp, "get_publication_calendar", {
+        "creator_id": pp.MODELES[modele]["id"], "from": str(jour - dt.timedelta(days=JOURS)), "to": str(jour),
+        "type": "feed", "status": "all"}).get("publications") or []
+
+
+def relever(mcp: pp.Mcp) -> int:
+    """Note les blocages de toutes les models. Un post s'efface apres trois
+    jours et son blocage avec lui : lu seulement a l'ouverture de l'ecran, un
+    media bloque pendant une absence serait revenu dans la boucle."""
+    n = 0
+    for m in pp.MODELES:
+        try:
+            pubs, (posts, lu, entier) = _publies(m, mcp), _feed(mcp, pp.MODELES[m]["id"])
+            avant = len(connus(m))
+            n += len(_noter(m, bloques(pubs, posts, lu, entier))) - avant
+        except Exception as e:                               # noqa: BLE001
+            print(f"[post-rapport] {m} : blocages pas relus ({type(e).__name__}: {e})", flush=True)
+    if n:
+        print(f"[post-rapport] {n} nouveau(x) média(s) bloqué(s) par MYM", flush=True)
+    return n
+
+
+_DEMARRE: List[bool] = []
+
+
+def demarrer(mcp: pp.Mcp) -> bool:
+    """La boucle de lecture, sur la machine de production seulement."""
+    with _VERROU:
+        if _DEMARRE:
+            return False
+        _DEMARRE.append(True)
+
+    def boucle():
+        time.sleep(420)                 # laisser le site et les autres releves se lever
+        while True:
+            relever(mcp)
+            time.sleep(PERIODE_S)
+
+    threading.Thread(target=boucle, daemon=True, name="post-rapport").start()
+    print("[post-rapport] blocages MYM : armé (toutes les 6 h)", flush=True)
+    return True
+
+
 def classer(mesures: Dict[str, List[int]]) -> Dict[str, Any]:
     """Ce qui marche et ce qui ne marche pas, en likes par post."""
     M = {k: v for k, v in mesures.items() if v[0] >= MIN_POSTS}
@@ -109,14 +161,13 @@ def classer(mesures: Dict[str, List[int]]) -> Dict[str, Any]:
 
 
 def rapport(modele: str, mcp: pp.Mcp) -> Dict[str, Any]:
-    i, jour = pp.MODELES[modele]["id"], dt.date.today()
+    i = pp.MODELES[modele]["id"]
 
     def lire():
         with ThreadPoolExecutor(3) as t:
-            fp = t.submit(pp._lire, mcp, "get_publication_calendar", {
-                "creator_id": i, "from": str(jour - dt.timedelta(days=JOURS)), "to": str(jour), "type": "feed", "status": "all"})
+            fp = t.submit(_publies, modele, mcp)
             ff, fb = t.submit(_feed, mcp, i), t.submit(pp.base, modele, mcp)
-            pubs, (posts, lu, entier), b = fp.result().get("publications") or [], ff.result(), fb.result()
+            pubs, (posts, lu, entier), b = fp.result(), ff.result(), fb.result()
         M = _noter(modele, bloques(pubs, posts, lu, entier))
         c = classer({k: v for k, v in b["mesures"].items() if k not in M})
         L = sorted(M, key=lambda k: (-len(M[k]["fois"]), k))
