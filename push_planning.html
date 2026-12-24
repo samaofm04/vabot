@@ -73,7 +73,13 @@ const H=h=>hm(h)+(h>=1440?' (nuit)':'');
 const nom=(j,o)=>{const t=dt(j).toLocaleDateString('fr-FR',o||{weekday:'long',day:'numeric',month:'long'});return t[0].toUpperCase()+t.slice(1)},s=(n,t)=>n+' '+t+(n>1?'s':'');
 // dans le site : le theme (clair ou sombre) est celui de la page autour
 try{if(parent!==window){document.documentElement.classList.add('dedans');const P=parent.document.documentElement,th=()=>{document.documentElement.classList.toggle('clair',parent.getComputedStyle(P).colorScheme==='light');document.documentElement.classList.toggle('sfw',parent.document.body.classList.contains('sfw-on'))};th();new MutationObserver(th).observe(P,{attributes:true});new MutationObserver(th).observe(parent.document.body,{attributes:true,attributeFilter:['class','style']})}}catch(e){}
-const post=async(url,corps)=>{let r,j;try{r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(corps||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
+// une mise en ligne coupe le site une minute : un clic pile a ce moment (24/12) echouait et
+// demandait de recommencer. La page attend et renvoie la demande. Plusieurs demandes peuvent
+// attendre ensemble : la premiere garde le message affiche, la derniere le remet.
+let nJ=0,avJ;const joindre=async(u,o)=>{let r=await fetch(u,o);if(r.status!==502&&r.status!==503)return r;const e=$('#etat');if(!nJ++)avJ=[[...e.childNodes],e.className];
+ for(let n=0;n<24&&(r.status===502||r.status===503);n++){e.classList.remove('err');e.textContent='Le site redémarre, je réessaie tout seul…';await new Promise(f=>setTimeout(f,5000));try{r=await fetch(u,o)}catch(x){}}
+ if(!--nJ){e.replaceChildren(...avJ[0]);e.className=avJ[1]}return r};
+const post=async(url,corps)=>{let r,j;try{r=await joindre(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(corps||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
  try{j=await r.json()}catch(e){throw new Error(r.status===502||r.status===503?'Le site redémarre. Réessaie dans une minute.':'Le site a mal répondu ('+r.status+'). Recharge la page.')}
  if(j.erreur||j.error)throw new Error(j.erreur||j.error);return j};
 const api=(q,c,k)=>post('/push-planning/api/'+(k||K)+'/'+q,c);

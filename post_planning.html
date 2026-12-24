@@ -94,7 +94,13 @@ const hh=n=>String(n).padStart(2,'0')+':00',clone=x=>JSON.parse(JSON.stringify(x
 let K=Object.keys(N)[0],P=[],S=0,jour=0,avant=null;const minut={};const V={};
 // dans le site : theme et mode SFW de la page autour
 try{if(parent!==window){document.documentElement.classList.add('dedans');const Q=parent.document.documentElement,B=parent.document.body,th=()=>{document.documentElement.classList.toggle('clair',parent.getComputedStyle(Q).colorScheme==='light');document.documentElement.classList.toggle('sfw',B.classList.contains('sfw-on'))};th();new MutationObserver(th).observe(Q,{attributes:true});new MutationObserver(th).observe(B,{attributes:true,attributeFilter:['class','style']})}}catch(e){}
-const api=async(q,c,k)=>{let r,j;try{r=await fetch('/post-planning/api/'+(k||K)+'/'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(c||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
+// une mise en ligne coupe le site une minute : un clic pile a ce moment (24/12) echouait et
+// demandait de recommencer. La page attend et renvoie la demande. Plusieurs demandes peuvent
+// attendre ensemble : la premiere garde le message affiche, la derniere le remet.
+let nJ=0,avJ;const joindre=async(u,o)=>{let r=await fetch(u,o);if(r.status!==502&&r.status!==503)return r;const e=$('#etat');if(!nJ++)avJ=[[...e.childNodes],e.className];
+ for(let n=0;n<24&&(r.status===502||r.status===503);n++){e.classList.remove('err');e.textContent='Le site redémarre, je réessaie tout seul…';await new Promise(f=>setTimeout(f,5000));try{r=await fetch(u,o)}catch(x){}}
+ if(!--nJ){e.replaceChildren(...avJ[0]);e.className=avJ[1]}return r};
+const api=async(q,c,k)=>{let r,j;try{r=await joindre('/post-planning/api/'+(k||K)+'/'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(c||{})})}catch(e){throw new Error('Le site ne répond pas. Vérifie ta connexion et réessaie.')}
  try{j=await r.json()}catch(e){throw new Error(r.status===502||r.status===503?'Le site redémarre. Réessaie dans une minute.':'Le site a mal répondu ('+r.status+'). Recharge la page.')}
  if(j.erreur)throw new Error(j.erreur);return j};
 const dire=(x,err,encore)=>{const e=$('#etat');e.textContent=x;e.classList.toggle('err',!!err);if(encore){const b=el('button','lien','Réessayer');b.onclick=encore;e.append(' ',b)}};
