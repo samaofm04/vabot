@@ -104,7 +104,7 @@ R[7] = "viens sur snap"
 R[10] = R[9]
 rep.append(("\n".join(f"{i}|{t}" for i, t in enumerate(R, 1)), ""))
 s = api("generer", {"lignes": L})["semaine"]
-ok(len(s["lignes"]) == 21 and sem.jour_lisible(D[0]) in vu["m"] and "semaine entière" in vu["m"], "21 lignes, les jours sont dans la demande")
+ok(len(s["lignes"]) == 21 and sem.jour_lisible(D[0]) in vu["m"] and "plusieurs jours" in vu["m"], "21 lignes, les jours sont dans la demande")
 ok("tu fais quoi de beau toi" in vu["m"] and "Ma pote" not in vu["m"], "les vrais envois sont a eviter, pas les SFS")
 rep.append(("3|trop insistant\n99|rien", ""))
 s = api("analyser")["semaine"]
@@ -263,6 +263,20 @@ rep.append(("1|matin 😏\n2|soir 😏", ""))
 r = api("generer", {"lignes": [{"jour": J1, "k": "matin", "h": 500}, {"jour": J2, "k": "soir", "h": 1200}]}, "lola-mym")["semaine"]["lignes"]
 ok({x["id"] for x in r if x["jour"] == J1} == {"l0", "l1", "l2"} and [x["h"] for x in r if x["jour"] == J2] == [1200] and not [x for x in r if x["jour"] == hier],
    "nouvelle semaine : le jour deja programme reste entier, les autres sont refaits")
+ok("déjà programmé" in api("generer", {"lignes": [{"jour": J1, "k": "matin", "h": 500}]}, "lola-mym")["erreur"], "un jour programme ne se regenere pas, et c'est dit") if not rep.append(("1|x", "")) else None
+rep.clear()
+J3 = (d0 + timedelta(days=20)).isoformat()
+api("accorder", m="lola-mym")
+rep.append(("1|plus tard 😏", ""))
+r = api("generer", {"lignes": [{"jour": J3, "k": "soir", "h": 1200}]}, "lola-mym")["semaine"]["lignes"]
+ok([x["jour"] for x in r if x["jour"] > J1] == [J2, J3] and next(x for x in r if x["jour"] == J2).get("ok"), "un seul jour, plus loin : les autres restent, valides compris")
+ok("soir 😏" in vu["m"], "les messages des autres jours sont a eviter")
+ok("lignes" in api("annuler", m="lola-mym")["semaine"] and J3 not in {x["jour"] for x in sem.semaine("lola-mym")["lignes"]}, "et ca s'annule")
+G14 = [{"jour": (d0 + timedelta(days=i)).isoformat(), "k": "soir", "h": 1081 + 25 * n} for i in range(14) for n in range(8)]
+rep += [("\n".join(f"{i}|{l} {i * 7919 % 997}" for i in range(1, 57)), "") for l in ("lot un", "lot deux")]
+r = api("generer", {"lignes": G14}, "alicia-mym")["semaine"]["lignes"]
+ok(len(r) == 112 and all(x["t"] for x in r) and "lot un 940" in vu["m"] and not rep, "14 jours : deux lots, le second evite le premier")
+ok("erreur" in api("generer", {"lignes": [{"jour": (d0 + timedelta(days=i)).isoformat(), "k": "soir", "h": 1200} for i in range(15)]}, "alicia-mym"), "pas plus de 14 jours")
 s = api("liberer", {"id": "l0"}, "lola-mym")["semaine"]
 ok(not {"mp", "ok", "mid"} & set(next(x for x in s["lignes"] if x["id"] == "l0")), "« il n'y est plus » : de nouveau a valider")
 ok("OnlyFans" in api("accorder", m="lola-of")["erreur"], "OnlyFans : pas de programmation")

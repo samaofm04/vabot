@@ -38,7 +38,9 @@ MODELES: Dict[str, Dict[str, Any]] = {
                       ("Amelia", "OF", 3106), ("Amelia", "MYM", 769), ("Julia", "OF", 3109), ("Julia", "MYM", 679),
                       ("Sarah", "MYM", 1469))
 }
-N_MAX = 8                       # par jour : 56 messages tiennent dans une reponse
+N_MAX = 8                       # par jour
+LOT = 56                        # messages ecrits dans une seule reponse
+J_MAX, LOIN = 14, 60            # jours generes d'un coup, et jusqu'ou en avance
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
         "novembre", "décembre"]
@@ -255,10 +257,12 @@ def regler_nombre(modele: str, n: Any) -> Dict[str, Any]:
 
 
 def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
+    """Ecrit les jours demandes, de 1 a 14 (« choisir pour combien de jours je
+    veux générer », 24/12/2026). Les autres jours prepares ne bougent pas."""
     demain = datetime.now(PARIS).date() + timedelta(days=1)
-    permis = {(demain + timedelta(days=i)).isoformat() for i in range(7)}
+    permis = {(demain + timedelta(days=i)).isoformat() for i in range(LOIN)}
     L = []
-    for x in (corps.get("lignes") or [])[:7 * (N_MAX + len(PHOTOS))] if isinstance(corps.get("lignes"), list) else []:
+    for x in (corps.get("lignes") or [])[:J_MAX * (N_MAX + len(PHOTOS))] if isinstance(corps.get("lignes"), list) else []:
         try:
             j, k, h, ph = str(x["jour"]), str(x["k"]), int(x["h"]), int(x.get("ph") or 0)
         except (TypeError, KeyError, ValueError):
@@ -267,24 +271,37 @@ def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
             return {"erreur": "La page date d'hier : recharge-la."}
         L.append({"id": secrets.token_hex(5), "jour": j, "k": k, "h": h, "t": "", "avis": "", **({"ph": str(ph)} if ph else {})})
     L = _trier(L)
-    # les photos a part et en meme temps : la reponse reste assez courte
-    lots = [l for l in ([x for x in L if not x.get("ph")], [x for x in L if x.get("ph")]) if l]
-    if not lots:
+    faits = {x["jour"] for x in L}
+    if not L or len(faits) > J_MAX:
         return {"erreur": "Demande illisible."}
-    partis = _deja_partis(modele)
+    # ce qui reste prepare autour compte aussi : sinon les memes idees reviennent
+    evite = _deja_partis(modele) + [x["t"] for x in (semaine(modele) or {}).get("lignes", []) if x["t"] and x["jour"] not in faits]
+
+    def ecrire(G):
+        """Par lots, l'un apres l'autre : le suivant evite ce que le premier a dit."""
+        deja = list(evite)
+        for i in range(0, len(G), LOT):
+            r = _ecrire(modele, G[i:i + LOT], deja[-120:], cle)
+            if r.get("erreur"):
+                return r
+            deja += [x["t"] for x in G[i:i + LOT] if x["t"]]
+        return {}
+    # les photos a part et en meme temps : la reponse reste assez courte
     with ThreadPoolExecutor(2) as t:
-        for r in list(t.map(lambda l: _ecrire(modele, l, partis, cle), lots)):
+        for r in list(t.map(ecrire, [g for g in ([x for x in L if not x.get("ph")], [x for x in L if x.get("ph")]) if g])):
             if r.get("erreur"):
                 return r
 
     def f(s):
-        # Un jour deja programme dans MyPuls reste comme il est. Les jours
-        # passes sortent : ils sont dans les envoyes.
-        pris = [x for x in (s or {}).get("lignes", []) if x.get("mp") and moment(x).timestamp() > time.time()]
-        jours = {x["jour"] for x in pris}
-        reste = [x for x in (s or {}).get("lignes", []) if x["jour"] in jours]
-        return {"genere": int(time.time()), "lignes": _trier(reste + [x for x in L if x["jour"] not in jours]),
-                **({} if pris else {"avant": _photo(s)})}
+        # Un jour deja programme dans MyPuls reste comme il est, comme ceux
+        # qu'on n'a pas demandes. Les jours passes sortent : ils sont dans les
+        # envoyes.
+        V = [x for x in (s or {}).get("lignes", []) if x["jour"] >= datetime.now(PARIS).date().isoformat() or moment(x).timestamp() > time.time()]
+        pris = {x["jour"] for x in V if x.get("mp")}
+        if faits <= pris:
+            raise ValueError("Ce jour est déjà programmé dans MyPuls." if len(faits) == 1 else "Ces jours sont déjà programmés dans MyPuls.")
+        return {"genere": int(time.time()), "lignes": _trier([x for x in V if x["jour"] in pris or x["jour"] not in faits]
+                                                             + [x for x in L if x["jour"] not in pris]), "avant": _photo(s)}
     return {"ok": True, "semaine": _modifier(modele, f)}
 
 
@@ -303,9 +320,11 @@ def lancer_semaine(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, An
             def faire(w=w):
                 try:
                     w["r"] = generer(modele, corps, cle)
+                except ValueError as e:
+                    w["r"] = {"erreur": str(e)}
                 except Exception as e:                    # noqa: BLE001
                     print(f"[relances-semaine] {modele} : {type(e).__name__}: {e}", flush=True)
-                    w["r"] = {"erreur": "La semaine n'a pas pu être enregistrée. Réessaie."}
+                    w["r"] = {"erreur": "Les messages n'ont pas pu être enregistrés. Réessaie."}
             w["fil"] = threading.Thread(target=faire, daemon=True)
             _travaux[modele] = w
             w["fil"].start()
@@ -321,7 +340,7 @@ def suite(modele: str) -> Dict[str, Any]:
 
 
 _VARIER = """
-C'est une semaine entière pour les mêmes abonnés. Varie vraiment les idées : pas deux fois le même jeu (sage ou pas, deviner, surprise, tenue, au lit, pas sommeil) à moins de deux jours d'écart, et ne commence pas chaque matin par « coucou » ou « bien dormi ». Le jour compte (week-end, Noël, nouvel an) mais n'en parle que rarement.
+C'est une suite de plusieurs jours pour les mêmes abonnés. Varie vraiment les idées : pas deux fois le même jeu (sage ou pas, deviner, surprise, tenue, au lit, pas sommeil) à moins de deux jours d'écart, et ne commence pas chaque matin par « coucou » ou « bien dormi ». Le jour compte (week-end, Noël, nouvel an) mais n'en parle que rarement.
 """
 
 
@@ -389,10 +408,10 @@ Le ton normal est court, joueur, sans majuscule ni ponctuation soignée : ce n'e
 def analyser(modele: str, cle: str) -> Dict[str, Any]:
     s = semaine(modele)
     if not s or not s["lignes"]:
-        return {"erreur": "Génère d'abord la semaine."}
+        return {"erreur": "Génère d'abord des messages."}
     L = s["lignes"]
     avis = controles(L, _deja_partis(modele))
-    rep, err = rs.appel_compte(cle, _RELECTEUR, f"""Les messages de la semaine :
+    rep, err = rs.appel_compte(cle, _RELECTEUR, f"""Les messages préparés :
 <messages>
 {_numerotes(L)}
 </messages>
@@ -407,7 +426,7 @@ Réponds avec une ligne par message bizarre, au format : numéro|raison en huit 
         for x in s["lignes"]:
             # une ligne changee pendant l'analyse garde son etat
             if x["t"] == textes.get(x["id"]):
-                x["avis"] = "" if x.get("vu") and x["t"].strip() else avis.get(x["id"], "")
+                x["avis"] = "" if (x.get("vu") or x.get("ok") or x.get("mp")) and x["t"].strip() else avis.get(x["id"], "")
         s["analyse"] = int(time.time())
         return s
     s = _modifier(modele, f)
@@ -457,7 +476,7 @@ def changer_photo(modele: str, ident: str, ph: Any) -> Dict[str, Any]:
 def ecrire_texte(modele: str, ident: str, t: Any) -> Dict[str, Any]:
     def f(s):
         if not s:
-            raise ValueError("Génère d'abord la semaine.")
+            raise ValueError("Génère d'abord des messages.")
         for x in s["lignes"]:
             if x["id"] == ident:
                 x.update(t=str(t or "").strip()[:500], avis="", vu=True, tp=False)
@@ -487,7 +506,7 @@ def demander(modele: str, texte: Any, cle: str, jour: str = "") -> Dict[str, Any
     s = semaine(modele)
     q = re.sub(r"\s+", " ", str(texte or "")).strip()[:500]
     if not s or not s["lignes"]:
-        return {"erreur": "Génère d'abord la semaine."}
+        return {"erreur": "Génère d'abord des messages."}
     if not q:
         return {"erreur": "Écris ce que tu veux changer."}
     L = s["lignes"]
@@ -536,7 +555,7 @@ Change seulement les messages que la demande vise. {vise}Une heure donnée à pe
                 refuses += 1
                 continue
             touches.append(i)
-        elif p and p[1] in jours and len(neuf) < 7 * (N_MAX + len(PHOTOS)) + 14:
+        elif p and p[1] in jours and len(neuf) < LOIN * (N_MAX + len(PHOTOS)):
             if not rs.permis(p[3]):
                 refuses += 1
                 continue
@@ -550,7 +569,7 @@ Change seulement les messages que la demande vise. {vise}Une heure donnée à pe
 
     def f(s):
         if {x["id"]: x["t"] for x in s["lignes"]} != avant:
-            raise ValueError("La semaine a changé entre-temps : redemande.")
+            raise ValueError("Les messages ont changé entre-temps : redemande.")
         return {**s, "avant": _photo(s), "lignes": _trier(list(neuf.values()))}
     return {"ok": True, "semaine": _modifier(modele, f), "touches": touches}
 
@@ -607,13 +626,13 @@ def _bloque(modele: str, x: Dict[str, Any]) -> str:
 
 
 def accorder(modele: str) -> Dict[str, Any]:
-    """« Valider la semaine » : l'accord du proprietaire, message par message."""
+    """« Tout valider » : l'accord du proprietaire, message par message."""
     if MODELES[modele]["plateforme"] != "MYM":
         raise ValueError("Sur OnlyFans, MyPuls ne sait pas programmer un message : il partirait tout de suite.")
 
     def f(s):
         if not s:
-            raise ValueError("Génère d'abord la semaine.")
+            raise ValueError("Génère d'abord des messages.")
         for x in s["lignes"]:
             if not _bloque(modele, x):
                 x["ok"] = True
