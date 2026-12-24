@@ -1,4 +1,8 @@
-"""Fenêtres AdsPower sur youl4b.com/adspower (admins seulement).
+"""Fenêtres AdsPower sur youl4b.com/adspower et youl4b.com/gologin (admins seulement).
+
+/gologin montre le groupe AdsPower « GoLogin » (copies des profils GoLogin, 24/12) et
+/adspower tout le reste : même page, même relais, seuls la liste et le bouton Proxy changent
+(proxy commun côté ChatNow, un proxy par model côté GoLogin).
 
 AdsPower et ses navigateurs tournent sur le Mac du propriétaire. Le site ne les
 voit qu'à travers un relais (~/Documents/ADSPOWER-chatnow/relais.mjs, Mac
@@ -28,7 +32,7 @@ _OPS_GET = {"proxy": 30, "profils": 30, "onglets": 10, "image": 6, "miniature": 
 # /creer crée le profil puis le lance : deux attentes AdsPower à la suite.
 # /rotation demande une nouvelle IP à HexaProxy (proxy commun à tous les profils).
 # /proxy teste le nouveau (20 s au plus) puis le pose profil par profil.
-_OPS_POST = {"proxy": 95, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
+_OPS_POST = {"proxy": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
 
 
@@ -44,6 +48,12 @@ def register(app, h):
         if not _ok():
             return redirect("/")
         return Response(PAGE, mimetype="text/html")
+
+    @app.route("/gologin")
+    def gologin_page():
+        if not _ok():
+            return redirect("/")
+        return Response(PAGE_GOLOGIN, mimetype="text/html")
 
     @app.route("/adspower/api/<op>", methods=["GET", "POST"])
     def adspower_api(op):
@@ -104,6 +114,8 @@ body{margin:0;background:var(--bg);color:var(--tx);letter-spacing:-.01em;font:14
 .pill.ok{background:rgba(74,222,128,.12);color:var(--ok)}.pill.ko{background:rgba(248,113,113,.14);color:var(--err)}
 .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100% - 56px)}
 .side{border-right:1px solid var(--pan);background:var(--rail);padding:14px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
+.pages{display:flex;gap:4px;background:var(--creux);border-radius:8px;padding:3px}.top .pages a{display:block;padding:5px 12px;border-radius:6px;color:var(--tx2);text-decoration:none;font-weight:700}.top .pages a.ici{background:#2f6fed;color:#fff}
+.gl #b-ip,.gl #b-creer,.gl .rot{display:none}.s .al{color:var(--err)}
 .side h4{margin:16px 8px 6px;color:var(--mut);font-size:12px;font-weight:700}
 .p{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;margin-bottom:2px}
 .p:hover{background:#141414}.p.on{background:var(--sel);box-shadow:0 0 0 1px rgba(59,130,246,.2) inset}.p.on .n{color:var(--clair)}
@@ -136,8 +148,8 @@ dialog h3{margin:0 0 6px;font-size:18px;letter-spacing:-.3px}dialog label{displa
 .px-e{margin:0;color:var(--tx2)}#px-m{margin-top:12px;min-height:20px}.px-e.err{color:var(--err)}.px-e.bon{color:var(--ok)}.px-b{margin:14px 0 0;text-align:right}
 dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);border:1px solid #333;border-radius:6px;padding:10px 12px;font:inherit}
 @media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:190px;border-right:0;border-bottom:1px solid var(--bd)}.top{gap:8px;padding:0 10px}.top a,.top .logo{display:none}.top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.top .btn{padding:0 8px;font-size:12px}#etat{display:none}.bar{flex-wrap:wrap}.url{order:9;flex-basis:100%}}
-</style></head><body>
-<div class="top"><span class="logo"><i></i></span><b>Fenêtres AdsPower</b><span id="etat" class="pill">…</span><span style="flex:1"></span>
+</style></head><body class="">
+<div class="top"><span class="logo"><i></i></span><nav class="pages"><a href="/adspower" class="ici">ChatNow</a><a href="/gologin">GoLogin</a></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
 <a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer le proxy des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour tous les profils (proxy commun)">🔄 Changer d'IP</button> <button class="btn" id="maj" title="Recharger la liste">⟳</button></div>
 <div class="wrap">
  <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><div id="liste"></div></aside>
@@ -156,13 +168,14 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 <dialog id="dlg"><form method="dialog"><p style="margin-top:0">Texte à coller dans le champ sélectionné du profil :</p>
 <textarea id="dlg-t"></textarea><p style="text-align:right;margin-bottom:0"><button class="btn" value="">Annuler</button> <button class="btn fort" value="ok">Coller</button></p></form></dialog>
 <dialog id="dpx"><h3>Proxy HexaProxy</h3><p id="px-etat" class="px-e">…</p>
-<form id="px-f"><label for="px-t">Nouveau proxy (SOCKS5)</label><input class="url" id="px-t" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false">
-<label for="px-r">Lien de changement d'IP <span>(facultatif, vide = on garde l'actuel)</span></label><input class="url" id="px-r" placeholder="https://…" autocomplete="off" spellcheck="false">
-<p id="px-m" class="px-e" role="status"></p>
+<form id="px-f"><label for="px-t">Nouveau proxy</label><input class="url" id="px-t" placeholder="hôte:port:utilisateur:mot de passe" autocomplete="off" spellcheck="false">
+<div class="rot"><label for="px-r">Lien de changement d'IP <span>(facultatif, vide = on garde l'actuel)</span></label><input class="url" id="px-r" placeholder="https://…" autocomplete="off" spellcheck="false">
+</div><p id="px-m" class="px-e" role="status"></p>
 <p class="px-b"><button class="btn" type="button" id="px-x">Fermer</button> <button class="btn fort" id="px-ok">Tester et appliquer</button></p></form></dialog>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
+var GL=document.body.className==='gl';
 var S={profils:[],id:null,tid:null,onglets:[],seq:0,gen:0,url:null,file:Promise.resolve()};
 function msg(t,err){var m=$('msg');m.textContent=t||'';m.className=err?'err':'';}
 function etat(t,c){var e=$('etat');e.textContent=t;e.className='pill '+(c||'');}
@@ -177,7 +190,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 
 /* ---- liste des profils ---- */
 function charger(){
-  return api('profils').then(function(j){S.profils=j.profils;etat('● Mac relié','ok');rendreListe();})
+  return api('profils').then(function(j){S.profils=j.profils.filter(function(p){return (p.groupe==='GoLogin')===GL});etat('● Mac relié','ok');rendreListe();})
    .catch(function(e){etat('Mac injoignable','ko');$('liste').innerHTML='<p class="err" style="padding:8px">'+esc(e.message)+'</p>';});
 }
 function rendreListe(){
@@ -187,7 +200,7 @@ function rendreListe(){
     h+='<h4>'+esc(k)+'</h4>';
     g[k].forEach(function(p){
       var th=p.ouvert?'<img class="th" src="/adspower/api/miniature?id='+p.id+'&t='+Math.floor(ts/15000)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th"></div>';
-      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(p.ouvert?'Ouvert':'Fermé')+' · '+esc(p.id)+'</div></div>'
+      h+='<div class="p'+(p.id===S.id?' on':'')+'" data-id="'+p.id+'">'+th+'<div class="info"><div class="n">'+esc(p.nom||p.id)+'</div><div class="s"><span class="dot'+(p.ouvert?' ok':'')+'"></span>'+(p.ouvert?'Ouvert':'Fermé')+(GL&&p.proxy&&p.proxy.etat!=='ok'?' · <span class="al">'+(p.proxy.etat==='mdp'?'mot de passe manquant':'sans proxy')+'</span>':' · '+esc(p.id))+'</div></div>'
         +(p.ouvert?'':'<button class="btn" data-lancer="'+p.id+'" title="Lancer">▶</button>')
         +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
@@ -203,6 +216,9 @@ $('liste').addEventListener('click',function(e){
   var p=e.target.closest('.p');if(p)choisir(p.getAttribute('data-id'));
 });
 function lancer(id,b){
+  var q=S.profils.filter(function(x){return x.id===id})[0];
+  // Sans proxy, le site visité verrait l'adresse du Mac : on prévient avant, pas après.
+  if(GL&&q&&q.proxy&&q.proxy.etat==='aucun'&&!confirm('« '+q.nom+' » n’a pas de proxy : il sortira avec l’adresse du Mac. Ouvrir quand même ?'))return;
   b.disabled=true;b.textContent='…';msg('Lancement du profil… (jusqu’à une minute)');
   api('lancer',{id:id}).then(function(){msg('Profil lancé.');return charger();}).then(function(){choisir(id);})
    .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='▶';});
@@ -337,12 +353,28 @@ function pxEtat(){
     if(j.ip)pxDire('px-etat','Actuel : '+n+' · marche, IP '+j.ip,'bon');else pxDire('px-etat','Actuel : '+n+' · '+(j.panne||'ne répond pas'),'err');
   }).catch(function(e){pxDire('px-etat',e.message,'err');});
 }
-$('b-px').onclick=function(){pxDire('px-m','');$('dpx').showModal();$('px-t').focus();pxEtat();};
+function pxProfil(){
+  var p=profil();if(!p)return;var x=p.proxy||{};
+  $('dpx').querySelector('h3').textContent='Proxy de '+p.nom;
+  pxDire('px-etat',x.etat==='ok'?'Actuel : '+x.hote+':'+x.port:x.etat==='mdp'?'Actuel : '+x.hote+':'+x.port+' · mot de passe manquant':'Aucun proxy.',x.etat==='ok'?'':'err');
+}
+$('b-px').onclick=function(){
+  if(GL){if(!profil()){msg('Choisissez d’abord un profil à gauche.',true);return;}pxDire('px-m','');$('dpx').showModal();$('px-t').focus();pxProfil();return;}
+  pxDire('px-m','');$('dpx').showModal();$('px-t').focus();pxEtat();};
 $('px-x').onclick=function(){$('dpx').close();};
 $('px-f').addEventListener('submit',function(e){
   e.preventDefault();var t=$('px-t').value.trim(),b=$('px-ok');
   if(!t){pxDire('px-m','Collez le proxy d’abord.','err');return;}
   b.disabled=true;b.textContent='Test puis pose… (jusqu’à une minute)';pxDire('px-m','');
+  if(GL){
+    api('proxy-profil',{id:S.id,proxy:t}).then(function(j){
+      $('px-t').value='';
+      pxDire('px-m','Proxy testé (IP '+j.ip+') et posé sur : '+j.poses.join(', ')+'.'+(j.rates.length?' Raté : '+j.rates.join(', ')+'.':'')+(j.ouverts?' Fermez puis relancez ceux qui sont ouverts.':''),j.rates.length?'err':'bon');
+      return charger().then(pxProfil);
+    }).catch(function(e){pxDire('px-m','Rien n’est confirmé : '+e.message,'err');})
+     .then(function(){b.disabled=false;b.textContent='Tester et appliquer';});
+    return;
+  }
   api('proxy',{proxy:t,rotation:$('px-r').value.trim()}).then(function(j){
     $('px-t').value='';$('px-r').value='';
     var rates=(j.rates||[]),m='Proxy changé : IP '+j.ip+', '+j.profils+' profils.';
@@ -371,3 +403,8 @@ charger();
 </script>
 </body></html>
 """
+
+PAGE_GOLOGIN = (PAGE.replace('<body class="">', '<body class="gl">')
+                .replace("<title>Fenêtres AdsPower", "<title>Fenêtres GoLogin")
+                .replace('<a href="/adspower" class="ici">ChatNow</a><a href="/gologin">',
+                         '<a href="/adspower">ChatNow</a><a href="/gologin" class="ici">'))
