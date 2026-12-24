@@ -44,9 +44,12 @@ _GROUPES = [("copies", r"^mypuls (auto|sfs)"), ("custom", r"custom|moyle|arthur|
 # Payes par un fan, vendus, ou deja postes : jamais dans une boucle de posts.
 BLOQUES = ("custom", "sextape", "copies")
 
-# reglage -> (mini, maxi) ; None = oui / non
+# reglage -> (mini, maxi) ; None = oui / non.
+# Le maximum de posts publics de MyPuls n'y est pas : « moi je fais toujours le
+# max, cinq » (24/12/2026). Regle a 3 chez Amelia, il faisait sauter 2 posts par
+# jour en silence ; ici le compteur Publics decide seul.
 REGLAGES: Dict[str, Any] = {
-    "boucle": None, "desordre": None, "smart": None, "part": (0, 100), "ecart": (0, 365), "pubmax": (0, 5),
+    "boucle": None, "desordre": None, "smart": None, "part": (0, 100), "ecart": (0, 365),
     "hasard": (0, 30), "avant": (0, 360), "avance": (6, 168), "texte": (1, 20), "ecrit": None, "suppr": (0, 20),
     "supprap": (1, 720), "copie": None, "garde": (0, 5), "prive": (0, 5), "priveap": (1, 720), "max": (0, 500)}
 
@@ -80,7 +83,7 @@ def _reglages(c: Dict[str, Any]) -> Dict[str, Any]:
     s, o = a.get("smart_repost") or {}, a.get("overlay") or {}
     return {"boucle": bool(c.get("recycling", True)), "desordre": bool(a.get("shuffle_first_rotation")),
             "smart": bool(s.get("enabled")), "part": s.get("max_percent", 30), "ecart": s.get("min_interval_days", 14),
-            "pubmax": c.get("max_public_posts_per_day", 5), "hasard": a.get("randomize_minutes", 7),
+            "hasard": a.get("randomize_minutes", 7),
             "avant": a.get("moderation_lead_minutes", 60), "avance": a.get("planning_horizon_hours", 48),
             "texte": a.get("caption_every_n_posts", 1), "ecrit": bool(o.get("enabled")),
             "suppr": t.get("delete_per_day", 0), "supprap": round(t.get("delete_after_minutes", 4320) / 60),

@@ -88,7 +88,7 @@ ok("MyPuls ne répond pas" in api("lire")["erreur"], "panne MyPuls dite claireme
 panne.clear()
 d = api("lire")
 ok(d["heures"] == [["20:00", False], ["15:00", True]] and d["textes"] == ["un", "deux"], "ses heures et ses textes, sans doublon")
-ok(d["r"]["supprap"] == 100 and d["r"]["pubmax"] == 3 and d["r"]["smart"] is True and set(d["r"]) == set(pp.REGLAGES), "tous ses reglages")
+ok(d["r"]["supprap"] == 100 and "pubmax" not in d["r"] and d["r"]["smart"] is True and set(d["r"]) == set(pp.REGLAGES), "tous ses reglages")
 ok(d["source"] == ["2"] and d["repos"] == ["200"], "le dossier de sa boucle est retrouve a ses photos, meme sans « feed » dans le nom")
 ok([x["g"] for x in d["dossiers"]] == ["copies", "autres", "scripts", "sextape", "feed", "stories"], "dossiers ranges")
 ok(d["ventes"][21] == 9.5 and [len(x) for x in d["prop"]] == list(range(1, 11)), "heures proposees, de 1 a 10 posts par jour")
