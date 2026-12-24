@@ -10,10 +10,11 @@ POURQUOI (proprietaire, 25/12/2026, dicte)
 
 LE MEME MENU QU'OOPSIE
     « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
-    Mirror). Pas de case « Image » : la force suffit, l'image est toujours
-    retouchee. « Parallel spoofs » ne change rien au resultat : laisse de cote.
-    Une fenetre Discord a cinq lignes au plus : Speed shift et Trim ends
-    partagent la meme.
+    Mirror). « Image » n'est PAS dans son menu (option de sa ligne de commande,
+    --video-spoof) : gardee a sa demande, et dite « en plus » pour qu'il sache
+    d'ou elle vient. « Parallel spoofs » ne change rien au resultat : laisse de cote.
+    Une fenetre Discord a cinq lignes au plus : Speed shift, Trim ends et
+    Image partagent la meme.
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -40,8 +41,10 @@ SALON = "spoofer-ultime"
 #: ceux-la
 MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
-OPTIONS = (("vitesse", "Speed shift", "Change un peu la vitesse", True),
-           ("coupe", "Trim ends", "Coupe 0,2 s au début et à la fin", False))
+OPTIONS = (("vitesse", "Speed shift", "Change un peu la vitesse (avec Image)", True),
+           ("coupe", "Trim ends", "Coupe 0,2 s au début et à la fin", False),
+           ("image", "Image (en plus d'OOPSIE)",
+            "Zoom, inclinaison, couleurs, grain. Décochée : l'image ne change pas", True))
 VIDEOS = (".mp4", ".mov", ".m4v")
 #: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
 MIROIRS = (0, 25, 50, 75, 100)
@@ -112,7 +115,7 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
                                        component=self.force))
         self.add_item(discord.ui.Label(text="Variants", description="Nombre de versions",
                                        component=self.nombre))
-        self.add_item(discord.ui.Label(text="Speed shift / Trim ends", component=self.options))
+        self.add_item(discord.ui.Label(text="Speed shift / Trim ends / Image", component=self.options))
         self.add_item(discord.ui.Label(text="Mirror", description="Part des versions retournées (texte compris)",
                                        component=self.miroir))
 
