@@ -422,7 +422,7 @@ def page_planning() -> str:
     auj = sem.datetime.now(sem.PARIS).date()
     cfg = {"nmax": sem.N_MAX, "photos": {k: list(v) for k, v in sem.PHOTOS.items()}, "aujourdhui": auj.isoformat(),
            "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()],
-           "modeles": {k: {"nom": m["nom"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k),
+           "modeles": {k: {"nom": m["nom"], "id": m["id"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k),
                            "photos": sem.photos_voulues(k)}
                        for k, m in sem.MODELES.items()},
            "exemples": etat("relances")["exemples"]}
@@ -552,7 +552,7 @@ def register(app, deps: Dict[str, Any]) -> None:
     def post_planning():
         if not deps["is_auth"]() or not deps["is_proprio"]():
             return redirect("/")
-        r = rendre(_page("post_planning.html", {"modeles": {k: m["nom"] for k, m in pp.MODELES.items()},
+        r = rendre(_page("post_planning.html", {"modeles": {k: m["nom"] for k, m in pp.MODELES.items()}, "ids": {k: m["id"] for k, m in pp.MODELES.items()},
                                                 "bloques": list(pp.BLOQUES)}, {}), mime="text/html")
         r.headers["X-Frame-Options"] = "SAMEORIGIN"     # ouvert DANS le site
         return r
