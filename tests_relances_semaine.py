@@ -134,7 +134,10 @@ ok(sem.photos("lola-of", mcp_ph)["photos"] == [["10", "u10"]], "les photos du do
 ok(sem.photos_voulues("lola-of") == ["soir", "nuit"] and sem.photos_voulues("lola-mym") == [], "deux par jour sur OF, rien sur MYM")
 api("regler_photos", {"photos": ["nuit"]}, "lola-of")
 ok(sem.photos_voulues("lola-of") == ["nuit"] and "erreur" in api("regler_photos", {"photos": ["x"]}, "lola-of")
-   and "erreur" in api("photos", m="lola-mym"), "reglable, et refuse ailleurs")
+   and "erreur" in api("regler_photos", {"photos": ["nuit"]}, "lola-mym"), "reglable, et refuse ailleurs")
+ok(sem.photos("lola-mym", mcp_ph)["dossier"] == "push", "MYM : les memes photos du dossier PUSH")
+ok(sem.photos("sarah-mym", lambda o, a: {"collections": [{"id": 5, "name": "FEED"}, {"id": 6, "name": "Script 1"}]} if o == "list_media_collections"
+              else mcp_ph(o, a)) == {"photos": [["10", "u10"]], "dossier": "feed"}, "MYM sans dossier PUSH : le feed")
 vus_m = []
 app0 = rs._appeler
 
@@ -151,7 +154,18 @@ ok(len(z) == 21 and len(vus_m) == 2 and all(("ph" in x) == x["t"].startswith("el
    and [x["h"] for x in z[:3]] == [500, 1251, 1521], "14 photos avec leur texte, rangees a leur heure")
 api("photo", {"id": z[1]["id"], "ph": "12"}, "lola-of")
 z2 = sem.semaine("lola-of")["lignes"]
-ok(z2[1]["ph"] == "12" and z2[2]["ph"] == "10" and "erreur" in api("photo", {"id": z[0]["id"], "ph": "12"}, "lola-of"), "changer une photo, elle seule")
+ok(z2[1]["ph"] == "12" and z2[2]["ph"] == "10" and "erreur" in api("photo", {"id": "zz", "ph": "12"}, "lola-of")
+   and "erreur" in api("photo", {"id": z[0]["id"], "ph": "<b>"}, "lola-of"), "changer une photo, elle seule")
+api("photo", {"id": z[0]["id"], "ph": "12"}, "lola-of")
+z3 = sem.semaine("lola-of")["lignes"]
+ok(z3[0]["ph"] == "12" and z3[0]["t"] == z[0]["t"] and not z3[0]["avis"], "ajouter une photo a un message, sans toucher au texte")
+api("photo", {"id": z[0]["id"], "ph": ""}, "lola-of")
+api("photo", {"id": z[1]["id"], "ph": ""}, "lola-of")
+z3 = sem.semaine("lola-of")["lignes"]
+ok("ph" not in z3[0] and not z3[0]["avis"] and "ph" not in z3[1] and z3[1]["avis"] == sem.SANS_PHOTO
+   and sem.controles(z3, [])[z3[1]["id"]] == sem.SANS_PHOTO, "retirer la photo : un texte qui en parlait passe en rouge")
+api("photo", {"id": z[1]["id"], "ph": "12"}, "lola-of")
+ok(not sem.semaine("lola-of")["lignes"][1]["avis"], "remettre la photo enleve le rouge")
 ok("avec une photo" in sem._numerotes(z2), "l'analyse sait quels messages ont une photo")
 rs._appeler = app0
 sem.ATTENTE_S, rs0, rep0 = 0.1, rs._appeler, "\n".join(f"{i}|{t} b" for i, t in enumerate(R, 1))

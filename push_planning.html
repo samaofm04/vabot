@@ -62,7 +62,7 @@ dialog{width:min(560px,calc(100vw - 28px));max-height:86vh;overflow:auto;backgro
 <div id="rp"><h4>Photos en plus, chaque jour</h4></div>
 <h4>Tes textes <small id="nx"></small></h4><textarea id="col" rows="3" aria-label="Nouveaux textes" placeholder="Colle tes messages, un par ligne"></textarea>
 <div class="aj"><label>Pour <select id="po"></select></label><button class="go" id="aj">Ajouter</button></div><p id="et2" role="status"></p><div id="tx"></div></dialog>
-<dialog id="dp" aria-labelledby="dq"><div class="jh"><span id="dq">Choisis la photo</span><button class="lien" id="fp">Fermer</button></div><div class="gm" id="gp"></div></dialog>
+<dialog id="dp" aria-labelledby="dq"><div class="jh"><span id="dq">Choisis la photo</span><button class="lien" id="sp" style="margin-left:auto">Retirer la photo</button><button class="lien" id="fp">Fermer</button></div><div class="gm" id="gp"></div></dialog>
 <script>
 {
 const CFG=/*CFG*/null,D=CFG.modeles,M=CFG.moments,AUJ=CFG.aujourdhui;
@@ -85,7 +85,7 @@ const vign=(k,id)=>{const i=el('img');i.alt='';i.referrerPolicy='no-referrer';i.
 const melange=L=>{L=L.slice();for(let i=L.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[L[i],L[j]]=[L[j],L[i]]}return L};
 // deja prises cette semaine : a eviter tant qu'il en reste d'autres
 const libres=async k=>{const p=await photos(k),pris=new Set((D[k].semaine?.lignes||[]).map(x=>x.ph)),L=p.liste.filter(i=>!pris.has(i));return melange(L.length?L:p.liste)};
-const galerie=async x=>{const k=K;let p;try{p=await photos(k)}catch(e){dire(e.message,1);return}$('#gp').replaceChildren(...p.liste.map((i,n)=>{const b=el('button',i===x.ph?'on':'');b.setAttribute('aria-label','Photo '+(n+1));b.append(vign(k,i));b.onclick=()=>{$('#dp').close();if(i!==x.ph)agir('photo',{id:x.id,ph:i},'Photo changée.')};return b}));$('#dp').showModal()};
+const galerie=async x=>{const k=K;let p;try{p=await photos(k)}catch(e){dire(e.message,1);return}$('#gp').replaceChildren(...p.liste.map((i,n)=>{const b=el('button',i===x.ph?'on':'');b.setAttribute('aria-label','Photo '+(n+1));b.append(vign(k,i));b.onclick=()=>{$('#dp').close();if(i!==x.ph)agir('photo',{id:x.id,ph:i},x.ph?'Photo changée.':'Photo ajoutée. « Autre texte » écrit un message fait pour elle.')};return b}));const r=$('#sp');r.hidden=!x.ph;r.onclick=()=>{$('#dp').close();agir('photo',{id:x.id,ph:''},'Photo retirée.')};$('#dp').showModal()};
 const lire=async()=>{const k=K,m=mois,c=k+m;if(lus[c]&&!lus[c].erreur)return;lus[c]={attente:1};R();try{lus[c]=await api('mypuls',{mois:m},k)}catch(e){lus[c]={erreur:e.message}}R()};
 // la photo du compte lui-meme (MYM et OnlyFans n'ont pas la meme), posee sur l'initiale : rien ne clignote
 const pp=(n,id,p)=>{const i=el('i','',n[0]),m=el('img');m.src='/mypuls/avatar/'+id;m.alt='';m.onerror=()=>m.remove();i.append(m);const a=el('span','av'),l=el('span','lo'+(p==='MYM'?' my':''),p);l.setAttribute('aria-hidden','true');a.append(i,l);return a};
@@ -112,7 +112,7 @@ const carte=x=>{const att=occupe===x.id,m=el('div','m g'+(x.avis?' r':'')+(neufs
  if(ouvert===x.id){const a=el('textarea');a.rows=3;a.maxLength=500;a.value=x.t;a.setAttribute('aria-label','Message de '+hm(x.h));const d=el('div'),o=el('button','','Enregistrer'),n=el('button','','Fermer');o.onclick=async()=>{if(!a.value.trim()){a.focus();return}if(await agir('texte',{id:x.id,t:a.value},'Message enregistré.')){ouvert='';R()}};n.onclick=()=>{ouvert='';R()};d.append(o,n);m.append(a,d);setTimeout(()=>a.focus());return m}
  if(x.ph){const f=el('button','ph');f.setAttribute('aria-label','Choisir une autre photo');f.disabled=!!occupe;f.append(vign(K,x.ph));f.onclick=()=>galerie(x);m.classList.add('avec');m.append(f)}
  m.append(el('p','',att?'Écriture…':x.t||'(vide)'));if(x.avis&&!att)m.append(el('u','',x.avis));
- const d=el('div'),a=el('button','','Un autre'),e=el('button','','Modifier');a.disabled=e.disabled=!!occupe;a.onclick=()=>agir('refaire',{id:x.id},'Message de '+hm(x.h)+' changé.',x.id,1);e.onclick=()=>{ouvert=x.id;R()};d.append(a,e);if(x.ph){a.textContent='Autre texte';const f=el('button','','Autre photo');f.disabled=!!occupe;f.onclick=async()=>{const k=K;try{const L=await libres(k);if(k===K&&L.length)agir('photo',{id:x.id,ph:L[0]},'Photo changée.')}catch(z){dire(z.message,1)}};d.append(f)}
+ const d=el('div'),a=el('button','','Un autre'),e=el('button','','Modifier');a.disabled=e.disabled=!!occupe;a.onclick=()=>agir('refaire',{id:x.id},'Message de '+hm(x.h)+' changé.',x.id,1);e.onclick=()=>{ouvert=x.id;R()};d.append(a,e);if(!x.ph){const f=el('button','','Ajouter une photo');f.disabled=!!occupe;f.onclick=()=>galerie(x);d.append(f)}else{a.textContent='Autre texte';const f=el('button','','Autre photo');f.disabled=!!occupe;f.onclick=async()=>{const k=K;try{const L=await libres(k);if(k===K&&L.length)agir('photo',{id:x.id,ph:L[0]},'Photo changée.')}catch(z){dire(z.message,1)}};d.append(f)}
  if(x.avis){const o=el('button','','C’est bon');o.disabled=!!occupe;o.onclick=()=>agir('bon',{id:x.id},'');d.append(o)}m.append(d);return m};
 // au telephone, le jour est sous le calendrier : on y descend
 const voir=()=>{if(innerWidth<=820)$('#jt').scrollIntoView({behavior:'smooth',block:'start'})};
@@ -125,7 +125,7 @@ const analyser=async k=>{dire('Analyse en cours…');try{const j=await api('anal
 const ORDRE='soir matin aprem midi nuit aprem soir matin'.split(' ');
 const heure=(k,pris)=>{const[,,a,b]=M.find(m=>m[0]===k);let h,i=0;do{h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++}while(i++<60&&pris.some(p=>Math.abs(p-h)<Math.min(35,(b-a)/6)));return h};
 $('#go').onclick=async()=>{if(occupe)return;const k=K,L=[],O=ORDRE.slice(0,D[k].nombre),V=D[k].photos;let F=[];
- if(V.length){occupe='semaine';dire('Je choisis les photos…');R();try{const p=await photos(k);if(!p.liste.length)throw new Error('Le dossier PUSH est vide dans MyPuls.');F=await libres(k);while(F.length<V.length*7)F.push(...melange(p.liste))}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}}
+ if(V.length){occupe='semaine';dire('Je choisis les photos…');R();try{const p=await photos(k);if(!p.liste.length)throw new Error('Pas de photo dans MyPuls pour ce compte.');F=await libres(k);while(F.length<V.length*7)F.push(...melange(p.liste))}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}}
  for(let i=1;i<8;i++){const pris=[];for(const v of V){const[,a,b]=CFG.photos[v];let h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++;pris.push(h);L.push({jour:plus(AUJ,i),k:v,h,ph:F.pop()})}for(const o of O){const h=heure(o,pris);pris.push(h);L.push({jour:plus(AUJ,i),k:o,h})}}
  occupe='semaine';ouvert='';dire('Ça prend entre 20 secondes et une minute.');R();
  try{let j=await api('generer',{lignes:L},k);while(j.en_cours)j=await api('suite',{},k);D[k].semaine=j.semaine;neufs=[]}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}occupe='x';if(k===K)aller(plus(AUJ,1));await analyser(k);occupe='';const h=[...$('#etat').childNodes];R();$('#etat').replaceChildren(...h)};

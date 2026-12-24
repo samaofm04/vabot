@@ -153,16 +153,20 @@ def regler_photos(modele: str, L: Any) -> Dict[str, Any]:
 
 
 def photos(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
-    """[id, vignette] du dossier PUSH. Les scripts, payants, n'y sont jamais."""
+    """[id, vignette] du dossier PUSH. Les scripts, payants, n'y sont jamais.
+
+    Sur MYM, une relance part par le « Mass DM » de MyPuls : toujours gratuite,
+    « on peut mettre une photo si on veut » (24/12/2026). Quatre comptes MYM
+    n'ont pas de dossier PUSH : leurs photos du feed, deja publiques."""
     import post_planning as pp
     i = MODELES[modele]["id"]
-    if MODELES[modele]["plateforme"] != "OF":
-        raise ValueError("Les photos sont seulement pour OnlyFans.")
     cols = pp._garder((i, "dossiers"), lambda: pp._lire(mcp, "list_media_collections", {"creator_id": i}).get("collections") or [])
-    D = [c for c in cols if pp.groupe(str(c.get("name") or "")) == "push"]
-    if not D:
-        raise ValueError("Pas de dossier PUSH dans MyPuls pour ce compte.")
-    return {"photos": [[m[0], m[2]] for c in D for m in pp.medias(i, str(c["id"]), mcp) if not m[1]]}
+    for g in ("push", "feed") if MODELES[modele]["plateforme"] == "MYM" else ("push",):
+        D = [c for c in cols if pp.groupe(str(c.get("name") or "")) == g]
+        L = {m[0]: m[2] for c in D for m in pp.medias(i, str(c["id"]), mcp) if not m[1]}
+        if L:
+            return {"photos": [list(x) for x in L.items()], "dossier": g}
+    raise ValueError("Pas de photo dans le dossier PUSH de MyPuls pour ce compte.")
 
 
 # ───────────────────────── la semaine ─────────────────────────
@@ -300,12 +304,13 @@ def _ecrire(modele: str, L: List[Dict[str, Any]], evite: List[str], cle: str) ->
     if r.get("erreur"):
         return r
     for x, t in zip(L, r["textes"]):
-        x.update(t=t, avis="", vu=False)
+        x.update(t=t, avis="", vu=False, tp=bool(x.get("ph")))      # tp : ecrit pour une photo
     return r
 
 
 # ───────────────────────── l'analyse ─────────────────────────
 
+SANS_PHOTO = "écrit pour une photo qui n'y est plus"
 _MATIN = re.compile(r"\bce matin\b|bien dormi|bonjour", re.I)
 _REVEIL = re.compile(r"r[ée]veill[ée]e?\b", re.I)          # la nuit, « encore réveillé ? » est normal
 _MIDI = re.compile(r"\bmidi\b|d[ée]jeuner|pause d[ée]j", re.I)
@@ -324,6 +329,8 @@ def controles(L: List[Dict[str, Any]], partis: List[str]) -> Dict[str, str]:
         double = next((y for y in L[:i] if n and difflib.SequenceMatcher(None, n, _nu(y["t"])).ratio() > .82), None)
         if not t.strip():
             out[x["id"]] = "pas écrit"
+        elif x.get("tp") and not x.get("ph"):
+            out[x["id"]] = SANS_PHOTO
         elif len(t) > 180:
             out[x["id"]] = "trop long"
         elif x["k"] in ("aprem", "soir", "nuit") and (_MATIN.search(t) or x["k"] != "nuit" and _REVEIL.search(t)):
@@ -393,13 +400,23 @@ def refaire(modele: str, ident: str, cle: str) -> Dict[str, Any]:
 
 
 def changer_photo(modele: str, ident: str, ph: Any) -> Dict[str, Any]:
-    ph = str(int(ph))
+    """Mettre, changer ou retirer (vide) la photo d'un message."""
+    ph = str(ph or "")
+    if ph and not (ph.isdigit() and len(ph) < 20):
+        raise ValueError("Photo illisible.")
 
     def f(s):
-        x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident and x.get("ph")), None)
+        x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
         if not x:
-            raise ValueError("Cette photo n'existe plus : recharge la page.")
-        x["ph"] = ph
+            raise ValueError("Ce message n'existe plus : recharge la page.")
+        if ph:
+            x["ph"] = ph
+            if x.get("avis") == SANS_PHOTO:
+                x["avis"] = ""
+        else:
+            x.pop("ph", None)
+            if x.get("tp"):
+                x.update(avis=SANS_PHOTO, vu=False)
         return s
     return {"ok": True, "semaine": _modifier(modele, f)}
 
@@ -410,7 +427,7 @@ def ecrire_texte(modele: str, ident: str, t: Any) -> Dict[str, Any]:
             raise ValueError("Génère d'abord la semaine.")
         for x in s["lignes"]:
             if x["id"] == ident:
-                x.update(t=str(t or "").strip()[:500], avis="", vu=True)
+                x.update(t=str(t or "").strip()[:500], avis="", vu=True, tp=False)
         return s
     return {"ok": True, "semaine": _modifier(modele, f)}
 
