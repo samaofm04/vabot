@@ -181,14 +181,39 @@ def semaine(modele: str) -> Optional[Dict[str, Any]]:
     return s if isinstance(s, dict) and isinstance(s.get("lignes"), list) else None
 
 
-def _modifier(modele: str, f: Callable[[Optional[Dict[str, Any]]], Any]) -> Any:
+def _modifier(modele: str, f: Callable[[Optional[Dict[str, Any]]], Any], libre: bool = False) -> Any:
     with rs._VERROU:
         d = charger()
-        s = f(d.get(modele))
+        avant = {x["id"]: dict(x) for x in (d.get(modele) or {}).get("lignes", [])}
+        s = _suivre(avant, f(d.get(modele)), libre)
         d[modele] = s
         if not safe_json.write(FICHIER, d):
             raise OSError("fichier non écrit")
         return s
+
+
+DEJA = "Ce message est déjà programmé dans MyPuls. Change-le là-bas, ou retire-le de MyPuls puis clique « Il n'y est plus » ici."
+
+
+def _suivre(avant: Dict[str, Dict[str, Any]], s: Any, libre: bool) -> Any:
+    """Passage oblige de toute modification : un message change perd son
+    accord, et un message deja programme dans MyPuls ne bouge plus ici. Sans
+    ca, la page montrerait autre chose que ce que les fans recoivent."""
+    if not s:
+        return s
+    par = {x["id"]: x for x in s["lignes"]}
+    for i, a in avant.items():
+        x = par.get(i)
+        meme = x is not None and all(a.get(c) == x.get(c) for c in ("t", "h", "jour", "ph"))
+        if a.get("mp") and not meme and moment(a).timestamp() > time.time():
+            raise ValueError(DEJA)
+        if a.get("mp") and meme and not libre:
+            x["mp"] = a["mp"]       # programme pendant que Claude ecrivait
+        if x is not None and (not meme or x.get("avis")):
+            x.pop("ok", None)
+        if x is not None and not meme:
+            x.pop("mid", None)
+    return s
 
 
 def _trier(L: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -251,8 +276,16 @@ def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
         for r in list(t.map(lambda l: _ecrire(modele, l, partis, cle), lots)):
             if r.get("erreur"):
                 return r
-    s = _modifier(modele, lambda s: {"genere": int(time.time()), "lignes": L, "avant": _photo(s)})
-    return {"ok": True, "semaine": s}
+
+    def f(s):
+        # Un jour deja programme dans MyPuls reste comme il est. Les jours
+        # passes sortent : ils sont dans les envoyes.
+        pris = [x for x in (s or {}).get("lignes", []) if x.get("mp") and moment(x).timestamp() > time.time()]
+        jours = {x["jour"] for x in pris}
+        reste = [x for x in (s or {}).get("lignes", []) if x["jour"] in jours]
+        return {"genere": int(time.time()), "lignes": _trier(reste + [x for x in L if x["jour"] not in jours]),
+                **({} if pris else {"avant": _photo(s)})}
+    return {"ok": True, "semaine": _modifier(modele, f)}
 
 
 _travaux: Dict[str, Dict[str, Any]] = {}
@@ -445,7 +478,7 @@ def annuler(modele: str) -> Dict[str, Any]:
     def f(s):
         if not s or not s.get("avant"):
             raise ValueError("Rien à annuler.")
-        return s["avant"]
+        return s["avant"]           # refuse par _suivre si un message est programme
     return {"ok": True, "semaine": _modifier(modele, f)}
 
 
@@ -529,3 +562,161 @@ def _heure(txt: str, x: Dict[str, Any]) -> Dict[str, Any]:
         return {"h": x["h"], "k": x["k"]}
     # la nuit deborde sur le lendemain : 01:15 se range apres 23:00
     return {"h": h + 1440 if h < 360 else h, "k": moment_de(h)}
+
+
+# ───────────────────────── programmer dans MyPuls ─────────────────────────
+# L'API MyPuls ne sait pas creer un message de masse (24/12/2026) : c'est une
+# extension, dans le Chrome du proprietaire, qui remplit « Mass DM ». Le site
+# decide QUOI partir et retient ce qui est parti ; l'extension demande un
+# message a la fois (prendre), puis dit ce qu'il est devenu (fait / rate).
+# MYM seulement : sur OnlyFans, MyPuls envoie tout de suite, sans date.
+MARGE_S = 600                   # MyPuls refuse une date a moins d'une minute
+_PAS_DE_MASSE = re.compile(r"\b(pas|non|no)\b.{0,6}\bmass", re.I)
+
+
+def moment(x: Dict[str, Any]) -> datetime:
+    """L'instant reel : 25:20 le 24, c'est 01:20 le 25, heure de Paris."""
+    j = date.fromisoformat(x["jour"]) + timedelta(days=x["h"] // 1440)
+    return datetime(j.year, j.month, j.day, x["h"] % 1440 // 60, x["h"] % 60, tzinfo=PARIS)
+
+
+def titres(L: List[Dict[str, Any]]) -> Dict[str, str]:
+    """« Relance 24 décembre · 2h46 · 1 sur 7 », comme demande : le rang est
+    celui du vrai jour d'envoi."""
+    jours: Dict[Any, List[Any]] = {}
+    for x in L:
+        jours.setdefault(moment(x).date(), []).append(x)
+    return {x["id"]: f"Relance {j.day} {MOIS[j.month - 1]} · {moment(x).hour}h{moment(x):%M} · {n} sur {len(X)}"
+            for j, X in jours.items() for n, x in enumerate(sorted(X, key=moment), 1)}
+
+
+def _bloque(modele: str, x: Dict[str, Any]) -> str:
+    """Pourquoi ce message ne peut pas etre programme ; vide = il peut."""
+    if MODELES[modele]["plateforme"] != "MYM":
+        return "sur OnlyFans, MyPuls ne programme pas"
+    if x.get("mp"):
+        return "déjà programmé"
+    if moment(x).timestamp() < time.time() + MARGE_S:
+        return "heure passée"
+    if not x["t"].strip() or x.get("avis"):
+        return "à revoir"
+    if not rs.permis(x["t"]):
+        return "texte pas permis"
+    if x.get("ph"):
+        return "avec une photo"
+    return ""
+
+
+def accorder(modele: str) -> Dict[str, Any]:
+    """« Valider la semaine » : l'accord du proprietaire, message par message."""
+    if MODELES[modele]["plateforme"] != "MYM":
+        raise ValueError("Sur OnlyFans, MyPuls ne sait pas programmer un message : il partirait tout de suite.")
+
+    def f(s):
+        if not s:
+            raise ValueError("Génère d'abord la semaine.")
+        for x in s["lignes"]:
+            if not _bloque(modele, x):
+                x["ok"] = True
+        return s
+    return {"ok": True, "semaine": _modifier(modele, f)}
+
+
+def groupes(modele: str) -> Dict[str, Any]:
+    g = (charger().get("_groupes") or {}).get(modele)
+    return g if isinstance(g, dict) else {}
+
+
+def regler_groupes(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
+    """« Affiner » : a qui se limiter, qui exclure. Retenu pour chaque compte."""
+    L = {}
+    for c in ("limiter", "exclure"):
+        v = j.get(c)
+        if not isinstance(v, list) or len(v) > 200 or any(not isinstance(i, int) or i <= 0 for i in v):
+            raise ValueError("Groupes illisibles.")
+        L[c] = sorted(set(v))
+    if set(L["limiter"]) & set(L["exclure"]):
+        raise ValueError("Un groupe ne peut pas être à la fois gardé et exclu.")
+    with rs._VERROU:
+        d = charger()
+        d["_groupes"] = {**(d.get("_groupes") or {}), modele: L}
+        if not safe_json.write(FICHIER, d):
+            raise OSError("fichier non écrit")
+    return {"ok": True, **L}
+
+
+def modele_de_page(page: Any) -> Optional[str]:
+    import post_planning as pp
+    return next((f"{k}-mym" for k, m in pp.MODELES.items() if m["page"] == page), None)
+
+
+def a_programmer(modele: str, noms: Any = None) -> Dict[str, Any]:
+    """Ce que l'extension montre avant de demander « tu confirmes ? »."""
+    L = (semaine(modele) or {}).get("lignes", [])
+    T = titres(L)
+    prets = sorted((x for x in L if x.get("ok") and not _bloque(modele, x)), key=moment)
+    cotes: Dict[str, int] = {}
+    for x in L:
+        if x not in prets and not x.get("mp"):
+            p = _bloque(modele, x) or "pas validé"
+            cotes[p] = cotes.get(p, 0) + 1
+    g = groupes(modele)
+    if not g:
+        # Premiere fois : ses groupes « Non Masse DM » disent deja non.
+        g = {"limiter": [], "exclure": [n["id"] for n in noms if isinstance(n, dict) and isinstance(n.get("id"), int)
+                                        and _PAS_DE_MASSE.search(str(n.get("name") or ""))] if isinstance(noms, list) else []}
+    return {"ok": True, "nom": MODELES[modele]["nom"], "groupes": g, "cotes": cotes,
+            "programmes": sum((x.get("mp") or {}).get("etat") == "programme" for x in L),
+            "incertains": sum((x.get("mp") or {}).get("etat") == "encours" for x in L),
+            "messages": [{"id": x["id"], "titre": T[x["id"]], "texte": x["t"], "ts": int(moment(x).timestamp())} for x in prets]}
+
+
+def prendre(modele: str, ident: str) -> Dict[str, Any]:
+    """Reserve UN message, juste avant de l'ecrire dans MyPuls. Deux onglets,
+    ou deux clics, ne peuvent pas programmer deux fois le meme."""
+    vu: Dict[str, Any] = {}
+
+    def f(s):
+        x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
+        if not x:
+            raise ValueError("Ce message n'existe plus.")
+        p = _bloque(modele, x) or ("" if x.get("ok") else "pas validé")
+        if p:
+            raise ValueError("Message laissé de côté : " + p + ".")
+        x["mp"] = {"etat": "encours", "le": int(time.time())}
+        vu.update(titre=titres(s["lignes"])[ident], texte=x["t"], ts=int(moment(x).timestamp()), mid=x.get("mid") or 0)
+        s.pop("avant", None)
+        return s
+    _modifier(modele, f)
+    return {"ok": True, **vu}
+
+
+def resultat(modele: str, ident: str, etat: str, mid: Any = 0) -> Dict[str, Any]:
+    """« fait » : programme. « rate » : MyPuls a dit non, on peut reessayer.
+    Sans reponse, rien n'est dit : le message reste « encours », a verifier."""
+    mid = mid if isinstance(mid, int) and mid > 0 else 0
+
+    def f(s):
+        x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
+        if not x or not x.get("mp"):
+            raise ValueError("Ce message n'était pas en cours.")
+        if etat == "fait":
+            x["mp"] = {"etat": "programme", "le": int(time.time()), "mid": mid}
+        elif x["mp"]["etat"] == "encours":
+            x.pop("mp")
+            if mid:
+                x["mid"] = mid      # deja cree dans MyPuls : le reprendre, pas en refaire un
+        return s
+    _modifier(modele, f, libre=True)
+    return {"ok": True}
+
+
+def liberer(modele: str, ident: str) -> Dict[str, Any]:
+    """« Il n'y est plus » : retire de MyPuls a la main, on reprend la main ici."""
+    def f(s):
+        for x in (s or {}).get("lignes", []):
+            if x["id"] == ident:
+                for c in ("mp", "mid", "ok"):
+                    x.pop(c, None)
+        return s
+    return {"ok": True, "semaine": _modifier(modele, f, libre=True)}

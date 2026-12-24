@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Relances → MyPuls",
+  "version": "1.0",
+  "description": "Sur la page Mass DM de MyPuls, programme les relances validées dans Push Planning (youl4b.com).",
+  "host_permissions": ["https://youl4b.com/*"],
+  "background": { "service_worker": "fond.js" },
+  "content_scripts": [
+    { "matches": ["https://mypuls.app/c/*/message/group*"], "js": ["page.js"], "run_at": "document_idle", "world": "MAIN" },
+    { "matches": ["https://mypuls.app/c/*/message/group*"], "js": ["bouton.js"], "run_at": "document_idle" }
+  ]
+}

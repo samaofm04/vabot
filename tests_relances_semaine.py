@@ -216,5 +216,61 @@ TOUS = [{**TOUS[0], "sent_at": f"2026-09-01T10:{i:02d}:00+02:00", "text": f"n{i}
 ok(not sem.envoyes("julia-of", natif, "2026-09")["complet"], "plus de 50 dans une semaine : la coupure est dite")
 ok(set(ecrits) == {"list_mass_messages"}, "aucune ecriture dans MyPuls, du debut a la fin")
 
+# --- valider, puis programmer dans MyPuls
+def ext(quoi, corps=None, page="jiqsRBar1yb7", **h):
+    return c.post(f"/push-planning/extension/{quoi}", json={"page": page, **(corps or {})},
+                  headers={"Origin": "chrome-extension://abc", "Sec-Fetch-Site": "cross-site", **h})
+
+
+J1, J2 = [(d0 + timedelta(days=i)).isoformat() for i in (0, 1)]
+hier = (d0 - timedelta(days=2)).isoformat()
+LI = [dict(id=f"l{n}", jour=j, k="soir", h=h, t=t, avis=a, **p) for n, (j, h, t, a, p) in enumerate([
+    (J1, 1226, "tu fais quoi ce soir", "", {}), (J1, 566, "deja debout ?", "", {}), (J1, 1520, "tu dors pas", "", {}),
+    (J2, 900, "bizarre", "trop long", {}), (J2, 960, "ma photo", "", {"ph": "12"}), (hier, 900, "vieux", "", {}), (J2, 1000, "coucou toi", "", {})])]
+sem._modifier("lola-mym", lambda s: {"genere": 1, "lignes": LI, "avant": {"lignes": []}})
+T0 = sem.titres(LI)
+an, mo, jo = J2.split("-")
+ok(T0["l2"].startswith(f"Relance {int(jo)} {sem.MOIS[int(mo) - 1]} · 1h20 · 1 sur ") and T0["l1"].endswith("· 9h26 · 1 sur 2"), "titre : vrai jour, heure, rang")
+ok(sem.moment(LI[2]).isoformat().startswith(J2 + "T01:20") and sem.moment({"jour": "2026-12-24", "h": 60}).utcoffset() == timedelta(hours=1), "25h20 = 1h20 le lendemain, heure de Paris")
+ok(ext("lire").get_json()["messages"] == [], "rien a programmer tant que rien n'est valide")
+ok(ext("prendre", {"id": "l0"}).status_code == 400, "un message pas valide ne part pas, meme demande a la main")
+s = api("accorder", m="lola-mym")["semaine"]
+ok({x["id"] for x in s["lignes"] if x.get("ok")} == {"l0", "l1", "l2", "l6"}, "valider laisse de cote : a revoir, photo, heure passee")
+j = ext("lire", {"noms": [{"id": 4382, "name": "Pas de masse mineur"}, {"id": 2760, "name": "Non Masse DM"}, {"id": 5502, "name": "SPENDER"}, {"id": 9, "name": "Nono massage"}]}).get_json()
+ok([m["id"] for m in j["messages"]] == ["l1", "l0", "l2", "l6"] and j["groupes"]["exclure"] == [4382, 2760], "dans l'ordre des heures ; « pas de masse » exclus d'office")
+ok(j["cotes"] == {"à revoir": 1, "avec une photo": 1, "heure passée": 1}, "ce qui est laisse de cote est compte")
+ok(ext("groupes", {"limiter": [], "exclure": [5502]}).get_json()["ok"] and ext("lire", {"noms": [{"id": 4382, "name": "Pas de masse"}]}).get_json()["groupes"]["exclure"] == [5502],
+   "son choix de groupes est retenu, et prime")
+ok(ext("groupes", {"limiter": [1], "exclure": [1]}).status_code == 400 and ext("groupes", {"limiter": ["1"], "exclure": []}).status_code == 400, "groupes illisibles refuses")
+s = api("texte", {"id": "l6", "t": "autre"}, "lola-mym")["semaine"]
+ok(not next(x for x in s["lignes"] if x["id"] == "l6").get("ok"), "un message change apres coup n'est plus valide")
+p = ext("prendre", {"id": "l0"}).get_json()
+ok(p["texte"] == "tu fais quoi ce soir" and p["ts"] == int(sem.moment(LI[0]).timestamp()) and p["titre"] == T0["l0"] and not p["mid"], "un message pris : texte, titre, heure")
+ok(ext("prendre", {"id": "l0"}).status_code == 400, "le meme message ne peut pas etre pris deux fois")
+ok(ext("lire").get_json()["incertains"] == 1, "sans reponse, il est « a verifier », jamais repris seul")
+ext("rate", {"id": "l0", "mid": 77})
+ok(ext("prendre", {"id": "l0"}).get_json()["mid"] == 77, "refuse par MyPuls : on reprend le message deja cree")
+ext("fait", {"id": "l0", "mid": 77})
+ext("rate", {"id": "l0"})
+j = ext("lire").get_json()
+ok(j["programmes"] == 1 and "l0" not in {m["id"] for m in j["messages"]}, "programme : compte, et plus propose")
+ok("déjà programmé" in api("texte", {"id": "l0", "t": "zzz"}, "lola-mym")["erreur"] and "erreur" in api("photo", {"id": "l0", "ph": "5"}, "lola-mym")
+   and "erreur" in api("annuler", m="lola-mym"), "un message programme ne change plus ici")
+rep.append(("1|matin 😏\n2|soir 😏", ""))
+r = api("generer", {"lignes": [{"jour": J1, "k": "matin", "h": 500}, {"jour": J2, "k": "soir", "h": 1200}]}, "lola-mym")["semaine"]["lignes"]
+ok({x["id"] for x in r if x["jour"] == J1} == {"l0", "l1", "l2"} and [x["h"] for x in r if x["jour"] == J2] == [1200] and not [x for x in r if x["jour"] == hier],
+   "nouvelle semaine : le jour deja programme reste entier, les autres sont refaits")
+s = api("liberer", {"id": "l0"}, "lola-mym")["semaine"]
+ok(not {"mp", "ok", "mid"} & set(next(x for x in s["lignes"] if x["id"] == "l0")), "« il n'y est plus » : de nouveau a valider")
+ok("OnlyFans" in api("accorder", m="lola-of")["erreur"], "OnlyFans : pas de programmation")
+ok(ext("lire", page="inconnue").status_code == 404 and ext("lire", Origin="https://mal.fr").status_code == 403, "page inconnue ou autre site : refus")
+PROPRIO[0] = False
+ok(ext("lire").status_code == 403, "un autre admin ne programme rien")
+PROPRIO[0] = True
+X = Path("extension_relances_mypuls")
+if shutil.which("node"):
+    ok(all(subprocess.run(["node", "--check", str(f)], capture_output=True).returncode == 0 for f in X.glob("*.js")), "extension : scripts valides")
+ok(set(ecrits) == {"list_mass_messages"}, "le serveur n'a toujours rien ecrit dans MyPuls")
+
 print(f"\n{len(ECHECS)} echec(s)")
 raise SystemExit(bool(ECHECS))

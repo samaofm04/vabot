@@ -418,11 +418,12 @@ def textes_posts(j: Dict[str, Any], cle: str) -> Dict[str, Any]:
 
 def page_planning() -> str:
     """Push Planning : le calendrier, dans le menu Chatteurs du site."""
+    import post_planning as pp
     import relances_semaine as sem
     auj = sem.datetime.now(sem.PARIS).date()
     cfg = {"nmax": sem.N_MAX, "photos": {k: list(v) for k, v in sem.PHOTOS.items()}, "aujourdhui": auj.isoformat(),
            "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()],
-           "modeles": {k: {"nom": m["nom"], "id": m["id"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k),
+           "modeles": {k: {"nom": m["nom"], "id": m["id"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k), "page": pp.MODELES[k.split("-")[0]]["page"] if m["plateforme"] == "MYM" else "",
                            "photos": sem.photos_voulues(k)}
                        for k, m in sem.MODELES.items()},
            "exemples": etat("relances")["exemples"]}
@@ -542,12 +543,39 @@ def register(app, deps: Dict[str, Any]) -> None:
                  "refaire": lambda: sem.refaire(modele, ident, deps["cle"]()),
                  "texte": lambda: sem.ecrire_texte(modele, ident, j.get("t")),
                  "bon": lambda: sem.valider(modele, ident),
+                 "relire": lambda: {"ok": True, "semaine": sem.semaine(modele)},
+                 "accorder": lambda: sem.accorder(modele),
+                 "liberer": lambda: sem.liberer(modele, ident),
+                 "confirmer": lambda: {**sem.resultat(modele, ident, "fait"), "semaine": sem.semaine(modele)},
                  "annuler": lambda: sem.annuler(modele),
                  "demander": lambda: sem.demander(modele, j.get("texte"), deps["cle"](), str(j.get("jour") or ""))}.get(quoi)
         return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     import post_planning as pp
     import post_rapport
+
+    @app.route("/push-planning/extension/<quoi>", methods=["POST"])
+    def push_planning_extension(quoi):
+        """L'extension « Relances → MyPuls » : elle connait la page MyPuls
+        ouverte, pas nos noms de models."""
+        r = refus(extension=True)
+        if r is None and not deps["is_proprio"]():
+            r = rendre({"erreur": "Cette page est réservée au propriétaire."}, 403)
+        if r is not None:
+            return r
+        j = request.get_json(silent=True)
+        if not isinstance(j, dict):
+            return rendre({"erreur": "Demande illisible."}, 400)
+        modele = sem.modele_de_page(j.get("page"))
+        if not modele:
+            return rendre({"erreur": "Ce compte MyPuls n'est pas dans Push Planning."}, 404)
+        ident = str(j.get("id") or "")
+        faire = {"lire": lambda: sem.a_programmer(modele, j.get("noms")),
+                 "groupes": lambda: sem.regler_groupes(modele, j),
+                 "prendre": lambda: sem.prendre(modele, ident),
+                 "fait": lambda: sem.resultat(modele, ident, "fait", j.get("mid")),
+                 "rate": lambda: sem.resultat(modele, ident, "rate", j.get("mid"))}.get(quoi)
+        return ecrire(faire) if faire else rendre({"erreur": "Action inconnue."}, 404)
 
     @app.route("/post-planning")
     def post_planning():
