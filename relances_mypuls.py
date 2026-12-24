@@ -187,17 +187,17 @@ def _choix(L: Dict[str, Any], mp: MyPuls) -> Dict[str, List[int]]:
     recevraient. On s'arrete au lieu de l'oublier."""
     r = _regles(L, mp)
     if len(r["limiter"]) != len(set(L["limiter"])):
-        raise ValueError("Un groupe choisi dans « Limiter » n'existe plus dans MyPuls. Vérifie tes groupes.")
+        raise ValueError("Une liste choisie dans « Envoyer seulement à » n'existe plus dans MyPuls. Vérifie tes listes.")
     return r
 
 
-def ouvrir(modele: str, session, garder) -> Dict[str, Any]:
+def ouvrir(modele: str, session, garder, jour: str = "") -> Dict[str, Any]:
     """La fenetre « Programmer » : messages prets, groupes de MyPuls, fans."""
     mp = MyPuls(modele, session, garder)
-    r = sem.a_programmer(modele, mp.groupes)
+    r = sem.a_programmer(modele, mp.groupes, jour)
     g, r["groupes"] = r["groupes"], _regles(r["groupes"], mp)
     if len(r["groupes"]["limiter"]) != len(g["limiter"]):
-        r["attention"] = "Un groupe de « Limiter » n'existe plus dans MyPuls. Vérifie tes groupes."
+        r["attention"] = "Une liste de « Envoyer seulement à » n'existe plus dans MyPuls. Vérifie tes listes."
     r["listes"] = mp.groupes
     try:
         r["fans"] = mp.compter(r["groupes"])
@@ -216,18 +216,20 @@ def compter(modele: str, j: Dict[str, Any], session, garder) -> Dict[str, Any]:
 
 
 def lancer(modele: str, j: Dict[str, Any], session, garder) -> Dict[str, Any]:
-    """« Oui, programmer ». Les messages et les groupes sont ceux que la fenetre
+    """« Valider ». Les messages et les groupes sont ceux que la fenetre
     montrait : ce qui a change depuis est laisse de cote par sem.prendre."""
-    ids = j.get("ids")
-    if not isinstance(ids, list) or not 0 < len(ids) <= 100 or any(not isinstance(i, str) for i in ids):
-        raise ValueError("Demande illisible.")
+    vus = j.get("vus")                      # {numero: ce que la fenetre montrait}
+    if not isinstance(vus, dict) or not 0 < len(vus) <= 112 or any(not isinstance(v, str) for v in vus.values()):
+        raise ValueError("Demande illisible : recharge la page.")
+    ids = list(vus)
     g = sem.regler_groupes(modele, j)
     with _VERROU:
         w = _travaux.get(modele)
         if w and w["fil"].is_alive():
             return etat(modele)
+        sem.accorder(modele, vus)
         w = {"total": len(ids), "faits": 0, "titre": "", "stop": False, "fin": "", "cotes": []}
-        w["fil"] = threading.Thread(target=_faire, args=(modele, list(dict.fromkeys(ids)), g, w, session, garder), daemon=True)
+        w["fil"] = threading.Thread(target=_faire, args=(modele, ids, g, w, session, garder), daemon=True)
         _travaux[modele] = w
         w["fil"].start()
     return etat(modele)

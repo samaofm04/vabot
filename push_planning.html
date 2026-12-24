@@ -23,7 +23,7 @@ main{padding:24px;max-width:1500px;margin:auto}.dedans main{padding:0 2px 24px;m
 .nb{display:flex;align-items:center;gap:4px;background:var(--creux);border:1px solid var(--bord);border-radius:999px;padding:4px;width:max-content}.nb button{width:40px;height:40px;border-radius:50%;background:var(--trait);font-size:18px}.nb b{min-width:92px;text-align:center;font-weight:600}
 .go{height:44px;padding:0 20px;border-radius:999px;background:linear-gradient(115deg,#176bef,#6442c9);color:#fff;font-weight:700}
 .sec{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--bord);font-weight:600;margin-left:auto}.sec:hover{background:var(--survol)}.sec[hidden]{display:none}#mb+.sec{margin-left:0}#mb[hidden]+.sec{margin-left:auto}
-#gj{width:100%;justify-content:center;margin:0 0 12px}#gj[hidden]{display:none}#gj:disabled{opacity:.5}
+#vj{width:100%;margin:0 0 8px}#vj[hidden]{display:none}#vj:disabled{opacity:.5}#gj{width:100%;justify-content:center;margin:0 0 12px}#gj[hidden]{display:none}#gj:disabled{opacity:.5}
 #etat{margin:0 0 14px;color:var(--soft)}#etat:empty{display:none}.err{color:var(--rt)!important}#mc p{margin:0 0 10px}#mc details{border-top:1px solid var(--trait);padding:8px 0}#mc summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:8px}#mc summary small{color:var(--soft);font-weight:500;margin-left:auto}#mc summary::after{content:'›';color:var(--soft);font-size:18px;line-height:1;transition:transform .15s}#mc details[open]>summary::after{transform:rotate(90deg)}#mc .x{display:block}#mc .x small{display:block}#mc .aj{margin-top:14px}#mc .aj .sec{margin:0}#mc progress{width:100%;height:10px;accent-color:#1677ff}#va{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--bord);background:var(--creux);border-radius:14px;padding:10px 12px 10px 16px;margin-bottom:16px;font-weight:600}#va .go{margin-left:auto}.m small .et{margin-left:auto;font-weight:600}.et.o{color:#2fae66}.et.p{all:unset;margin-left:auto!important;color:var(--lien);font-weight:600}.lien{color:var(--lien);font-weight:600;padding:4px 6px}
 .al{border:1px solid var(--rb);background:var(--rf);border-radius:12px;padding:12px 14px;margin-bottom:16px}.al b{color:var(--rt)}.al button{display:block;text-align:left;padding:6px 0 2px;width:100%;overflow-wrap:anywhere}.al em{font-style:normal;color:var(--rt)}
 .mo{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:700;margin-bottom:10px;flex-wrap:wrap}.mo button{width:36px;height:36px;border-radius:50%;font-size:20px;line-height:1;color:var(--soft)}.mo button:hover{background:var(--survol)}.mo #hui{width:auto;font-size:13px;font-weight:600;color:var(--lien);padding:0 10px}
@@ -56,16 +56,16 @@ dialog{width:min(560px,calc(100vw - 28px));max-height:86vh;overflow:auto;backgro
 <p id="etat" role="status"></p><div id="va" hidden><span></span><p id="tr" hidden></p><button class="go"></button></div><div class="al" id="al" hidden></div>
 <div class="mo"><button id="av" aria-label="Mois précédent">‹</button><span id="mt"></span><button id="ap" aria-label="Mois suivant">›</button><button id="hui">Aujourd’hui</button><div class="lg"><span style="--c:#0099ff">envoyés</span><span style="--c:#f5a524" id="lq">ton équipe</span><span style="--c:#6d4bd8">préparés</span><span style="--c:#d63a40">à revoir</span></div></div>
 <div class="cal" id="cal"></div><p class="note" id="lu"></p></div>
-<div class="box"><div class="jh"><span id="jt"></span><small id="jn"></small></div><button class="sec" id="gj" hidden></button><div id="ms"></div>
+<div class="box"><div class="jh"><span id="jt"></span><small id="jn"></small></div><button class="go" id="vj" hidden>Valider cette journée</button><button class="sec" id="gj" hidden></button><div id="ms"></div>
 <form id="f" hidden><input id="q" maxlength="400" autocomplete="off" aria-label="Demande un changement" placeholder="22h je suis pas fan, refais-le"><button>Changer</button></form>
 <p class="note" id="nt"></p></div>
 </div></main>
 <dialog id="dl" aria-labelledby="dt"><div class="jh"><span id="dt">Réglages des relances</span><button class="fx" id="fe" aria-label="Fermer">✕</button></div>
+<div id="rl"><h4>Qui reçoit</h4><button class="sec" id="ls" style="margin:0">Choisir les listes</button></div>
 <h4>Messages par jour</h4><div class="nb"><button id="mo" aria-label="Un de moins">−</button><b id="n" aria-live="polite"></b><button id="pl" aria-label="Un de plus">+</button></div>
 <div id="rp"><h4>Photos en plus, chaque jour</h4></div>
 <h4>Tes textes <small id="nx"></small></h4><textarea id="col" rows="3" aria-label="Nouveaux textes" placeholder="Colle tes messages, un par ligne"></textarea>
 <div class="aj"><label>Pour <select id="po"></select></label><button class="go" id="aj">Ajouter</button></div><p id="et2" role="status"></p><div id="tx"></div></dialog>
-<dialog id="dv" aria-labelledby="dw"><div class="jh"><span id="dw">Tu as bien checké ?</span></div><p id="dx"></p><div class="aj"><button class="sec" id="dn" style="margin:0">Je relis encore</button><button class="go" id="do">Oui, je valide</button></div></dialog>
 <dialog id="dm" aria-labelledby="dg"><div class="jh"><span id="dg"></span><button class="fx" id="fm" aria-label="Fermer">✕</button></div><div id="mc" aria-live="polite"></div></dialog>
 <dialog id="db" aria-labelledby="dh"><div class="jh"><span id="dh"></span><button class="fx" id="fb" aria-label="Fermer">✕</button></div><div id="bc" aria-live="polite"></div></dialog>
 <dialog id="dp" aria-labelledby="dq"><div class="jh"><span id="dq">Choisis la photo</span><button class="lien" id="sp" style="margin-left:auto">Retirer la photo</button><button class="fx" id="fp" aria-label="Fermer">✕</button></div><div class="gm" id="gp"></div></dialog>
@@ -93,7 +93,7 @@ const dire=(t,err,defaire)=>{const p=$('#etat');p.textContent=t||'';p.classList.
 const sem=()=>D[K].semaine?.lignes||[],lu=()=>lus[K+mois],env=j=>(lu()?.envois||[]).filter(e=>!e.sfs&&e.le.slice(0,10)===j).reverse(),pre=j=>sem().filter(x=>x.jour===j&&!(x.mp?.etat==='programme'&&passe(x)));
 // l'heure de Paris, ou que soit l'ordinateur : assez juste pour ranger, le serveur decide
 const passe=x=>{const d=dt(x.jour);d.setHours(0,x.h,0,0);return d<Date.now()+6e5};
-const aVal=()=>sem().filter(x=>!x.ok&&!x.mp&&!x.avis&&!x.ph&&x.t&&!passe(x)),val=()=>sem().filter(x=>x.ok&&!x.mp&&!passe(x));
+const aVal=j=>sem().filter(x=>!x.mp&&!x.avis&&!x.ph&&x.t&&!passe(x)&&(!j||x.jour===j));
 // les photos du dossier PUSH, lues une fois par compte : {liste:[id], url:{id:vignette}}
 const phs={},photos=k=>phs[k]||=api('photos',{},k).then(j=>({liste:j.photos.map(p=>p[0]),url:Object.fromEntries(j.photos)})).catch(e=>{delete phs[k];throw e});
 const vign=(k,id)=>{const i=el('img');i.alt='';i.referrerPolicy='no-referrer';i.loading='lazy';i.onerror=()=>i.remove();photos(k).then(p=>{if(p.url[id])i.src=p.url[id];else i.remove()},()=>i.remove());return i};
@@ -117,12 +117,13 @@ const R=()=>{models();
  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===D[K].plateforme));
  $('#go').disabled=!!occupe;$('#mb').hidden=D[K].plateforme!=='MYM';jours();
  // valider, puis programmer : deux gestes, rien ne part du premier
- const mym=D[K].plateforme==='MYM',v=$('#va'),n1=aVal().length,n2=val().length,n3=sem().filter(x=>x.mp?.etat==='programme'&&!passe(x)).length,vb=v.querySelector('button');
- v.hidden=!mym||occupe==='semaine'||!(n1||n2||n3);v.querySelector('span').textContent=[n1?s(n1,'message')+' à valider':'',n2?s(n2,'message')+' validé'+(n2>1?'s':''):'',n3?s(n3,'message')+' programmé'+(n3>1?'s':'')+' dans MyPuls':''].filter(Boolean).join(' · ');
- vb.hidden=!n1&&!n2;vb.disabled=!!occupe;vb.textContent=n1?'Tout valider':'Programmer dans MyPuls';vb.onclick=()=>{if(n1){$('#dx').textContent=s(n1,'message')+' pour '+D[K].nom+'. Rien ne part encore : après, tu les programmes dans MyPuls.';$('#dv').showModal()}else programme()};
- $('#nt').textContent=mym?'Rien ne part tant que tu n’as pas programmé dans MyPuls.':'Sur OnlyFans, rien n’est envoyé : MyPuls ne sait pas y programmer un message.';
+ const mym=D[K].plateforme==='MYM',v=$('#va'),n1=aVal().length,n3=sem().filter(x=>x.mp?.etat==='programme'&&!passe(x)).length,vb=v.querySelector('button');
+ v.hidden=!mym||occupe==='semaine'||!(n1||n3);v.querySelector('span').textContent=[n1?s(n1,'message')+' à valider':'',n3?s(n3,'message')+' programmé'+(n3>1?'s':'')+' dans MyPuls':''].filter(Boolean).join(' · ');
+ vb.hidden=!n1;vb.disabled=!!occupe;vb.textContent='Tout valider';vb.onclick=()=>programme();
+ const vj=$('#vj');vj.hidden=!mym||occupe==='semaine'||!aVal(J).length;vj.disabled=!!occupe;vj.onclick=()=>programme(J);
+ $('#nt').textContent=mym?'Rien ne part tant que tu n’as pas validé.':'Sur OnlyFans, rien n’est envoyé : MyPuls ne sait pas y programmer un message.';
  const E0=eqs[K]||{},tr=$('#tr'),pj=Math.max(0,...Object.values(sem().filter(x=>!passe(x)).reduce((o,x)=>(o[x.jour]=(o[x.jour]||0)+1,o),{})));$('#lq').hidden=!mym;
- tr.hidden=!mym||!pj||!(E0.habitude>2)||occupe==='semaine';if(!tr.hidden)tr.textContent='Ton équipe envoie déjà environ '+E0.habitude+' relances par jour. Avec les tiennes : '+(E0.habitude+pj)+'. Préviens-la avant de programmer.';
+ tr.hidden=!mym||!pj||!(E0.habitude>2)||occupe==='semaine';if(!tr.hidden)tr.textContent='Ton équipe envoie déjà environ '+E0.habitude+' relances par jour. Avec les tiennes : '+(E0.habitude+pj)+'. Préviens-la avant de valider.';
  const A=sem().filter(x=>x.avis),al=$('#al'),V=tous?A:A.slice(0,A.length>3?2:3);al.hidden=!A.length||occupe==='semaine';
  al.replaceChildren(el('b','','À revoir · '+s(A.length,'message')),...V.map(x=>{const b=el('button','',nom(x.jour,{weekday:'long',day:'numeric'})+' '+H(x.h)+' : '+esp(x.t||'(vide)')+'\u00a0 ');b.append(el('em','','→ '+x.avis));b.onclick=()=>{aller(x.jour);voir()};return b}));
  if(A.length>V.length){const b=el('button','lien','Voir les '+(A.length-V.length)+' autres');b.onclick=()=>{tous=true;R()};al.append(b)}
@@ -172,29 +173,33 @@ $('#f').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q
  const j=await agir('demander',{texte:q,jour:J},'',null,1);if(!j)return;$('#q').value='';const v=sem().filter(x=>j.touches.includes(x.id));if(v.length&&!v.some(x=>x.jour===J))aller(v[0].jour);dire(s(j.touches.length,'message')+' '+(j.touches.length>1?'changés':'changé')+'.',0,1)};
 $('#av').onclick=$('#ap').onclick=e=>{const d=dt(mois+'-01');d.setMonth(d.getMonth()+(e.currentTarget.id==='ap'?1:-1));mois=iso(d).slice(0,7);J=mois===AUJ.slice(0,7)?AUJ:mois+'-01';ouvert='';R();lire()};$('#hui').onclick=()=>aller(AUJ);
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{const p=b.dataset.p,k=cle(K.split('-')[0],p);ouvrir(D[k].plateforme===p?k:Object.keys(D).find(x=>D[x].plateforme===p))});
-$('#dn').onclick=()=>$('#dv').close();$('#do').onclick=()=>{$('#dv').close();agir('accorder',{},'C’est validé.')};
 // ---- programmer dans MyPuls : la fenetre montre, demande, puis suit le site qui fait un message a la fois
 const relire=async k=>{try{D[k].semaine=(await api('relire',{},k)).semaine;R()}catch(e){}};
-const programme=async()=>{const k=K,c=$('#mc'),B=(t,f,g)=>{const b=el('button',g?'sec':'go',t);b.onclick=f;return b},ligne=(...b)=>{const d=el('div','aj');d.append(...b);return d};
- let j,G,fans,err='',tour=0,garde;const vue=()=>$('#dm').open&&$('#dm').dataset.k===k,ouv=new Set();
- $('#dm').dataset.k=k;$('#dg').textContent='Programmer · '+D[k].nom;c.replaceChildren(el('p','','Je lis tes groupes dans MyPuls…'));$('#dm').showModal();
+let nf=0;
+// jour : cette journee seulement ; reglage : choisir ses listes, sans rien programmer
+const programme=async(jour='',reglage=0)=>{const k=K,moi=String(++nf),encore=()=>programme(jour,reglage),c=$('#mc'),B=(t,f,g)=>{const b=el('button',g?'sec':'go',t);b.onclick=f;return b},ligne=(...b)=>{const d=el('div','aj');d.append(...b);return d};
+ let j,G,fans,err='',tour=0,garde;const vue=()=>$('#dm').open&&$('#dm').dataset.k===moi,ouv=new Set(reglage?['limiter','exclure']:[]);
+ $('#dm').dataset.k=moi;$('#dg').textContent=(reglage?'Tes listes':'Valider')+' · '+D[k].nom+(jour?' · '+nom(jour,{day:'numeric',month:'long'}):'');c.replaceChildren(el('p','','Je lis tes listes dans MyPuls…'));if(!$('#dm').open)$('#dm').showModal();
  const suivre=async e=>{while(vue()){if(!e.en_cours)break;const p=el('progress');p.max=e.total;p.value=e.faits;const a=B('Arrêter',()=>{a.disabled=true;api('arreter',{},k).catch(()=>{})},1);c.replaceChildren(el('p','',e.faits+' sur '+e.total+' programmés'),p,el('p','note',e.titre||'Je commence…'),ligne(a));await new Promise(r=>setTimeout(r,1500));try{e=await api('avancer',{},k)}catch(x){e={en_cours:true,...e,titre:x.message}}}
-  await relire(k);if(!vue())return;const n=e.faits;c.replaceChildren(...[n==null?'':el('p','',n?s(n,'message')+' programmé'+(n>1?'s':'')+' dans MyPuls.':'Rien n’a été programmé.'),e.fin?el('p','err',e.fin):'',e.cotes?.length?el('p','note',s(e.cotes.length,'message')+' laissé'+(e.cotes.length>1?'s':'')+' de côté : '+[...new Set(e.cotes)].join(' ')):''].filter(Boolean),ligne(...(val().length?[B('Voir le reste',programme,1)]:[]),B('Terminé',()=>$('#dm').close())))};
- try{const e=await api('avancer',{},k);if(e.en_cours)return suivre(e);j=await api('ouvrir',{},k)}catch(e){if(vue())c.replaceChildren(el('p','err',e.message),ligne(B('Réessayer',programme)));return}
+  await relire(k);if(!vue())return;const n=e.faits;c.replaceChildren(...[n==null?'':el('p','',n?s(n,'message')+' programmé'+(n>1?'s':'')+' dans MyPuls.':'Rien n’a été programmé.'),e.fin?el('p','err',e.fin):'',e.cotes?.length?el('p','note',s(e.cotes.length,'message')+' laissé'+(e.cotes.length>1?'s':'')+' de côté : '+[...new Set(e.cotes)].join(' ')):''].filter(Boolean),ligne(...(k===K&&aVal(jour).length?[B('Voir le reste',encore,1)]:[]),B('Terminé',()=>$('#dm').close())))};
+ try{const e=await api('avancer',{},k);if(e.en_cours)return suivre(e);j=await api('ouvrir',{jour},k)}catch(e){if(vue())c.replaceChildren(el('p','err',e.message),ligne(B('Réessayer',encore)));return}
  G=j.groupes;fans=j.fans;err=j.erreur_fans||j.attention||'';
  const compter=async()=>{const n=++tour;try{const r=await api('compter',G,k);if(n!==tour)return;fans=r.fans;err=''}catch(e){if(n!==tour)return;err=e.message}if(vue())montrer()};
- const liste=(titre,cle,autre)=>{const d=el('details'),m=el('summary','',titre);m.append(el('small','',G[cle].length?s(G[cle].length,'groupe'):'aucun'));d.append(m);d.open=ouv.has(cle);d.ontoggle=()=>d.open?ouv.add(cle):ouv.delete(cle);if(!j.listes.length)d.append(el('p','note','Pas de groupe dans MyPuls pour ce compte.'));
-  for(const g of j.listes){const l=el('label','ck'),i=el('input');i.type='checkbox';i.checked=G[cle].includes(g.id);if(g.interdit){if(cle==='limiter')continue;i.checked=i.disabled=true}i.onchange=()=>{G[cle]=i.checked?[...G[cle],g.id]:G[cle].filter(x=>x!==g.id);if(i.checked)G[autre]=G[autre].filter(x=>x!==g.id);tour++;fans=null;err='';montrer();clearTimeout(garde);garde=setTimeout(compter,500)};l.append(i,(g.name||'Groupe '+g.id)+(g.interdit?' · toujours exclu':''));d.append(l)}return d};
- const sur=L=>c.replaceChildren(el('p','',s(L.length,'message')+' à '+fans.toLocaleString('fr-FR')+' fan'+(fans>1?'s':'')+(L.length>1?' chacun':'')+'.'),el('p','note',L.length>1?'Ils partiront tout seuls, de « '+L[0].titre+' » à « '+L[L.length-1].titre+' ».':'« '+L[0].texte+' » partira tout seul. '+L[0].titre+'.'),ligne(B('Retour',montrer,1),B('Oui, programmer',async e=>{e.currentTarget.disabled=true;try{suivre(await api('programmer',{...G,ids:L.map(x=>x.id)},k))}catch(x){err=x.message;montrer()}})));
- const montrer=()=>{const L=j.messages,co=Object.entries(j.cotes).map(([q,n])=>n+' '+q).join(', '),X=[];
-  if(!L.length)X.push(el('p','','Aucun message à programmer. Valide-les d’abord.'));
-  else{X.push(el('p','',s(L.length,'message')+' validé'+(L.length>1?'s':'')+', pour les abonnés et les anciens abonnés'+(fans==null?err?'.':' : je compte…':' : '+fans.toLocaleString('fr-FR')+' fan'+(fans>1?'s':'')+'.')));if(err)X.push(el('p','err',err))}
+ const liste=(titre,cle,autre)=>{const d=el('details'),m=el('summary','',titre);m.append(el('small','',G[cle].length?s(G[cle].length,'liste'):cle==='limiter'?'tout le monde':'personne'));d.append(m);d.open=ouv.has(cle);d.ontoggle=()=>d.open?ouv.add(cle):ouv.delete(cle);if(!j.listes.length)d.append(el('p','note','Pas encore de liste dans MyPuls pour ce compte.'));
+  for(const g of j.listes){const l=el('label','ck'),i=el('input');i.type='checkbox';i.checked=G[cle].includes(g.id);if(g.interdit){if(cle==='limiter')continue;i.checked=i.disabled=true}i.onchange=()=>{G[cle]=i.checked?[...G[cle],g.id]:G[cle].filter(x=>x!==g.id);if(i.checked)G[autre]=G[autre].filter(x=>x!==g.id);tour++;fans=null;err='';montrer();clearTimeout(garde);garde=setTimeout(compter,500)};l.append(i,(g.name||'Liste '+g.id)+(g.interdit?' · toujours exclu':''));d.append(l)}return d};
+ const sur=L=>c.replaceChildren(el('p','',s(L.length,'message')+' à '+fans.toLocaleString('fr-FR')+' fan'+(fans>1?'s':'')+(L.length>1?' chacun':'')+'.'),el('p','note',L.length>1?'Ils partiront tout seuls, de « '+L[0].titre+' » à « '+L[L.length-1].titre+' ».':'« '+L[0].texte+' » partira tout seul. '+L[0].titre+'.'),ligne(B('Retour',montrer,1),B('Oui, valider',async e=>{e.currentTarget.disabled=true;try{suivre(await api('programmer',{...G,vus:Object.fromEntries(L.map(x=>[x.id,x.vu]))},k))}catch(x){err=x.message;montrer()}})));
+ const listes=()=>[liste('Envoyer seulement à','limiter','exclure'),liste('Ne pas envoyer à','exclure','limiter')];
+ const montrer=()=>{if(reglage){c.replaceChildren(el('p','','Abonnés et anciens abonnés'+(fans==null?err?'.':' : je compte…':' : '+fans.toLocaleString('fr-FR')+' fan'+(fans>1?'s':'')+'.')),...(err?[el('p','err',err)]:[]),...listes(),el('p','note','C’est retenu pour '+D[k].nom+'. Les listes se créent dans MyPuls.'),ligne(B('Terminé',()=>$('#dm').close())));return}
+  const L=j.messages,co=Object.entries(j.cotes).map(([q,n])=>n+' '+q).join(', '),X=[];
+  if(!L.length)X.push(el('p','','Aucun message à valider.'));
+  else{X.push(el('p','',s(L.length,'message')+' pour les abonnés et les anciens abonnés'+(fans==null?err?'.':' : je compte…':' : '+fans.toLocaleString('fr-FR')+' fan'+(fans>1?'s':'')+'.')));if(err)X.push(el('p','err',err))}
   if(co)X.push(el('p','note','De côté : '+co+'.'));if(j.incertains)X.push(el('p','err',s(j.incertains,'message')+' à vérifier dans MyPuls : ils sont marqués dans le calendrier.'));
-  if(L.length){X.push(liste('Limiter à des groupes','limiter','exclure'),liste('Exclure des groupes','exclure','limiter'));const d=el('details'),m=el('summary','','Voir les messages');d.open=ouv.has('m');d.ontoggle=()=>d.open?ouv.add('m'):ouv.delete('m');d.append(m,...L.map(x=>{const q=el('div','x');q.append(el('small','',x.titre),x.texte);return q}));X.push(d);
-   const u=B('Essayer avec 1',()=>sur(L.slice(0,1)),1),t=B(L.length>1?'Programmer les '+L.length:'Programmer le message',()=>sur(L));u.disabled=t.disabled=!fans;X.push(ligne(...(L.length>1?[u]:[]),t))}
+  if(L.length){X.push(...listes());const d=el('details'),m=el('summary','','Voir les messages');d.open=ouv.has('m');d.ontoggle=()=>d.open?ouv.add('m'):ouv.delete('m');d.append(m,...L.map(x=>{const q=el('div','x');q.append(el('small','',x.titre),x.texte);return q}));X.push(d);
+   const u=B('Essayer avec 1',()=>sur(L.slice(0,1)),1),t=B(L.length>1?'Valider les '+L.length:'Valider',()=>sur(L));u.disabled=t.disabled=!fans;X.push(ligne(...(L.length>1?[u]:[]),t))}
   c.replaceChildren(...X)};
  if(vue())montrer()};
-$('#fm').onclick=()=>$('#dm').close();for(const d of ['#dm','#dv'])$(d).onclick=e=>{if(e.target===$(d))$(d).close()};
+$('#fm').onclick=()=>$('#dm').close();$('#dm').onclick=e=>{if(e.target===$('#dm'))$('#dm').close()};
+$('#ls').onclick=()=>{$('#dl').close();programme('',1)};
 // ---- ce qui marche : compare a la meme heure ; « Garder » en fait un de SES exemples, jamais tout seul
 const nrm=t=>t.toLowerCase().replace(/\s+/g,' ').replace(/[\s.!?…]+$/,'').trim();
 $('#mb').onclick=async()=>{const k=K,c=$('#bc');$('#dh').textContent='Ce qui marche · '+D[k].nom;c.replaceChildren(el('p','note','Lecture de MyPuls…'));$('#db').dataset.k=k;if(!$('#db').open)$('#db').showModal();
@@ -206,7 +211,7 @@ $('#mb').onclick=async()=>{const k=K,c=$('#bc');$('#dh').textContent='Ce qui mar
   b.onclick=async()=>{b.disabled=true;er.hidden=true;const g=e();try{await(g?ex('retirer',{id:g.id}):ex('ajouter',{textes:[{texte:x.texte,moment:x.moment}]}))}catch(z){er.textContent=z.message;er.hidden=false}b.disabled=false;V()};d.append(p,b);return d}))};
 $('#fb').onclick=()=>$('#db').close();$('#db').onclick=e=>{if(e.target===$('#db'))$('#db').close()};
 // ---- reglages
-const N=()=>{$('#rp').hidden=D[K].plateforme!=='OF';document.querySelectorAll('#rp input').forEach(i=>i.checked=D[K].photos.includes(i.value));$('#n').textContent=D[K].nombre+' par jour';$('#mo').disabled=D[K].nombre<2;$('#pl').disabled=D[K].nombre>=CFG.nmax};let gn;
+const N=()=>{$('#rl').hidden=D[K].plateforme!=='MYM';$('#rp').hidden=D[K].plateforme!=='OF';document.querySelectorAll('#rp input').forEach(i=>i.checked=D[K].photos.includes(i.value));$('#n').textContent=D[K].nombre+' par jour';$('#mo').disabled=D[K].nombre<2;$('#pl').disabled=D[K].nombre>=CFG.nmax};let gn;
 const chg=v=>{const k=K;D[k].nombre+=v;N();clearTimeout(gn);gn=setTimeout(()=>api('nombre',{n:D[k].nombre},k).then(()=>dire2(''),e=>dire2(e.message,1)),350)};$('#mo').onclick=()=>chg(-1);$('#pl').onclick=()=>chg(1);
 $('#rp').append(...Object.entries(CFG.photos).map(([v,[nom2]])=>{const l=el('label','ck'),i=el('input');i.type='checkbox';i.value=v;i.onchange=async()=>{const k=K,avant=D[k].photos;D[k].photos=Object.keys(CFG.photos).filter(x=>x===v?i.checked:avant.includes(x));try{await api('regler_photos',{photos:D[k].photos},k);dire2('Ce sera pris en compte à la prochaine génération.')}catch(e){D[k].photos=avant;N();dire2(e.message,1)}};l.append(i,nom2);return l}));$('#fp').onclick=()=>$('#dp').close();$('#dp').onclick=e=>{if(e.target===$('#dp'))$('#dp').close()};
 const T=Object.fromEntries(M.map(m=>[m[0],m[1]]));$('#po').replaceChildren(...[['','Toute la journée'],...M].map(m=>{const o=el('option','',m[1]);o.value=m[0];return o}));

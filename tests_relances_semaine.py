@@ -235,9 +235,13 @@ T0 = sem.titres(LI)
 an, mo, jo = J2.split("-")
 ok(T0["l2"].startswith(f"Relance {int(jo)} {sem.MOIS[int(mo) - 1]} · 1h20 · 1 sur ") and T0["l1"].endswith("· 9h26 · 1 sur 2"), "titre : vrai jour, heure, rang")
 ok(sem.moment(LI[2]).isoformat().startswith(J2 + "T01:20") and sem.moment({"jour": "2026-12-24", "h": 60}).utcoffset() == timedelta(hours=1), "25h20 = 1h20 le lendemain, heure de Paris")
-ok(sem.a_programmer("lola-mym")["messages"] == [], "rien a programmer tant que rien n'est valide")
 ok(refuse(lambda: sem.prendre("lola-mym", "l0")), "un message pas valide ne part pas, meme demande a la main")
-s = api("accorder", m="lola-mym")["semaine"]
+def accorder():
+    sem.accorder("lola-mym", {x["id"]: sem._vue(x) for x in sem.semaine("lola-mym")["lignes"]})
+    return sem.semaine("lola-mym")
+
+
+s = accorder()
 ok({x["id"] for x in s["lignes"] if x.get("ok")} == {"l0", "l1", "l2", "l6"}, "valider laisse de cote : a revoir, photo, heure passee")
 j = sem.a_programmer("lola-mym", [{"id": 4382, "name": "Pas de masse mineur"}, {"id": 2760, "name": "Non Masse DM"}, {"id": 5502, "name": "SPENDER"}, {"id": 9, "name": "Nono massage"}])
 ok([m["id"] for m in j["messages"]] == ["l1", "l0", "l2", "l6"] and j["groupes"]["exclure"] == [4382, 2760], "dans l'ordre des heures ; « pas de masse » exclus d'office")
@@ -266,7 +270,7 @@ ok({x["id"] for x in r if x["jour"] == J1} == {"l0", "l1", "l2"} and [x["h"] for
 ok("déjà programmé" in api("generer", {"lignes": [{"jour": J1, "k": "matin", "h": 500}]}, "lola-mym")["erreur"], "un jour programme ne se regenere pas, et c'est dit") if not rep.append(("1|x", "")) else None
 rep.clear()
 J3 = (d0 + timedelta(days=20)).isoformat()
-api("accorder", m="lola-mym")
+accorder()
 rep.append(("1|plus tard 😏", ""))
 r = api("generer", {"lignes": [{"jour": J3, "k": "soir", "h": 1200}]}, "lola-mym")["semaine"]["lignes"]
 ok([x["jour"] for x in r if x["jour"] > J1] == [J2, J3] and next(x for x in r if x["jour"] == J2).get("ok"), "un seul jour, plus loin : les autres restent, valides compris")
@@ -279,7 +283,7 @@ ok(len(r) == 112 and all(x["t"] for x in r) and "lot un 940" in vu["m"] and not 
 ok("erreur" in api("generer", {"lignes": [{"jour": (d0 + timedelta(days=i)).isoformat(), "k": "soir", "h": 1200} for i in range(15)]}, "alicia-mym"), "pas plus de 14 jours")
 s = api("liberer", {"id": "l0"}, "lola-mym")["semaine"]
 ok(not {"mp", "ok", "mid"} & set(next(x for x in s["lignes"] if x["id"] == "l0")), "« il n'y est plus » : de nouveau a valider")
-ok("OnlyFans" in api("accorder", m="lola-of")["erreur"], "OnlyFans : pas de programmation")
+ok(refuse(lambda: sem.accorder("lola-of", {"a": "b"})), "OnlyFans : pas de programmation")
 ok(set(ecrits) == {"list_mass_messages"}, "le serveur n'a toujours rien ecrit dans MyPuls")
 
 print(f"\n{len(ECHECS)} echec(s)")

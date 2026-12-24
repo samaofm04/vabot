@@ -101,7 +101,9 @@ def api(quoi, corps=None, m="lola-mym"):
 
 
 def finir(corps):
-    r = api("programmer", corps)
+    ids = corps.pop("ids")
+    vus = {x["id"]: sem._vue(x) for x in sem.semaine("lola-mym")["lignes"]}
+    r = api("programmer", {**corps, "vus": {i: vus[i] for i in ids}})
     while r.get("en_cours"):
         time.sleep(.01)
         r = api("avancer")
@@ -112,7 +114,6 @@ def semaine():
     d = datetime.now(sem.PARIS).date() + timedelta(days=1)
     sem._modifier("lola-mym", lambda s: {"genere": 1, "lignes": [
         {"id": f"l{i}", "jour": d.isoformat(), "k": "soir", "h": 600 + 61 * i, "t": f"coucou {i}", "avis": ""} for i in range(5)]}, libre=True)
-    api("accorder")
 
 
 def etats():
@@ -162,7 +163,7 @@ for p, mot in ((Rep(302, ""), "Cookies"), (Rep(200, "autre"), "changé"), (Rep(2
     ok(mot in api("ouvrir")["erreur"] and mot in finir({**G, "ids": ["l1"]})["fin"], f"page {p.status_code} : rien ne part, la raison est dite")
 ok(all(x[0] == "GET" for x in F.recu[n:]), "sans la bonne page, aucune ecriture")
 F.page = Rep(200, page())
-ok("OnlyFans" in api("ouvrir", m="lola-of")["erreur"] and "erreur" in api("programmer", {**G, "ids": []}), "OnlyFans ou liste vide : refuse")
+ok("OnlyFans" in api("ouvrir", m="lola-of")["erreur"] and "erreur" in api("programmer", {**G, "vus": {}}), "OnlyFans ou liste vide : refuse")
 F.page = Rep(200, page(GROUPES + [{"id": 66, "name": "MINEUR"}, {"id": 67, "name": "Pas de masse mineur"}]))
 semaine()
 ok({66, 67} <= set(api("ouvrir")["groupes"]["exclure"]) and api("compter", {"limiter": [], "exclure": []})["fans"] == 98, "groupes « mineur » : exclus d'office")
@@ -171,8 +172,24 @@ ok(r["faits"] == 1 and F.envois()[-1]["excluded_group_ids"] == [66, 67], "meme s
 n = len(F.envois())
 r = finir({"limiter": [66], "exclure": [], "ids": ["l1"]})
 ok(r["faits"] == 0 and len(F.envois()) == n, "impossible de s'y limiter")
+semaine()
+D1 = sem.semaine("lola-mym")["lignes"][0]["jour"]
+D2 = (datetime.fromisoformat(D1) + timedelta(days=1)).date().isoformat()
+sem._modifier("lola-mym", lambda s: {**s, "lignes": s["lignes"] + [{"id": "z", "jour": D2, "k": "soir", "h": 1200, "t": "demain", "avis": ""}]})
+ok([x["id"] for x in api("ouvrir", {"jour": D2})["messages"]] == ["z"] and len(api("ouvrir")["messages"]) == 6, "une journee, ou tout")
+ok(not any(x.get("ok") or x.get("mp") for x in sem.semaine("lola-mym")["lignes"]), "ouvrir la fenetre ne valide rien")
+vieux = {x["id"]: x["vu"] for x in api("ouvrir", {"jour": D2})["messages"]}
+api("texte", {"id": "z", "t": "autre chose"})
+n = len(F.envois())
+r = api("programmer", {**G, "vus": vieux})
+while r.get("en_cours"):
+    r = api("avancer")
+ok(r["faits"] == 0 and len(F.envois()) == n and "changé" in r["cotes"][0], "change dans un autre onglet : pas lu, donc pas programme")
+r = finir({**G, "ids": ["z"]})
+ok(r["faits"] == 1 and F.envois("create")[-1]["content"] == "autre chose" and sum(bool(x.get("mp")) for x in sem.semaine("lola-mym")["lignes"]) == 1, "valider une journee programme la sienne, pas les autres")
+ok("erreur" in api("programmer", {**G, "ids": ["l1"]}), "une page ouverte avant la mise a jour : refuse, rien ne part")
 PROPRIO[0] = False
-ok(c.post("/push-planning/api/lola-mym/programmer", json={**G, "ids": ["l1"]}).status_code == 403, "le proprietaire seul")
+ok(c.post("/push-planning/api/lola-mym/programmer", json={**G, "vus": {"l1": "x"}}).status_code == 403, "le proprietaire seul")
 
 print(f"\n{len(ECHECS)} echec(s)")
 raise SystemExit(bool(ECHECS))

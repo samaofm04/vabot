@@ -13,6 +13,7 @@ Fichier : data/relances_semaines.json.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import html
 import re
 import secrets
@@ -632,19 +633,26 @@ def _bloque(modele: str, x: Dict[str, Any]) -> str:
     return ""
 
 
-def accorder(modele: str) -> Dict[str, Any]:
-    """« Tout valider » : l'accord du proprietaire, message par message."""
+def _vue(x: Dict[str, Any]) -> str:
+    """Ce que la fenetre montrait : le texte et l'heure."""
+    return hashlib.sha1(f"{x['jour']}|{x['h']}|{x['t']}".encode()).hexdigest()[:12]
+
+
+def accorder(modele: str, vus: Dict[str, str]) -> None:
+    """Valider et programmer, un seul geste (« si je valide ici, ça vienne aussi
+    sur MyPuls », 24/12/2026). `vus` : ce que la fenetre montrait. Un message
+    change depuis, dans un autre onglet, n'est pas valide : il n'a pas ete lu."""
     if MODELES[modele]["plateforme"] != "MYM":
         raise ValueError("Sur OnlyFans, MyPuls ne sait pas programmer un message : il partirait tout de suite.")
 
     def f(s):
-        if not s:
-            raise ValueError("Génère d'abord des messages.")
-        for x in s["lignes"]:
-            if not _bloque(modele, x):
-                x["ok"] = True
-        return s
-    return {"ok": True, "semaine": _modifier(modele, f)}
+        for x in (s or {}).get("lignes", []):
+            if x["id"] in vus and not x.get("mp"):
+                x.pop("ok", None)
+                if vus[x["id"]] == _vue(x) and not _bloque(modele, x):
+                    x["ok"] = True
+        return s or {}
+    _modifier(modele, f)
 
 
 def groupes(modele: str) -> Dict[str, Any]:
@@ -670,15 +678,16 @@ def regler_groupes(modele: str, j: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, **L}
 
 
-def a_programmer(modele: str, noms: Any = None) -> Dict[str, Any]:
-    """Ce que la fenetre montre avant « Oui, programmer »."""
+def a_programmer(modele: str, noms: Any = None, jour: str = "") -> Dict[str, Any]:
+    """Ce que la fenetre montre avant de programmer : tout, ou une journee."""
     L = (semaine(modele) or {}).get("lignes", [])
     T = titres(L)
-    prets = sorted((x for x in L if x.get("ok") and not _bloque(modele, x)), key=moment)
+    L = [x for x in L if not jour or x["jour"] == jour]
+    prets = sorted((x for x in L if not _bloque(modele, x)), key=moment)
     cotes: Dict[str, int] = {}
     for x in L:
         if x not in prets and not x.get("mp"):
-            p = _bloque(modele, x) or "pas validé"
+            p = _bloque(modele, x)
             cotes[p] = cotes.get(p, 0) + 1
     g = groupes(modele)
     if not g:
@@ -688,7 +697,7 @@ def a_programmer(modele: str, noms: Any = None) -> Dict[str, Any]:
     return {"ok": True, "nom": MODELES[modele]["nom"], "groupes": g, "cotes": cotes,
             "programmes": sum((x.get("mp") or {}).get("etat") == "programme" for x in L),
             "incertains": sum((x.get("mp") or {}).get("etat") == "encours" for x in L),
-            "messages": [{"id": x["id"], "titre": T[x["id"]], "texte": x["t"], "ts": int(moment(x).timestamp())} for x in prets]}
+            "messages": [{"id": x["id"], "titre": T[x["id"]], "texte": x["t"], "ts": int(moment(x).timestamp()), "vu": _vue(x)} for x in prets]}
 
 
 def prendre(modele: str, ident: str) -> Dict[str, Any]:
@@ -700,7 +709,7 @@ def prendre(modele: str, ident: str) -> Dict[str, Any]:
         x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
         if not x:
             raise ValueError("Ce message n'existe plus.")
-        p = _bloque(modele, x) or ("" if x.get("ok") else "pas validé")
+        p = _bloque(modele, x) or ("" if x.get("ok") else "changé depuis que tu l'as lu")
         if p:
             raise ValueError("Message laissé de côté : " + p + ".")
         x["mp"] = {"etat": "encours", "le": int(time.time())}
