@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, la video, puis un panneau
-avec les reglages d'OOPSIE.
+"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, puis un panneau avec la
+video en haut et les reglages d'OOPSIE.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
@@ -11,13 +11,14 @@ POURQUOI (proprietaire, 25/12/2026, dicte)
 LE MEME MENU QU'OOPSIE
     « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
     Mirror), et ses boutons. Trim ends « en mode plus et moins, jusqu'a une
-    seconde » : une fenetre Discord ne sait pas le faire (cinq lignes, pas de
-    boutons), d'ou un panneau prive sur cinq rangees, et une fenetre qui ne
-    demande que la video. « Ta video, faudrait que ca soit en haut » : la
-    fenetre passe en premier, la video s'affiche au-dessus des reglages, et le
-    bouton qui lance est en bas, comme dans OOPSIE. « Image » n'est PAS dans le menu d'OOPSIE (option de
-    sa ligne de commande, --video-spoof) : gardee a sa demande, sous son seul
-    nom. « Parallel spoofs » ne change rien au resultat : laisse de cote.
+    seconde ». « Directement avoir le menu et juste un grand truc pour mettre
+    la video » : le panneau s'ouvre tout de suite, le bouton de la video en haut
+    (puis la video elle-meme), LANCER en bas, grise tant qu'il n'y en a pas.
+    Il a plus de cinq rangees : d'ou un LayoutView (composants V2). Une fenetre
+    Discord reste obligatoire pour deposer le fichier. « Image » n'est PAS dans
+    le menu d'OOPSIE (option de sa ligne de commande, --video-spoof) : gardee a
+    sa demande, sous son seul nom. « Parallel spoofs » ne change rien au
+    resultat : laisse de cote.
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -52,11 +53,18 @@ MIROIRS = (0, 25, 50, 75, 100)
 VARIANTES = 20
 #: « Trim ends » en dixiemes de seconde : 1 s au plus
 COUPE_MAX = 10
-#: « un long bouton bien visible » : un bouton Discord n'a que la largeur de son
-#: texte. Des espaces cadratins (U+2003) l'allongent sans rien dessiner ; les
-#: U+200B aux bouts empechent Discord de les retirer. PAS de U+2800 : le Mac les
-#: dessine en petits points.
-LANCER = "\u200b" + "\u2003" * 8 + "▶️  LANCER" + "\u2003" * 8 + "\u200b"
+
+
+def large(texte: str) -> str:
+    """« un long bouton bien visible » : un bouton Discord n'a que la largeur de
+    son texte. Des espaces cadratins (U+2003) l'allongent sans rien dessiner ;
+    les U+200B aux bouts empechent Discord de les retirer. PAS de U+2800 : le
+    Mac les dessine en petits points."""
+    return "\u200b" + "\u2003" * 8 + texte + "\u2003" * 8 + "\u200b"
+
+
+DEPOSER = large("📤  METTRE TA VIDÉO")
+LANCER = large("▶️  LANCER")
 
 
 def est_le_salon(canal) -> bool:
@@ -107,10 +115,11 @@ def texte_demande(q: int, force: str, options, cible: int, url: str = "",
 
 
 class FenetreVideo(discord.ui.Modal, title="Spoofer Ultime"):
-    """La video d'abord : les reglages viennent ensuite, en dessous d'elle."""
+    """La seule facon de deposer un fichier : une petite fenetre."""
 
-    def __init__(self):
+    def __init__(self, panneau):
         super().__init__(custom_id=f"ult:vid:{discord.utils.utcnow().timestamp():.0f}")
+        self.panneau = panneau
         self.video = discord.ui.FileUpload(custom_id="ult:video", min_values=1, max_values=1,
                                            required=True)
         self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
@@ -120,16 +129,9 @@ class FenetreVideo(discord.ui.Modal, title="Spoofer Ultime"):
         if not pieces or not str(pieces[0].filename or "").lower().endswith(VIDEOS):
             await interaction.response.send_message("Envoie une vidéo mp4 ou mov.", ephemeral=True)
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        piece = pieces[0]
-        texte = f"🎬 **{piece.filename}**"
-        # la video jointe au panneau : Discord la montre au-dessus des boutons
-        apercu = await en_fichier(piece, interaction)
-        panneau = PanneauUltime(piece)
-        if apercu is not None:
-            await interaction.followup.send(texte, file=apercu, view=panneau, ephemeral=True)
-        else:
-            await interaction.followup.send(texte, view=panneau, ephemeral=True)
+        self.panneau.piece = pieces[0]
+        self.panneau.dessiner()
+        await interaction.response.edit_message(view=self.panneau)
 
 
 async def en_fichier(piece, interaction):
@@ -143,12 +145,20 @@ async def en_fichier(piece, interaction):
         return None
 
 
-class PanneauUltime(discord.ui.View):
-    """Les reglages de la video, visibles de la seule personne qui l'a mise."""
+def message_seul(texte: str) -> discord.ui.LayoutView:
+    """Le panneau une fois parti : un message en composants V2 ne peut pas
+    redevenir un message a texte."""
+    v = discord.ui.LayoutView()
+    v.add_item(discord.ui.TextDisplay(texte))
+    return v
 
-    def __init__(self, piece):
+
+class PanneauUltime(discord.ui.LayoutView):
+    """La video et les reglages, visibles de la seule personne qui a clique."""
+
+    def __init__(self):
         super().__init__(timeout=3600)
-        self.piece = piece
+        self.piece = None
         self.parti = False
         self.force = "medium"
         self.nombre = 3
@@ -157,19 +167,19 @@ class PanneauUltime(discord.ui.View):
         self.options = {"vitesse", "image"}
         self.dessiner()
 
-    def _bouton(self, nom, rangee, action=None, style=discord.ButtonStyle.secondary, eteint=False):
-        b = discord.ui.Button(label=nom, row=rangee, style=style, disabled=eteint)
+    def _bouton(self, rangee, nom, action=None, style=discord.ButtonStyle.secondary, eteint=False):
+        b = discord.ui.Button(label=nom, style=style, disabled=eteint)
         if action is not None:
             async def clic(interaction: discord.Interaction):
                 action()
                 self.dessiner()
                 await interaction.response.edit_message(view=self)
             b.callback = clic
-        self.add_item(b)
+        rangee.add_item(b)
         return b
 
-    def _liste(self, rangee, choix, courant, poser):
-        s = discord.ui.Select(row=rangee, options=[
+    def _liste(self, choix, courant, poser):
+        s = discord.ui.Select(options=[
             discord.SelectOption(label=nom, value=str(v), default=v == courant) for v, nom in choix])
 
         async def choisir(interaction: discord.Interaction):
@@ -177,33 +187,54 @@ class PanneauUltime(discord.ui.View):
             self.dessiner()
             await interaction.response.edit_message(view=self)
         s.callback = choisir
-        self.add_item(s)
+        return discord.ui.ActionRow(s)
 
     def dessiner(self):
-        bleu, vert = discord.ButtonStyle.primary, discord.ButtonStyle.success
+        gris, bleu = discord.ButtonStyle.secondary, discord.ButtonStyle.primary
         self.clear_items()
-        for cle, nom in FORCES:                                     # Strength
-            self._bouton(nom, 0, lambda c=cle: setattr(self, "force", c),
-                         bleu if self.force == cle else discord.ButtonStyle.secondary)
-        self._liste(1, [(n, f"Variants : {n}") for n in range(1, VARIANTES + 1)], self.nombre,
-                    lambda v: setattr(self, "nombre", v))
-        self._bouton("−", 2, lambda: setattr(self, "coupe", max(0, self.coupe - 1)),
+        cadre = discord.ui.Container()
+        rangee = discord.ui.ActionRow()
+        if self.piece is None:
+            depot = self._bouton(rangee, DEPOSER, style=bleu)
+        else:                                       # la video, en haut
+            cadre.add_item(discord.ui.TextDisplay(f"🎬 **{self.piece.filename}**"))
+            cadre.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(self.piece.url)))
+            depot = self._bouton(rangee, "Changer de vidéo")
+
+        async def ouvrir(interaction: discord.Interaction):
+            await interaction.response.send_modal(FenetreVideo(self))
+        depot.callback = ouvrir
+        cadre.add_item(rangee)
+
+        rangee = discord.ui.ActionRow()                             # Strength
+        for cle, nom in FORCES:
+            self._bouton(rangee, nom, lambda c=cle: setattr(self, "force", c),
+                         bleu if self.force == cle else gris)
+        cadre.add_item(rangee)
+        cadre.add_item(self._liste([(n, f"Variants : {n}") for n in range(1, VARIANTES + 1)],
+                                   self.nombre, lambda v: setattr(self, "nombre", v)))
+        rangee = discord.ui.ActionRow()
+        self._bouton(rangee, "−", lambda: setattr(self, "coupe", max(0, self.coupe - 1)),
                      eteint=self.coupe <= 0)
-        self._bouton(f"Trim ends : {duree(self.coupe)}", 2, eteint=True)
-        self._bouton("+", 2, lambda: setattr(self, "coupe", min(COUPE_MAX, self.coupe + 1)),
+        self._bouton(rangee, f"Trim ends : {duree(self.coupe)}", eteint=True)
+        self._bouton(rangee, "+", lambda: setattr(self, "coupe", min(COUPE_MAX, self.coupe + 1)),
                      eteint=self.coupe >= COUPE_MAX)
-        # sur la rangee de Trim ends : « Lancer » doit avoir la sienne
         for cle, nom in BASCULES:                                   # Speed shift, Image
             allume = cle in self.options
-            self._bouton(f"{nom} : {'On' if allume else 'Off'}", 2,
+            self._bouton(rangee, f"{nom} : {'On' if allume else 'Off'}",
                          lambda c=cle: self.options.symmetric_difference_update({c}),
-                         bleu if allume else discord.ButtonStyle.secondary)
-        self._liste(3, [(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
-                    lambda v: setattr(self, "miroir", v))
-        self._bouton(LANCER, 4, style=vert).callback = self.lancer
+                         bleu if allume else gris)
+        cadre.add_item(rangee)
+        cadre.add_item(self._liste([(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
+                                   lambda v: setattr(self, "miroir", v)))
+        rangee = discord.ui.ActionRow()
+        self._bouton(rangee, LANCER, style=discord.ButtonStyle.success,
+                     eteint=self.piece is None).callback = self.lancer
+        cadre.add_item(rangee)
+        self.add_item(cadre)
 
     async def lancer(self, interaction: discord.Interaction):
-        if self.parti:                                              # double clic
+        if self.parti or self.piece is None:                        # double clic
             await interaction.response.defer()
             return
         self.parti = True
@@ -235,7 +266,7 @@ class PanneauUltime(discord.ui.View):
             await rater("Demande non envoyée, réessaie.")
             return
         await interaction.edit_original_response(
-            content=f"C'est parti : ça arrive dans <#{cible.id}>.", attachments=[], view=None)
+            view=message_seul(f"C'est parti : ça arrive dans <#{cible.id}>."))
 
 
 class BoutonUltime(discord.ui.View):
@@ -244,7 +275,7 @@ class BoutonUltime(discord.ui.View):
 
     @discord.ui.button(label="📤 Spoofer", style=discord.ButtonStyle.primary, custom_id="ult:go")
     async def ouvrir(self, interaction: discord.Interaction, _bouton: discord.ui.Button):
-        await interaction.response.send_modal(FenetreVideo())
+        await interaction.response.send_message(view=PanneauUltime(), ephemeral=True)
 
 
 def _porte_le_bouton(message) -> bool:
