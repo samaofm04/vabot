@@ -511,6 +511,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return rendre({"erreur": "Action inconnue."}, 404)
         return vue
 
+    import relances_equipe as eq
     import relances_mypuls as rm
     import relances_semaine as sem
 
@@ -545,6 +546,7 @@ def register(app, deps: Dict[str, Any]) -> None:
                  "texte": lambda: sem.ecrire_texte(modele, ident, j.get("t")),
                  "bon": lambda: sem.valider(modele, ident),
                  "relire": lambda: {"ok": True, "semaine": sem.semaine(modele)},
+                 "equipe": lambda: eq.lire(modele, deps["mypuls"], *deps["session_mypuls"]),
                  "ouvrir": lambda: rm.ouvrir(modele, *deps["session_mypuls"]),
                  "compter": lambda: rm.compter(modele, j, *deps["session_mypuls"]),
                  "programmer": lambda: rm.lancer(modele, j, *deps["session_mypuls"]),

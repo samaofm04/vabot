@@ -74,7 +74,7 @@ def bornes(mois: str) -> tuple:
 
 def envoyes(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]], mois: str = "") -> Dict[str, Any]:
     """Les messages de masse partis dans le mois. L'API MyPuls ne montre que ce
-    qui est PARTI, pas ce qui est programme : la page le dit."""
+    qui est PARTI ; ce qui est programme se lit dans relances_equipe."""
     auj = datetime.now(PARIS).date()
     mois = mois if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", str(mois or "")) else auj.isoformat()[:7]
     vu = _cache.get((modele, mois))
@@ -721,7 +721,26 @@ def resultat(modele: str, ident: str, etat: str, mid: Any = 0) -> Dict[str, Any]
                 x["mid"] = mid      # deja cree dans MyPuls : le reprendre, pas en refaire un
         return s
     _modifier(modele, f, libre=True)
+    if mid:
+        _retenir(modele, mid)
     return {"ok": True}
+
+
+def _retenir(modele: str, mid: int) -> None:
+    """Les numeros de nos messages dans MyPuls : une ligne passee sort de la
+    semaine, et il faut encore savoir qu'elle n'etait pas de l'equipe."""
+    with rs._VERROU:
+        d = charger()
+        M = d.setdefault("_mids", {})
+        M[modele] = ([i for i in M.get(modele) or [] if i != mid] + [mid])[-600:]
+        if not safe_json.write(FICHIER, d):
+            print(f"[relances-semaine] {modele} : numero de message pas garde", flush=True)
+
+
+def mes_envois(modele: str) -> set:
+    d = charger()
+    return set((d.get("_mids") or {}).get(modele) or []) \
+        | {i for x in (d.get(modele) or {}).get("lignes", []) for i in (x.get("mid"), (x.get("mp") or {}).get("mid")) if i}
 
 
 def liberer(modele: str, ident: str) -> Dict[str, Any]:
