@@ -23,6 +23,7 @@ main{padding:24px;max-width:1500px;margin:auto}.dedans main{padding:0 2px 24px;m
 .nb{display:flex;align-items:center;gap:4px;background:var(--creux);border:1px solid var(--bord);border-radius:999px;padding:4px;width:max-content}.nb button{width:40px;height:40px;border-radius:50%;background:var(--trait);font-size:18px}.nb b{min-width:92px;text-align:center;font-weight:600}
 .go{height:44px;padding:0 20px;border-radius:999px;background:linear-gradient(115deg,#176bef,#6442c9);color:#fff;font-weight:700}
 .sec{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--bord);font-weight:600;margin-left:auto}.sec:hover{background:var(--survol)}
+#gj{width:100%;justify-content:center;margin:0 0 12px}#gj[hidden]{display:none}#gj:disabled{opacity:.5}
 #etat{margin:0 0 14px;color:var(--soft)}#etat:empty{display:none}.err{color:var(--rt)!important}#mc p{margin:0 0 10px}#mc details{border-top:1px solid var(--trait);padding:8px 0}#mc summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:8px}#mc summary small{color:var(--soft);font-weight:500}#mc .x{display:block}#mc .x small{display:block}#mc .aj{margin-top:14px}#mc .aj .sec{margin:0}#mc progress{width:100%;height:10px;accent-color:#1677ff}#va{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--bord);background:var(--creux);border-radius:14px;padding:10px 12px 10px 16px;margin-bottom:16px;font-weight:600}#va .go{margin-left:auto}.m small .et{margin-left:auto;font-weight:600}.et.o{color:#2fae66}.et.p{all:unset;margin-left:auto!important;color:var(--lien);font-weight:600}.lien{color:var(--lien);font-weight:600;padding:4px 6px}
 .al{border:1px solid var(--rb);background:var(--rf);border-radius:12px;padding:12px 14px;margin-bottom:16px}.al b{color:var(--rt)}.al button{display:block;text-align:left;padding:6px 0 2px;width:100%;overflow-wrap:anywhere}.al em{font-style:normal;color:var(--rt)}
 .mo{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:700;margin-bottom:10px;flex-wrap:wrap}.mo button{width:36px;height:36px;border-radius:50%;font-size:20px;line-height:1;color:var(--soft)}.mo button:hover{background:var(--survol)}.mo #hui{width:auto;font-size:13px;font-weight:600;color:var(--lien);padding:0 10px}
@@ -53,7 +54,7 @@ dialog{width:min(560px,calc(100vw - 28px));max-height:86vh;overflow:auto;backgro
 <p id="etat" role="status"></p><div id="va" hidden><span></span><button class="go"></button></div><div class="al" id="al" hidden></div>
 <div class="mo"><button id="av" aria-label="Mois précédent">‹</button><span id="mt"></span><button id="ap" aria-label="Mois suivant">›</button><button id="hui">Aujourd’hui</button><div class="lg"><span style="--c:#0099ff">envoyés</span><span style="--c:#6d4bd8">préparés</span><span style="--c:#d63a40">à revoir</span></div></div>
 <div class="cal" id="cal"></div><p class="note" id="lu"></p></div>
-<div class="box"><div class="jh"><span id="jt"></span><small id="jn"></small></div><div id="ms"></div>
+<div class="box"><div class="jh"><span id="jt"></span><small id="jn"></small></div><button class="sec" id="gj" hidden></button><div id="ms"></div>
 <form id="f" hidden><input id="q" maxlength="400" autocomplete="off" aria-label="Demande un changement" placeholder="22h je suis pas fan, refais-le"><button>Changer</button></form>
 <p class="note" id="nt"></p></div>
 </div></main>
@@ -121,6 +122,8 @@ const R=()=>{models();
   const pu=(k,v,w)=>{if(v){const q=el('i','p '+k,v);q.title=w;dit.push(w);b.append(q)}};pu('e',e,s(e,'envoyé'));pu('g',p.length,s(p.length,'préparé'));pu('r',r,r+' à revoir');b.setAttribute('aria-label',dit.join(', '));b.onclick=()=>{J=jj;ouvert='';R();voir()};c.append(b)}
  const l=lu()||{},n=$('#lu');n.classList.toggle('err',!!l.erreur);n.textContent=l.attente?'Lecture de MyPuls…':l.erreur?l.erreur+' ':l.complet===false?'Trop d’envois ce mois-ci : les plus anciens ne sont pas affichés.':'Les SFS et ce que les managers programment dans MyPuls n’apparaissent pas ici.';if(l.erreur){const b=el('button','lien','Réessayer');b.onclick=lire;n.append(b)}
  const E=env(J),Q=pre(J);$('#jt').textContent=nom(J);$('#jn').textContent=[E.length?s(E.length,'envoyé'):'',Q.length?s(Q.length,'préparé'):''].filter(Boolean).join(' · ');
+ // un seul jour, sans toucher au compteur ; un jour deja programme ne se refait pas
+ const gj=$('#gj');gj.hidden=J<=AUJ||J>plus(AUJ,60)||Q.some(x=>x.mp);gj.disabled=!!occupe;gj.textContent=occupe==='semaine'?'J’écris les messages…':Q.length?'Refaire toute la journée':'Générer cette journée';
  $('#ms').replaceChildren(...E.map(e=>{const m=el('div','m'),t=el('small');t.append(el('b','',e.le.slice(11,16)),el('span','',e.recus.toLocaleString('fr-FR')+' envoyés'+(e.vus!=null&&e.recus?' · '+(100*e.vus/e.recus).toFixed(1).replace('.',',')+' % lus':'')));m.append(t,el('p','',e.texte||'(sans texte)'));return m}),...Q.map(carte));
  if(!E.length&&!Q.length)$('#ms').append(el('p','note',l.attente&&J<=AUJ?'Lecture de MyPuls…':'Aucun message ce jour-là.'));
  $('#f').hidden=!sem().length;for(const x of $('#f').children)x.disabled=!!occupe};
@@ -147,7 +150,8 @@ const jours=()=>{const a=depart(),b=plus(a,nj-1);$('#jr').textContent=s(nj,'jour
 const njour=v=>{nj+=v;try{localStorage.setItem('pp-jours',nj)}catch(e){}jours()};$('#jm').onclick=()=>njour(-1);$('#jp').onclick=()=>njour(1);
 const ORDRE='soir matin aprem midi nuit aprem soir matin'.split(' ');
 const heure=(k,pris)=>{const[,,a,b]=M.find(m=>m[0]===k);let h,i=0;do{h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++}while(i++<60&&pris.some(p=>Math.abs(p-h)<Math.min(35,(b-a)/6)));return h};
-$('#go').onclick=async()=>{if(occupe)return;const k=K,L=[],nb=nj,d1=depart(),O=ORDRE.slice(0,D[k].nombre),V=D[k].photos;let F=[];
+$('#go').onclick=()=>generer(nj,depart());$('#gj').onclick=()=>generer(1,J);
+const generer=async(nb,d1)=>{if(occupe)return;const k=K,L=[],O=ORDRE.slice(0,D[k].nombre),V=D[k].photos;let F=[];
  if(V.length){occupe='semaine';dire('Je choisis les photos…');R();try{const p=await photos(k);if(!p.liste.length)throw new Error('Pas de photo dans MyPuls pour ce compte.');F=await libres(k);while(F.length<V.length*nb)F.push(...melange(p.liste))}catch(e){occupe='';R();dire(e.message+' Rien n’a changé.',1);return}}
  for(let i=0;i<nb;i++){const pris=[];for(const v of V){const[,a,b]=CFG.photos[v];let h=Math.round(a+(b-a)*Math.random());if(h%5===0)h++;pris.push(h);L.push({jour:plus(d1,i),k:v,h,ph:F.pop()})}for(const o of O){const h=heure(o,pris);pris.push(h);L.push({jour:plus(d1,i),k:o,h})}}
  occupe='semaine';ouvert='';dire(nb>7?'Ça prend une à deux minutes.':'Ça prend moins d’une minute.');R();
