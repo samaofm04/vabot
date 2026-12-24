@@ -4,8 +4,9 @@ et les reglages.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
-    choisir directement a partir d'ici les reglages ». Le miroir : « je suis
-    pas trop fan » — il n'est pas propose.
+    choisir directement a partir d'ici les reglages ». Le miroir, ecarte
+    d'abord, puis redemande (« quand meme le truc miroir un peu ») : « Non » par
+    defaut, une partie des versions, ou toutes.
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -32,10 +33,12 @@ SALON = "spoofer-ultime"
 #: ceux-la
 MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
-RETOUCHES = (("image", "Image", "Petits changements de cadrage et de couleurs"),
-             ("vitesse", "Vitesse", "Vitesse très légèrement changée"),
+RETOUCHES = (("image", "Image (ce qu'on voit)", "Zoom, image un peu penchée, couleurs, grain"),
+             ("vitesse", "Vitesse", "Un peu plus ou moins vite (avec Image)"),
              ("coupe", "Coupe", "Un petit bout retiré au début et à la fin"))
 VIDEOS = (".mp4", ".mov", ".m4v")
+#: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
+MIROIRS = (("0", "Non"), ("50", "Une partie des versions"), ("100", "Toutes les versions"))
 
 
 def est_le_salon(canal) -> bool:
@@ -61,10 +64,13 @@ async def salon_de(guilde, membre):
         return None
 
 
-def texte_demande(q: int, force: str, retouches, cible: int, url: str = "") -> str:
+def texte_demande(q: int, force: str, retouches, cible: int, url: str = "",
+                  miroir: int = 0) -> str:
     """La ligne lue par le programme du Mac. `url` : la video quand elle n'est
     pas rejointe au message."""
     choisies = [cle for cle, _n, _d in RETOUCHES if cle in set(retouches)]
+    if miroir:
+        choisies.append(f"miroir {miroir}")
     ligne = (f"{MARQUE} {q} version{'s' if q > 1 else ''} · {force} · "
              f"{', '.join(choisies) if choisies else 'infos cachées seulement'} → <#{cible}>")
     return f"{ligne}\n[ta vidéo]({url})" if url else ligne
@@ -84,10 +90,14 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
             custom_id="ult:retouches", min_values=0, max_values=len(RETOUCHES), required=False,
             options=[discord.CheckboxGroupOption(label=n, value=c, description=d, default=True)
                      for c, n, d in RETOUCHES])
+        self.miroir = discord.ui.Select(custom_id="ult:miroir", options=[
+            discord.SelectOption(label=nom, value=val, default=val == "0") for val, nom in MIROIRS])
         self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
         self.add_item(discord.ui.Label(text="Nombre de versions", component=self.nombre))
         self.add_item(discord.ui.Label(text="Force", component=self.force))
         self.add_item(discord.ui.Label(text="Retouches", component=self.retouches))
+        self.add_item(discord.ui.Label(text="Miroir", description="Retourne aussi le texte écrit sur la vidéo",
+                                       component=self.miroir))
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -103,6 +113,7 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
         q = int((self.nombre.values or ["3"])[0])
         force = (self.force.values or ["medium"])[0]
         retouches = list(self.retouches.values or [])
+        miroir = int((self.miroir.values or ["0"])[0])
         cible = await salon_de(interaction.guild, interaction.user)
         if cible is None:
             await dire("Ton salon perso n'a pas pu être créé.")
@@ -118,11 +129,12 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
                 print(f"[spoofer-ultime] video non reprise : {type(e).__name__}: {e}", flush=True)
         try:
             if fichier is not None:
-                await interaction.channel.send(texte_demande(q, force, retouches, cible.id),
+                await interaction.channel.send(texte_demande(q, force, retouches, cible.id, miroir=miroir),
                                                file=fichier)
             else:
                 await interaction.channel.send(
-                    texte_demande(q, force, retouches, cible.id, piece.url), suppress_embeds=True)
+                    texte_demande(q, force, retouches, cible.id, piece.url, miroir),
+                    suppress_embeds=True)
         except Exception as e:                               # noqa: BLE001
             print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
             await dire("Demande non envoyée, réessaie.")
@@ -182,7 +194,8 @@ class SpooferUltime(commands.Cog):
         q, force = reglages(message.content)
         tout = [c for c, _n, _d in RETOUCHES]
         # une video par message : le Mac retire le message avec la demande
-        await message.reply(texte_demande(q, force, tout, cible.id, videos[0].url),
+        miroir = 100 if "miroir" in message.content.lower() else 0
+        await message.reply(texte_demande(q, force, tout, cible.id, videos[0].url, miroir),
                             mention_author=False, suppress_embeds=True)
 
 
