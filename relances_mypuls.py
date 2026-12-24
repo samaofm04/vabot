@@ -155,13 +155,27 @@ class MyPuls:
             raise Refus("Nombre de fans illisible.")
         return n
 
-    def creer(self, titre: str, texte: str) -> int:
-        j = self._poster("create", data={"type": "groupe", "title": titre, "content": texte, "price": ""}, headers={
+    def creer(self, titre: str, texte: str, photo: str = "") -> int:
+        j = self._poster("create", data={"type": "groupe", "title": titre, "content": texte, "price": "",
+                                         **({"media[]": photo} if photo else {})}, headers={
             "Accept": "application/json", "X-Requested-With": "XMLHttpRequest", "Origin": BASE, "Referer": BASE + self.p + "group"})
         try:
-            return int(j["id"])
+            mid = int(j["id"])
         except (KeyError, TypeError, ValueError):
             raise Refus("MyPuls n'a pas créé le message.")
+        if photo and self._medias(mid) != 1:
+            raise Refus("MyPuls n'a pas gardé la photo, je n'envoie pas le texte seul.")
+        return mid
+
+    def _medias(self, mid: int) -> int:
+        """Combien de medias MyPuls a vraiment mis dans ce message."""
+        try:
+            t = self.s.get(BASE + self.p + "group", timeout=30, allow_redirects=False).text
+        except self._rq.RequestException as e:
+            raise Doute(f"MyPuls n'a pas répondu ({type(e).__name__}).")
+        self.garder()
+        m = re.search(rf'\bid"?: {mid},.*?\bmediaCount"?: (\d+)', t[t.find("templates:"):], re.S)
+        return int(m[1]) if m else -1
 
     def programmer(self, mid: int, ts: int, g: Dict[str, List[int]]) -> None:
         self._campagne("send", {**demande(mid, g), "schedule_at": ts})
@@ -279,7 +293,7 @@ def _un(modele: str, i: str, x: Dict[str, Any], g: Dict[str, Any], mp: MyPuls, w
     mid = x["mid"]
     try:
         if not mid:
-            mid = mp.creer(x["titre"], x["texte"])
+            mid = mp.creer(x["titre"], x["texte"], x["ph"])
     except (Refus, Doute) as e:
         # un message cree sans campagne n'envoie rien : on peut recommencer
         sem.resultat(modele, i, "rate")

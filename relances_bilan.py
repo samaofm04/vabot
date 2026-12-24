@@ -27,18 +27,25 @@ def _minute(le: str) -> int:
     return int(le[11:13]) * 60 + int(le[14:16])
 
 
-def classer(envois: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Les textes qui font mieux que d'habitude a leur heure, le meilleur en
-    premier. Un texte envoye plusieurs fois est juge sur tous ses envois."""
+def compares(envois: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Les envois mesures, chacun avec ce qu'on attendait a son heure."""
     E = [{**e, "m": _minute(e["le"]), "taux": e["rep"] / e["recus"]} for e in envois
          if e.get("rep") is not None and not e["sfs"] and not e["prix"] and e["recus"] >= RECUS_MIN and e["texte"]]
-    groupes: Dict[str, List[Dict[str, Any]]] = {}
-    compares = 0
+    out = []
     for e in E:
         v = [x["taux"] for x in E if x is not e and min(abs(x["m"] - e["m"]), 1440 - abs(x["m"] - e["m"])) <= PROCHE]
         if len(v) >= VOISINS:
-            compares += 1
-            groupes.setdefault(rs.norme(e["texte"]), []).append({**e, "attendu": statistics.median(v) * e["recus"]})
+            out.append({**e, "attendu": statistics.median(v) * e["recus"]})
+    return out
+
+
+def classer(envois: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Les textes qui font mieux que d'habitude a leur heure, le meilleur en
+    premier. Un texte envoye plusieurs fois est juge sur tous ses envois."""
+    E = compares(envois)
+    groupes: Dict[str, List[Dict[str, Any]]] = {}
+    for e in E:
+        groupes.setdefault(rs.norme(e["texte"]), []).append(e)
     out = []
     for G in groupes.values():
         rep, att = sum(e["rep"] for e in G), sum(e["attendu"] for e in G)
@@ -48,7 +55,7 @@ def classer(envois: List[Dict[str, Any]]) -> Dict[str, Any]:
             out.append({"texte": top["texte"], "fois": len(G), "rep": round(rep / len(G)), "plus": round(100 * (rep / max(att, 1) - 1)),
                         "heure": top["le"][11:16], "moment": sem.moment_de(top["m"]), "note": note})
     out.sort(key=lambda x: -x["note"])
-    return {"compares": compares, "textes": [{k: v for k, v in x.items() if k != "note"} for x in sorted(out[:N], key=lambda x: -x["plus"])]}
+    return {"compares": len(E), "textes": [{k: v for k, v in x.items() if k != "note"} for x in sorted(out[:N], key=lambda x: -x["plus"])]}
 
 
 def lire(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:

@@ -97,7 +97,7 @@ def envoyes(modele: str, mcp: Callable[[str, Dict[str, Any]], Dict[str, Any]], m
         A, B = d.get("campaigns") or [], d.get("native_mass_dms") or []
         complet = complet and max(len(A), len(B)) < 50
         for e in [_envoi(c.get("sent_at"), c.get("content"), (c.get("recipients") or {}).get("delivered"), None,
-                         c.get("sent_by"), c.get("price"), c.get("insights")) for c in A] \
+                         c.get("sent_by"), c.get("price"), c.get("insights"), c.get("message_id")) for c in A] \
                 + [_envoi(c.get("sent_at"), c.get("text"), c.get("sent"), c.get("viewed"), "", c.get("price")) for c in B]:
             if e:
                 uniques.setdefault((e["le"][:16], rs.norme(e["texte"])[:60]), e)
@@ -126,7 +126,7 @@ def _reponses(i: Any) -> Dict[str, Any]:
     return {"rep": n} if n is not None else {"mesure": 1} if (i or {}).get("state") == "waiting" else {}
 
 
-def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any, mesures: Any = None) -> Optional[Dict[str, Any]]:
+def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any, mesures: Any = None, mid: Any = 0) -> Optional[Dict[str, Any]]:
     try:
         d = datetime.fromisoformat(str(le)).astimezone(PARIS)
     except ValueError:
@@ -134,7 +134,7 @@ def _envoi(le: Any, texte: Any, recus: Any, vus: Any, par: Any, prix: Any, mesur
         return None
     t = re.sub(r"\s+", " ", html.unescape(str(texte or "")).replace("\ufffd", "")).strip()
     return {"le": d.isoformat(), "texte": t, "recus": int(recus or 0), "vus": vus, "par": str(par or ""),
-            "prix": prix or 0, "sfs": est_sfs(t), **_reponses(mesures)}
+            "prix": prix or 0, "sfs": est_sfs(t), "mid": mid or 0, **_reponses(mesures)}
 
 
 # ───────────────────────── les photos (OnlyFans) ─────────────────────────
@@ -236,7 +236,9 @@ def _photo(s: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 def _numerotes(L: List[Dict[str, Any]]) -> str:
-    return "\n".join(f"{i}. {jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''} {hm(x['h'])}{' (avec une photo)' if x.get('ph') else ''} : {x['t'] or '(vide)'}" for i, x in enumerate(L, 1))
+    def photo(x):
+        return "" if not x.get("ph") else f" (avec une photo : {x['ds']})" if x.get("ds") else " (avec une photo)"
+    return "\n".join(f"{i}. {jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''} {hm(x['h'])}{photo(x)} : {x['t'] or '(vide)'}" for i, x in enumerate(L, 1))
 
 
 def _deja_partis(modele: str) -> List[str]:
@@ -305,10 +307,11 @@ def generer(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
         # qu'on n'a pas demandes. Les jours passes sortent : ils sont dans les
         # envoyes.
         V = [x for x in (s or {}).get("lignes", []) if x["jour"] >= datetime.now(PARIS).date().isoformat() or moment(x).timestamp() > time.time()]
-        pris = {x["jour"] for x in V if x.get("mp")}
+        # les push photo ont leur propre bouton : ils ne bougent pas ici
+        pris = {x["jour"] for x in V if x.get("mp") and not x.get("dp")}
         if faits <= pris:
             raise ValueError("Ce jour est déjà programmé dans MyPuls." if len(faits) == 1 else "Ces jours sont déjà programmés dans MyPuls.")
-        return {"genere": int(time.time()), "lignes": _trier([x for x in V if x["jour"] in pris or x["jour"] not in faits]
+        return {"genere": int(time.time()), "lignes": _trier([x for x in V if x.get("dp") or x["jour"] in pris or x["jour"] not in faits]
                                                              + [x for x in L if x["jour"] not in pris]), "avant": _photo(s)}
     return {"ok": True, "semaine": _modifier(modele, f)}
 
@@ -317,8 +320,8 @@ _travaux: Dict[str, Dict[str, Any]] = {}
 ATTENTE_S = 25
 
 
-def lancer_semaine(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, Any]:
-    """generer(), a part : une semaine a deja pris 52 s en ligne (24/12/2026),
+def lancer_semaine(modele: str, travail: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
+    """Une generation, a part : une semaine a deja pris 52 s en ligne (24/12/2026),
     et nginx coupe a 60. La page redemande « suite » jusqu'au resultat."""
     with rs._VERROU:
         w = _travaux.get(modele)
@@ -327,7 +330,7 @@ def lancer_semaine(modele: str, corps: Dict[str, Any], cle: str) -> Dict[str, An
 
             def faire(w=w):
                 try:
-                    w["r"] = generer(modele, corps, cle)
+                    w["r"] = travail()
                 except ValueError as e:
                     w["r"] = {"erreur": str(e)}
                 except Exception as e:                    # noqa: BLE001
@@ -359,6 +362,9 @@ Chaque message part avec une photo d'elle, gratuite et déjà visible. Parle-lui
 
 def _ecrire(modele: str, L: List[Dict[str, Any]], evite: List[str], cle: str) -> Dict[str, Any]:
     """Ecrit le texte des lignes donnees. Rien n'est change si ca echoue."""
+    if all(x.get("ds") for x in L):
+        import relances_photos as rp
+        return rp.ecrire(L, evite[-100:], cle)
     r = rs.lancer("relances", [(x["k"], x["h"]) for x in L], evite, cle,
                   jours=[jour_lisible(x["jour"]) for x in L], plus=(_VARIER if len(L) > 12 else "") + (_PHOTO if all(x.get("ph") for x in L) else ""))
     if r.get("erreur"):
@@ -386,7 +392,8 @@ def controles(L: List[Dict[str, Any]], partis: List[str]) -> Dict[str, str]:
     nus = [_nu(p) for p in partis if len(_nu(p)) > 8]
     for i, x in enumerate(L):
         t, n = x["t"], _nu(x["t"])
-        double = next((y for y in L[:i] if n and difflib.SequenceMatcher(None, n, _nu(y["t"])).ratio() > .82), None)
+        # un push photo peut reprendre sa petite phrase au bout de trois jours
+        double = next((y for y in L[:i] if n and not (x.get("dp") and y.get("dp") and abs((moment(x) - moment(y)).days) >= 3) and difflib.SequenceMatcher(None, n, _nu(y["t"])).ratio() > .82), None)
         if not t.strip():
             out[x["id"]] = "pas écrit"
         elif x.get("tp") and not x.get("ph"):
@@ -410,6 +417,7 @@ _RELECTEUR = """Tu relis des messages privés de relance avant leur envoi à tou
 - un message qui suppose un échange passé, une rencontre, un appel ou une promesse impossible à tenir pour des milliers de gens ;
 - un message trop cru, insistant ou désagréable ;
 - la même idée, presque dans les mêmes mots, qu'un autre message à moins de deux jours.
+Un message avec une photo est fait pour elle : il dit sa tenue ou son lieu, puis pose une toute petite question. C'est voulu, même si la question revient souvent ; signale-le seulement s'il ne colle pas à sa photo ou à son heure.
 Le ton normal est court, joueur, sans majuscule ni ponctuation soignée : ce n'est pas un défaut. La plupart des messages sont bons, n'en signale aucun pour remplir."""
 
 
@@ -459,8 +467,12 @@ def refaire(modele: str, ident: str, cle: str) -> Dict[str, Any]:
     return {"ok": True, "semaine": _modifier(modele, f)}
 
 
-def changer_photo(modele: str, ident: str, ph: Any) -> Dict[str, Any]:
-    """Mettre, changer ou retirer (vide) la photo d'un message."""
+AUTRE_PHOTO = "le texte parle de l'ancienne photo"
+
+
+def changer_photo(modele: str, ident: str, ph: Any, ds: str = "") -> Dict[str, Any]:
+    """Mettre, changer ou retirer (vide) la photo d'un message. `ds` : ce
+    qu'on y voit, pour ecrire un texte qui lui va."""
     ph = str(ph or "")
     if ph and not (ph.isdigit() and len(ph) < 20):
         raise ValueError("Photo illisible.")
@@ -469,12 +481,16 @@ def changer_photo(modele: str, ident: str, ph: Any) -> Dict[str, Any]:
         x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
         if not x:
             raise ValueError("Ce message n'existe plus : recharge la page.")
+        x.pop("ds", None)
         if ph:
-            x["ph"] = ph
-            if x.get("avis") == SANS_PHOTO:
+            if ds and x.get("tp") and x.get("ph") not in (None, ph):
+                x.update(avis=AUTRE_PHOTO, vu=False)
+            elif x.get("avis") == SANS_PHOTO:
                 x["avis"] = ""
+            x.update(ph=ph, **({"ds": ds} if ds else {}))
         else:
-            x.pop("ph", None)
+            for c in ("ph", "dp"):
+                x.pop(c, None)
             if x.get("tp"):
                 x.update(avis=SANS_PHOTO, vu=False)
         return s
@@ -611,9 +627,9 @@ def titres(L: List[Dict[str, Any]]) -> Dict[str, str]:
     celui du vrai jour d'envoi."""
     jours: Dict[Any, List[Any]] = {}
     for x in L:
-        jours.setdefault(moment(x).date(), []).append(x)
-    return {x["id"]: f"Relance {j.day} {MOIS[j.month - 1]} · {moment(x).hour}h{moment(x):%M} · {n} sur {len(X)}"
-            for j, X in jours.items() for n, x in enumerate(sorted(X, key=moment), 1)}
+        jours.setdefault((moment(x).date(), "Push photo" if x.get("dp") else "Relance"), []).append(x)
+    return {x["id"]: f"{q} {j.day} {MOIS[j.month - 1]} · {moment(x).hour}h{moment(x):%M} · {n} sur {len(X)}"
+            for (j, q), X in jours.items() for n, x in enumerate(sorted(X, key=moment), 1)}
 
 
 def _bloque(modele: str, x: Dict[str, Any]) -> str:
@@ -628,14 +644,12 @@ def _bloque(modele: str, x: Dict[str, Any]) -> str:
         return "à revoir"
     if not rs.permis(x["t"]):
         return "texte pas permis"
-    if x.get("ph"):
-        return "avec une photo"
     return ""
 
 
 def _vue(x: Dict[str, Any]) -> str:
-    """Ce que la fenetre montrait : le texte et l'heure."""
-    return hashlib.sha1(f"{x['jour']}|{x['h']}|{x['t']}".encode()).hexdigest()[:12]
+    """Ce que la fenetre montrait : le texte, l'heure et la photo."""
+    return hashlib.sha1(f"{x['jour']}|{x['h']}|{x['t']}|{x.get('ph') or ''}".encode()).hexdigest()[:12]
 
 
 def accorder(modele: str, vus: Dict[str, str]) -> None:
@@ -697,7 +711,7 @@ def a_programmer(modele: str, noms: Any = None, jour: str = "") -> Dict[str, Any
     return {"ok": True, "nom": MODELES[modele]["nom"], "groupes": g, "cotes": cotes,
             "programmes": sum((x.get("mp") or {}).get("etat") == "programme" for x in L),
             "incertains": sum((x.get("mp") or {}).get("etat") == "encours" for x in L),
-            "messages": [{"id": x["id"], "titre": T[x["id"]], "texte": x["t"], "ts": int(moment(x).timestamp()), "vu": _vue(x)} for x in prets]}
+            "messages": [{"id": x["id"], "titre": T[x["id"]], "texte": x["t"], "ts": int(moment(x).timestamp()), "vu": _vue(x), "ph": x.get("ph") or ""} for x in prets]}
 
 
 def prendre(modele: str, ident: str) -> Dict[str, Any]:
@@ -713,7 +727,7 @@ def prendre(modele: str, ident: str) -> Dict[str, Any]:
         if p:
             raise ValueError("Message laissé de côté : " + p + ".")
         x["mp"] = {"etat": "encours", "le": int(time.time())}
-        vu.update(titre=titres(s["lignes"])[ident], texte=x["t"], ts=int(moment(x).timestamp()), mid=x.get("mid") or 0)
+        vu.update(titre=titres(s["lignes"])[ident], texte=x["t"], ts=int(moment(x).timestamp()), mid=x.get("mid") or 0, ph=x.get("ph") or "")
         s.pop("avant", None)
         return s
     _modifier(modele, f)
@@ -724,13 +738,16 @@ def resultat(modele: str, ident: str, etat: str, mid: Any = 0) -> Dict[str, Any]
     """« fait » : programme. « rate » : MyPuls a dit non, on peut reessayer.
     Sans reponse, rien n'est dit : le message reste « encours », a verifier."""
     mid = mid if isinstance(mid, int) and mid > 0 else 0
+    ph = ""
 
     def f(s):
+        nonlocal ph
         x = next((x for x in (s or {}).get("lignes", []) if x["id"] == ident), None)
         if not x or not x.get("mp"):
             raise ValueError("Ce message n'était pas en cours.")
         if etat == "fait":
             x["mp"] = {"etat": "programme", "le": int(time.time()), "mid": mid}
+            ph = x.get("ph") or ""
         elif x["mp"]["etat"] == "encours":
             x.pop("mp")
             if mid:
@@ -738,17 +755,20 @@ def resultat(modele: str, ident: str, etat: str, mid: Any = 0) -> Dict[str, Any]
         return s
     _modifier(modele, f, libre=True)
     if mid:
-        _retenir(modele, mid)
+        _retenir(modele, mid, ph)
     return {"ok": True}
 
 
-def _retenir(modele: str, mid: int) -> None:
+def _retenir(modele: str, mid: int, ph: str = "") -> None:
     """Les numeros de nos messages dans MyPuls : une ligne passee sort de la
     semaine, et il faut encore savoir qu'elle n'etait pas de l'equipe."""
     with rs._VERROU:
         d = charger()
         M = d.setdefault("_mids", {})
         M[modele] = ([i for i in M.get(modele) or [] if i != mid] + [mid])[-600:]
+        if ph:                      # pour savoir plus tard quelles photos font repondre
+            P = d.setdefault("_phs", {})
+            P[modele] = dict([*(P.get(modele) or {}).items(), (str(mid), ph)][-600:])
         if not safe_json.write(FICHIER, d):
             print(f"[relances-semaine] {modele} : numero de message pas garde", flush=True)
 

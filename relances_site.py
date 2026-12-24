@@ -124,7 +124,7 @@ def charger() -> Dict[str, Any]:
 
 
 def _exemple(texte: str, moment: str, source: str, cree: Optional[float] = None, **plus: Any) -> Dict[str, Any]:
-    return {"id": secrets.token_hex(6), "texte": texte, "moment": moment if moment in MOMENTS else "",
+    return {"id": secrets.token_hex(6), "texte": texte, "moment": moment if moment in MOMENTS or moment == "photo" else "",
             "source": source, "cree": int(cree or time.time()), **plus}
 
 
@@ -419,11 +419,12 @@ def textes_posts(j: Dict[str, Any], cle: str) -> Dict[str, Any]:
 def page_planning() -> str:
     """Push Planning : le calendrier, dans le menu Chatteurs du site."""
     import post_planning as pp
+    import relances_photos as rp
     import relances_semaine as sem
     auj = sem.datetime.now(sem.PARIS).date()
-    cfg = {"nmax": sem.N_MAX, "photos": {k: list(v) for k, v in sem.PHOTOS.items()}, "aujourdhui": auj.isoformat(),
+    cfg = {"nmax": sem.N_MAX, "pmax": rp.N_MAX, "photos": {k: list(v) for k, v in sem.PHOTOS.items()}, "aujourdhui": auj.isoformat(),
            "moments": [[k, v[0], v[1], v[2], v[3]] for k, v in MOMENTS.items()],
-           "modeles": {k: {"nom": m["nom"], "id": m["id"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k), "page": pp.MODELES[k.split("-")[0]]["page"] if m["plateforme"] == "MYM" else "",
+           "modeles": {k: {"nom": m["nom"], "id": m["id"], "plateforme": m["plateforme"], "semaine": sem.semaine(k), "nombre": sem.nombre(k), "pushs": rp.nombre(k), "page": pp.MODELES[k.split("-")[0]]["page"] if m["plateforme"] == "MYM" else "",
                            "photos": sem.photos_voulues(k)}
                        for k, m in sem.MODELES.items()},
            "exemples": etat("relances")["exemples"]}
@@ -514,6 +515,7 @@ def register(app, deps: Dict[str, Any]) -> None:
     import relances_bilan as rb
     import relances_equipe as eq
     import relances_mypuls as rm
+    import relances_photos as rp
     import relances_semaine as sem
 
     @app.route("/push-planning")
@@ -539,9 +541,11 @@ def register(app, deps: Dict[str, Any]) -> None:
                  "marche": lambda: rb.lire(modele, deps["mypuls"]),
                  "nombre": lambda: sem.regler_nombre(modele, j.get("n")),
                  "photos": lambda: sem.photos(modele, deps["mypuls"]),
-                 "photo": lambda: sem.changer_photo(modele, ident, j.get("ph")),
+                 "photo": lambda: rp.changer(modele, ident, j.get("ph"), deps["cle"](), deps["mypuls"], *deps["session_mypuls"]),
+                 "pushs": lambda: rp.regler_nombre(modele, j.get("n")),
+                 "push": lambda: sem.lancer_semaine(modele, lambda: rp.generer(modele, j, deps["cle"](), deps["mypuls"], *deps["session_mypuls"])),
                  "regler_photos": lambda: sem.regler_photos(modele, j.get("photos")),
-                 "generer": lambda: sem.lancer_semaine(modele, j, deps["cle"]()),
+                 "generer": lambda: sem.lancer_semaine(modele, lambda: sem.generer(modele, j, deps["cle"]())),
                  "suite": lambda: sem.suite(modele),
                  "analyser": lambda: sem.analyser(modele, deps["cle"]()),
                  "refaire": lambda: sem.refaire(modele, ident, deps["cle"]()),

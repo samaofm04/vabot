@@ -44,7 +44,7 @@ def mcp(outil, args):
 
 app = Flask(__name__)
 PROPRIO = [True]
-rs.register(app, {"is_auth": lambda: True, "is_admin": lambda: True, "cle": lambda: "x", "comptes_mym": lambda: [], "mypuls": mcp,
+rs.register(app, {"is_auth": lambda: True, "is_admin": lambda: True, "cle": lambda: "x", "comptes_mym": lambda: [], "session_mypuls": (lambda: None, lambda s: None), "mypuls": mcp,
                   "is_proprio": lambda: PROPRIO[0]})
 c = app.test_client()
 
@@ -242,10 +242,10 @@ def accorder():
 
 
 s = accorder()
-ok({x["id"] for x in s["lignes"] if x.get("ok")} == {"l0", "l1", "l2", "l6"}, "valider laisse de cote : a revoir, photo, heure passee")
+ok({x["id"] for x in s["lignes"] if x.get("ok")} == {"l0", "l1", "l2", "l4", "l6"}, "valider laisse de cote : a revoir, heure passee ; une photo peut partir")
 j = sem.a_programmer("lola-mym", [{"id": 4382, "name": "Pas de masse mineur"}, {"id": 2760, "name": "Non Masse DM"}, {"id": 5502, "name": "SPENDER"}, {"id": 9, "name": "Nono massage"}])
-ok([m["id"] for m in j["messages"]] == ["l1", "l0", "l2", "l6"] and j["groupes"]["exclure"] == [4382, 2760], "dans l'ordre des heures ; « pas de masse » exclus d'office")
-ok(j["cotes"] == {"à revoir": 1, "avec une photo": 1, "heure passée": 1}, "ce qui est laisse de cote est compte")
+ok([m["id"] for m in j["messages"]] == ["l1", "l0", "l2", "l4", "l6"] and j["groupes"]["exclure"] == [4382, 2760], "dans l'ordre des heures ; « pas de masse » exclus d'office")
+ok(j["cotes"] == {"à revoir": 1, "heure passée": 1}, "ce qui est laisse de cote est compte")
 ok(sem.regler_groupes("lola-mym", {"limiter": [], "exclure": [5502]})["ok"] and sem.a_programmer("lola-mym", [{"id": 4382, "name": "Pas de masse"}])["groupes"]["exclure"] == [5502],
    "son choix de groupes est retenu, et prime")
 ok(refuse(lambda: sem.regler_groupes("lola-mym", {"limiter": [1], "exclure": [1]})) and refuse(lambda: sem.regler_groupes("lola-mym", {"limiter": ["1"], "exclure": []})), "groupes illisibles refuses")
