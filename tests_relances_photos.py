@@ -57,7 +57,7 @@ DEMANDES = []
 
 def ia(cle, systeme, message):
     DEMANDES.append((systeme, message))
-    n = re.findall(r"^(\d+)\. .*la photo : (.+)$", message, re.M)
+    n = [(i, "encore debout" if nuit else d) for i, nuit, d in re.findall(r"^(\d+)\. .* — (il est toujours debout ; )?la photo : (.+)$", message, re.M)]
     return "\n".join(f"{i}|{d.split(',')[0]} numero {len(DEMANDES)}{i} 🙈 ça me va ?" for i, d in n), ""
 
 
@@ -100,7 +100,8 @@ ok(len(L) == 28 and all(x["ph"] and x["t"] for x in L), "7 jours, 4 push photo p
 ok([x["t"] for x in E] == ["coucou toi", "deja parti"] and E[1]["mp"]["mid"] == 5, "les messages ecrits ne bougent pas, meme programmes")
 ok(not {x["ph"] for x in L} & {"103", "104", "105", "106", "107"}, "jamais seules : nudite, autre personne, texte sur l'image, menottes")
 ok(len({x["ph"] for x in L}) == 28, "28 photos differentes")
-ok(all(x["t"].startswith(rp._lues()[x["ph"]]["tenue"]) for x in L), "chaque texte est ecrit d'apres SA photo")
+ok(all(x["t"].startswith(rp._lues()[x["ph"]]["tenue"]) for x in L if x["k"] != "nuit"), "chaque texte est ecrit d'apres SA photo")
+ok(sum(x["k"] == "nuit" for x in L) == 7 and all(x["t"].startswith("encore debout") and x["ph"] for x in L if x["k"] == "nuit"), "a 1 h : une photo, mais le texte parle de l'heure")
 bon = sum(x["k"] in rp._lues()[x["ph"]]["moments"] for x in L)
 ok(bon >= 24, f"la photo va avec le moment ({bon} sur 28)")
 suite = [rp._lues()[x["ph"]]["tenue"] for x in L]

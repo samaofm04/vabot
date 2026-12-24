@@ -417,7 +417,7 @@ _RELECTEUR = """Tu relis des messages privés de relance avant leur envoi à tou
 - un message qui suppose un échange passé, une rencontre, un appel ou une promesse impossible à tenir pour des milliers de gens ;
 - un message trop cru, insistant ou désagréable ;
 - la même idée, presque dans les mêmes mots, qu'un autre message à moins de deux jours.
-Un message avec une photo est fait pour elle : il dit sa tenue ou son lieu, puis pose une toute petite question. C'est voulu, même si la question revient souvent ; signale-le seulement s'il ne colle pas à sa photo ou à son heure.
+Un message avec une photo est fait pour elle : il dit sa tenue ou son lieu, puis pose une toute petite question ; la nuit, il dit surtout au fan qu'il est encore debout, avec ou sans la tenue. C'est voulu, même si la question revient souvent ; signale-le seulement s'il ne colle pas à sa photo ou à son heure.
 Le ton normal est court, joueur, sans majuscule ni ponctuation soignée : ce n'est pas un défaut. La plupart des messages sont bons, n'en signale aucun pour remplir."""
 
 

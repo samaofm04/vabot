@@ -55,8 +55,13 @@ ROLE = """Tu écris les push photo d'une créatrice de contenu pour adultes (MYM
 La recette : ce qu'elle porte ou l'endroit où elle est, comme sur la photo ; le moment (ce matin, ce midi, cet aprem, ce soir, ou le jour) ; un seul emoji ; puis une toute petite question, facile à répondre.
 Règles : 6 à 14 mots, 90 caractères au plus, tout en minuscules, sans point final, tutoiement ; mignon ou joueur, suggestif au plus, jamais cru. N'invente rien que la photo ne montre pas. Dis les choses simplement, comme une fille qui parle de ses habits, pas comme une fiche de magasin.
 La tenue suffit le plus souvent : dis l'endroit une fois sur trois au plus, sinon tous les messages parlent du lit.
-Change la question et l'ordre des mots d'un message à l'autre. La nuit, un message sur deux parle surtout du sommeil qui ne vient pas.
+Change la question et l'ordre des mots d'un message à l'autre.
+La nuit, c'est autre chose : le message se passe là, maintenant, et parle surtout de lui, toujours debout à cette heure-là. Chaque message de nuit dit, à sa façon, qu'il est encore réveillé : toujours debout, encore debout, toujours pas couché, tu dors toujours pas. La tenue de la photo n'est qu'une petite touche de deux ou trois mots, dans un message sur deux, jamais le sujet ; les autres n'en parlent pas. 4 à 12 mots, comme un vrai message envoyé à 1 h.
 """ + rs._COMMUN
+# Le style de la nuit, dicte par lui le 24/12/2026 apres avoir vu les premiers :
+# a 1 h c'est « la, maintenant » : il est toujours debout ; la tenue, un petit peu.
+NUIT = ["t'es toujours pas couché ?", "t'es encore debout ? 🙈", "j'arrive pas à dormir, t'es encore debout ?",
+        "toujours debout toi ? moi je traîne en nuisette 🙈"]
 # Les deux premiers, dictes par lui le 24/12/2026 ; les autres ecrits sur le meme modele.
 DEPART = ["j'arrive pas à dormir 🙈 t'es encore debout ?", "mardi soir en bleu 🫣 tu fais quoi ce soir ?",
           "pull blanc et cheveux en bataille ce matin 🙈 ça me va ?", "petite robe noire ce soir 😏 tu la trouves comment ?",
@@ -223,15 +228,18 @@ def choisir(L: List[Dict[str, Any]], F: Dict[str, Any], N: Dict[str, Any], prise
 # ───────────────────────── ecrire ─────────────────────────
 
 def ecrire(L: List[Dict[str, Any]], evite: List[str], cle: str) -> Dict[str, Any]:
-    """Le texte de chaque ligne, d'apres sa photo (`ds`)."""
+    """Le texte de chaque ligne, d'apres sa photo (`ds`) ; la nuit, surtout d'apres l'heure."""
     ex = [e["texte"] for e in rs.charger()["relances"]["exemples"] if e.get("moment") == "photo"][-40:] + DEPART
-    quoi = "\n".join(f"{i}. {sem.jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''}, {sem.hm(x['h'])}, {rs.MOMENTS[x['k']][3]} — la photo : {x['ds']}"
+    quoi = "\n".join(f"{i}. {sem.jour_lisible(x['jour'])}{' (nuit, après minuit)' if x['h'] >= 1440 else ''}, {sem.hm(x['h'])}, {rs.MOMENTS[x['k']][3]} — " + ("il est toujours debout ; " if x["k"] == "nuit" else "") + f"la photo : {x['ds']}"
                      for i, x in enumerate(L, 1))
     deja = "\nDéjà écrits, à ne pas refaire :\n" + "\n".join("- " + t for t in evite) + "\n" if evite else ""
     rep, err = rs.appel_compte(cle, ROLE, f"""Exemples, pour le style seulement. Imite leur ton et leur longueur sans jamais les recopier :
 <exemples>
 {chr(10).join("- " + t for t in ex)}
 </exemples>
+<exemples_de_nuit>
+{chr(10).join("- " + t for t in NUIT)}
+</exemples_de_nuit>
 Emojis : seulement parmi {rs.emojis_connus([{"texte": t} for t in ex] + [{"texte": "🙈🫣😴🤍😏😌"}])}.
 
 Écris {len(L)} push, un par numéro :
