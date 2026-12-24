@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, un panneau avec les
-reglages d'OOPSIE, puis la video.
+"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, la video, puis un panneau
+avec les reglages d'OOPSIE.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
@@ -13,7 +13,9 @@ LE MEME MENU QU'OOPSIE
     Mirror), et ses boutons. Trim ends « en mode plus et moins, jusqu'a une
     seconde » : une fenetre Discord ne sait pas le faire (cinq lignes, pas de
     boutons), d'ou un panneau prive sur cinq rangees, et une fenetre qui ne
-    demande que la video. « Image » n'est PAS dans le menu d'OOPSIE (option de
+    demande que la video. « Ta video, faudrait que ca soit en haut » : la
+    fenetre passe en premier, la video s'affiche au-dessus des reglages, et le
+    bouton qui lance est en bas, comme dans OOPSIE. « Image » n'est PAS dans le menu d'OOPSIE (option de
     sa ligne de commande, --video-spoof) : gardee a sa demande, sous son seul
     nom. « Parallel spoofs » ne change rien au resultat : laisse de cote.
 
@@ -50,6 +52,9 @@ MIROIRS = (0, 25, 50, 75, 100)
 VARIANTES = 20
 #: « Trim ends » en dixiemes de seconde : 1 s au plus
 COUPE_MAX = 10
+#: « un long bouton bien visible » : un bouton Discord n'a que la largeur de son
+#: texte, et les espaces ordinaires sont retires. Ceux-la (U+2800) restent.
+LANCER = "\u2800" * 12 + "▶️  LANCER" + "\u2800" * 12
 
 
 def est_le_salon(canal) -> bool:
@@ -100,61 +105,49 @@ def texte_demande(q: int, force: str, options, cible: int, url: str = "",
 
 
 class FenetreVideo(discord.ui.Modal, title="Spoofer Ultime"):
-    """La video seule : les reglages sont deja sur le panneau."""
+    """La video d'abord : les reglages viennent ensuite, en dessous d'elle."""
 
-    def __init__(self, panneau):
+    def __init__(self):
         super().__init__(custom_id=f"ult:vid:{discord.utils.utcnow().timestamp():.0f}")
-        self.panneau = panneau
         self.video = discord.ui.FileUpload(custom_id="ult:video", min_values=1, max_values=1,
                                            required=True)
         self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-
-        async def dire(texte):
-            await interaction.followup.send(texte, ephemeral=True)
-
         pieces = list(self.video.values or [])
         if not pieces or not str(pieces[0].filename or "").lower().endswith(VIDEOS):
-            await dire("Envoie une vidéo mp4 ou mov.")
+            await interaction.response.send_message("Envoie une vidéo mp4 ou mov.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         piece = pieces[0]
-        p = self.panneau
-        cible = await salon_de(interaction.guild, interaction.user)
-        if cible is None:
-            await dire("Ton salon perso n'a pas pu être créé.")
-            return
-        # Message ordinaire (channel.send), pas une reponse differee : celle-ci
-        # prend son numero AVANT d'avoir son texte, et le programme du Mac, qui
-        # lit les messages dans l'ordre, la depassait vide.
-        fichier = None
-        if int(piece.size or 0) <= int(getattr(interaction, "filesize_limit", 0) or 0):
-            try:
-                fichier = await piece.to_file()
-            except Exception as e:                           # noqa: BLE001
-                print(f"[spoofer-ultime] video non reprise : {type(e).__name__}: {e}", flush=True)
-        try:
-            if fichier is not None:
-                await interaction.channel.send(
-                    texte_demande(p.nombre, p.force, p.options, cible.id,
-                                  miroir=p.miroir, coupe=p.coupe), file=fichier)
-            else:
-                await interaction.channel.send(
-                    texte_demande(p.nombre, p.force, p.options, cible.id, piece.url,
-                                  p.miroir, p.coupe), suppress_embeds=True)
-        except Exception as e:                               # noqa: BLE001
-            print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
-            await dire("Demande non envoyée, réessaie.")
-            return
-        await dire(f"C'est parti : ça arrive dans <#{cible.id}>.")
+        texte = f"🎬 **{piece.filename}**"
+        # la video jointe au panneau : Discord la montre au-dessus des boutons
+        apercu = await en_fichier(piece, interaction)
+        panneau = PanneauUltime(piece)
+        if apercu is not None:
+            await interaction.followup.send(texte, file=apercu, view=panneau, ephemeral=True)
+        else:
+            await interaction.followup.send(texte, view=panneau, ephemeral=True)
+
+
+async def en_fichier(piece, interaction):
+    """La video a rejoindre a un message, ou None si elle est trop lourde."""
+    if int(piece.size or 0) > int(getattr(interaction, "filesize_limit", 0) or 0):
+        return None
+    try:
+        return await piece.to_file()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[spoofer-ultime] video non reprise : {type(e).__name__}: {e}", flush=True)
+        return None
 
 
 class PanneauUltime(discord.ui.View):
-    """Les reglages, visibles de la seule personne qui a clique."""
+    """Les reglages de la video, visibles de la seule personne qui l'a mise."""
 
-    def __init__(self):
+    def __init__(self, piece):
         super().__init__(timeout=3600)
+        self.piece = piece
+        self.parti = False
         self.force = "medium"
         self.nombre = 3
         self.coupe = 0                       # dixiemes de seconde
@@ -197,18 +190,50 @@ class PanneauUltime(discord.ui.View):
         self._bouton(f"Trim ends : {duree(self.coupe)}", 2, eteint=True)
         self._bouton("+", 2, lambda: setattr(self, "coupe", min(COUPE_MAX, self.coupe + 1)),
                      eteint=self.coupe >= COUPE_MAX)
-        self._liste(3, [(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
-                    lambda v: setattr(self, "miroir", v))
+        # sur la rangee de Trim ends : « Lancer » doit avoir la sienne
         for cle, nom in BASCULES:                                   # Speed shift, Image
             allume = cle in self.options
-            self._bouton(f"{nom} : {'On' if allume else 'Off'}", 4,
+            self._bouton(f"{nom} : {'On' if allume else 'Off'}", 2,
                          lambda c=cle: self.options.symmetric_difference_update({c}),
-                         vert if allume else discord.ButtonStyle.secondary)
-        envoi = self._bouton("📤 Ta vidéo", 4, style=bleu)
+                         bleu if allume else discord.ButtonStyle.secondary)
+        self._liste(3, [(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
+                    lambda v: setattr(self, "miroir", v))
+        self._bouton(LANCER, 4, style=vert).callback = self.lancer
 
-        async def ouvrir(interaction: discord.Interaction):
-            await interaction.response.send_modal(FenetreVideo(self))
-        envoi.callback = ouvrir
+    async def lancer(self, interaction: discord.Interaction):
+        if self.parti:                                              # double clic
+            await interaction.response.defer()
+            return
+        self.parti = True
+        await interaction.response.defer()
+
+        async def rater(texte):
+            self.parti = False
+            await interaction.followup.send(texte, ephemeral=True)
+
+        cible = await salon_de(interaction.guild, interaction.user)
+        if cible is None:
+            await rater("Ton salon perso n'a pas pu être créé.")
+            return
+        # Message ordinaire (channel.send), pas une reponse differee : celle-ci
+        # prend son numero AVANT d'avoir son texte, et le programme du Mac, qui
+        # lit les messages dans l'ordre, la depassait vide.
+        fichier = await en_fichier(self.piece, interaction)
+        try:
+            if fichier is not None:
+                await interaction.channel.send(
+                    texte_demande(self.nombre, self.force, self.options, cible.id,
+                                  miroir=self.miroir, coupe=self.coupe), file=fichier)
+            else:
+                await interaction.channel.send(
+                    texte_demande(self.nombre, self.force, self.options, cible.id, self.piece.url,
+                                  self.miroir, self.coupe), suppress_embeds=True)
+        except Exception as e:                               # noqa: BLE001
+            print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
+            await rater("Demande non envoyée, réessaie.")
+            return
+        await interaction.edit_original_response(
+            content=f"C'est parti : ça arrive dans <#{cible.id}>.", attachments=[], view=None)
 
 
 class BoutonUltime(discord.ui.View):
@@ -217,8 +242,7 @@ class BoutonUltime(discord.ui.View):
 
     @discord.ui.button(label="📤 Spoofer", style=discord.ButtonStyle.primary, custom_id="ult:go")
     async def ouvrir(self, interaction: discord.Interaction, _bouton: discord.ui.Button):
-        await interaction.response.send_message("**Spoofer Ultime**", view=PanneauUltime(),
-                                                ephemeral=True)
+        await interaction.response.send_modal(FenetreVideo())
 
 
 def _porte_le_bouton(message) -> bool:
