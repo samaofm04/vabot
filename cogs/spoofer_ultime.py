@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, une fenetre avec la video
-et les reglages.
+"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, un panneau avec les
+reglages d'OOPSIE, puis la video.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
@@ -10,11 +10,12 @@ POURQUOI (proprietaire, 25/12/2026, dicte)
 
 LE MEME MENU QU'OOPSIE
     « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
-    Mirror). « Image » n'est PAS dans son menu (option de sa ligne de commande,
-    --video-spoof) : gardee a sa demande, sous son seul nom
-    (« pas besoin de l'ecrire, fais juste image »). « Parallel spoofs » ne change rien au resultat : laisse de cote.
-    Une fenetre Discord a cinq lignes au plus : Speed shift, Trim ends et
-    Image partagent la meme.
+    Mirror), et ses boutons. Trim ends « en mode plus et moins, jusqu'a une
+    seconde » : une fenetre Discord ne sait pas le faire (cinq lignes, pas de
+    boutons), d'ou un panneau prive sur cinq rangees, et une fenetre qui ne
+    demande que la video. « Image » n'est PAS dans le menu d'OOPSIE (option de
+    sa ligne de commande, --video-spoof) : gardee a sa demande, sous son seul
+    nom. « Parallel spoofs » ne change rien au resultat : laisse de cote.
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -41,15 +42,14 @@ SALON = "spoofer-ultime"
 #: ceux-la
 MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
-OPTIONS = (("vitesse", "Speed shift", "Change un peu la vitesse (avec Image)", True),
-           ("coupe", "Trim ends", "Coupe 0,2 s au début et à la fin", False),
-           ("image", "Image",
-            "Zoom, inclinaison, couleurs, grain. Décochée : l'image ne change pas", True))
+BASCULES = (("vitesse", "Speed shift"), ("image", "Image"))
 VIDEOS = (".mp4", ".mov", ".m4v")
 #: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
 MIROIRS = (0, 25, 50, 75, 100)
 #: « Variants » : une liste Discord tient au plus 25 choix
 VARIANTES = 20
+#: « Trim ends » en dixiemes de seconde : 1 s au plus
+COUPE_MAX = 10
 
 
 def est_le_salon(canal) -> bool:
@@ -81,11 +81,17 @@ async def salon_de(guilde, membre):
         return None
 
 
+def duree(dixiemes: int) -> str:
+    return f"{dixiemes / 10:.1f}".replace(".", ",") + " s" if dixiemes else "Off"
+
+
 def texte_demande(q: int, force: str, options, cible: int, url: str = "",
-                  miroir: int = 0) -> str:
-    """La ligne lue par le programme du Mac. `url` : la video quand elle n'est
-    pas rejointe au message."""
-    choisies = [cle for cle, _n, _d, _defaut in OPTIONS if cle in set(options)]
+                  miroir: int = 0, coupe: int = 0) -> str:
+    """La ligne lue par le programme du Mac. `coupe` : Trim ends en dixiemes de
+    seconde. `url` : la video quand elle n'est pas rejointe au message."""
+    choisies = [cle for cle, _n in BASCULES if cle in set(options)]
+    if coupe:
+        choisies.append(f"coupe {coupe / 10:.1f}")
     if miroir:
         choisies.append(f"miroir {miroir}")
     ligne = (f"{MARQUE} {q} version{'s' if q > 1 else ''} · {force} · "
@@ -93,31 +99,15 @@ def texte_demande(q: int, force: str, options, cible: int, url: str = "",
     return f"{ligne}\n[ta vidéo]({url})" if url else ligne
 
 
-class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
-    def __init__(self):
-        super().__init__(custom_id=f"ult:fen:{discord.utils.utcnow().timestamp():.0f}")
+class FenetreVideo(discord.ui.Modal, title="Spoofer Ultime"):
+    """La video seule : les reglages sont deja sur le panneau."""
+
+    def __init__(self, panneau):
+        super().__init__(custom_id=f"ult:vid:{discord.utils.utcnow().timestamp():.0f}")
+        self.panneau = panneau
         self.video = discord.ui.FileUpload(custom_id="ult:video", min_values=1, max_values=1,
                                            required=True)
-        self.force = discord.ui.Select(custom_id="ult:force", options=[
-            discord.SelectOption(label=nom, value=cle, default=cle == "medium")
-            for cle, nom in FORCES])
-        self.nombre = discord.ui.Select(custom_id="ult:nombre", options=[
-            discord.SelectOption(label=str(n), value=str(n), default=n == 3)
-            for n in range(1, VARIANTES + 1)])
-        self.options = discord.ui.CheckboxGroup(
-            custom_id="ult:options", min_values=0, max_values=len(OPTIONS), required=False,
-            options=[discord.CheckboxGroupOption(label=n, value=c, description=d, default=defaut)
-                     for c, n, d, defaut in OPTIONS])
-        self.miroir = discord.ui.Select(custom_id="ult:miroir", options=[
-            discord.SelectOption(label=f"{p} %", value=str(p), default=p == 0) for p in MIROIRS])
         self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
-        self.add_item(discord.ui.Label(text="Strength", description="La force des changements",
-                                       component=self.force))
-        self.add_item(discord.ui.Label(text="Variants", description="Nombre de versions",
-                                       component=self.nombre))
-        self.add_item(discord.ui.Label(text="Speed shift / Trim ends / Image", component=self.options))
-        self.add_item(discord.ui.Label(text="Mirror", description="Part des versions retournées (texte compris)",
-                                       component=self.miroir))
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -130,10 +120,7 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
             await dire("Envoie une vidéo mp4 ou mov.")
             return
         piece = pieces[0]
-        q = int((self.nombre.values or ["3"])[0])
-        force = (self.force.values or ["medium"])[0]
-        options = list(self.options.values or [])
-        miroir = int((self.miroir.values or ["0"])[0])
+        p = self.panneau
         cible = await salon_de(interaction.guild, interaction.user)
         if cible is None:
             await dire("Ton salon perso n'a pas pu être créé.")
@@ -149,17 +136,79 @@ class FenetreUltime(discord.ui.Modal, title="Spoofer Ultime"):
                 print(f"[spoofer-ultime] video non reprise : {type(e).__name__}: {e}", flush=True)
         try:
             if fichier is not None:
-                await interaction.channel.send(texte_demande(q, force, options, cible.id, miroir=miroir),
-                                               file=fichier)
+                await interaction.channel.send(
+                    texte_demande(p.nombre, p.force, p.options, cible.id,
+                                  miroir=p.miroir, coupe=p.coupe), file=fichier)
             else:
                 await interaction.channel.send(
-                    texte_demande(q, force, options, cible.id, piece.url, miroir),
-                    suppress_embeds=True)
+                    texte_demande(p.nombre, p.force, p.options, cible.id, piece.url,
+                                  p.miroir, p.coupe), suppress_embeds=True)
         except Exception as e:                               # noqa: BLE001
             print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
             await dire("Demande non envoyée, réessaie.")
             return
         await dire(f"C'est parti : ça arrive dans <#{cible.id}>.")
+
+
+class PanneauUltime(discord.ui.View):
+    """Les reglages, visibles de la seule personne qui a clique."""
+
+    def __init__(self):
+        super().__init__(timeout=3600)
+        self.force = "medium"
+        self.nombre = 3
+        self.coupe = 0                       # dixiemes de seconde
+        self.miroir = 0
+        self.options = {"vitesse", "image"}
+        self.dessiner()
+
+    def _bouton(self, nom, rangee, action=None, style=discord.ButtonStyle.secondary, eteint=False):
+        b = discord.ui.Button(label=nom, row=rangee, style=style, disabled=eteint)
+        if action is not None:
+            async def clic(interaction: discord.Interaction):
+                action()
+                self.dessiner()
+                await interaction.response.edit_message(view=self)
+            b.callback = clic
+        self.add_item(b)
+        return b
+
+    def _liste(self, rangee, choix, courant, poser):
+        s = discord.ui.Select(row=rangee, options=[
+            discord.SelectOption(label=nom, value=str(v), default=v == courant) for v, nom in choix])
+
+        async def choisir(interaction: discord.Interaction):
+            poser(int(s.values[0]))
+            self.dessiner()
+            await interaction.response.edit_message(view=self)
+        s.callback = choisir
+        self.add_item(s)
+
+    def dessiner(self):
+        bleu, vert = discord.ButtonStyle.primary, discord.ButtonStyle.success
+        self.clear_items()
+        for cle, nom in FORCES:                                     # Strength
+            self._bouton(nom, 0, lambda c=cle: setattr(self, "force", c),
+                         bleu if self.force == cle else discord.ButtonStyle.secondary)
+        self._liste(1, [(n, f"Variants : {n}") for n in range(1, VARIANTES + 1)], self.nombre,
+                    lambda v: setattr(self, "nombre", v))
+        self._bouton("−", 2, lambda: setattr(self, "coupe", max(0, self.coupe - 1)),
+                     eteint=self.coupe <= 0)
+        self._bouton(f"Trim ends : {duree(self.coupe)}", 2, eteint=True)
+        self._bouton("+", 2, lambda: setattr(self, "coupe", min(COUPE_MAX, self.coupe + 1)),
+                     eteint=self.coupe >= COUPE_MAX)
+        self._liste(3, [(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
+                    lambda v: setattr(self, "miroir", v))
+        for cle, nom in BASCULES:                                   # Speed shift, Image
+            allume = cle in self.options
+            self._bouton(f"{nom} : {'On' if allume else 'Off'}", 4,
+                         lambda c=cle: self.options.symmetric_difference_update({c}),
+                         vert if allume else discord.ButtonStyle.secondary)
+        envoi = self._bouton("📤 Ta vidéo", 4, style=bleu)
+
+        async def ouvrir(interaction: discord.Interaction):
+            await interaction.response.send_modal(FenetreVideo(self))
+        envoi.callback = ouvrir
 
 
 class BoutonUltime(discord.ui.View):
@@ -168,7 +217,8 @@ class BoutonUltime(discord.ui.View):
 
     @discord.ui.button(label="📤 Spoofer", style=discord.ButtonStyle.primary, custom_id="ult:go")
     async def ouvrir(self, interaction: discord.Interaction, _bouton: discord.ui.Button):
-        await interaction.response.send_modal(FenetreUltime())
+        await interaction.response.send_message("**Spoofer Ultime**", view=PanneauUltime(),
+                                                ephemeral=True)
 
 
 def _porte_le_bouton(message) -> bool:
@@ -201,7 +251,7 @@ class SpooferUltime(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message):
         """Une video deposee a la main dans le salon : la meme demande que par
-        la fenetre, en reponse au message (le Mac retire les deux ensuite)."""
+        le panneau, en reponse au message (le Mac retire les deux ensuite)."""
         if message.author.bot or not est_le_salon(message.channel):
             return
         videos = [a for a in message.attachments if a.filename.lower().endswith(VIDEOS)]
@@ -212,9 +262,9 @@ class SpooferUltime(commands.Cog):
             await message.reply("Ton salon perso n'a pas pu être créé.", mention_author=False)
             return
         q, force, miroir = reglages(message.content)
-        defaut = [c for c, _n, _d, coche in OPTIONS if coche]
         # une video par message : le Mac retire le message avec la demande
-        await message.reply(texte_demande(q, force, defaut, cible.id, videos[0].url, miroir),
+        await message.reply(texte_demande(q, force, [c for c, _n in BASCULES], cible.id,
+                                          videos[0].url, miroir),
                             mention_author=False, suppress_embeds=True)
 
 
