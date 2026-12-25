@@ -69,7 +69,7 @@ def _heure():
 def _perso(i, **k):
     """Un personnage et tous ses réglages. Champs vides = comme le vrai Bamboula."""
     return {"id": i, "nom": "", "age": "", "ville": "", "bio": "", "actif": True, "regles": "", "retenir": [],
-            "moment": "", "exemples": [], "cerveau": "",
+            "moment": "", "exemples": [], "interdits": [], "cerveau": "",
             "choix": {c: v[1][0][0] for c, v in REGLAGES.items()}, "ajouts": {}, "photos_off": [], "photos": {},
             "plateforme": "Telegram", "pseudos": {}, **k}
 
@@ -181,7 +181,7 @@ def reglages_cerveau(p):
             consignes.append(dict(options)[c])
     # Ses remarques partent à part : collées à la dernière consigne, « dis en mode je suis dans
     # mon lit » était récité à chaque réponse, quoi que dise le fan (25/12).
-    r = {"consignes": consignes, "retenir": list(p["retenir"]), "moment": p["moment"], "exemples": p["exemples"],
+    r = {"consignes": consignes, "retenir": list(p["retenir"]), "moment": p["moment"], "exemples": p["exemples"], "interdits": p["interdits"],
          "forme": {"emojis": {"Aucun": "aucun", "Peu": "peu"}.get(ch.get("emojis"), ""), "sms": ch.get("ecriture") == "Comme un SMS"},
          "photosOff": p["photos_off"], "regles": p["regles"],
          "perso": {**{k: p[k] for k in ("nom", "age", "ville", "bio")}, "coffre": _coffre(p)}}
@@ -453,13 +453,16 @@ def register(app, h):
                         raise ValueError("l'âge doit être entre 18 et 99 ans")
                     if p["id"] != 1 and not str(j.get("nom") or "").strip():
                         raise ValueError("donne-lui un prénom")
+                    # Un onglet resté ouvert sur l'ancienne page n'envoie pas les réglages ajoutés
+                    # depuis : ceux-là gardent leur valeur au lieu de repartir à vide.
                     p.update(actif=bool(j.get("actif")), age=age, nom=str(j.get("nom") or "").strip()[:40],
                              ville=str(j.get("ville") or "").strip()[:60], bio=str(j.get("bio") or "").strip()[:3000],
                              regles=str(j.get("regles") or "").strip()[:8000],
                              retenir=[str(x).strip()[:600] for x in j.get("retenir") or [] if str(x).strip()],
-                             cerveau="lab" if j.get("cerveau") == "lab" and _lab() else "",
-                             moment=str(j.get("moment") or "").strip()[:300],
-                             exemples=[[str(e[0]).strip()[:200], str(e[1]).strip()[:300]] for e in j.get("exemples") or []
+                             cerveau="lab" if j.get("cerveau", p["cerveau"]) == "lab" and _lab() else "",
+                             interdits=list(dict.fromkeys(str(x).strip()[:60] for x in j.get("interdits", p["interdits"]) or [] if str(x).strip()))[:200],
+                             moment=str(j.get("moment", p["moment"]) or "").strip()[:300],
+                             exemples=[[str(e[0]).strip()[:200], str(e[1]).strip()[:300]] for e in j.get("exemples", p["exemples"]) or []
                                        if isinstance(e, list) and len(e) == 2 and str(e[0]).strip() and str(e[1]).strip()][-40:],
                              photos_off=[str(x)[:200] for x in j.get("photos_off") or []][:500],
                              ajouts={k: list(dict.fromkeys(str(x).strip()[:200] for x in v if str(x).strip()))[:30]
