@@ -6,9 +6,9 @@ VRAI cerveau lui répond, il commente une réponse qu'il n'aime pas puis la rejo
 et il revient en arrière (« comme si je changeais de multivers »). Plusieurs
 personnages, chacun avec ses règles, ses photos et sa plateforme (Telegram ou autre).
 
-Rien ne part chez les fans : le cerveau (/opt/bamboula-v2, hors git) est appelé par
-/api/playground/*, sur une copie de sa config, compte « simu ». Régler le
-Playground ne change donc PAS le Bamboula qui répond sur ChatNow.
+Ses essais ne partent chez personne. Mais depuis le 25/12 (« brancher l'entraînement
+directement sur ChatNow »), /opt/convs-chatnow/serveur.py lit les réglages du PREMIER
+personnage par reglages_cerveau() : les changer ici change ce que reçoivent les vrais fans.
 
 Ce cerveau n'a pas d'accès par mot de passe ici : une clé partagée, créée au premier
 appel dans data/playground.cle, qu'il relit à chaque demande.
@@ -200,6 +200,7 @@ def reglages_cerveau(p):
         return [f"/playground/photo/{f}" for f in p["photos"].get(cle) or [] if f not in p["photos_off"]]
     r["photosPlus"] = {t: a_lui(t) for t in TYPES_PHOTOS}
     r["photosInvite"] = a_lui("invite:" + nom)
+    r["photosAide"] = a_lui("invite2:" + nom)   # « la deuxième, pour qu'ils comprennent » (25/12)
     if lab:
         r["lab"] = lab
     return r
@@ -436,7 +437,7 @@ def register(app, h):
 
             if quoi == "photo":
                 t = str(j.get("type") or "")
-                if t not in TYPES_PHOTOS and not re.fullmatch(r"invite:.{1,40}", t):
+                if t not in TYPES_PHOTOS and not re.fullmatch(r"invite2?:.{1,40}", t):
                     raise ValueError("type de photo inconnu")
                 nom = _ranger_photo(j.get("img"))
                 with _VERROU:
