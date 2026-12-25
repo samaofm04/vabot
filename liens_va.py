@@ -3559,3 +3559,36 @@ def creer_pour(gid: str, uid: str, pseudo: str, par: str = "",
             "shortcode": sc, "tracking": t["url"], "provisoire": False,
             "plateforme": e["plateforme"], "variante": None, "pays": True,
             "openscale": True, "erreur": ""}
+
+
+# ─── Couper un lien OpenScale (25/12/2026) ─────────────────────────────
+# Propriétaire : « maintenant, c'est que du OpenScale sur Instagram ». « 🚫
+# Désactiver le lien » cherchait encore le lien chez GetMySocial : « lien
+# introuvable chez GetMySocial » pour les VA nés dans OpenScale (leur lien
+# restait vivant même après leur départ), et pour les autres seule l'ancienne
+# adresse se coupait, pas celles de preess.me que leur menu montre.
+_basculer_chez_gms = basculer
+
+
+def basculer(gid: str, uid: str, actif: bool) -> Dict[str, Any]:    # noqa: F811 — voir plus haut
+    if not sans_gms(gid):
+        return _basculer_chez_gms(gid, uid, actif)
+    import liens_preess
+    l = lien_de(gid, uid)
+    if not l.get("shortcode"):
+        return _basculer_chez_gms(gid, uid, actif)           # sans lien : son refus d'avant
+    # OpenScale d'abord : s'il refuse, rien n'est noté et un nouveau clic reprend
+    try:
+        r = liens_preess.basculer(gid, uid, actif)
+    except Exception as e:                                   # noqa: BLE001
+        r = {"ok": False, "erreur": f"{type(e).__name__}: {str(e)[:100]}"}
+    if not r.get("ok"):
+        return {"ok": False, "erreur": str(r.get("erreur") or "refus OpenScale")[:140]}
+    url = liens_preess.premier(gid, uid) or str(l.get("public_url") or "")
+    if not l.get("sans_gms"):
+        r = _basculer_chez_gms(gid, uid, actif)              # son ancien lien suit
+        return {**r, "url": url} if r.get("ok") else r
+    d = _etat()
+    ((d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {}))["actif"] = bool(actif)
+    _ecrire(d)
+    return {"ok": True, "url": url, "actif": bool(actif), "erreur": ""}

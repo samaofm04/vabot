@@ -1491,7 +1491,31 @@ def _recevoir_adresse(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _basculer_lien(gid: str, uid: str, p: Dict[str, Any], actif: bool) -> Dict[str, Any]:
-    """Coupe ou remet en service le lien, et retourne le bouton en face."""
+    """Coupe ou remet en service le lien, et retourne le bouton en face. Un VA
+    qui a ses liens OpenScale : répondu en différé, son service met quelques
+    secondes et Discord n'en laisse que trois."""
+    try:
+        import liens_preess as lp
+        lent = bool(lp.liens(gid, uid))
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[lien preess] liens de {gid}:{uid} illisibles : {type(e).__name__}: {e}", flush=True)
+        lent = False
+    if not lent:
+        return _basculer_lien_fait(gid, uid, p, actif)
+    jeton = str(p.get("token") or "")
+
+    def faire() -> None:
+        try:
+            texte = str((_basculer_lien_fait(gid, uid, p, actif).get("data") or {}).get("content") or "")
+        except Exception as e:                               # noqa: BLE001
+            print(f"[lien] bascule de {gid}:{uid} : {type(e).__name__}: {e}", flush=True)
+            texte = "✕ Une erreur est survenue, reclique dans un instant."
+        _suite(jeton, texte, p)
+    _EN_FOND(faire)
+    return _differer()
+
+
+def _basculer_lien_fait(gid: str, uid: str, p: Dict[str, Any], actif: bool) -> Dict[str, Any]:
     import liens_va
     r = liens_va.basculer(gid, uid, actif)
     if not r.get("ok"):
@@ -5414,8 +5438,11 @@ def _sections_pages_fixes(gid: str, uid: str, l: Dict[str, Any], compact: bool =
     montrees = acceptees[-PAGES_LISTEES_MAX:]
     etats = {n: pv.etat_place(gid, uid, n, reg, hors_service=hors)
              for n in list(range(1, pv.fixes(gid) + 1)) + acceptees}
-    page1 = pv.lien_page_1(gid) and bool(pv.looks(gid))
-    if pv.lien_page_1(gid):
+    # un lien né dans OpenScale n'a pas de page GetMySocial : « ✏️ Page 1 » n'y
+    # menait à rien, son ✏️ est sous « 🔗 Tes liens » (25/12/2026)
+    a_page_1 = pv.lien_page_1(gid) and not l.get("sans_gms")
+    page1 = a_page_1 and bool(pv.looks(gid))
+    if a_page_1:
         # TRUST INSTAGRAM (06/11 au soir) : la page 1 est le lien principal,
         # son adresse est déjà sous « 🔗 Ton lien » — pas répétée
         sc = str(l.get("shortcode") or "") or str(l.get("public_url") or "").rstrip("/").rsplit("/", 1)[-1]
@@ -5458,7 +5485,8 @@ def _sections_pages_fixes(gid: str, uid: str, l: Dict[str, Any], compact: bool =
             if hors_listes:
                 lignes.append(f"-# ✏️ {_plage(hors_listes)} : hors des listes "
                               f"(les {nb * PAGES_LISTE_MAX} plus récentes seulement)")
-    out: List[Dict[str, Any]] = [{"type": 10, "content": "**📄 Tes pages**\n" + "\n".join(lignes)}] + rangees
+    out: List[Dict[str, Any]] = ([{"type": 10, "content": "**📄 Tes pages**\n" + "\n".join(lignes)}]
+                                 if lignes else []) + rangees
     if sert:
         if pv.demande_en_attente(gid, uid, reg):
             bouton = {"type": 2, "style": 2, "label": "Demande en attente", "emoji": {"name": "⏳"},
@@ -5693,6 +5721,10 @@ def _page_lien(p: Dict[str, Any], gid: str, uid: str, action: str) -> Dict[str, 
     if action in ("new", "sel"):
         return _ephemere("🔗 Ta page 1, c'est ton lien : elle se modifie par ✏️ Page 1.")
     f = lv.lien_de(gid, uid)
+    if f.get("sans_gms") and p.get("type") == 3:
+        # menu d'avant le 25/12 : son lien est dans OpenScale, le même choix s'ouvre
+        return (_modifier_lien_preess({**p, "data": {"custom_id": f"{LIEN_PREESS_EDIT}o:1:{uid}"}})
+                or _ephemere("Pas encore de lien."))
     if not (f.get("link_id") and f.get("public_url")):
         return _ephemere("Pas encore de lien.")
     if f.get("actif", True) is False:
@@ -6989,8 +7021,10 @@ def _lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not _droit_usdc(gid, uid, p):
         return _ephemere("Seul ce VA ou son manager peut s'en servir.")
     f = _fiche(gid, uid)
-    # la règle des pages : un VA parti ou au lien coupé n'en reçoit pas d'autre
-    sert, raison = pv.en_service(gid, uid, ticket=f)
+    # la règle des pages : un VA parti ou au lien coupé n'en reçoit pas d'autre.
+    # openscale=True : sans lui, un VA dont le lien est né dans OpenScale (pas
+    # de GetMySocial) lisait « Il te faut d'abord ton lien » (VA 456, 25/12)
+    sert, raison = pv.en_service(gid, uid, ticket=f, openscale=True)
     if not sert:
         return _ephemere(_TEXTE_HORS_SERVICE.get(raison, "Pas encore ouvert."))
     n = len(lp.liens(gid, uid))
@@ -7156,7 +7190,7 @@ def _modifier_lien_preess(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return _ephemere("Seul ce VA ou son manager peut s'en servir.")
     import pages_va as pv
     # la règle des pages : un VA parti ou au lien coupé ne modifie plus rien
-    sert, raison = pv.en_service(gid, uid, ticket=_fiche(gid, uid))
+    sert, raison = pv.en_service(gid, uid, ticket=_fiche(gid, uid), openscale=True)
     if not sert:
         return _ephemere(_TEXTE_HORS_SERVICE.get(raison, "Pas encore ouvert."))
     urls = lp.liens(gid, uid)

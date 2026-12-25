@@ -226,6 +226,18 @@ def demander_modif(gid: Any, uid: Any, n: int, par: Any = "", nom: Optional[str]
     return demander(gid, uid, par, corps, {"photo": photo, "fond": fond})
 
 
+def basculer(gid: Any, uid: Any, actif: bool, par: Any = "", secondes: float = 45.0) -> Dict[str, Any]:
+    """Met TOUTES les pages du VA en pause dans OpenScale, ou rallume celles que
+    ce chemin a coupées. Rend {ok, erreur} ; sans lien publié : ok, rien à faire
+    (le service n'en crée pas pour un VA coupé)."""
+    if not liens(gid, uid):
+        return {"ok": True, "erreur": ""}
+    r = attendre(demander(gid, uid, par, {"action": "statut", "actif": bool(actif)}), secondes)
+    if r and r.get("ok"):
+        return {"ok": True, "erreur": ""}
+    return {"ok": False, "erreur": str((r or {}).get("erreur") or "OpenScale n'a pas répondu, reclique dans un instant.")}
+
+
 def resultat(did: str) -> Optional[Dict[str, Any]]:
     r = (_etat().get("resultats") or {}).get(str(did))
     return r if isinstance(r, dict) else None

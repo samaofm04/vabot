@@ -27,6 +27,7 @@ import pages_va as pv                # noqa: E402
 
 AG, TW, UID = tk.AGENCY_IG_ID, tk.TWITTER_ID, "111222333444555666"
 EL = tk.ELITE_IG_ID
+_vrai_en_service, _vraies_sections, _vraie_fiche = pv.en_service, tk._sections_page_sans_preess, tk._fiche
 tmp = Path(tempfile.mkdtemp())
 lp._data = lambda: tmp
 URLS = [f"https://preess.me/lien{i}yy" for i in range(1, 4)]
@@ -500,6 +501,77 @@ except ValueError:
     refuse = True
 check("le module refuse un template inconnu et une demande trop longue", refuse and lp.DEMANDE_OCTETS_MAX <= 4096)
 check("les trois templates, le général d'abord", [c for c, _e, _l in lp.LOOKS] == ["general", "blonde", "brune"])
+
+print("6. Un VA dont le lien est né dans OpenScale (VA 456, 25/12/2026 : « Il te faut d'abord ton lien »)")
+import liens_va as lv                # noqa: E402
+FICHES = {}
+_lien_de, _etat_lv, _ecrire_lv = lv.lien_de, lv._etat, lv._ecrire
+lv.lien_de = lambda g, u: dict(FICHES.get(f"{g}:{u}") or {})
+lv._etat = lambda: {"liens": {k: dict(v) for k, v in FICHES.items()}}
+lv._ecrire = lambda d: (FICHES.clear(), FICHES.update(d["liens"]))
+NEUF = {"numero": 456, "pseudo": "ya_mi09", "link_id": "", "sans_gms": True, "shortcode": "dollyy",
+        "public_url": "https://preess.me/dollyy", "tracking": "https://onlyfans.com/liasxcret/c1"}
+ANCIEN = {**NEUF, "link_id": "lnk_1", "sans_gms": False, "public_url": "https://getmysocial.com/dollyy"}
+CLE = f"{AG}:{UID}"
+pv.en_service, tk._sections_page_sans_preess = _vrai_en_service, _vraies_sections
+tk._fiche = lambda g, u: {"salon": "9", "pseudo": "ya_mi09"}
+tk._droit_usdc = lambda g, u, p: True
+tk._EN_FOND = lambda f: lances.append(f)
+pv._lire = lambda: {}
+for f in (tmp / "liens_openscale_demandes").iterdir():
+    f.unlink()
+publier(["https://preess.me/dollyy"])
+FICHES[CLE] = dict(NEUF)
+m6 = tk._sections_page(AG, UID)
+check("son menu : « Tes liens », ✏️ Modifier et ➕, plus de « Tes pages » GetMySocial",
+      [b["content"].split(" · ")[0] for b in m6 if b.get("type") == 10] == ["**🔗 Tes liens**"]
+      and [str(c.get("custom_id")) for b in m6 for c in b.get("components") or []] == [f"lpe:o:1:{UID}", f"pgd:os:{UID}"], m6)
+r = clic5(f"lpe:o:1:{UID}")
+check("✏️ Modifier : les templates s'ouvrent", "🎨 Lien 1" in json.dumps(r, ensure_ascii=False), r)
+r = clic5(f"page:o:{UID}")
+check("« ✏️ Page 1 » d'un menu pas encore redessiné : le même choix", "🎨 Lien 1" in json.dumps(r, ensure_ascii=False), r)
+r = clic()
+check("➕ : la demande part", r == {"type": 5, "data": {"flags": 64}}
+      and len(list((tmp / "liens_openscale_demandes").iterdir())) == 1, r)
+FICHES[CLE] = dict(NEUF, actif=False)
+check("coupé : ➕ et ✏️ toujours refusés", "désactivé" in json.dumps([clic(), clic5(f"lpe:o:1:{UID}")], ensure_ascii=False)
+      and clic5(f"lpe:o:1:{UID}")["type"] == 4)
+FICHES[CLE] = dict(ANCIEN)
+m6 = tk._sections_page(AG, UID)
+check("un VA avec un ancien lien GetMySocial garde « Tes pages »", str(m6[0].get("content")).startswith("**📄 Tes pages**"), m6)
+
+print("7. « 🚫 Désactiver le lien » coupe dans OpenScale")
+gms_vus, os_vus = [], []
+lv._basculer_chez_gms = lambda g, u, a: gms_vus.append(a) or {"ok": True, "url": "https://getmysocial.com/dollyy", "actif": a, "erreur": ""}
+_demander7, _attendre7 = lp.demander, lp.attendre
+REP = {"ok": True}
+lp.demander = lambda g, u, par="", corps=None, images=None: os_vus.append(corps) or "ab" * 8
+lp.attendre = lambda did, secondes=60.0, pas=1.0: REP
+FICHES[CLE] = dict(NEUF)
+r = lv.basculer(AG, UID, False)
+check("lien né dans OpenScale : pages en pause, noté coupé, rien chez GetMySocial",
+      r["ok"] and os_vus == [{"action": "statut", "actif": False}] and not gms_vus and FICHES[CLE]["actif"] is False, (r, os_vus, gms_vus))
+r = lv.basculer(AG, UID, True)
+check("✅ Réactiver : rallumé", r["ok"] and os_vus[-1] == {"action": "statut", "actif": True} and FICHES[CLE]["actif"] is True, r)
+FICHES[CLE] = dict(ANCIEN)
+r = lv.basculer(AG, UID, False)
+check("ancien lien : OpenScale ET GetMySocial coupés, l'adresse dite est celle du menu",
+      r["ok"] and gms_vus == [False] and r["url"] == "https://preess.me/dollyy", (r, gms_vus))
+FICHES[CLE], REP, gms_vus[:] = dict(NEUF), None, []
+r = lv.basculer(AG, UID, False)
+check("OpenScale muet : dit, et rien n'est noté coupé", not r["ok"] and "actif" not in FICHES[CLE] and "GetMySocial" not in r["erreur"], r)
+n = len(os_vus)
+lv.basculer(TW, UID, False)
+check("Twitter : GetMySocial seul, comme avant", len(os_vus) == n and gms_vus == [False])
+REP = {"ok": True}
+tk._marquer_lien_dans_accueil = lambda *a: None
+nl = len(lances)
+r = tk._basculer_lien(AG, UID, {"token": "jeton", "message": {}}, False)
+check("le clic répond tout de suite, la suite arrive en privé", r == {"type": 5, "data": {"flags": 64}} and len(lances) == nl + 1, r)
+lances.pop()()
+check("« 🚫 Lien coupé » avec l'adresse preess.me", suites[-1].startswith("🚫 Lien coupé : https://preess.me/dollyy"), suites[-1])
+lp.demander, lp.attendre = _demander7, _attendre7
+lv.lien_de, lv._etat, lv._ecrire = _lien_de, _etat_lv, _ecrire_lv
 
 print(f"\n{len(OKS)} OK, {len(FAILS)} KO")
 sys.exit(1 if FAILS else 0)
