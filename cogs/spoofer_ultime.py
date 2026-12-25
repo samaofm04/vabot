@@ -35,6 +35,8 @@ QUI FAIT LE TRAVAIL
 from __future__ import annotations
 
 import re
+import time
+from pathlib import Path
 
 import discord
 from discord.ext import commands
@@ -153,6 +155,22 @@ def message_seul(texte: str) -> discord.ui.LayoutView:
     return v
 
 
+#: « menu pas disponible » quand le Mac n'est pas la. Son programme rafraichit
+#: l'heure de ce fichier toutes les 20 s (un fil a part : une demande peut durer
+#: des minutes). Eteint, en veille, sans reseau ou programme arrete : il vieillit.
+PRESENCE = Path("/run/spoofer_ultime.vu")
+PRESENCE_MAX = 75
+INDISPONIBLE = "🔴 **Menu indisponible.**\nSpoofer Ultime est hors ligne."
+HORS_LIGNE = "🔴 **Spoofer Ultime est hors ligne.**\nTa vidéo partira dès qu'il revient."
+
+
+def mac_present() -> bool:
+    try:
+        return time.time() - PRESENCE.stat().st_mtime < PRESENCE_MAX
+    except OSError:                                  # jamais signale
+        return False
+
+
 class PanneauUltime(discord.ui.LayoutView):
     """La video et les reglages, visibles de la seule personne qui a clique."""
 
@@ -266,7 +284,8 @@ class PanneauUltime(discord.ui.LayoutView):
             await rater("Demande non envoyée, réessaie.")
             return
         await interaction.edit_original_response(
-            view=message_seul(f"C'est parti : ça arrive dans <#{cible.id}>."))
+            view=message_seul(f"C'est parti : ça arrive dans <#{cible.id}>."
+                              if mac_present() else HORS_LIGNE))
 
 
 class BoutonUltime(discord.ui.View):
@@ -275,6 +294,9 @@ class BoutonUltime(discord.ui.View):
 
     @discord.ui.button(label="📤 Spoofer", style=discord.ButtonStyle.primary, custom_id="ult:go")
     async def ouvrir(self, interaction: discord.Interaction, _bouton: discord.ui.Button):
+        if not mac_present():
+            await interaction.response.send_message(INDISPONIBLE, ephemeral=True)
+            return
         await interaction.response.send_message(view=PanneauUltime(), ephemeral=True)
 
 
