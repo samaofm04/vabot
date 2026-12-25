@@ -195,7 +195,8 @@ def register(app, h):
             if quoi == "lire":
                 d = _lire()
                 try:
-                    infos, panne = _cerveau("infos"), ""
+                    # Ses réglages partent avec : le modèle lit déjà la bonne consigne avant son message.
+                    infos, panne = _cerveau("infos", {"reglages": reglages_cerveau(d)}), ""
                 except RuntimeError as e:      # la page s'ouvre quand même, et le dit
                     infos, panne = {}, str(e)
                 return _vue(d, infos=infos, panne=panne, reglages={k: [v[0], [c for c, _ in v[1]]] for k, v in REGLAGES.items()})
