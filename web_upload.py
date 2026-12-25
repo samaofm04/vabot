@@ -85359,6 +85359,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _am_e:
         log.error(f"assistant_models register échoué: {_am_e}")
 
+    # Playground de Bamboula (ChatNow) : il joue le fan, le vrai cerveau repond ;
+    # le proprietaire seul, et rien ne part chez les fans.
+    try:
+        import playground_web
+        playground_web.register(app, {"is_auth": is_auth, "is_proprio": _est_proprietaire})
+    except Exception as _pg_e:
+        log.error(f"playground_web register échoué: {_pg_e}")
+
     # Dossier Drive « TENUES » : les photos livrées sur Telegram, copiées en
     # Feed / Push / Stories / Día a día (tenues_drive.py). Sur le VPS seulement :
     # deux machines sur le même dossier copieraient chaque photo en double.
