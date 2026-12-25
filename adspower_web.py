@@ -17,7 +17,10 @@ L'image arrive par « attente longue » (/image?apres=<n> rend la prochaine imag
 ou 204 au bout de 2 s) plutôt que par un flux MJPEG : Cloudflare et nginx
 gardent parfois un flux en mémoire tampon, une suite de petites réponses jamais.
 """
+import hashlib
+import hmac
 import os
+import time
 from pathlib import Path
 
 RELAIS = os.environ.get("ADSPOWER_RELAIS", "http://127.0.0.1:43011")
@@ -74,6 +77,17 @@ def register(app, h):
     def adspower_api(op):
         if not _ok():
             return jsonify({"ok": False, "erreur": "réservé aux admins"}), 403
+        if op == "jeton" and request.method == "GET":
+            # Laisse la page ouverte sur le Mac d'AdsPower parler au relais sans passer par ici.
+            try:
+                gate = SECRET.read_text().strip()
+            except OSError:
+                return jsonify({"ok": False, "erreur": "secret du relais absent"}), 503
+            fin = str(int(time.time()) + 3600)
+            sig = hmac.new(gate.encode(), f"direct:{fin}".encode(), hashlib.sha256).hexdigest()
+            rep = jsonify({"ok": True, "jeton": f"{fin}.{sig}"})
+            rep.headers["Cache-Control"] = "no-store"
+            return rep
         delais = _OPS_POST if request.method == "POST" else _OPS_GET
         if op not in delais:
             return jsonify({"ok": False, "erreur": "opération inconnue"}), 404
@@ -419,7 +433,31 @@ function montrer(src,texte){
   if(src){img.hidden=false;$('vide').hidden=true;var old=S.url;img.src=src;S.url=src;if(old)setTimeout(function(){URL.revokeObjectURL(old)},500);}
   else{img.hidden=true;$('live').hidden=true;$('vide').hidden=false;$('vide').textContent=texte||'';}
 }
-var FLUX=Math.random().toString(36).slice(2,12),VOIES=3;
+var FLUX=Math.random().toString(36).slice(2,12),VOIES=4;
+/* Chemin direct : sur le Mac ou tourne AdsPower, l'image et les clics vont droit au relais.
+   Chrome demande une fois l'autorisation ; refusee ou absente, tout passe par le serveur comme avant. */
+var DIR={base:'http://127.0.0.1:3611',jeton:null,ok:false};
+function chercherDirect(){
+  if(!/Macintosh/.test(navigator.userAgent)||navigator.maxTouchPoints>1)return;
+  api('jeton').then(function(j){
+    DIR.jeton=j.jeton;
+    return fetch(DIR.base+'/direct',{headers:{'X-Ads-Jeton':j.jeton}}).then(function(r){DIR.ok=r.ok;});
+  }).catch(function(){DIR.ok=false;});
+}
+// Le jeton dure une heure.
+setInterval(chercherDirect,40*60000);
+function parler(op,o,q){
+  o=o||{};
+  var suite=op+(q?'?'+new URLSearchParams(q):'');
+  function serveur(){o.credentials='same-origin';if(o.headers)delete o.headers['X-Ads-Jeton'];return fetch('/adspower/api/'+suite,o);}
+  if(!DIR.ok)return serveur();
+  o.headers=o.headers||{};o.headers['X-Ads-Jeton']=DIR.jeton;
+  return fetch(DIR.base+'/'+suite,o).then(function(r){
+    if(r.status===403){DIR.ok=false;setTimeout(chercherDirect,1000);return serveur();}
+    return r;
+  },function(){DIR.ok=false;setTimeout(chercherDirect,15000);return serveur();});
+}
+chercherDirect();
 function boucle(gen){
   // La premiere image branche l'onglet ; les autres voies partent ensuite.
   voie(gen,true);
@@ -427,7 +465,7 @@ function boucle(gen){
 function voie(gen,premiere){
   if(gen!==S.gen)return;
   var t0=Date.now();
-  fetch('/adspower/api/image?'+new URLSearchParams({id:S.id,tid:S.tid,apres:S.seq,flux:FLUX}),{credentials:'same-origin'}).then(function(r){
+  parler('image',null,{id:S.id,tid:S.tid,apres:S.seq,flux:FLUX}).then(function(r){
     if(gen!==S.gen)return;
     if(r.status===204)return;
     if(!r.ok)return r.json().then(function(j){throw new Error(j.erreur||('image '+r.status))});
@@ -436,11 +474,11 @@ function voie(gen,premiere){
       // Une image arrivee apres une plus recente ne s'affiche pas : l'ecran reculerait.
       if(gen!==S.gen||n<=S.seq)return;
       S.seq=n;montrer(URL.createObjectURL(b));
-      var l=$('live');l.hidden=false;l.textContent='● direct';});
+      var l=$('live');l.hidden=false;l.textContent='● direct';l.title=DIR.ok?'Image prise directement sur ce Mac':'Image passée par le serveur';});
   }).then(function(){
     if(gen!==S.gen)return;
     if(premiere)for(var i=1;i<VOIES;i++)setTimeout(function(){voie(gen)},i*60);
-    setTimeout(function(){voie(gen)},Math.max(0,60-(Date.now()-t0)));
+    setTimeout(function(){voie(gen)},Math.max(0,(DIR.ok?100:60)-(Date.now()-t0)));
   }).catch(function(e){
     if(gen!==S.gen)return;
     // Une seule voie repart : sinon elles se multiplieraient a chaque coupure.
@@ -467,15 +505,19 @@ function envoyer(o){
   else EN.l.push(o);
   EN.move=null;vider(EN);
 }
+function entrer(b){
+  return parler('entree',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})
+   .then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.erreur||'erreur');});
+}
 function vider(f){
   if(f.envoi||!f.l.length)return;
   f.envoi=true;var l=f.l.splice(0,200);
-  api('entree',{id:f.id,tid:f.tid,l:l}).catch(function(e){msg(e.message,true)}).then(function(){f.envoi=false;vider(f);bouger(f);});
+  entrer({id:f.id,tid:f.tid,l:l}).catch(function(e){msg(e.message,true)}).then(function(){f.envoi=false;vider(f);bouger(f);});
 }
 function bouger(f){
   if(f.moveEnvoi||f.envoi||!f.move)return;
   f.moveEnvoi=true;var o=f.move;f.move=null;
-  api('entree',{id:f.id,tid:f.tid,l:[o]}).catch(function(){}).then(function(){f.moveEnvoi=false;bouger(f);});
+  entrer({id:f.id,tid:f.tid,l:[o]}).catch(function(){}).then(function(){f.moveEnvoi=false;bouger(f);});
 }
 function pos(e){var r=$('img').getBoundingClientRect();
   return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
