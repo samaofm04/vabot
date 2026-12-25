@@ -1,8 +1,11 @@
 """Fenêtres AdsPower sur youl4b.com/adspower et youl4b.com/gologin (admins seulement).
 
 /gologin montre le groupe AdsPower « GoLogin » (copies des profils GoLogin, 24/12) et
-/adspower tout le reste : même page, même relais, seuls la liste et le bouton Proxy changent
+/adspower les profils ChatNow : même page, même relais, seuls la liste et le bouton Proxy changent
 (plusieurs proxys répartis côté ChatNow, un proxy par model côté GoLogin).
+
+/adspower/<application> montre une autre application (Tchatche, 25/12) : son groupe AdsPower à elle,
+sa page d'accueil à elle. La liste est dans data/adspower_apps.json, le bouton ＋ en ajoute.
 
 AdsPower et ses navigateurs tournent sur le Mac du propriétaire. Le site ne les
 voit qu'à travers un relais (~/Documents/ADSPOWER-chatnow/relais.mjs, Mac
@@ -19,9 +22,16 @@ gardent parfois un flux en mémoire tampon, une suite de petites réponses jamai
 """
 import hashlib
 import hmac
+import html
+import json
 import os
+import re
 import time
+import unicodedata
 from pathlib import Path
+from urllib.parse import urlsplit
+
+import safe_json
 
 RELAIS = os.environ.get("ADSPOWER_RELAIS", "http://127.0.0.1:43011")
 SECRET = Path("data") / "adspower_relais.secret"
@@ -38,6 +48,54 @@ _OPS_GET = {"proxys": 45, "profils": 30, "onglets": 10, "image": 6, "miniature":
 # /reconnecter rend tout de suite : la reconnexion continue sur le Mac et se lit dans /profils.
 _OPS_POST = {"reconnecter": 30, "proxys": 95, "proxy-profil": 75, "supprimer": 60, "rotation": 70, "creer": 150, "lancer": 90, "fermer": 30, "entree": 10, "aller": 15, "retour": 10,
              "avant": 10, "recharger": 10, "nouvel-onglet": 15, "fermer-onglet": 10}
+
+
+APPS = Path("data") / "adspower_apps.json"
+APPS_DEPART = [{"cle": "tchatche", "nom": "Tchatche", "url": "https://www.tchatche.com/account/register"}]
+
+
+def lire_apps():
+    """Les applications en plus de ChatNow. Fichier absent : la liste de depart."""
+    try:
+        l = json.loads(APPS.read_text(encoding="utf-8"))
+        return [a for a in l if a.get("cle") and a.get("nom") and a.get("url")]
+    except FileNotFoundError:
+        return [dict(a) for a in APPS_DEPART]
+
+
+def ajouter_app(nom, url):
+    """Rend l'application ajoutee, ou leve ValueError avec le message a afficher."""
+    nom, url = " ".join(str(nom or "").split()), str(url or "").strip()
+    if not re.fullmatch(r"[^\W_][\w .-]{0,29}", nom):
+        raise ValueError("nom invalide : 30 lettres ou chiffres au plus")
+    if not re.match(r"https?://", url):
+        url = "https://" + url
+    u = urlsplit(url)
+    if u.scheme != "https" or not re.fullmatch(r"([a-z0-9-]+\.)+[a-z]{2,}", u.netloc.lower()):
+        raise ValueError("adresse invalide : il faut l'adresse du site, par exemple https://www.tchatche.com")
+    cle = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", nom).encode("ascii", "ignore").decode().lower()).strip("-")
+    l = lire_apps()
+    if not cle or cle in ("api", "chatnow", "gologin") or any(a["cle"] == cle for a in l):
+        raise ValueError("cette application existe déjà")
+    if len(l) >= 12:
+        raise ValueError("12 applications au plus")
+    a = {"cle": cle, "nom": nom, "url": url}
+    safe_json.write(APPS, l + [a])
+    return a
+
+
+def page(cle=""):
+    """La meme page pour chaque application ; cle vide = ChatNow, « gologin » = GoLogin, None si inconnue."""
+    apps = lire_apps()
+    ici = next((a for a in apps if a["cle"] == cle), None)
+    if cle not in ("", "gologin") and not ici:
+        return None
+    nom = ici["nom"] if ici else "GoLogin" if cle else "ChatNow"
+    onglets = [("", "/adspower", "ChatNow")] + [(a["cle"], "/adspower/" + a["cle"], a["nom"]) for a in apps] + [("gologin", "/gologin", "GoLogin")]
+    nav = "".join(f'<a href="{u}"{" class=" + chr(34) + "ici" + chr(34) if c == cle else ""}>{html.escape(n)}</a>' for c, u, n in onglets)
+    info = json.dumps({"cle": ici["cle"] if ici else "", "nom": nom, "autres": [a["nom"] for a in apps]}, ensure_ascii=False).replace("<", "\\u003c")
+    return (PAGE.replace("@@CLASSE@@", "gl" if cle == "gologin" else "ap" if ici else "").replace("@@NAV@@", nav)
+            .replace("@@APP@@", info).replace("@@NOM@@", html.escape(nom)))
 
 
 def register(app, h):
@@ -57,13 +115,20 @@ def register(app, h):
     def adspower_page():
         if not _ok():
             return redirect("/")
-        return Response(PAGE, mimetype="text/html")
+        return Response(page(), mimetype="text/html")
+
+    @app.route("/adspower/<cle>")
+    def adspower_app_page(cle):
+        if not _ok():
+            return redirect("/")
+        p = page(cle) if cle != "gologin" else None
+        return Response(p, mimetype="text/html") if p else redirect("/adspower")
 
     @app.route("/gologin")
     def gologin_page():
         if not _ok():
             return redirect("/")
-        return Response(PAGE_GOLOGIN, mimetype="text/html")
+        return Response(page("gologin"), mimetype="text/html")
 
     def _comptes_crm():
         """Comptes ChatNow vus par le serveur des convs, {uid: (nom, tombe)} ; None s'il ne repond pas."""
@@ -88,6 +153,16 @@ def register(app, h):
             rep = jsonify({"ok": True, "jeton": f"{fin}.{sig}"})
             rep.headers["Cache-Control"] = "no-store"
             return rep
+        if op == "apps" and request.method == "POST":
+            d = request.get_json(silent=True) or {}
+            if d.get("retirer"):
+                # L'onglet seulement : les profils restent dans AdsPower et reviennent si on le remet.
+                safe_json.write(APPS, [a for a in lire_apps() if a["cle"] != d["retirer"]])
+                return jsonify({"ok": True})
+            try:
+                return jsonify({"ok": True, "cle": ajouter_app(d.get("nom"), d.get("url"))["cle"]})
+            except ValueError as e:
+                return jsonify({"ok": False, "erreur": str(e)}), 400
         delais = _OPS_POST if request.method == "POST" else _OPS_GET
         if op not in delais:
             return jsonify({"ok": False, "erreur": "opération inconnue"}), 404
@@ -97,6 +172,15 @@ def register(app, h):
             # Sans secret, le relais refuserait tout : autant le dire tout de suite.
             return jsonify({"ok": False, "erreur": "secret du relais absent sur le serveur (data/adspower_relais.secret)"}), 503
         corps = (request.get_json(silent=True) or {}) if request.method == "POST" else None
+        if op in ("lancer", "creer"):
+            # Groupe et adresse viennent de notre liste, jamais de la page.
+            cle = corps.pop("app", "")
+            corps.pop("groupe", None), corps.pop("accueil", None)
+            if cle:
+                a = next((a for a in lire_apps() if a["cle"] == cle), None)
+                if not a:
+                    return jsonify({"ok": False, "erreur": "application inconnue : rechargez la page"}), 404
+                corps.update(groupe=a["nom"], accueil=a["url"])
         if op == "reconnecter":
             # Seul le serveur des convs sait quels comptes ChatNow a refuses : la page ne choisit pas la liste.
             crm = _comptes_crm()
@@ -143,7 +227,7 @@ def register(app, h):
 
 PAGE = r"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fenêtres AdsPower · YouLab</title>
+<title>AdsPower @@NOM@@ · YouLab</title>
 <style>
 /* La DA YouLab : memes valeurs que watchdog_da.py (fonds presque noirs, un seul accent, le bleu ;
    vert et rouge disent un etat, jamais un decor). */
@@ -201,14 +285,14 @@ dialog label.nt-p:last-child{border-bottom:0}dialog label.nt-p.on{background:rgb
 .nt-p input{accent-color:var(--err);width:16px;height:16px;flex:none}.nt-p i{font-style:normal;color:var(--mut);width:30px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
 .nt-p strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}dialog label.nt-p span{font-size:12px;white-space:nowrap}
 .nt-p em{font-style:normal;font-size:11px;font-weight:700;color:var(--ok);flex:none}
-.gl #b-net{display:none}
+.gl #b-net,.ap #b-px{display:none}.pages{overflow-x:auto;scrollbar-width:none}#b-app{border:0;background:none;color:var(--tx2);font:inherit;font-weight:700;padding:5px 10px;border-radius:6px;cursor:pointer}#b-app:hover{color:var(--tx)}.top .pages a{white-space:nowrap}
 dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);border:1px solid #333;border-radius:6px;padding:10px 12px;font:inherit}
 @media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:190px;border-right:0;border-bottom:1px solid var(--bd)}.top{gap:8px;padding:0 10px}.top a,.top .logo{display:none}.top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.top .btn{padding:0 8px;font-size:12px}#etat{display:none}body{display:flex;flex-direction:column}.top{height:auto;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.top>span[style]{display:none}.wrap{flex:1;min-height:0;height:auto}dialog label.nt-p{flex-wrap:wrap}dialog label.nt-p span{order:9;flex-basis:100%;padding-left:66px;font-size:11px}.bar{flex-wrap:wrap}.url{order:9;flex-basis:100%}}
-</style></head><body class="">
-<div class="top"><span class="logo"><i></i></span><nav class="pages"><a href="/adspower" class="ici">ChatNow</a><a href="/gologin">GoLogin</a></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
+</style></head><body class="@@CLASSE@@">
+<div class="top"><span class="logo"><i></i></span><b>AdsPower @@NOM@@</b><nav class="pages">@@NAV@@<button id="b-app" title="Ajouter une application" aria-label="Ajouter une application">＋</button></nav><span id="etat" class="pill">…</span><span style="flex:1"></span>
 <a href="/">← Dashboard</a><button class="btn" id="b-px" title="Voir ou remplacer les proxys des profils">🌐 Proxy</button> <button class="btn" id="b-ip" title="Nouvelle IP pour le proxy du profil choisi">🔄 Changer d'IP</button> <button class="btn" id="b-net" title="Supprimer plusieurs profils d’un coup">🧹<span class="mot"> Nettoyer</span></button> <button class="btn" id="maj" title="Recharger la liste">⟳</button> <button class="pill cap" id="b-cap" title="Profils AdsPower et profils ouverts. Cliquez pour indiquer la limite de votre forfait.">…</button></div>
 <div class="wrap">
- <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte ChatNow</button><button class="btn" id="b-reco" style="width:100%;margin-top:8px" hidden></button><div id="liste"></div></aside>
+ <aside class="side"><button class="btn fort" id="b-creer" style="width:100%">➕ Nouveau compte @@NOM@@</button><button class="btn" id="b-reco" style="width:100%;margin-top:8px" hidden></button><div id="liste"></div></aside>
  <section class="main">
   <div class="tabs" id="tabs"></div>
   <div class="bar">
@@ -235,7 +319,7 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var GL=document.body.className==='gl';
+var GL=document.body.className==='gl',APP=@@APP@@;
 var S={profils:[],id:null,tid:null,onglets:[],seq:0,gen:0,url:null};
 function msg(t,err){var m=$('msg');m.textContent=t||'';m.className=err?'err':'';}
 function etat(t,c){var e=$('etat');e.textContent=t;e.className='pill '+(c||'');}
@@ -250,7 +334,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 
 /* ---- liste des profils ---- */
 function charger(){
-  return api('profils').then(function(j){S.tous=j.profils;compteur();S.profils=j.profils.filter(function(p){return (p.groupe==='GoLogin')===GL});etat('● Mac relié','ok');rendreListe();})
+  return api('profils').then(function(j){S.tous=j.profils;compteur();S.profils=j.profils.filter(function(p){return GL?p.groupe==='GoLogin':APP.cle?p.groupe===APP.nom:p.groupe!=='GoLogin'&&APP.autres.indexOf(p.groupe)<0});etat('● Mac relié','ok');rendreListe();})
    .catch(function(e){etat('Mac injoignable','ko');$('b-cap').textContent='—';$('liste').innerHTML='<p class="err" style="padding:8px">'+esc(e.message)+'</p>';});
 }
 function rendreListe(){
@@ -265,7 +349,7 @@ function rendreListe(){
         +'<button class="btn rd" data-suppr="'+p.id+'" title="Supprimer ce profil">🗑</button></div>';
     });
   });
-  h=h||'<p class="vide" style="padding:8px">Aucun profil.</p>';
+  h=h||'<p class="vide" style="padding:8px">Aucun profil.</p>'+(APP.cle?'<p style="text-align:center;margin:0"><button class="btn" data-retirer="1">Retirer cet onglet</button></p>':'');
   if(h!==S.listeH){S.listeH=h;$('liste').innerHTML=h;}
   var tb=S.profils.filter(function(p){return p.compte&&p.compte.tombe&&p.compte.mail&&!recoOccupe(p)}).length,oc=S.profils.filter(recoOccupe).length,b=$('b-reco');
   b.hidden=!tb&&!oc;b.disabled=!tb;b.textContent=oc?'🔑 Reconnexion en cours : '+oc:'🔑 Reconnecter les comptes tombés ('+tb+')';
@@ -284,7 +368,13 @@ function reconnecter(){
    .catch(function(e){msg(e.message,true);});
 }
 $('b-reco').onclick=function(){reconnecter();};
+$('b-app').onclick=function(){
+  var n=prompt('Nom de l’application :','');if(!n||!n.trim())return;
+  var u=prompt('Adresse de sa page d’inscription :','https://');if(!u||u.trim()==='https://')return;
+  api('apps',{nom:n,url:u}).then(function(j){location.href='/adspower/'+j.cle;}).catch(function(e){msg(e.message,true);});
+};
 $('liste').addEventListener('click',function(e){
+  if(e.target.closest('[data-retirer]')){if(confirm('Retirer l’onglet '+APP.nom+' ?'))api('apps',{retirer:APP.cle}).then(function(){location.href='/adspower';}).catch(function(x){msg(x.message,true);});return;}
   var l=e.target.closest('[data-lancer]');
   if(l){e.stopPropagation();lancer(l.getAttribute('data-lancer'),l);return;}
   var d=e.target.closest('[data-suppr]');
@@ -296,7 +386,7 @@ function lancer(id,b){
   // Sans proxy, le site visité verrait l'adresse du Mac : on prévient avant, pas après.
   if(GL&&q&&q.proxy&&q.proxy.etat==='aucun'&&!confirm('« '+q.nom+' » n’a pas de proxy : il sortira avec l’adresse du Mac. Ouvrir quand même ?'))return;
   b.disabled=true;b.textContent='…';msg('Lancement du profil… (jusqu’à une minute)');
-  api('lancer',{id:id}).then(function(j){msg(j.proxy?'Son proxy ne répondait plus : le profil est passé sur le proxy '+j.proxy+'.':'Profil lancé.');return charger();}).then(function(){choisir(id);})
+  api('lancer',{id:id,app:APP.cle}).then(function(j){msg(j.proxy?'Son proxy ne répondait plus : le profil est passé sur le proxy '+j.proxy+'.':'Profil lancé.');return charger();}).then(function(){choisir(id);})
    .catch(function(e){msg(e.message,true);b.disabled=false;b.textContent='▶';});
 }
 // Supprime le profil AdsPower (fermé d'abord) : ses cookies partent avec, le compte ChatNow reste dans le CRM.
@@ -609,12 +699,12 @@ $('px-f').addEventListener('submit',function(e){
 // Même profil que `ads.py "<nom>"` (groupe ChatNow, le proxy le moins chargé, Chrome Windows) : il s'ouvre sur chatnow.fr,
 // prêt pour « 📧 Mail auto ». Le nom proposé suit le plus grand « ChatNow N » existant.
 $('b-creer').onclick=function(){
-  var n=1;S.profils.forEach(function(p){var m=/^ChatNow (\d+)$/.exec(p.nom||'');if(m&&+m[1]>=n)n=+m[1]+1;});
-  var nom=prompt('Nom du nouveau profil :','ChatNow '+n);if(!nom||!nom.trim())return;
+  var n=1,d=APP.nom+' ';S.profils.forEach(function(p){var x=p.nom||'',m=x.indexOf(d)===0&&/^\d+$/.test(x.slice(d.length))?+x.slice(d.length):0;if(m>=n)n=m+1;});
+  var nom=prompt('Nom du nouveau profil :',d+n);if(!nom||!nom.trim())return;
   var b=$('b-creer');b.disabled=true;b.textContent='Création… (jusqu’à une minute)';msg('');
-  api('creer',{nom:nom.trim()}).then(function(j){msg('Profil « '+nom.trim()+' » créé : cliquez sur 📧 Mail auto.'+(j.rotation?' Rotation d’IP auto ('+j.crees+' comptes) : '+j.rotation+'.':''),/ratée/.test(j.rotation||''));return charger().then(function(){choisir(j.id);});})
+  api('creer',{nom:nom.trim(),app:APP.cle}).then(function(j){msg('Profil « '+nom.trim()+' » créé'+(APP.cle?'.':' : cliquez sur 📧 Mail auto.')+(j.rotation?' Rotation d’IP auto ('+j.crees+' comptes) : '+j.rotation+'.':''),/ratée/.test(j.rotation||''));return charger().then(function(){choisir(j.id);});})
    .catch(function(e){msg(e.message,true);})
-   .then(function(){b.disabled=false;b.textContent='➕ Nouveau compte ChatNow';});
+   .then(function(){b.disabled=false;b.textContent='➕ Nouveau compte '+APP.nom;});
 };
 // Onglets ouverts depuis la page (liens target=_blank) et titres : rafraîchis toutes les 5 s.
 setInterval(function(){if(S.id&&S.tid&&!document.hidden)onglets().catch(function(){});},5000);
@@ -624,8 +714,3 @@ charger();
 </script>
 </body></html>
 """
-
-PAGE_GOLOGIN = (PAGE.replace('<body class="">', '<body class="gl">')
-                .replace("<title>Fenêtres AdsPower", "<title>Fenêtres GoLogin")
-                .replace('<a href="/adspower" class="ici">ChatNow</a><a href="/gologin">',
-                         '<a href="/adspower">ChatNow</a><a href="/gologin" class="ici">'))
