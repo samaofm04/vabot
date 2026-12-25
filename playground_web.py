@@ -69,7 +69,7 @@ def _heure():
 def _perso(i, **k):
     """Un personnage et tous ses réglages. Champs vides = comme le vrai Bamboula."""
     return {"id": i, "nom": "", "age": "", "ville": "", "bio": "", "actif": True, "regles": "", "retenir": [],
-            "moment": "", "exemples": [], "interdits": [], "cerveau": "",
+            "moment": "", "exemples": [], "interdits": [], "accroches": [], "relances": [], "cerveau": "",
             "choix": {c: v[1][0][0] for c, v in REGLAGES.items()}, "ajouts": {}, "photos_off": [], "photos": {},
             "plateforme": "Telegram", "pseudos": {}, **k}
 
@@ -181,7 +181,8 @@ def reglages_cerveau(p):
             consignes.append(dict(options)[c])
     # Ses remarques partent à part : collées à la dernière consigne, « dis en mode je suis dans
     # mon lit » était récité à chaque réponse, quoi que dise le fan (25/12).
-    r = {"consignes": consignes, "retenir": list(p["retenir"]), "moment": p["moment"], "exemples": p["exemples"], "interdits": p["interdits"],
+    r = {"consignes": consignes, "retenir": list(p["retenir"]), "moment": p["moment"], "exemples": p["exemples"], "interdits": p["interdits"], "accroches": p["accroches"],
+         "relances": p["relances"],
          "forme": {"emojis": {"Aucun": "aucun", "Peu": "peu"}.get(ch.get("emojis"), ""), "sms": ch.get("ecriture") == "Comme un SMS"},
          "photosOff": p["photos_off"], "regles": p["regles"],
          "perso": {**{k: p[k] for k in ("nom", "age", "ville", "bio")}, "coffre": _coffre(p)}}
@@ -461,6 +462,8 @@ def register(app, h):
                              retenir=[str(x).strip()[:600] for x in j.get("retenir") or [] if str(x).strip()],
                              cerveau="lab" if j.get("cerveau", p["cerveau"]) == "lab" and _lab() else "",
                              interdits=list(dict.fromkeys(str(x).strip()[:60] for x in j.get("interdits", p["interdits"]) or [] if str(x).strip()))[:200],
+                             accroches=list(dict.fromkeys(str(x).strip()[:200] for x in j.get("accroches", p["accroches"]) or [] if str(x).strip()))[:30],
+                             relances=list(dict.fromkeys(str(x).strip()[:300] for x in j.get("relances", p["relances"]) or [] if str(x).strip()))[:30],
                              moment=str(j.get("moment", p["moment"]) or "").strip()[:300],
                              exemples=[[str(e[0]).strip()[:200], str(e[1]).strip()[:300]] for e in j.get("exemples", p["exemples"]) or []
                                        if isinstance(e, list) and len(e) == 2 and str(e[0]).strip() and str(e[1]).strip()][-40:],
