@@ -71,9 +71,9 @@ rep[0] = {"type": "text", "content": "autre", "moteur": "kimi"}
 d = api("rejouer", n=1, i=1, note="plus taquine")
 M = next(k for k in d["convs"] if k["n"] == 1)["M"]
 ok(M[1]["x"] == "autre" and M[1]["r"] == 1 and demandes[-1]["refus"] == {"reponse": "coucou", "note": "plus taquine"}, "commentaire puis réponse refaite")
-ok(d["persos"][0]["retenir"] == ["plus taquine"] and demandes[-1]["reglages"]["consignes"] == ["plus taquine"], "le commentaire est retenu")
+ok(d["persos"][0]["retenir"] == ["plus taquine"] and demandes[-1]["reglages"]["retenir"] == ["plus taquine"], "le commentaire est retenu")
 api("envoyer", n=2, x="yo")
-ok("plus taquine" in demandes[-1]["reglages"]["consignes"], "et il sert dans les autres conversations")
+ok("plus taquine" in demandes[-1]["reglages"]["retenir"], "et il sert dans les autres conversations")
 
 rep[0] = {"type": "image", "content": "https://x/a.jpg", "moteur": ""}
 api("envoyer", n=1, x="une photo ?")
@@ -93,7 +93,7 @@ ok(not api("reessayer", n=1)["ok"], "pas deux réponses au même message")
 d = api("regler", actif=True, regles="mes règles", retenir=[" a ", ""], choix={"longueur": "Très courte", "invite": "Au 8e message", "photos": "Jamais", "ton": "pirate"}, photos_off=["corps/a.jpg"])
 api("envoyer", n=2, x="et toi")
 r = demandes[-1]["reglages"]
-ok(r["inviteAt"] == 8 and r["photos"] == "jamais" and r["regles"] == "mes règles" and r["photosOff"] == ["corps/a.jpg"] and "a" in r["consignes"] and any("8 mots" in x for x in r["consignes"]), "ses réglages arrivent au cerveau")
+ok(r["inviteAt"] == 8 and r["photos"] == "jamais" and r["regles"] == "mes règles" and r["photosOff"] == ["corps/a.jpg"] and r["retenir"] == ["a"] and any("8 mots" in x for x in r["consignes"]), "ses réglages arrivent au cerveau")
 ok(d["persos"][0]["choix"]["ton"] == "Comme d'habitude", "un choix inconnu est refusé")
 api("regler", actif=False, regles="mes règles", retenir=["a"], choix={})
 api("envoyer", n=2, x="re")
@@ -154,9 +154,30 @@ M = next(k for k in d["convs"] if k["n"] == n)["M"]
 ok(M[-1].get("rel") == 1 and demandes[-1]["relance"] is True, "relance")
 d = api("rejouer", n=n, i=3, note="plus doux")
 ok(len(next(k for k in d["convs"] if k["n"] == n)["M"]) == 4 and demandes[-1]["relance"] is True and d["persos"][1]["retenir"][-1] == "plus doux" and "plus doux" not in d["persos"][0]["retenir"], "relance rejouée, commentaire gardé pour ce personnage seulement")
+d = api("corriger", n=n, i=1, x="viens on parle là-bas")
+M = next(k for k in d["convs"] if k["n"] == n)["M"]
+ok(M[1]["x"] == "viens on parle là-bas" and d["persos"][1]["exemples"] == [["salut", "viens on parle là-bas"]] and not d["persos"][0]["exemples"], "sa bonne réponse remplace et devient un exemple")
+ok("Bamboula" in api("corriger", n=n, i=0, x="z")["erreur"], "son propre message ne se corrige pas")
+api("regler", **{**base, "choix": {**e["choix"], "emojis": "Peu", "ecriture": "Comme un SMS"}}, pseudos={"Snapchat": "emma.sn"}, plateforme="Snapchat", moment="dans ton lit", exemples=[["cc", "coucou toi"], ["", "x"], "faux"])
+api("envoyer", n=n, x="ok")
+r = demandes[-1]["reglages"]
+ok(r["forme"] == {"emojis": "peu", "sms": True} and r["moment"] == "dans ton lit" and r["exemples"] == [["cc", "coucou toi"]], "écriture, moment et exemples arrivent au cerveau")
 api("choisir", n=n, p=1)
 api("envoyer", n=n, x="re")
 ok(demandes[-1]["reglages"]["perso"]["nom"] == "Lola", "la conversation change de personnage")
+
+# --- son IA Lab
+ok("clé" in api("lab", p=1, url="https://abc.trycloudflare.com/v1")["erreur"] and "https" in api("lab", p=1, url="http://127.0.0.1:8790", cle="ia27-abcdef")["erreur"], "IA Lab : adresse et clé demandées")
+r = c.post("/playground/api/lab", json={"p": 1, "url": "https://abc.trycloudflare.com/v1", "cle": "ia27-SECRETE"})
+d = r.get_json()
+ok(d["persos"][0]["cerveau"] == "lab" and d["lab"]["url"] == "https://abc.trycloudflare.com" and (T / "playground_lab.json").stat().st_mode & 0o777 == 0o600, "IA Lab branchée")
+ok("SECRETE" not in r.get_data(as_text=True) + c.post("/playground/api/lire", json={}).get_data(as_text=True) + (T / "playground.json").read_text(), "sa clé ne ressort jamais")
+api("envoyer", n=n, x="yo")
+ok(demandes[-1]["reglages"]["lab"]["cle"] == "ia27-SECRETE" and demandes[-1]["reglages"]["lab"]["url"] == "https://abc.trycloudflare.com", "les réponses passent par son IA Lab")
+ok("clé" in api("lab", p=1, url="https://autre.exemple.com")["erreur"], "la clé gardée ne part pas vers une autre adresse")
+api("choisir", n=n, p=2)
+api("envoyer", n=n, x="yo")
+ok("lab" not in demandes[-1]["reglages"], "l'autre personnage garde le premier cerveau")
 
 (T / "playground.json").write_text('{"actif": true, "regles": "vieux", "retenir": ["x"], "choix": {"ton": "Timide"}, "photos_off": [], "convs": [{"n": 1, "M": [{"q": "moi", "x": "cc", "h": "02:32"}]}]}', encoding="utf-8")
 d = api("lire")

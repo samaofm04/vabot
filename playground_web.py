@@ -45,6 +45,9 @@ REGLAGES = {
     "emojis": ("Emojis", [
         ("Comme d'habitude", ""), ("Aucun", "N'écris aucun emoji."), ("Peu", "Un emoji de temps en temps, pas à chaque message."),
         ("Beaucoup", "Mets un ou deux emojis dans chaque message.")]),
+    # Fait par le code du cerveau, pas demandé au modèle : il n'obéissait qu'une fois sur deux.
+    "ecriture": ("Ponctuation", [
+        ("Comme d'habitude", ""), ("Comme un SMS", "Écris comme un SMS : pas de virgule, pas de point, pas de « ! », pas de « … ».")]),
     "flirt": ("Niveau de flirt", [
         ("Comme d'habitude", ""), ("Léger", "Le flirt reste très léger, tu fais surtout connaissance."),
         ("Chaud", "Tu flirtes franchement, avec des sous-entendus, sans rien décrire d'explicite.")]),
@@ -66,6 +69,7 @@ def _heure():
 def _perso(i, **k):
     """Un personnage et tous ses réglages. Champs vides = comme le vrai Bamboula."""
     return {"id": i, "nom": "", "age": "", "ville": "", "bio": "", "actif": True, "regles": "", "retenir": [],
+            "moment": "", "exemples": [], "cerveau": "",
             "choix": {c: v[1][0][0] for c, v in REGLAGES.items()}, "ajouts": {}, "photos_off": [], "photos": {},
             "plateforme": "Telegram", "pseudos": {}, **k}
 
@@ -87,6 +91,8 @@ def _lire():
         d = {"persos": [_perso(1, **{k: d[k] for k in ("actif", "regles", "retenir", "choix", "photos_off") if k in d})],
              "convs": d.get("convs") or _vide()["convs"]}
     d["persos"] = [{**_perso(p["id"]), **p} for p in d["persos"]]
+    for p in d["persos"]:          # un menu ajouté depuis part sur son premier choix
+        p["choix"] = {**_perso(0)["choix"], **p["choix"]}
     return d
 
 
@@ -119,6 +125,32 @@ def _cle():
     return c
 
 
+def _lab():
+    """Son IA Lab (Qwen sur son PC) : {url, cle, modele}, ou {} tant qu'il ne l'a pas branchée."""
+    return safe_json.load(DATA / "playground_lab.json", {}) or {}
+
+
+def _brancher_lab(url, cle):
+    """Garde l'adresse et la clé, sans contacter son IA (« c'est privé ») : une erreur se verra
+    au premier message, en clair. La clé ne ressort jamais d'ici."""
+    from urllib.parse import urlsplit
+    vieux = _lab()
+    u = urlsplit(str(url or "").strip() or vieux.get("url") or "")
+    if u.scheme != "https" or not u.hostname or "." not in u.hostname or re.fullmatch(r"[\d.]+", u.hostname) or u.port or u.username:
+        raise ValueError("colle l'adresse https de ton IA Lab (bouton « Copier l'URL de base »)")
+    base = f"https://{u.hostname}"
+    # La clé gardée ne part jamais vers une adresse d'un autre site sans qu'il la recolle.
+    cle = str(cle or "").strip() or (vieux.get("cle") or "" if vieux.get("url") == base else "")
+    if not cle:
+        raise ValueError("colle aussi ta clé invité")
+    if not re.fullmatch(r"[\w.\-]{8,200}", cle, re.ASCII):
+        raise ValueError("cette clé n'a pas la bonne forme")
+    f = DATA / "playground_lab.json"
+    if safe_json.write(f, {"url": base, "cle": cle, "modele": "qwen-chat"}) is False:
+        raise RuntimeError("enregistrement impossible")
+    os.chmod(f, 0o600)
+
+
 def _cerveau(quoi, corps=None, delai=20):
     import requests
     try:
@@ -136,8 +168,9 @@ def _cerveau(quoi, corps=None, delai=20):
 
 def reglages_cerveau(p):
     """Un personnage, dans la forme que lit le cerveau. Désactivé : le vrai Bamboula, tel quel."""
+    lab = _lab() if p.get("cerveau") == "lab" else {}
     if not p.get("actif"):
-        return {}
+        return {"lab": lab} if lab else {}
     ch = p["choix"]
     consignes = []
     for k, (titre, options) in REGLAGES.items():
@@ -146,7 +179,11 @@ def reglages_cerveau(p):
             consignes.append(f"{titre} : {c}")
         elif dict(options).get(c):
             consignes.append(dict(options)[c])
-    r = {"consignes": consignes + list(p["retenir"]), "photosOff": p["photos_off"], "regles": p["regles"],
+    # Ses remarques partent à part : collées à la dernière consigne, « dis en mode je suis dans
+    # mon lit » était récité à chaque réponse, quoi que dise le fan (25/12).
+    r = {"consignes": consignes, "retenir": list(p["retenir"]), "moment": p["moment"], "exemples": p["exemples"],
+         "forme": {"emojis": {"Aucun": "aucun", "Peu": "peu"}.get(ch.get("emojis"), ""), "sms": ch.get("ecriture") == "Comme un SMS"},
+         "photosOff": p["photos_off"], "regles": p["regles"],
          "perso": {**{k: p[k] for k in ("nom", "age", "ville", "bio")}, "coffre": _coffre(p)}}
     if ch.get("photos") == "Jamais":
         r["photos"] = "jamais"
@@ -162,6 +199,8 @@ def reglages_cerveau(p):
         return [f"/playground/photo/{f}" for f in p["photos"].get(cle) or [] if f not in p["photos_off"]]
     r["photosPlus"] = {t: a_lui(t) for t in TYPES_PHOTOS}
     r["photosInvite"] = a_lui("invite:" + nom)
+    if lab:
+        r["lab"] = lab
     return r
 
 
@@ -203,7 +242,9 @@ def register(app, h):
         return c
 
     def _vue(d, **plus):
+        lab = _lab()
         return jsonify({"ok": True, "persos": d["persos"], "convs": d["convs"],
+                        "lab": {"url": lab.get("url") or "", "modele": lab.get("modele") or ""},
                         "en_cours": sorted(_EN_COURS), **plus})
 
     def _repondre(n, refus=None, refaite=False, relance=False):
@@ -344,6 +385,34 @@ def register(app, h):
                 refus = {"reponse": vieux["x"], "note": note} if vieux["q"] == "elle" else None
                 return _vue(_repondre(n, refus, True, bool(vieux.get("rel"))))
 
+            if quoi == "lab":                  # il branche son IA Lab, ce personnage s'en sert
+                _brancher_lab(j.get("url"), j.get("cle"))
+                with _VERROU:
+                    d = _lire()
+                    _perso_de(d, int(j.get("p") or 0))["cerveau"] = "lab"
+                    _ecrire(d)
+                return _vue(d)
+
+            if quoi == "corriger":             # il écrit lui-même la bonne réponse : elle devient un exemple
+                i, x = int(j.get("i")), str(j.get("x") or "").strip()[:300]
+                if not x:
+                    raise ValueError("écris ce qu'elle aurait dû dire")
+                with _VERROU:
+                    if n in _EN_COURS:
+                        raise ValueError("Bamboula écrit déjà dans cette conversation")
+                    d = _lire()
+                    c = _conv(d, n)
+                    M = c["M"]
+                    if not 0 <= i < len(M) or M[i]["q"] != "elle":
+                        raise ValueError("on corrige une réponse de Bamboula")
+                    lui = next((m["x"] for m in reversed(M[:i]) if m["q"] == "moi"), "")[:200]
+                    M[i].update(x=x, corr=1)
+                    if lui and not M[i].get("rel"):
+                        e = _perso_de(d, c.get("p"))["exemples"]
+                        e[:] = ([k for k in e if k[0] != lui] + [[lui, x]])[-40:]
+                    _ecrire(d)
+                return _vue(d)
+
             if quoi == "choisir":              # cette conversation change de personnage
                 with _VERROU:
                     d = _lire()
@@ -388,6 +457,10 @@ def register(app, h):
                              ville=str(j.get("ville") or "").strip()[:60], bio=str(j.get("bio") or "").strip()[:3000],
                              regles=str(j.get("regles") or "").strip()[:8000],
                              retenir=[str(x).strip()[:600] for x in j.get("retenir") or [] if str(x).strip()],
+                             cerveau="lab" if j.get("cerveau") == "lab" and _lab() else "",
+                             moment=str(j.get("moment") or "").strip()[:300],
+                             exemples=[[str(e[0]).strip()[:200], str(e[1]).strip()[:300]] for e in j.get("exemples") or []
+                                       if isinstance(e, list) and len(e) == 2 and str(e[0]).strip() and str(e[1]).strip()][-40:],
                              photos_off=[str(x)[:200] for x in j.get("photos_off") or []][:500],
                              ajouts={k: list(dict.fromkeys(str(x).strip()[:200] for x in v if str(x).strip()))[:30]
                                      for k, v in (j.get("ajouts") or {}).items() if k in REGLAGES or k == "plateforme"},
