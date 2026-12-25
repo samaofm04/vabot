@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Le salon 🚀・spoofer-ultime (POLE IG) : un bouton, puis un panneau avec la
+"""Ultimate Spoofer Instagram & Threads (ex « Spoofer Ultime ») : le salon
+🚀・ultimate-spoofer-instagram-threads (POLE IG) : un bouton, puis un panneau avec la
 video en haut et les reglages d'OOPSIE.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
@@ -42,7 +43,7 @@ import discord
 from discord.ext import commands
 
 GUILDE = 1569560463887442022          # POLE IG FR/US, et seulement lui
-SALON = "spoofer-ultime"
+SALON = "ultimate-spoofer-instagram-threads"
 #: debut d'une demande : le programme du Mac ne lit, des messages du bot, que
 #: ceux-la
 MARQUE = "🎛️"
@@ -116,7 +117,7 @@ def texte_demande(q: int, force: str, options, cible: int, url: str = "",
     return f"{ligne}\n[ta vidéo]({url})" if url else ligne
 
 
-class FenetreVideo(discord.ui.Modal, title="Spoofer Ultime"):
+class FenetreVideo(discord.ui.Modal, title="Ultimate Spoofer · Instagram & Threads"):
     """La seule facon de deposer un fichier : une petite fenetre."""
 
     def __init__(self, panneau):
@@ -160,8 +161,8 @@ def message_seul(texte: str) -> discord.ui.LayoutView:
 #: des minutes). Eteint, en veille, sans reseau ou programme arrete : il vieillit.
 PRESENCE = Path("/run/spoofer_ultime.vu")
 PRESENCE_MAX = 75
-INDISPONIBLE = "🔴 **Menu indisponible.**\nSpoofer Ultime est hors ligne."
-HORS_LIGNE = "🔴 **Spoofer Ultime est hors ligne.**\nTa vidéo partira dès qu'il revient."
+INDISPONIBLE = "🔴 **Menu indisponible.**\nUltimate Spoofer est hors ligne."
+HORS_LIGNE = "🔴 **Ultimate Spoofer est hors ligne.**\nTa vidéo partira dès qu'il revient."
 
 
 def mac_present() -> bool:
