@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Ultimate Spoofer Instagram & Threads (ex « Spoofer Ultime ») : le salon
-🚀・ultimate-spoofer-instagram-threads (POLE IG) : un bouton, puis un panneau avec la
-video en haut et les reglages d'OOPSIE.
+"""Spoofer IG et Spoofer X : les salons 🚀・spoofer-ig et 🚀・spoofer-x (POLE IG).
+Un bouton, puis un panneau avec le fichier en haut et les reglages d'OOPSIE.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
     choisir directement a partir d'ici les reglages ». Le miroir, ecarte
     d'abord, puis redemande (« quand meme le truc miroir un peu [...] avec un
-    pourcentage ») : 0 % par defaut.
+    pourcentage ») : 0 % par defaut. Puis « la meme chose pour Twitter », avec
+    « l'iOS qu'on veut, l'Android qu'on veut, off, random », et des noms
+    « moins compliques » : Spoofer IG, Spoofer X (ex « Spoofer Ultime »).
 
 LE MEME MENU QU'OOPSIE
     « le meme menu » : ses noms (Strength, Variants, Speed shift, Trim ends,
@@ -20,6 +21,9 @@ LE MEME MENU QU'OOPSIE
     le menu d'OOPSIE (option de sa ligne de commande, --video-spoof) : gardee a
     sa demande, sous son seul nom. « Parallel spoofs » ne change rien au
     resultat : laisse de cote.
+    Spoofer X suit l'ecran Twitter d'OOPSIE : Strength, Copies, Mirror (oui ou
+    non), EXIF camera et l'appareil ; photos ET videos. L'EXIF ne s'ecrit que
+    dans les photos (mesure le 25/12 : rien d'un iPhone dans les videos).
 
 OU ARRIVENT LES VERSIONS
     « ca envoie pour les personnes dans le content directement [...] pas besoin
@@ -43,13 +47,35 @@ import discord
 from discord.ext import commands
 
 GUILDE = 1569560463887442022          # POLE IG FR/US, et seulement lui
-SALON = "ultimate-spoofer-instagram-threads"
+#: « cle » : ce qui distingue les deux menus. `bouton` de l'IG inchange : le
+#: bouton deja pose dans le salon continue de marcher.
+RESEAUX = {
+    "ig": {"salon": "spoofer-ig", "nom": "Spoofer IG", "bouton": "ult:go",
+           "depot": "📤  METTRE TA VIDÉO", "champ": "Ta vidéo", "refus": "Envoie une vidéo mp4 ou mov."},
+    "x": {"salon": "spoofer-x", "nom": "Spoofer X", "bouton": "ult:x",
+          "depot": "📤  METTRE TA PHOTO OU VIDÉO", "champ": "Ta photo ou ta vidéo",
+          "refus": "Envoie une photo (jpg, png, heic) ou une vidéo (mp4, mov)."},
+}
 #: debut d'une demande : le programme du Mac ne lit, des messages du bot, que
 #: ceux-la
 MARQUE = "🎛️"
 FORCES = (("minimal", "Minimal"), ("medium", "Medium"), ("hard", "Hard"), ("extreme", "Extreme"))
 BASCULES = (("vitesse", "Speed shift"), ("image", "Image"))
 VIDEOS = (".mp4", ".mov", ".m4v")
+PHOTOS = (".jpg", ".jpeg", ".png", ".webp", ".heic")
+#: « EXIF camera » et « --exif-device » d'OOPSIE (liste lue dans son programme)
+EXIFS = (("random", "Random"), ("ios", "iOS"), ("android", "Android"), ("off", "Off"))
+APPAREILS = {
+    "ios": (("ios_iphone_15_pro_max", "iPhone 15 Pro Max · iOS 17.5.1"),
+            ("ios_iphone_15", "iPhone 15 · iOS 17.4.1"), ("ios_iphone_14_pro", "iPhone 14 Pro · iOS 17.1"),
+            ("ios_iphone_13_pro", "iPhone 13 Pro · iOS 16.6"), ("ios_iphone_13", "iPhone 13 · iOS 16.3.1"),
+            ("ios_iphone_12", "iPhone 12 · iOS 15.7"), ("ios_iphone_11", "iPhone 11 · iOS 15.1"),
+            ("ios_iphone_se", "iPhone SE · iOS 16.5")),
+    "android": (("and_samsung_s24_ultra", "Samsung Galaxy S24 Ultra"), ("and_samsung_s23", "Samsung Galaxy S23"),
+                ("and_samsung_s21", "Samsung Galaxy S21"), ("and_pixel_8_pro", "Google Pixel 8 Pro"),
+                ("and_pixel_7", "Google Pixel 7"), ("and_oneplus_11", "OnePlus 11"),
+                ("and_xiaomi_13", "Xiaomi 13")),
+}
 #: part des versions retournees comme dans un miroir (--mirror-pct d'OOPSIE)
 MIROIRS = (0, 25, 50, 75, 100)
 #: « Variants » : une liste Discord tient au plus 25 choix
@@ -66,13 +92,19 @@ def large(texte: str) -> str:
     return "\u200b" + "\u2003" * 8 + texte + "\u2003" * 8 + "\u200b"
 
 
-DEPOSER = large("📤  METTRE TA VIDÉO")
+def fichiers_acceptes(reseau: str):
+    return VIDEOS + PHOTOS if reseau == "x" else VIDEOS
+
+
 LANCER = large("▶️  LANCER")
 
 
-def est_le_salon(canal) -> bool:
-    return (getattr(getattr(canal, "guild", None), "id", 0) == GUILDE
-            and str(getattr(canal, "name", "")).endswith(SALON))
+def reseau_du_salon(canal):
+    """"ig", "x", ou None si ce salon n'est pas le notre."""
+    if getattr(getattr(canal, "guild", None), "id", 0) != GUILDE:
+        return None
+    nom = str(getattr(canal, "name", ""))
+    return next((cle for cle, r in RESEAUX.items() if nom.endswith(r["salon"])), None)
 
 
 def reglages(texte: str):
@@ -117,20 +149,32 @@ def texte_demande(q: int, force: str, options, cible: int, url: str = "",
     return f"{ligne}\n[ta vidéo]({url})" if url else ligne
 
 
-class FenetreVideo(discord.ui.Modal, title="Ultimate Spoofer · Instagram & Threads"):
+def texte_demande_x(q: int, force: str, cible: int, url: str = "", miroir: bool = False,
+                    exif: str = "random", appareil: str = "") -> str:
+    """La meme ligne, pour Spoofer X : « x » dit au Mac quel OOPSIE lancer."""
+    choisies = ["x"] + (["miroir"] if miroir else [])
+    choisies.append(f"exif {exif} {appareil}".strip())
+    ligne = (f"{MARQUE} {q} version{'s' if q > 1 else ''} · {force} · "
+             f"{', '.join(choisies)} → <#{cible}>")
+    return f"{ligne}\n[ton fichier]({url})" if url else ligne
+
+
+class FenetreVideo(discord.ui.Modal):
     """La seule facon de deposer un fichier : une petite fenetre."""
 
     def __init__(self, panneau):
-        super().__init__(custom_id=f"ult:vid:{discord.utils.utcnow().timestamp():.0f}")
+        r = RESEAUX[panneau.reseau]
+        super().__init__(title=r["nom"], custom_id=f"ult:vid:{discord.utils.utcnow().timestamp():.0f}")
         self.panneau = panneau
         self.video = discord.ui.FileUpload(custom_id="ult:video", min_values=1, max_values=1,
                                            required=True)
-        self.add_item(discord.ui.Label(text="Ta vidéo", component=self.video))
+        self.add_item(discord.ui.Label(text=r["champ"], component=self.video))
 
     async def on_submit(self, interaction: discord.Interaction):
         pieces = list(self.video.values or [])
-        if not pieces or not str(pieces[0].filename or "").lower().endswith(VIDEOS):
-            await interaction.response.send_message("Envoie une vidéo mp4 ou mov.", ephemeral=True)
+        reseau = self.panneau.reseau
+        if not pieces or not str(pieces[0].filename or "").lower().endswith(fichiers_acceptes(reseau)):
+            await interaction.response.send_message(RESEAUX[reseau]["refus"], ephemeral=True)
             return
         self.panneau.piece = pieces[0]
         self.panneau.dessiner()
@@ -161,8 +205,8 @@ def message_seul(texte: str) -> discord.ui.LayoutView:
 #: des minutes). Eteint, en veille, sans reseau ou programme arrete : il vieillit.
 PRESENCE = Path("/run/spoofer_ultime.vu")
 PRESENCE_MAX = 75
-INDISPONIBLE = "🔴 **Menu indisponible.**\nUltimate Spoofer est hors ligne."
-HORS_LIGNE = "🔴 **Ultimate Spoofer est hors ligne.**\nTa vidéo partira dès qu'il revient."
+INDISPONIBLE = "🔴 **Menu indisponible.**\n{} est hors ligne."
+HORS_LIGNE = "🔴 **{} est hors ligne.**\nTon fichier partira dès qu'il revient."
 
 
 def mac_present() -> bool:
@@ -173,16 +217,19 @@ def mac_present() -> bool:
 
 
 class PanneauUltime(discord.ui.LayoutView):
-    """La video et les reglages, visibles de la seule personne qui a clique."""
+    """Le fichier et les reglages, visibles de la seule personne qui a clique."""
 
-    def __init__(self):
+    def __init__(self, reseau: str = "ig"):
         super().__init__(timeout=3600)
+        self.reseau = reseau
+        self.exif = "random"
+        self.appareil = ""
         self.piece = None
         self.parti = False
         self.force = "medium"
         self.nombre = 3
         self.coupe = 0                       # dixiemes de seconde
-        self.miroir = 0
+        self.miroir = 0                      # IG : en %, X : 0 ou 1
         self.options = {"vitesse", "image"}
         self.dessiner()
 
@@ -197,12 +244,12 @@ class PanneauUltime(discord.ui.LayoutView):
         rangee.add_item(b)
         return b
 
-    def _liste(self, choix, courant, poser):
+    def _liste(self, choix, courant, poser, lire=int):
         s = discord.ui.Select(options=[
             discord.SelectOption(label=nom, value=str(v), default=v == courant) for v, nom in choix])
 
         async def choisir(interaction: discord.Interaction):
-            poser(int(s.values[0]))
+            poser(lire(s.values[0]))
             self.dessiner()
             await interaction.response.edit_message(view=self)
         s.callback = choisir
@@ -214,11 +261,12 @@ class PanneauUltime(discord.ui.LayoutView):
         cadre = discord.ui.Container()
         rangee = discord.ui.ActionRow()
         if self.piece is None:
-            depot = self._bouton(rangee, DEPOSER, style=bleu)
+            depot = self._bouton(rangee, large(RESEAUX[self.reseau]["depot"]), style=bleu)
         else:                                       # la video, en haut
-            cadre.add_item(discord.ui.TextDisplay(f"🎬 **{self.piece.filename}**"))
+            signe = "🎬" if self.piece.filename.lower().endswith(VIDEOS) else "🖼️"
+            cadre.add_item(discord.ui.TextDisplay(f"{signe} **{self.piece.filename}**"))
             cadre.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(self.piece.url)))
-            depot = self._bouton(rangee, "Changer de vidéo")
+            depot = self._bouton(rangee, "Changer de fichier" if self.reseau == "x" else "Changer de vidéo")
 
         async def ouvrir(interaction: discord.Interaction):
             await interaction.response.send_modal(FenetreVideo(self))
@@ -230,6 +278,17 @@ class PanneauUltime(discord.ui.LayoutView):
             self._bouton(rangee, nom, lambda c=cle: setattr(self, "force", c),
                          bleu if self.force == cle else gris)
         cadre.add_item(rangee)
+        if self.reseau == "x":
+            self._reglages_x(cadre, bleu, gris)
+        else:
+            self._reglages_ig(cadre, bleu, gris)
+        rangee = discord.ui.ActionRow()
+        self._bouton(rangee, LANCER, style=discord.ButtonStyle.success,
+                     eteint=self.piece is None).callback = self.lancer
+        cadre.add_item(rangee)
+        self.add_item(cadre)
+
+    def _reglages_ig(self, cadre, bleu, gris):
         cadre.add_item(self._liste([(n, f"Variants : {n}") for n in range(1, VARIANTES + 1)],
                                    self.nombre, lambda v: setattr(self, "nombre", v)))
         rangee = discord.ui.ActionRow()
@@ -246,11 +305,31 @@ class PanneauUltime(discord.ui.LayoutView):
         cadre.add_item(rangee)
         cadre.add_item(self._liste([(p, f"Mirror : {p} %") for p in MIROIRS], self.miroir,
                                    lambda v: setattr(self, "miroir", v)))
+
+    def _reglages_x(self, cadre, bleu, gris):
+        cadre.add_item(self._liste([(n, f"Copies : {n}") for n in range(1, VARIANTES + 1)],
+                                   self.nombre, lambda v: setattr(self, "nombre", v)))
         rangee = discord.ui.ActionRow()
-        self._bouton(rangee, LANCER, style=discord.ButtonStyle.success,
-                     eteint=self.piece is None).callback = self.lancer
+        self._bouton(rangee, f"Mirror : {'On' if self.miroir else 'Off'}",
+                     lambda: setattr(self, "miroir", 0 if self.miroir else 1),
+                     bleu if self.miroir else gris)
         cadre.add_item(rangee)
-        self.add_item(cadre)
+
+        def choisir_exif(v):
+            self.exif, self.appareil = v, ""
+        cadre.add_item(self._liste([(c, f"EXIF camera : {n}") for c, n in EXIFS], self.exif,
+                                   choisir_exif, str))
+        if self.exif in APPAREILS:                          # « l'iOS qu'on veut »
+            genre = "iPhone" if self.exif == "ios" else "Android"
+            cadre.add_item(self._liste([("hasard", f"{genre} : au hasard"), *APPAREILS[self.exif]],
+                                       self.appareil or "hasard",
+                                       lambda v: setattr(self, "appareil", "" if v == "hasard" else v), str))
+
+    def demande(self, cible: int, url: str = "") -> str:
+        if self.reseau == "x":
+            return texte_demande_x(self.nombre, self.force, cible, url, bool(self.miroir),
+                                   self.exif, self.appareil)
+        return texte_demande(self.nombre, self.force, self.options, cible, url, self.miroir, self.coupe)
 
     async def lancer(self, interaction: discord.Interaction):
         if self.parti or self.piece is None:                        # double clic
@@ -273,36 +352,37 @@ class PanneauUltime(discord.ui.LayoutView):
         fichier = await en_fichier(self.piece, interaction)
         try:
             if fichier is not None:
-                await interaction.channel.send(
-                    texte_demande(self.nombre, self.force, self.options, cible.id,
-                                  miroir=self.miroir, coupe=self.coupe), file=fichier)
+                await interaction.channel.send(self.demande(cible.id), file=fichier)
             else:
-                await interaction.channel.send(
-                    texte_demande(self.nombre, self.force, self.options, cible.id, self.piece.url,
-                                  self.miroir, self.coupe), suppress_embeds=True)
+                await interaction.channel.send(self.demande(cible.id, self.piece.url), suppress_embeds=True)
         except Exception as e:                               # noqa: BLE001
             print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
             await rater("Demande non envoyée, réessaie.")
             return
         await interaction.edit_original_response(
             view=message_seul(f"C'est parti : ça arrive dans <#{cible.id}>."
-                              if mac_present() else HORS_LIGNE))
+                              if mac_present() else HORS_LIGNE.format(RESEAUX[self.reseau]["nom"])))
 
 
 class BoutonUltime(discord.ui.View):
-    def __init__(self):
+    def __init__(self, reseau: str = "ig"):
         super().__init__(timeout=None)
+        self.reseau = reseau
+        b = discord.ui.Button(label="📤 Spoofer", style=discord.ButtonStyle.primary,
+                              custom_id=RESEAUX[reseau]["bouton"])
+        b.callback = self.ouvrir
+        self.add_item(b)
 
-    @discord.ui.button(label="📤 Spoofer", style=discord.ButtonStyle.primary, custom_id="ult:go")
-    async def ouvrir(self, interaction: discord.Interaction, _bouton: discord.ui.Button):
+    async def ouvrir(self, interaction: discord.Interaction):
         if not mac_present():
-            await interaction.response.send_message(INDISPONIBLE, ephemeral=True)
+            await interaction.response.send_message(
+                INDISPONIBLE.format(RESEAUX[self.reseau]["nom"]), ephemeral=True)
             return
-        await interaction.response.send_message(view=PanneauUltime(), ephemeral=True)
+        await interaction.response.send_message(view=PanneauUltime(self.reseau), ephemeral=True)
 
 
-def _porte_le_bouton(message) -> bool:
-    return any(getattr(c, "custom_id", None) == "ult:go"
+def _porte_le_bouton(message, reseau: str) -> bool:
+    return any(getattr(c, "custom_id", None) == RESEAUX[reseau]["bouton"]
                for r in message.components for c in getattr(r, "children", []))
 
 
@@ -311,41 +391,45 @@ class SpooferUltime(commands.Cog):
         self.bot = bot
 
     async def cog_load(self):
-        self.bot.add_view(BoutonUltime())
+        for reseau in RESEAUX:
+            self.bot.add_view(BoutonUltime(reseau))
 
     @commands.Cog.listener()
     async def on_ready(self):
-        """Le bouton, pose une fois dans le salon."""
+        """Le bouton, pose une fois dans chaque salon."""
         guilde = self.bot.get_guild(GUILDE)
-        canal = discord.utils.find(est_le_salon, getattr(guilde, "text_channels", []) or [])
-        if canal is None:
-            return
-        try:
-            async for m in canal.history(limit=30):
-                if m.author.id == self.bot.user.id and _porte_le_bouton(m):
-                    return
-            await canal.send(view=BoutonUltime())
-        except Exception as e:                               # noqa: BLE001
-            print(f"[spoofer-ultime] bouton non pose : {type(e).__name__}: {e}", flush=True)
+        for canal in getattr(guilde, "text_channels", []) or []:
+            reseau = reseau_du_salon(canal)
+            if reseau is None:
+                continue
+            try:
+                async for m in canal.history(limit=30):
+                    if m.author.id == self.bot.user.id and _porte_le_bouton(m, reseau):
+                        break
+                else:
+                    await canal.send(view=BoutonUltime(reseau))
+            except Exception as e:                           # noqa: BLE001
+                print(f"[spoofer-ultime] bouton non pose : {type(e).__name__}: {e}", flush=True)
 
     @commands.Cog.listener()
     async def on_message(self, message):
-        """Une video deposee a la main dans le salon : la meme demande que par
-        le panneau, en reponse au message (le Mac retire les deux ensuite)."""
-        if message.author.bot or not est_le_salon(message.channel):
+        """Un fichier depose a la main dans un des salons : la meme demande que
+        par le panneau, en reponse au message (le Mac retire les deux ensuite)."""
+        reseau = reseau_du_salon(message.channel)
+        if message.author.bot or reseau is None:
             return
-        videos = [a for a in message.attachments if a.filename.lower().endswith(VIDEOS)]
-        if not videos:
+        pieces = [a for a in message.attachments if a.filename.lower().endswith(fichiers_acceptes(reseau))]
+        if not pieces:
             return
         cible = await salon_de(message.guild, message.author)
         if cible is None:
             await message.reply("Ton salon perso n'a pas pu être créé.", mention_author=False)
             return
         q, force, miroir = reglages(message.content)
-        # une video par message : le Mac retire le message avec la demande
-        await message.reply(texte_demande(q, force, [c for c, _n in BASCULES], cible.id,
-                                          videos[0].url, miroir),
-                            mention_author=False, suppress_embeds=True)
+        texte = (texte_demande_x(q, force, cible.id, pieces[0].url, bool(miroir)) if reseau == "x"
+                 else texte_demande(q, force, [c for c, _n in BASCULES], cible.id, pieces[0].url, miroir))
+        # un fichier par message : le Mac retire le message avec la demande
+        await message.reply(texte, mention_author=False, suppress_embeds=True)
 
 
 async def setup(bot):
