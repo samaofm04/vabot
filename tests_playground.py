@@ -59,19 +59,19 @@ ok(c.get("/playground").status_code == 302 and c.post("/playground/api/lire", js
 PROPRIO[0] = True
 
 d = api("lire")
-ok(d["convs"] == [{"n": 1, "M": []}] and d["infos"]["regles"] == "REGLES", "page vide au départ, avec les règles du vrai Bamboula")
+ok(d["convs"] == [{"n": 1, "p": 1, "M": []}] and d["infos"]["regles"] == "REGLES", "page vide au départ, avec les règles du vrai Bamboula")
 d = api("envoyer", n=1, x="salut")
 M = d["convs"][0]["M"]
 ok([m["q"] for m in M] == ["moi", "elle"] and M[1]["par"] == "pc" and d["en_cours"] == [], "il écrit, elle répond")
 r = demandes[-1]["reglages"]
-ok(r == {"consignes": [], "photosOff": [], "regles": ""}, "sans réglage, le vrai Bamboula tel quel")
+ok(not r["consignes"] and not r["regles"] and "plateforme" not in r and r["perso"] == {"nom": "", "age": "", "ville": "", "bio": "", "coffre": ""}, "sans réglage, le vrai Bamboula tel quel")
 ok(api("neuf")["n"] == 2 and api("neuf")["n"] == 2, "nouvelle conversation, sans en empiler de vides")
 
 rep[0] = {"type": "text", "content": "autre", "moteur": "kimi"}
 d = api("rejouer", n=1, i=1, note="plus taquine")
 M = next(k for k in d["convs"] if k["n"] == 1)["M"]
 ok(M[1]["x"] == "autre" and M[1]["r"] == 1 and demandes[-1]["refus"] == {"reponse": "coucou", "note": "plus taquine"}, "commentaire puis réponse refaite")
-ok(d["retenir"] == ["plus taquine"] and demandes[-1]["reglages"]["consignes"] == ["plus taquine"], "le commentaire est retenu")
+ok(d["persos"][0]["retenir"] == ["plus taquine"] and demandes[-1]["reglages"]["consignes"] == ["plus taquine"], "le commentaire est retenu")
 api("envoyer", n=2, x="yo")
 ok("plus taquine" in demandes[-1]["reglages"]["consignes"], "et il sert dans les autres conversations")
 
@@ -94,10 +94,10 @@ d = api("regler", actif=True, regles="mes règles", retenir=[" a ", ""], choix={
 api("envoyer", n=2, x="et toi")
 r = demandes[-1]["reglages"]
 ok(r["inviteAt"] == 8 and r["photos"] == "jamais" and r["regles"] == "mes règles" and r["photosOff"] == ["corps/a.jpg"] and "a" in r["consignes"] and any("8 mots" in x for x in r["consignes"]), "ses réglages arrivent au cerveau")
-ok(d["choix"]["ton"] == "Comme d'habitude", "un choix inconnu est refusé")
+ok(d["persos"][0]["choix"]["ton"] == "Comme d'habitude", "un choix inconnu est refusé")
 api("regler", actif=False, regles="mes règles", retenir=["a"], choix={})
 api("envoyer", n=2, x="re")
-ok(demandes[-1]["reglages"] == {} and api("lire")["regles"] == "mes règles", "désactivé : le vrai Bamboula, sans perdre ses réglages")
+ok(demandes[-1]["reglages"] == {} and api("lire")["persos"][0]["regles"] == "mes règles", "désactivé : le vrai Bamboula, sans perdre ses réglages")
 
 
 def pendant_ce_temps():
@@ -107,6 +107,60 @@ def pendant_ce_temps():
 pendant.append(pendant_ce_temps)
 api("envoyer", n=2, x="long")
 
+# --- personnages, plateforme, photos, relance
+api("regler", p=1, actif=True, nom="Lola", ajouts={"ton": ["Jalouse"], "plateforme": ["Signal"]}, choix={"ton": "Jalouse"})
+d = api("neuf", p=1)
+n = d["n"]
+d = api("perso", n=n, p=1, nom="Emma")
+e = d["persos"][1]
+ok(e["nom"] == "Emma" and e["choix"]["ton"] == "Jalouse" and next(k for k in d["convs"] if k["n"] == n)["p"] == 2, "nouveau personnage, avec les réglages du premier")
+ok("18" in api("regler", p=2, nom="Emma", age="17")["erreur"] and "prénom" in api("regler", p=2, nom="")["erreur"], "moins de 18 ans ou sans prénom : refusé")
+base = dict(p=2, actif=True, nom="Emma", age="24", ville="Lyon", bio="serveuse", ajouts=e["ajouts"], choix=e["choix"])
+ok("pseudo Snapchat" in api("regler", **base, plateforme="Snapchat")["erreur"], "autre plateforme sans pseudo : dit clairement")
+api("regler", **base, plateforme="Snapchat", pseudos={"Snapchat": "@emma.sn"})
+
+import base64, io
+from PIL import Image
+
+
+def img(fmt="PNG"):
+    b = io.BytesIO()
+    Image.new("RGB", (2400, 1200), "red").save(b, fmt)
+    return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+api("photo", p=2, type="visage", img=img())
+d = api("photo", p=2, type="invite:Snapchat", img=img("JPEG"))
+f = d["persos"][1]["photos"]["visage"][0]
+r = c.get("/playground/photo/" + f)
+ok(r.status_code == 200 and Image.open(io.BytesIO(r.data)).size == (1600, 800), "photo ajoutée, réduite et servie")
+PROPRIO[0] = False
+ok(c.get("/playground/photo/" + f).status_code == 403, "ses photos ne sont servies qu'à lui")
+PROPRIO[0] = True
+ok(c.get("/playground/photo/..%2Fplayground.cle").status_code == 404, "pas d'autre fichier par cette adresse")
+ok("illisible" in api("photo", p=2, type="corps", img="data:image/png;base64," + base64.b64encode(b"<svg onload=x>").decode())["erreur"] and "type" in api("photo", p=2, type="../x", img=img())["erreur"], "faux fichier et faux type refusés")
+rep[0] = {"type": "text", "content": "viens sur Snapchat emma.sn", "photo": "/playground/photo/" + d["persos"][1]["photos"]["invite:Snapchat"][0]}
+d = api("envoyer", n=n, x="salut")
+r = demandes[-1]["reglages"]
+ok(r["perso"] == {"nom": "Emma", "age": "24", "ville": "Lyon", "bio": "serveuse", "coffre": "playground-2"} and r["plateforme"] == {"nom": "Snapchat", "pseudo": "emma.sn"}, "identité et plateforme arrivent au cerveau")
+ok("Façon de parler : Jalouse" in r["consignes"] and r["photosPlus"]["visage"] == ["/playground/photo/" + f] and len(r["photosInvite"]) == 1, "ses choix et ses photos aussi")
+M = next(k for k in d["convs"] if k["n"] == n)["M"]
+ok([m["q"] for m in M] == ["moi", "elle", "photo"], "l'invitation part avec sa photo")
+d = api("rejouer", n=n, i=2)
+ok([m["q"] for m in next(k for k in d["convs"] if k["n"] == n)["M"]] == ["moi", "elle", "photo"], "rejouer refait le texte et la photo ensemble")
+rep[0] = {"type": "text", "content": "alors ton match ?"}
+d = api("relancer", n=n)
+M = next(k for k in d["convs"] if k["n"] == n)["M"]
+ok(M[-1].get("rel") == 1 and demandes[-1]["relance"] is True, "relance")
+d = api("rejouer", n=n, i=3, note="plus doux")
+ok(len(next(k for k in d["convs"] if k["n"] == n)["M"]) == 4 and demandes[-1]["relance"] is True and d["persos"][1]["retenir"][-1] == "plus doux" and "plus doux" not in d["persos"][0]["retenir"], "relance rejouée, commentaire gardé pour ce personnage seulement")
+api("choisir", n=n, p=1)
+api("envoyer", n=n, x="re")
+ok(demandes[-1]["reglages"]["perso"]["nom"] == "Lola", "la conversation change de personnage")
+
+(T / "playground.json").write_text('{"actif": true, "regles": "vieux", "retenir": ["x"], "choix": {"ton": "Timide"}, "photos_off": [], "convs": [{"n": 1, "M": [{"q": "moi", "x": "cc", "h": "02:32"}]}]}', encoding="utf-8")
+d = api("lire")
+ok(d["persos"][0]["regles"] == "vieux" and d["persos"][0]["retenir"] == ["x"] and d["convs"][0]["M"][0]["x"] == "cc", "ses essais d'avant sont repris")
 (T / "playground.json").write_text("{casse", encoding="utf-8")
 for f in T.glob("playground.json.*"):
     f.unlink()
