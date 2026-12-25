@@ -40,6 +40,12 @@ _OPS_POST = {"reconnecter": 30, "proxys": 95, "proxy-profil": 75, "supprimer": 6
 def register(app, h):
     from flask import Response, jsonify, redirect, request
     import requests
+    from requests.adapters import HTTPAdapter
+
+    # Connexions gardees ouvertes vers le Mac : une neuve par image ou par clic coutait
+    # un aller-retour de tunnel en plus.
+    relais = requests.Session()
+    relais.mount("http://", HTTPAdapter(pool_connections=1, pool_maxsize=16))
 
     def _ok():
         return h["is_auth"]() and h["is_admin"]()
@@ -85,7 +91,7 @@ def register(app, h):
             corps = {"noms": {u: n for u, (n, _) in crm.items()},
                      **({"id": corps["id"]} if corps.get("id") else {"uids": [u for u, (_, t) in crm.items() if t]})}
         try:
-            r = requests.request(
+            r = relais.request(
                 request.method, f"{RELAIS}/{op}",
                 params=request.args if request.method == "GET" else None,
                 json=corps,
@@ -216,7 +222,7 @@ dialog textarea{width:100%;height:140px;background:var(--creux);color:var(--tx);
 (function(){
 var $=function(i){return document.getElementById(i)};
 var GL=document.body.className==='gl';
-var S={profils:[],id:null,tid:null,onglets:[],seq:0,gen:0,url:null,file:Promise.resolve()};
+var S={profils:[],id:null,tid:null,onglets:[],seq:0,gen:0,url:null};
 function msg(t,err){var m=$('msg');m.textContent=t||'';m.className=err?'err':'';}
 function etat(t,c){var e=$('etat');e.textContent=t;e.className='pill '+(c||'');}
 function api(op,body,q){
@@ -406,37 +412,70 @@ $('tabs').addEventListener('click',function(e){
 });
 function ouvrirOnglet(tid){S.tid=tid;S.seq=0;S.gen++;rendreOnglets();boucle(S.gen);}
 
-/* ---- image en direct : attente longue, une requête à la fois ---- */
+/* ---- image en direct : attente longue, trois demandes en route ----
+   Une seule à la fois plafonnait à une image par aller-retour (4 par seconde, 25/12). */
 function montrer(src,texte){
   var img=$('img');
   if(src){img.hidden=false;$('vide').hidden=true;var old=S.url;img.src=src;S.url=src;if(old)setTimeout(function(){URL.revokeObjectURL(old)},500);}
   else{img.hidden=true;$('live').hidden=true;$('vide').hidden=false;$('vide').textContent=texte||'';}
 }
+var FLUX=Math.random().toString(36).slice(2,12),VOIES=3;
 function boucle(gen){
+  // La premiere image branche l'onglet ; les autres voies partent ensuite.
+  voie(gen,true);
+}
+function voie(gen,premiere){
   if(gen!==S.gen)return;
   var t0=Date.now();
-  fetch('/adspower/api/image?'+new URLSearchParams({id:S.id,tid:S.tid,apres:S.seq}),{credentials:'same-origin'}).then(function(r){
+  fetch('/adspower/api/image?'+new URLSearchParams({id:S.id,tid:S.tid,apres:S.seq,flux:FLUX}),{credentials:'same-origin'}).then(function(r){
     if(gen!==S.gen)return;
     if(r.status===204)return;
     if(!r.ok)return r.json().then(function(j){throw new Error(j.erreur||('image '+r.status))});
-    S.seq=+r.headers.get('X-Seq')||S.seq+1;
-    return r.blob().then(function(b){if(gen!==S.gen)return;montrer(URL.createObjectURL(b));
+    var n=+r.headers.get('X-Seq')||S.seq+1;
+    return r.blob().then(function(b){
+      // Une image arrivee apres une plus recente ne s'affiche pas : l'ecran reculerait.
+      if(gen!==S.gen||n<=S.seq)return;
+      S.seq=n;montrer(URL.createObjectURL(b));
       var l=$('live');l.hidden=false;l.textContent='● direct';});
   }).then(function(){
-    if(gen===S.gen)setTimeout(function(){boucle(gen)},Math.max(0,90-(Date.now()-t0)));
+    if(gen!==S.gen)return;
+    if(premiere)for(var i=1;i<VOIES;i++)setTimeout(function(){voie(gen)},i*60);
+    setTimeout(function(){voie(gen)},Math.max(0,60-(Date.now()-t0)));
   }).catch(function(e){
     if(gen!==S.gen)return;
-    montrer(null,e.message);
+    // Une seule voie repart : sinon elles se multiplieraient a chaque coupure.
+    S.gen++;montrer(null,e.message);
     if(/fermé/.test(e.message)){charger();return;}
-    setTimeout(function(){boucle(gen)},2500);
+    var g=S.gen;setTimeout(function(){boucle(g)},2500);
   });
 }
 
-/* ---- entrées : dans l'ordre, une à la fois ---- */
+/* ---- entrées ----
+   Avant, chaque mouvement de souris attendait le retour du precedent : le clic passait apres des
+   dizaines de mouvements (25/12, « j'arrive même pas à cliquer sur les boutons »). Maintenant :
+   clics, touches et molette partent dans l'ordre, groupes ; un mouvement ne part que si rien
+   d'autre n'attend, et seul le dernier compte. */
+var EN={id:null,tid:null,l:[],envoi:false,move:null,moveEnvoi:false};
 function envoyer(o){
   if(!S.id||!S.tid)return;
-  o.id=S.id;o.tid=S.tid;
-  S.file=S.file.then(function(){return api('entree',o)}).catch(function(e){msg(e.message,true)});
+  if(EN.id!==S.id||EN.tid!==S.tid)EN={id:S.id,tid:S.tid,l:[],envoi:false,move:null,moveEnvoi:false};
+  if(o.type==='move'&&!o.appuye){EN.move=o;bouger(EN);return;}
+  var d=EN.l[EN.l.length-1];
+  // Glisser : seule la derniere position compte tant que rien n'est parti.
+  if(o.type==='move'&&d&&d.type==='move')EN.l[EN.l.length-1]=o;
+  else if(o.type==='molette'&&d&&d.type==='molette'){d.dy+=o.dy;d.x=o.x;d.y=o.y;}
+  else EN.l.push(o);
+  EN.move=null;vider(EN);
+}
+function vider(f){
+  if(f.envoi||!f.l.length)return;
+  f.envoi=true;var l=f.l.splice(0,200);
+  api('entree',{id:f.id,tid:f.tid,l:l}).catch(function(e){msg(e.message,true)}).then(function(){f.envoi=false;vider(f);bouger(f);});
+}
+function bouger(f){
+  if(f.moveEnvoi||f.envoi||!f.move)return;
+  f.moveEnvoi=true;var o=f.move;f.move=null;
+  api('entree',{id:f.id,tid:f.tid,l:[o]}).catch(function(){}).then(function(){f.moveEnvoi=false;bouger(f);});
 }
 function pos(e){var r=$('img').getBoundingClientRect();
   return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
