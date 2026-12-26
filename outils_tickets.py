@@ -204,6 +204,12 @@ def _tickets(gid: str) -> Dict[str, str]:
     return out
 
 
+def ticket_de(tickets: Dict[str, str], uid: Any) -> str:
+    """Le salon perso de ce VA parmi `tickets` (_tickets), ou "". Sert aussi
+    à Spoofer IG et Spoofer X (cogs/spoofer_ultime)."""
+    return next((s for s, u in sorted(tickets.items()) if u == str(uid)), "")
+
+
 def _ticket_du_clic(p: Dict[str, Any], serveurs=None) -> Tuple[Optional[Dict[str, str]], str]:
     """({gid, salon, uid (le VA du ticket), qui (le cliqueur)}, "") ou (None,
     le refus). Le VA du ticket ou un manager/helper, comme 💳 et 📈 : un autre
@@ -224,7 +230,7 @@ def _ticket_du_clic(p: Dict[str, Any], serveurs=None) -> Tuple[Optional[Dict[str
             # un salon commun de 🧰 OUTILS (04/11/2026), ou l'éphémère qu'il a
             # ouvert : c'est le ticket DU CLIQUEUR qui reçoit, jamais le salon
             # commun (tout le monde y verrait ses fichiers)
-            sien = next((s for s, u in sorted(tickets.items()) if u == qui), "")
+            sien = ticket_de(tickets, qui)
             if not sien:
                 return None, TEXTE_SANS_TICKET
             nom = str(((membre.get("user") or {}).get("username")) or qui)

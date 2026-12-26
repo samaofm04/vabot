@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Spoofer IG et Spoofer X : les salons 🚀・spoofer-ig et 🚀・spoofer-x (POLE IG).
 Un bouton, puis un panneau avec le fichier en haut et les reglages d'OOPSIE.
+Depuis le 26/12/2026 aussi : l'IG sur TRUST INSTAGRAM, le X sur TRUST X.
 
 POURQUOI (proprietaire, 25/12/2026, dicte)
     « il pourrait y avoir un truc en mode setting [...] pour que je puisse
@@ -30,6 +31,9 @@ OU ARRIVENT LES VERSIONS
     de laisser les trucs la » : dans le -content de qui a demande, cree s'il
     n'en a pas (la regle de l'autre spoofer). La demande, et la video deposee a
     la main, sont retirees du salon une fois les versions livrees.
+    Sur les deux TRUST : dans son ticket, comme 📤・spoofer a cote. La demande y
+    est postee aussi, jamais dans le salon commun (tous les VA verraient sa
+    video) ; pas de ticket, pas de livraison.
 
 QUI FAIT LE TRAVAIL
     Pas ce serveur : OOPSIE, sur le Mac du proprietaire (sa licence est liee a
@@ -39,6 +43,7 @@ QUI FAIT LE TRAVAIL
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from pathlib import Path
@@ -46,7 +51,11 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
-GUILDE = 1569560463887442022          # POLE IG FR/US, et seulement lui
+import guild_features
+
+GUILDE = 1569560463887442022          # POLE IG FR/US
+#: et les deux TRUST. Le nom du salon dit lequel des deux menus il porte.
+GUILDES = (GUILDE, *map(int, guild_features.SPOOFER_SEUL))
 #: « cle » : ce qui distingue les deux menus. `bouton` de l'IG inchange : le
 #: bouton deja pose dans le salon continue de marcher.
 RESEAUX = {
@@ -101,7 +110,7 @@ LANCER = large("▶️  LANCER")
 
 def reseau_du_salon(canal):
     """"ig", "x", ou None si ce salon n'est pas le notre."""
-    if getattr(getattr(canal, "guild", None), "id", 0) != GUILDE:
+    if getattr(getattr(canal, "guild", None), "id", 0) not in GUILDES:
         return None
     nom = str(getattr(canal, "name", ""))
     return next((cle for cle, r in RESEAUX.items() if nom.endswith(r["salon"])), None)
@@ -122,13 +131,48 @@ def reglages(texte: str):
 
 
 async def salon_de(guilde, membre):
-    """Le -content de la personne, cree s'il manque. None si impossible."""
+    """Le -content de la personne, cree s'il manque ; sur TRUST, son ticket.
+    None si impossible."""
     try:
+        if guild_features.spoofer_seul(guilde):
+            import outils_tickets as ot
+            # tickets.json pese 1 Mo : lu hors de la boucle de Discord
+            tickets = await asyncio.to_thread(ot._tickets, str(guilde.id))
+            sien = ot.ticket_de(tickets, membre.id)
+            return guilde.get_channel(int(sien)) if sien else None
         import outils_communs as oc
         return await oc.perso_ou_creer(guilde, membre)
     except Exception as e:                                   # noqa: BLE001
         print(f"[spoofer-ultime] salon perso : {type(e).__name__}: {e}", flush=True)
         return None
+
+
+def refus(guilde) -> str:
+    """Ce qu'on dit a qui n'a nulle part ou recevoir ses versions."""
+    if guild_features.spoofer_seul(guilde):
+        import outils_tickets as ot
+        return ot.TEXTE_SANS_TICKET
+    return "Ton salon perso n'a pas pu être créé."
+
+
+#: TRUST : le programme du Mac ne peut pas lire des centaines de tickets. Un
+#: fichier vide « <salon>-<message> » par demande lui dit ou elle est ; il
+#: l'efface en la prenant. Lu par ssh, comme il signale sa presence.
+DEMANDES = Path(__file__).resolve().parent.parent / "data" / "spoofer_demandes"
+
+
+async def poster(canal, cible, texte: str, **kw):
+    """La demande : dans le salon du bouton, ou sur TRUST dans le ticket."""
+    if not guild_features.spoofer_seul(cible.guild):
+        await canal.send(texte, **kw)
+        return
+    m = await cible.send(texte, **kw)
+    try:
+        DEMANDES.mkdir(parents=True, exist_ok=True)
+        (DEMANDES / f"{cible.id}-{m.id}").touch()
+    except OSError:                          # le Mac ne la verrait jamais
+        await m.delete()
+        raise
 
 
 def duree(dixiemes: int) -> str:
@@ -344,7 +388,7 @@ class PanneauUltime(discord.ui.LayoutView):
 
         cible = await salon_de(interaction.guild, interaction.user)
         if cible is None:
-            await rater("Ton salon perso n'a pas pu être créé.")
+            await rater(refus(interaction.guild))
             return
         # Message ordinaire (channel.send), pas une reponse differee : celle-ci
         # prend son numero AVANT d'avoir son texte, et le programme du Mac, qui
@@ -352,9 +396,10 @@ class PanneauUltime(discord.ui.LayoutView):
         fichier = await en_fichier(self.piece, interaction)
         try:
             if fichier is not None:
-                await interaction.channel.send(self.demande(cible.id), file=fichier)
+                await poster(interaction.channel, cible, self.demande(cible.id), file=fichier)
             else:
-                await interaction.channel.send(self.demande(cible.id, self.piece.url), suppress_embeds=True)
+                await poster(interaction.channel, cible, self.demande(cible.id, self.piece.url),
+                             suppress_embeds=True)
         except Exception as e:                               # noqa: BLE001
             print(f"[spoofer-ultime] demande non postee : {type(e).__name__}: {e}", flush=True)
             await rater("Demande non envoyée, réessaie.")
@@ -378,6 +423,11 @@ class BoutonUltime(discord.ui.View):
             await interaction.response.send_message(
                 INDISPONIBLE.format(RESEAUX[self.reseau]["nom"]), ephemeral=True)
             return
+        # TRUST sans ticket : dit avant d'avoir choisi un fichier, pas apres
+        if (guild_features.spoofer_seul(interaction.guild)
+                and await salon_de(interaction.guild, interaction.user) is None):
+            await interaction.response.send_message(refus(interaction.guild), ephemeral=True)
+            return
         await interaction.response.send_message(view=PanneauUltime(self.reseau), ephemeral=True)
 
 
@@ -396,9 +446,9 @@ class SpooferUltime(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        """Le bouton, pose une fois dans chaque salon."""
-        guilde = self.bot.get_guild(GUILDE)
-        for canal in getattr(guilde, "text_channels", []) or []:
+        """Le bouton, pose une fois dans chaque salon. Par l'id : bot.guilds ne
+        montre pas les deux TRUST (main.py)."""
+        for canal in [c for g in GUILDES for c in getattr(self.bot.get_guild(g), "text_channels", []) or []]:
             reseau = reseau_du_salon(canal)
             if reseau is None:
                 continue
@@ -414,9 +464,10 @@ class SpooferUltime(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message):
         """Un fichier depose a la main dans un des salons : la meme demande que
-        par le panneau, en reponse au message (le Mac retire les deux ensuite)."""
+        par le panneau, en reponse au message (le Mac retire les deux ensuite).
+        Pas sur TRUST : le bouton seulement, comme 📤・spoofer a cote."""
         reseau = reseau_du_salon(message.channel)
-        if message.author.bot or reseau is None:
+        if message.author.bot or reseau is None or guild_features.spoofer_seul(message.guild):
             return
         pieces = [a for a in message.attachments if a.filename.lower().endswith(fichiers_acceptes(reseau))]
         if not pieces:
