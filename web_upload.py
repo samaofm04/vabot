@@ -33048,6 +33048,166 @@ def _sfs_programmes_detail() -> list:
     return out
 
 
+def _sfs_du_au(du: str, au: str) -> dict:
+    """Les SFS de la periode sur les comptes SUIVIS (⚙ Reglages du planning
+    SFS), faits et programmes, pour le salon 📅・planning-sfs (sfs_discord).
+    Memes sources que le calendrier : file + envois OnlyFans, push MyM."""
+    import datetime as _dt
+    import mypuls
+
+    def _n(x):
+        return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+
+    reglage = _sfs_alertes_cfg().get("models") or {}
+    off = {_n(k) for k, v in reglage.items() if v is False}
+    comptes, sfs = {}, {}
+
+    def ajoute(plat, nom, x):
+        cle = f"{plat}|{_n(nom)}"
+        comptes.setdefault(cle, {"cle": cle, "nom": nom, "plat": plat})
+        if x:
+            sfs.setdefault(cle, []).append(x)
+
+    # un vieux SFS seul ne fait pas un compte actif
+    maintenant = _heure_paris()
+    recent = min(du, (maintenant - _dt.timedelta(days=30)).date().isoformat())
+    items = _of_pushs_avec_envois(_load_of_pushs()).get("items") or []
+    for it in items:
+        nom, d = it.get("creator") or "?", it.get("date") or ""
+        if _n(nom) in off or not mypuls.is_sfs_text(it.get("text")):
+            continue
+        parti = bool(it.get("sent"))
+        if parti and it.get("canceled") and not it.get("sent_count"):
+            continue                                    # annule avant de partir : jamais vu
+        if not du <= d <= au:
+            if d >= recent:
+                ajoute("OF", nom, None)
+            continue
+        ids = [(it.get("hash"), m.get("id")) for m in it.get("media") or []]
+        ids += [tuple(str(t.get("u") or "").split("/")[-2:]) for t in it.get("thumbs") or []]
+        photo = ""
+        for h, mid in ids:
+            for full in (True, False):
+                pp = mypuls.of_massdm_media_path(h or "", mid, full)
+                if pp is not None and pp.exists():
+                    photo = photo or str(pp)
+        ajoute("OF", nom, {"d": d, "t": it.get("time") or "", "photo": photo,
+                           "qui": ", ".join("@" + p for p in mypuls.sfs_partenaires(it.get("text"), it.get("of_username"))) or "SFS",
+                           "etat": "retire" if it.get("canceled") else "envoye" if parti else "prevu"})
+    cache = safe_json.load(SFS_PUSHS_CACHE_FILE, None)
+    pushs = (cache.get("pushs") or []) if isinstance(cache, dict) else []
+    for p in pushs:
+        nom, txt = p.get("creator") or "?", p.get("description") or ""
+        try:
+            quand = _dt.datetime.strptime(p.get("sentAt") or "", "%d/%m/%Y %H:%M")
+        except ValueError:
+            continue
+        d = f"{quand:%Y-%m-%d}"
+        if _n(nom) in off or d < recent or not re.search(r"@[a-z0-9_.]", txt, re.I):
+            continue
+        ajoute("MYM", nom, {"d": d, "t": f"{quand:%H:%M}", "photo": _mym_image_locale(p.get("thumb") or ""),
+                            "qui": ", ".join("@" + x for x in mypuls.sfs_partenaires(txt)) or "SFS",
+                            "etat": "envoye" if quand <= maintenant else "prevu"} if du <= d <= au else None)
+    ordre = sorted(comptes.values(), key=lambda c: (c["plat"] != "OF", c["nom"].lower()))
+    return {"comptes": ordre, "sfs": sfs, "ok": {"OF": bool(items), "MYM": bool(pushs)}}
+
+
+def _envois_du_jour(jour: str) -> dict:
+    """Push et mass DM d'un jour, partis et prevus, compte par compte, pour
+    📣・envois-of et 📣・envois-mym (envois_discord). Comptes = ceux du Push
+    Planning, sauf ceux coupes dans ⚙ Reglages SFS. Une lecture ratee rend
+    None, jamais une liste vide."""
+    import datetime as _dt
+    import acces_mypuls as _acm
+    import mypuls
+    import relances_equipe as _re_eq
+    import relances_semaine as _sem
+
+    def _n(x):
+        return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+
+    off = {_n(k) for k, v in (_sfs_alertes_cfg().get("models") or {}).items() if v is False}
+    pseudos = {int(c["id"]): c.get("pseudo") or "" for c in mypuls.api_creators_cached() if c.get("id")}
+    if not pseudos:                                     # sans les noms, un compte coupe passerait pour actif
+        raise RuntimeError("liste des comptes MyPuls illisible")
+    comptes, partis, prevus, illisible = [], {}, {}, {}
+    file_of = _load_of_pushs()
+    cache = safe_json.load(SFS_PUSHS_CACHE_FILE, None)
+    pushs = (cache.get("pushs") or []) if isinstance(cache, dict) else []
+    jj, maintenant = f"{jour[8:10]}/{jour[5:7]}/{jour[:4]}", _heure_paris()
+    for modele, m in _sem.MODELES.items():
+        plat, pseudo = m["plateforme"], pseudos.get(m["id"], "")
+        if not pseudo or _n(pseudo) in off:
+            continue
+        comptes.append({"cle": modele, "nom": m["nom"], "plat": plat})
+        d = _acm.mcp("list_mass_messages", {"creator_id": m["id"], "limit": 50, "from": jour, "to": jour})
+        if d.get("erreur"):
+            log.warning(f"[envois-discord] {modele} : {str(d['erreur'])[:150]}")
+            L = None
+        else:
+            uniques = {}
+            for c, brut in [(c, _sem._envoi(c.get("sent_at"), c.get("content"), (c.get("recipients") or {}).get("delivered"),
+                                            None, "", 0, None, c.get("message_id"))) for c in d.get("campaigns") or []] \
+                    + [(c, _sem._envoi(c.get("sent_at"), c.get("text"), c.get("sent"), c.get("viewed"), "", 0))
+                       for c in d.get("native_mass_dms") or []]:
+                if brut and brut["le"][:10] == jour:
+                    # OnlyFans : un envoi MyPuls revient parfois aussi dans la liste native, avec ses vues
+                    k = (brut["le"][11:16], _n(brut["texte"])[:40])
+                    if k not in uniques or uniques[k]["vus"] is None:
+                        uniques[k] = {"id": f"{k[0]}|{k[1]}", "t": k[0], "genre": "Mass DM", "texte": brut["texte"][:120],
+                                      "sfs": brut["sfs"], "recus": brut["recus"], "vus": brut["vus"],
+                                      "retire": bool(c.get("canceled"))}
+            L = list(uniques.values())
+        P = []
+        if plat == "OF":
+            for it in file_of.get("items") or []:
+                if not it.get("sent") and it.get("date") == jour and it.get("time") and _n(it.get("creator")) == _n(pseudo):
+                    P.append({"id": str(it.get("id")), "t": it["time"], "genre": "Mass DM", "texte": (it.get("text") or "")[:120],
+                              "sfs": mypuls.is_sfs_text(it.get("text"))})
+        else:
+            for p in pushs:
+                if not str(p.get("sentAt") or "").startswith(jj) or _n(p.get("creator")) != _n(pseudo):
+                    continue
+                txt, t = p.get("description") or "", str(p["sentAt"])[11:16]
+                x = {"id": f"push{p.get('id')}", "t": t, "genre": "Push", "texte": txt[:120],
+                     "sfs": bool(re.search(r"@[a-z0-9_.]", txt, re.I))}
+                if _dt.datetime.strptime(p["sentAt"], "%d/%m/%Y %H:%M") <= maintenant:
+                    if L is not None:
+                        L.append(x)
+                else:
+                    P.append(x)
+            try:
+                _re_eq.lire(modele, _acm.mcp, mypuls._make_session, mypuls._save_rotated_cookies)
+                for a in _re_eq._etat[modele]["attente"]:       # ceux du site ET de l'equipe
+                    if a["le"][:10] == jour:
+                        P.append({"id": f"lot{a['lot']}", "t": a["le"][11:16], "genre": "Mass DM", "texte": a["texte"][:120],
+                                  "sfs": _sem.est_sfs(a["texte"])})
+            except Exception as e:                      # noqa: BLE001
+                log.warning(f"[envois-discord] programmés de {modele} illisibles : {type(e).__name__}: {e}")
+                illisible[modele] = "lot"
+        partis[modele], prevus[modele] = L, P
+    return {"comptes": comptes, "partis": partis, "prevus": prevus, "illisible": illisible}
+
+
+def _heure_paris():
+    """Maintenant a Paris, sans fuseau : MyPuls ecrit ses heures ainsi."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    return _dt.datetime.now(ZoneInfo("Europe/Paris")).replace(tzinfo=None)
+
+
+def _sfs_fiches() -> dict:
+    """{page: message « SFS DISPO »} : ce que « Generer » donne dans le Setup SFS."""
+    import sfs_setup
+    out = {}
+    for cle, plat, marche in (("mym", "mym", ""), ("of-fr", "of", "fr"), ("of-us", "of", "us")):
+        try:
+            out[cle] = sfs_setup.generate_message(plat, _sfssetup_identities(plat, marche))
+        except Exception as e:                          # noqa: BLE001
+            log.warning(f"[sfs-discord] fiche {cle} : {type(e).__name__}: {e}")
+    return out
+
+
 def _telegram_photos(chat_id: str, legende: str, chemins: list) -> dict:
     """Une notif avec sa photo (sendPhoto) ou ses photos en album
     (sendMediaGroup, légende sur la première) — par le bot de la veille.
@@ -74097,6 +74257,33 @@ def create_app():
                     _sv.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_suivi, daemon=True, name="suivi-shifts").start()
+
+        # La categorie SFS de YouLab AGENCY : fiches et plannings du site
+        # (sfs_discord, 26/12/2026). Les releves passent toutes les 30 min.
+        def _boucle_sfs():
+            import sfs_discord as _sd
+            time.sleep(130)
+            while True:
+                try:
+                    _sd.un_tour(_sfs_du_au, _sfs_fiches)
+                    _sd.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _sd.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(300)
+        _th.Thread(target=_boucle_sfs, daemon=True, name="sfs-discord").start()
+
+        # Push et mass DM, jour par jour (envois_discord, 26/12/2026).
+        def _boucle_envois():
+            import envois_discord as _ed
+            time.sleep(200)
+            while True:
+                try:
+                    _ed.un_tour(_envois_du_jour)
+                    _ed.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _ed.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(600)
+        _th.Thread(target=_boucle_envois, daemon=True, name="envois-discord").start()
 
         # Les rappels « toujours là ? » des managers (pointage_managers)
         def _boucle_managers():
