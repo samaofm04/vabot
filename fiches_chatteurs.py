@@ -302,9 +302,7 @@ def installer() -> None:
         creer("ajout", NOM_AJOUT, "Ajouter un chatteur : ses informations, ses documents, son shift.", RESPONSABLES)
         if not d["messages"].get("bouton"):
             c, msg = pt._api("POST", f"/channels/{d['salons']['ajout']}/messages", json={
-                "embeds": [{"title": "🪪 Ajouter un chatteur", "color": VERT, "description":
-                            "Clique, choisis le chatteur, son shift, et dépose ses documents.\n"
-                            "Ses rôles et son nom ✅ se mettent tout seuls."}],
+                "embeds": [{"title": "🪪 Ajouter un chatteur", "color": VERT}],
                 "components": [{"type": 1, "components": [{"type": 2, "style": 3, "label": "Ajouter un chatteur",
                                                            "emoji": {"name": "➕"}, "custom_id": f"{PREFIXE}ajout"}]}]})
             if c not in (200, 201) or not isinstance(msg, dict):

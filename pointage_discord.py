@@ -437,12 +437,7 @@ def _message_pointage() -> Dict[str, Any]:
     boutons = [{"type": 2, "style": style, "label": lib, "emoji": {"name": em},
                 "custom_id": f"{PREFIXE}{action}:{AUTO}"}
                for action, (em, lib, style, _) in ACTIONS.items()]
-    return {"embeds": [{"title": "🕐 Début et fin de shift", "color": 0x22C55E,
-                        "description": ("**🟢 Arrivée** en commençant ton shift\n"
-                                        "**⏸️ Pause** quand tu t’absentes\n"
-                                        "**▶️ Reprise** en revenant\n"
-                                        "**🔴 Départ** à la fin de ton shift\n\n"
-                                        "Ton manager voit tes pointages en direct.")}],
+    return {"embeds": [{"title": "🕐 Début et fin de shift", "color": 0x22C55E}],
             "components": [{"type": 1, "components": boutons}]}
 
 
