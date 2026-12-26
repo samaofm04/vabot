@@ -6,6 +6,7 @@ import aiohttp
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
+import guild_features
 from process_health import watch_health
 
 load_dotenv()
@@ -120,11 +121,59 @@ def make_intents():
     return intents
 
 
+#: Le seul cog du bot principal qui sert les serveurs de
+#: guild_features.SPOOFER_SEUL (TRUST X, TRUST INSTAGRAM).
+COG_SPOOFER = "SpooferUltime"
+
+
+def _serveur_de(arg):
+    """L'id du serveur d'un evenement (membre, message, salon, clic…), ou None."""
+    if isinstance(arg, discord.Guild):
+        return arg.id
+    return getattr(arg, "guild_id", None) or getattr(getattr(arg, "guild", None), "id", None)
+
+
+class ArbreCommandes(discord.app_commands.CommandTree):
+    """Aucune commande slash du bot principal sur les serveurs du Spoofer."""
+
+    async def interaction_check(self, interaction):
+        if getattr(self.client, "_label", "") != "main" or \
+                not guild_features.spoofer_seul(interaction.guild_id):
+            return True
+        if interaction.type is discord.InteractionType.application_command:
+            await interaction.response.send_message(
+                "Cette commande ne sert pas sur ce serveur.", ephemeral=True)
+        return False
+
+
 class VABot(commands.Bot):
     def __init__(self, label: str, cogs_to_load: list):
-        super().__init__(command_prefix=PREFIX, intents=make_intents())
+        super().__init__(command_prefix=PREFIX, intents=make_intents(), tree_cls=ArbreCommandes)
         self._label = label
         self._cogs_to_load = cogs_to_load
+
+    @property
+    def guilds(self):
+        """Les serveurs que les cogs parcourent : sans ceux ou le bot principal
+        n'est que pour le Spoofer, qui les demande par leur id (get_guild)."""
+        tous = super().guilds
+        if getattr(self, "_label", "") != "main":
+            return tous
+        return [g for g in tous if not guild_features.spoofer_seul(g)]
+
+    def dispatch(self, event_name, /, *args, **kwargs):
+        """Un evenement d'un serveur du Spoofer ne va qu'au Spoofer. Les clics
+        et les fenetres ne passent pas par ici (discord.py les remet au bouton
+        lui-meme) : seuls les ecouteurs des cogs sont concernes."""
+        if getattr(self, "_label", "") != "main" or \
+                not any(guild_features.spoofer_seul(g) for g in map(_serveur_de, args) if g):
+            super().dispatch(event_name, *args, **kwargs)
+            return
+        nom = "on_" + event_name
+        for f in self.extra_events.get(nom, []):
+            cog = getattr(f, "__self__", None)
+            if isinstance(cog, commands.Cog) and cog.qualified_name == COG_SPOOFER:
+                self._schedule_event(f, nom, *args, **kwargs)
 
     async def connect(self, *, reconnect=True):
         """Retry a failed first gateway handshake in discord.py 2.7.1.

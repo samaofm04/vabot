@@ -332,6 +332,24 @@ def numero_seul(guild_or_id) -> bool:
     return _gid(guild_or_id) in NUMERO_SEUL
 
 
+#: Serveurs ou le bot principal (Ryuk) n'est venu QUE pour le Spoofer
+#: (cogs/spoofer_ultime), invite par le proprietaire le 26/12/2026. Tout le
+#: reste y est deja a Nasse et Revel, en REST. Sans cette liste, un serveur
+#: inconnu a TOUTES les fonctions : au premier ✅ Verifie pose, Ryuk ouvrait un
+#: SECOND ticket au VA et lui fermait les salons un par un
+#: (welcome._apres_verification ne lit meme pas get_features). Le filtre est
+#: dans main.py, a un seul endroit, pour tous les cogs d'aujourd'hui et de
+#: demain ; get_features ne change pas, les tickets de ces serveurs la lisent.
+#: id -> nom court.
+SPOOFER_SEUL: dict = {"1445108485090971710": "TRUST X",
+                      "1488331963575177247": "TRUST INSTAGRAM"}
+
+
+def spoofer_seul(guild_or_id) -> bool:
+    """True si le bot principal ne sert que le Spoofer sur ce serveur."""
+    return _gid(guild_or_id) in SPOOFER_SEUL
+
+
 def salon_lien(guild_or_id) -> bool:
     """True si les dossiers de ce serveur ont le salon -lien (ELITE INSTAGRAM)."""
     g = _gid(guild_or_id)
