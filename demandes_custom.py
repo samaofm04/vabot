@@ -7,11 +7,11 @@ au modele [...] le modele, le fan avec son arrobase, le prix, ce qu'il a deja
 paye, combien ca dure, et le detail. Les managers font plus custom et ca vient
 au niveau des customs. Cree un truc qui s'appelle outils. »
 
-- 🧰・outils : le bouton rouge « Custom ». Il demande le modele, puis ouvre le
+- 🧰・outils : le bouton « ‼️ Customs ». Il demande le modele, puis ouvre le
   formulaire. EN DEUX TEMPS parce que Discord limite un formulaire a 5 cases et
   qu'il en faut 6 ; et par un bouton, pas un menu pose dans le salon : un menu
   garde le dernier choix, et rechoisir le meme modele n'envoie rien.
-- 💋・customs : la demande, en texte simple. Le message ne contient QUE ce qui
+- ‼️・customs : la demande, en texte simple. Le message ne contient QUE ce qui
   part au modele (il se copie d'un geste) ; qui l'a demandee est a cote, dans
   l'encadre.
 
@@ -29,7 +29,7 @@ import safe_json
 
 PREFIXE = "cst:"
 FICHIER_ETAT = Path(__file__).resolve().parent / "data" / "demandes_custom.json"
-CATEGORIE, SALON_OUTILS, SALON_CUSTOMS = "🧰 OUTILS", "🧰・outils", "💋・customs"
+CATEGORIE, SALON_OUTILS, SALON_CUSTOMS = "🧰 OUTILS", "🧰・outils", "‼️・customs"
 DEVISE = {"OF": "$", "MYM": "€"}
 ROSE = 0xEC4899
 
@@ -166,12 +166,12 @@ def installer() -> None:
                 raise RuntimeError(f"création de {corps['name']} refusée ({c})")
             d["salons"][cle] = str(s["id"])
             safe_json.write(str(FICHIER_ETAT), d)
-        # rouge, avec un point d'exclamation (proprietaire, 26/12) ; le blanc,
-        # parce que ❗ est rouge aussi et disparait sur un bouton rouge
+        # ‼️ rouge et « Customs » sur fond sombre (sa capture du 26/12) : sur un
+        # bouton rouge, l'emoji disparaitrait
         c, msg = pt._api("POST", f"/channels/{d['salons']['outils']}/messages", json={
-            "embeds": [{"title": "💋 Demande de custom", "color": ROSE,
+            "embeds": [{"title": "‼️ Demande de custom", "color": ROSE,
                         "description": "Un fan veut un contenu personnalisé ? Clique, choisis le modèle et remplis les cases."}],
-            "components": [{"type": 1, "components": [{"type": 2, "style": 4, "label": "Custom", "emoji": {"name": "❕"},
+            "components": [{"type": 1, "components": [{"type": 2, "style": 2, "label": "Customs", "emoji": {"name": "‼️"},
                                                        "custom_id": f"{PREFIXE}nouveau"}]}]})
         if c not in (200, 201) or not isinstance(msg, dict):
             raise RuntimeError(f"bouton refusé ({c})")
