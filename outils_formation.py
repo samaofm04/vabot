@@ -20,7 +20,7 @@ import json
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import safe_json
 
@@ -169,7 +169,7 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return formulaire(k)
     if action != "envoi" or charge["type"] != 5:
         return rep("Bouton inconnu.")
-    champs, fichiers = {}, []                           # type: Dict[str, str], List[str]
+    champs, fichiers = {}, []
     for c in data.get("components") or []:
         x = c.get("component") or {}
         if x.get("custom_id") == "video":

@@ -80,10 +80,19 @@ verifier("boss, candidats, anciens, sans equipe : jamais touches", (nicks["13"],
 verifier("l'ancien pseudo est garde", ne.etat()["avant"]["10"] == "✅ Odin 14-20 Emma" and b == {"changes": 4, "refuses": 0})
 cree = next(j for me, c, j in APPELS if c.endswith("/channels"))
 verifier("le salon : boss et managers, personne n'ecrit", {o["id"] for o in cree["permission_overwrites"][2:]} == {"1", "2", "3", "4", "5"} and all(o["deny"] == str(pt.SEND) for o in cree["permission_overwrites"][2:]))
-msgs = {j["embeds"][0]["title"]: j["embeds"][0]["description"] for me, c, j in APPELS if c.endswith("/messages")}
-verifier("trois listes", set(msgs) == {"Équipe MYM · 2", "Équipe OnlyFans · 2", "Managers · 2"})
-verifier("les deux equipes montrent celui qui fait les deux", "Ismael" in msgs["Équipe MYM · 2"] and "Ismael" in msgs["Équipe OnlyFans · 2"])
-verifier("celui que le bot ne peut pas renommer, et l'horaire sans equipe, sont dits", "Boya · <@13> 🔒" in msgs["Managers · 2"] and "<@16>" in msgs["Managers · 2"])
+noms = [j["name"] for me, c, j in APPELS if c.endswith("/channels")]
+verifier("un salon par liste, dans STAFF", noms == ["📋・liste-chatteurs-mym", "📋・liste-chatteurs-of", "📋・liste-managers"] and cree["parent_id"] == "1508060921581277294")
+
+
+def blocs(j): return j["components"][0]["components"]
+def lignes(j): return [(b["components"][0]["content"], b["accessory"]["custom_id"]) for b in blocs(j) if b["type"] == 9]
+
+
+msgs = {blocs(j)[0]["content"]: j for me, c, j in APPELS if c.endswith("/messages")}
+verifier("trois listes", set(msgs) == {"## Chatteurs MYM · 2", "## Chatteurs OnlyFans · 2", "## Managers · 2"} and all(j["flags"] == 32768 and "embeds" not in j for j in msgs.values()))
+verifier("une ligne par personne, un crayon chacune", lignes(msgs["## Chatteurs MYM · 2"]) == [("**Ismael** · 14h-20h · <@11>", "neq:nom:11"), ("**Odin** · 14h-20h · <@10>", "neq:nom:10")])
+verifier("les deux equipes montrent celui qui fait les deux", any("Ismael" in l for l, _ in lignes(msgs["## Chatteurs OnlyFans · 2"])))
+verifier("celui que le bot ne peut pas renommer, et l'horaire sans equipe, sont dits", ("**Boya** 🔒 · <@13>", "neq:nom:13") in lignes(msgs["## Managers · 2"]) and "<@16>" in blocs(msgs["## Managers · 2"])[-1]["content"])
 APPELS.clear(); ne.un_tour()
 verifier("deuxieme passage : rien ne bouge", not [a for a in APPELS if a[0] != "GET"])
 MEMBRES[1]["nick"] = "n'importe quoi"; ne.un_tour()
@@ -103,11 +112,10 @@ def clic(type_, cid, roles=("1",), flags=64, **data):
 
 
 vrai, threading.Thread = threading.Thread, Direct
-verifier("les managers voient, seuls les boss changent", all("boss" in clic(3, "neq:liste:MYM", (x,))["data"]["content"] for x in ("2", "3", "4", "5", "11")))
-o = clic(3, "neq:liste:OF", flags=0)
-verifier("le choix, en prive", o["type"] == 4 and o["data"]["flags"] == 64 and {x["value"] for x in o["data"]["components"][0]["components"][0]["options"]} == {"11", "18"})
-f = clic(3, "neq:choix:0", values=["18"])
-verifier("le nom actuel dans la case", f["type"] == 9 and f["data"]["components"][0]["component"]["value"] == "Lamar" and all(len(c["label"]) <= 45 and len(c["description"]) <= 100 for c in f["data"]["components"]))
+verifier("les managers voient, seuls les boss changent", all("boss" in clic(3, "neq:nom:18", (x,))["data"]["content"] for x in ("2", "3", "4", "5", "11")))
+f = clic(3, "neq:nom:18")
+verifier("le crayon ouvre le nom actuel", f["type"] == 9 and f["data"]["custom_id"] == "neq:envoi:18" and f["data"]["components"][0]["component"]["value"] == "Lamar" and all(len(c["label"]) <= 45 and len(c["description"]) <= 100 for c in f["data"]["components"]))
+verifier("quelqu'un de parti : dit", "trouve plus" in clic(3, "neq:nom:777")["data"]["content"])
 
 
 def envoi(uid, nom):
@@ -120,10 +128,19 @@ verifier("vide : rien", "vide" in envoi("18", "  ")["data"]["content"] and ne.et
 verifier("role au-dessus du bot : note, et dit", "ne bouge pas" in envoi("13", "Boya B")["data"]["content"] and MEMBRES[4]["nick"] == "Boya" and ne.etat()["racines"]["13"] == "Boya B")
 CODE["nick"] = 403; envoi("18", "Autre"); CODE.clear(); ne.un_tour()
 verifier("refus de Discord : refait au passage suivant", MEMBRES[-1]["nick"] == "Autre · 20h-02h OF")
-with ne._VERROU:
-    ne._changer(lambda d: d["listes"].__setitem__("OF", [[str(i), f"N{i}", "", False] for i in range(60)]))
-menus = clic(3, "neq:liste:OF", flags=0)["data"]["components"]
-verifier("plus de 25 personnes : plusieurs menus, aux noms differents", [len(x["components"][0]["options"]) for x in menus] == [25, 25, 10] and len({x["components"][0]["custom_id"] for x in menus}) == 3)
+def taille(j): return 1 + sum(3 if b["type"] == 9 else 1 for b in blocs(j))
+
+
+gens = [{"uid": str(i), "nom": f"N{i}", "shift": "14h-20h", "detail": "", "ferme": True} for i in range(30)]
+pages = ne._liste("MANAGERS", gens, gens)
+verifier("30 personnes : trois messages, tous sous la limite", [len(lignes(p)) for p in pages] == [12, 12, 6] and max(map(taille, pages)) <= 40)
+garde = list(MEMBRES)
+MEMBRES.extend(m(str(200 + i), None, "12", "20", username=f"zoe{chr(97 + i)}") for i in range(14)); ne.un_tour()
+verifier("plus de 12 : un deuxieme message", len(ne.etat()["messages"]["MYM"]) == 2)
+MEMBRES[:] = garde; APPELS.clear(); ne.un_tour()
+verifier("la liste raccourcit : le message en trop part", len(ne.etat()["messages"]["MYM"]) == 1 and len([a for a in APPELS if a[0] == "DELETE"]) == 1)
+APPELS.clear(); ne.un_tour()
+verifier("puis plus rien ne bouge", not [a for a in APPELS if a[0] != "GET"])
 threading.Thread = vrai
 
 print(f"{OK} réussites, {len(KO)} échecs")

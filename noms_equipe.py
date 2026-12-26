@@ -14,7 +14,7 @@ les managers, ne mets pas les horaires ».
 - les autres (candidats, anciens, boss) ne sont jamais touches.
 
 LE NOM EST RETENU au premier passage, lu dans l'ancien pseudo, puis ne change
-plus que par le bouton : relu a chaque fois, il deriverait. L'ancien pseudo est
+plus que par le crayon : relu a chaque fois, il deriverait. L'ancien pseudo est
 garde (« avant »). Discord interdit au bot de renommer quelqu'un dont le role
 est au-dessus du sien (BOSS) : ceux-la portent un cadenas dans la liste.
 """
@@ -31,10 +31,11 @@ import safe_json
 
 PREFIXE = "neq:"
 ETAT = Path(__file__).resolve().parent / "data" / "noms_equipe.json"
-SALON = "📋・liste-equipes"
-CATEGORIE_STAFF = "1510060921581277294"
+CATEGORIE_STAFF = "1508060921581277294"
 MANAGERS = ("MANAGEW CHETTEW", "MANAGER OF", "MANAGER MYM", "MINI BOSS")
-LISTES = {"MYM": ("Équipe MYM", 0x2A8CF4), "OF": ("Équipe OnlyFans", 0x00AFE8), "MANAGERS": ("Managers", 0xF59E0B)}
+LISTES = {"MYM": ("📋・liste-chatteurs-mym", "Chatteurs MYM", 0x2A8CF4), "OF": ("📋・liste-chatteurs-of", "Chatteurs OnlyFans", 0x00AFE8),
+          "MANAGERS": ("📋・liste-managers", "Managers", 0xF59E0B)}
+PAR_MESSAGE = 12                # 3 elements par ligne, et Discord en refuse plus de 40 par message
 PLATEFORMES = {"CHATTER OF": "OF", "CHETTER MYM": "MYM"}
 MAXI = 32                       # Discord refuse un pseudo plus long
 _TITRES = re.compile(r"\b(manage[rw]|mini[\s-]?boss|boss|candidat|chatteu[rs]e?|chatter)\b[\s/|:·-]*", re.I)
@@ -55,7 +56,7 @@ def dire(cle: str, texte: str) -> None:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    for k in ("racines", "avant", "poses", "listes", "messages"):
+    for k in ("racines", "avant", "poses", "fermes", "salons", "messages"):
         d.setdefault(k, {})
     return d
 
@@ -122,11 +123,12 @@ def ranger(membres: List[Dict[str, Any]], roles: Dict[str, str]) -> Dict[str, Di
 
 # ─── le salon et les listes ──────────────────────────────────────────────────
 
-def installer(gid: str, moi: str) -> str:
+def installer(gid: str, moi: str) -> Dict[str, str]:
+    """« Liste chatteurs MYM, liste chatteurs OF » : un salon par liste."""
     import pointage_discord as pt
-    salon = etat().get("salon")
-    if salon:
-        return salon
+    salons = dict(etat()["salons"])
+    if all(salons.get(k) for k in LISTES):
+        return salons
     droits = [{"id": gid, "type": 0, "allow": "0", "deny": str(pt.VIEW)},
               {"id": moi, "type": 1, "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY), "deny": "0"}]
     for n in ("BOSS",) + MANAGERS:
@@ -134,32 +136,45 @@ def installer(gid: str, moi: str) -> str:
         if not rid:
             raise RuntimeError(f"rôle {n} introuvable")
         droits.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
-    c, s = pt._api("POST", f"/guilds/{gid}/channels", json={"name": SALON, "type": 0, "parent_id": CATEGORIE_STAFF, "permission_overwrites": droits})
-    if c not in (200, 201) or not isinstance(s, dict):
-        raise RuntimeError(f"création de {SALON} refusée ({c})")
-    _changer(lambda d: d.update(salon=str(s["id"])))
-    return str(s["id"])
+    for k, (nom, _t, _c) in LISTES.items():
+        if salons.get(k):
+            continue
+        c, s = pt._api("POST", f"/guilds/{gid}/channels", json={"name": nom, "type": 0, "parent_id": CATEGORIE_STAFF, "permission_overwrites": droits})
+        if c not in (200, 201) or not isinstance(s, dict):
+            raise RuntimeError(f"création de {nom} refusée ({c})")
+        salons[k] = str(s["id"])
+        _changer(lambda d: d["salons"].__setitem__(k, salons[k]))
+    return salons
 
 
-def _liste(cle: str, gens: List[Dict[str, Any]], sans_role: List[Dict[str, Any]]) -> Dict[str, Any]:
-    titre, couleur = LISTES[cle]
-    lignes, shift = [], None
-    for g in gens:
-        if g["shift"] != shift:
-            shift = g["shift"]
-            lignes.append(f"\n**{shift}**")
-        lignes.append(f"{g['nom']} · <@{g['uid']}>" + (f" · {g['detail']}" if g["detail"] else "") + (" 🔒" if g["ferme"] else ""))
-    if cle == "MANAGERS":
-        if any(g["ferme"] for g in gens):
-            lignes.append("\n🔒 Le bot ne peut pas le renommer : son rôle est au-dessus du sien.")
-        if sans_role:
-            lignes.append("\n⚠️ **Un horaire, mais pas de rôle OF ou MYM :** " + ", ".join(f"<@{g['uid']}>" for g in sans_role))
-    texte = "\n".join(lignes).strip() or "Personne."
-    if len(texte) > 4000:
-        texte = texte[:3950].rsplit("\n", 1)[0] + "\n… la suite ne tient pas ici."
-    return {"embeds": [{"title": f"{titre} · {len(gens)}", "description": texte, "color": couleur}],
-            "components": [{"type": 1, "components": [{"type": 2, "style": 2, "label": "Modifier un nom", "emoji": {"name": "✏️"},
-                                                       "custom_id": f"{PREFIXE}liste:{cle}"}]}]}
+def _liste(cle: str, gens: List[Dict[str, Any]], sans_role: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Une ligne par personne, son crayon au bout (26/12/2026 : « directement,
+    il y a un pinceau qui peut les modifier, une ligne par personne »). Rend
+    autant de messages qu'il en faut."""
+    _nom, titre, couleur = LISTES[cle]
+
+    def texte(x):
+        return {"type": 10, "content": x}
+    pages = [gens[i:i + PAR_MESSAGE] for i in range(0, len(gens), PAR_MESSAGE)] or [[]]
+    corps = []
+    for n, page in enumerate(pages):
+        blocs = [texte(f"## {titre} · {len(gens)}")] if n == 0 else []
+        for g in page:
+            suite = " · ".join(x for x in (g["shift"], g["detail"], f"<@{g['uid']}>") if x)
+            blocs.append({"type": 9, "components": [texte(f"**{g['nom']}**{' 🔒' if g['ferme'] else ''} · {suite}")],
+                          "accessory": {"type": 2, "style": 2, "emoji": {"name": "✏️"}, "custom_id": f"{PREFIXE}nom:{g['uid']}"}})
+        if not gens:
+            blocs.append(texte("Personne."))
+        if n == len(pages) - 1 and cle == "MANAGERS":
+            notes = []
+            if any(g["ferme"] for g in gens):
+                notes.append("🔒 Le bot ne peut pas le renommer : son rôle est au-dessus du sien.")
+            if sans_role:
+                notes.append("⚠️ **Un horaire, mais pas de rôle OF ou MYM :** " + ", ".join(f"<@{g['uid']}>" for g in sans_role[:60]))
+            if notes:
+                blocs.append(texte("\n".join(notes)))
+        corps.append({"flags": 1 << 15, "components": [{"type": 17, "accent_color": couleur, "components": blocs}]})
+    return corps
 
 
 def un_tour() -> Dict[str, int]:
@@ -221,17 +236,27 @@ def un_tour() -> Dict[str, int]:
                 _changer(lambda x: x["poses"].__setitem__(uid, voulu))
             elif not r["listes"]:
                 _changer(lambda x: x["poses"].pop(uid, None))
-        salon = installer(gid, str(moi["id"]))
+        fermes = {g["uid"]: True for l in listes.values() for g in l if g["ferme"]}
+        if fermes != d["fermes"]:
+            _changer(lambda x: x.__setitem__("fermes", fermes))
+        salons = installer(gid, str(moi["id"]))
         for cle, gens in listes.items():
             gens.sort(key=lambda g: (g["shift"], g["nom"].lower()))
-            corps = _liste(cle, gens, sans_role)
-            vieux = d["messages"].get(cle) or {}
-            if vieux.get("id") and vieux.get("empreinte") == repr(corps):
-                continue
-            empreinte = repr(corps)
-            mid = sfs_discord._envoyer(salon, vieux.get("id") or "", corps)
-            _changer(lambda x: (x["messages"].__setitem__(cle, {"id": mid, "empreinte": empreinte}),
-                                x["listes"].__setitem__(cle, [[g["uid"], g["nom"], g["shift"] or g["detail"], g["ferme"]] for g in gens])))
+            vieux = [x for x in d["messages"].get(cle) or [] if isinstance(x, dict)]
+            poses = []
+            for n, corps in enumerate(_liste(cle, gens, sans_role)):
+                avant = vieux[n] if n < len(vieux) else {}
+                empreinte = repr(corps)
+                if not (avant.get("id") and avant.get("empreinte") == empreinte):
+                    avant = {"id": sfs_discord._envoyer(salons[cle], avant.get("id") or "", corps), "empreinte": empreinte}
+                poses.append(avant)
+                reste = poses + vieux[n + 1:]           # note a chaque message : une panne au milieu n'en double aucun
+                if reste != (etat()["messages"].get(cle) or []):
+                    _changer(lambda x: x["messages"].__setitem__(cle, reste))
+            for trop in vieux[len(poses):]:             # la liste a raccourci
+                sfs_discord._retirer(salons[cle], trop["id"])
+            if len(vieux) > len(poses):
+                _changer(lambda x: x["messages"].__setitem__(cle, poses))
         return bilan
 
 
@@ -243,7 +268,7 @@ def _tour_dit() -> None:
         dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
 
 
-# ─── le bouton ───────────────────────────────────────────────────────────────
+# ─── le crayon ───────────────────────────────────────────────────────────────
 
 def _boss(membre: Dict[str, Any]) -> bool:
     """« Moi, je peux l'editer » : les BOSS seulement."""
@@ -257,27 +282,16 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     cid = str(data.get("custom_id") or "")
     if charge.get("type") not in (3, 5) or not cid.startswith(PREFIXE):
         return None
-    prive = bool(int((charge.get("message") or {}).get("flags") or 0) & 64)
 
-    def rep(t, composants=None):
-        x = {"content": t, "components": composants or []}
-        return {"type": 7, "data": x} if prive else {"type": 4, "data": {**x, "flags": 64}}
+    def rep(t):
+        return {"type": 4, "data": {"content": t, "flags": 64}}
 
     if not _boss(charge.get("member") or {}):
         return rep("Réservé aux boss.")
     action, _, cible = cid[len(PREFIXE):].partition(":")
     d = etat()
-    if action == "liste":
-        gens = d["listes"].get(cible) or []
-        if not gens:
-            return rep("Cette liste est vide.")
-        # un menu tient 25 personnes, un message 5 menus
-        return rep("✏️ Qui veux-tu renommer ?", [{"type": 1, "components": [{
-            "type": 3, "custom_id": f"{PREFIXE}choix:{i}", "placeholder": "Choisis la personne" + (f" ({i // 25 + 1})" if len(gens) > 25 else ""),
-            "options": [{"label": n[:100], "value": u, **({"description": s} if s else {})} for u, n, s, _f in gens[i:i + 25]]}]}
-            for i in range(0, min(len(gens), 125), 25)])
-    if action == "choix":
-        uid = str((data.get("values") or [""])[0])
+    if action == "nom" and charge["type"] == 3:
+        uid = cible
         nom = d["racines"].get(uid)
         if not nom:
             return rep("Je ne trouve plus cette personne, recommence.")
@@ -292,6 +306,6 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     _changer(lambda x: x["racines"].__setitem__(cible, nouveau))
     # renommer et refaire les listes prend plus que les 3 s d'un clic
     threading.Thread(target=_tour_dit, daemon=True).start()
-    if any(u == cible and f for l in d["listes"].values() for u, _n, _s, f in l):
+    if d["fermes"].get(cible):
         return rep(f"✅ **{nouveau}** est noté dans la liste. Son pseudo Discord ne bouge pas : son rôle est au-dessus de celui du bot.")
     return rep(f"✅ **{nouveau}** : son pseudo change dans quelques secondes.")
