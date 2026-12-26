@@ -33239,18 +33239,6 @@ def _heure_paris():
     return _dt.datetime.now(ZoneInfo("Europe/Paris")).replace(tzinfo=None)
 
 
-def _sfs_fiches() -> dict:
-    """{page: message « SFS DISPO »} : ce que « Generer » donne dans le Setup SFS."""
-    import sfs_setup
-    out = {}
-    for cle, plat, marche in (("mym", "mym", ""), ("of-fr", "of", "fr"), ("of-us", "of", "us")):
-        try:
-            out[cle] = sfs_setup.generate_message(plat, _sfssetup_identities(plat, marche))
-        except Exception as e:                          # noqa: BLE001
-            log.warning(f"[sfs-discord] fiche {cle} : {type(e).__name__}: {e}")
-    return out
-
-
 def _telegram_photos(chat_id: str, legende: str, chemins: list) -> dict:
     """Une notif avec sa photo (sendPhoto) ou ses photos en album
     (sendMediaGroup, légende sur la première) — par le bot de la veille.
@@ -74301,14 +74289,14 @@ def create_app():
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_suivi, daemon=True, name="suivi-shifts").start()
 
-        # La categorie SFS de YouLab AGENCY : fiches et plannings du site
+        # La categorie SFS de YouLab AGENCY : les plannings du site
         # (sfs_discord, 26/12/2026). Les releves passent toutes les 30 min.
         def _boucle_sfs():
             import sfs_discord as _sd
             time.sleep(130)
             while True:
                 try:
-                    _sd.un_tour(_sfs_du_au, _sfs_fiches)
+                    _sd.un_tour(_sfs_du_au)
                     _sd.dire("tour", "")
                 except Exception as e:                  # noqa: BLE001
                     _sd.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")

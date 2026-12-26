@@ -7,6 +7,8 @@ mass DM va partir, et la liste incluse et la liste exclue ». Il remplace le
 salon 【📈】mass-dm, rempli a la main et supprime par lui le meme jour.
 
 - un tableau par plateforme, modifie sur place : les sept jours a venir ;
+- « Script en cours » : la liste ou les chatteurs rangent un fan en plein script ;
+  un envoi MYM qui ne l'exclut pas est signale ;
 - un message ALERTE_MIN avant chaque depart, retire une heure apres.
 
 UNE LISTE QUE L'ON N'A PAS PU LIRE N'EST PAS « AUCUNE » : None = « non indique ».
@@ -62,6 +64,9 @@ def _listes(x: Dict[str, Any], plat: str) -> str:
     public = f"{_propre(x['public'])} · " if x.get("public") else ""
     texte = f"✅ Inclus : {public}{dit(x.get('inclus'), 'aucune liste, tout le monde' if not public else 'aucune liste')}"
     texte += f"\n⛔ Exclus : {dit(x.get('exclus'), 'personne')}"
+    # MyPuls dit les groupes exclus, OnlyFans non : on ne previent que si on sait
+    if x.get("exclus") is not None and "script en cours" not in x["exclus"].lower():
+        texte += "\n⚠️ « Script en cours » n’est pas exclue"
     return texte + ("\n💬 Conversations en cours exclues" if x.get("conversations") else "")
 
 

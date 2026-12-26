@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""La categorie SFS de YouLab AGENCY : fiches, plannings, mise a jour sur place.
+"""La categorie SFS de YouLab AGENCY : plannings, mise a jour sur place.
 
     python tests_sfs_discord.py
 
@@ -50,27 +50,24 @@ SAM = datetime(2026, 12, 26, 18, 0, tzinfo=pt._zone())
 LU = {"comptes": [{"cle": "OF|lola", "nom": "Lola ღ", "plat": "OF"}, {"cle": "MYM|emmabrn", "nom": "Emmabrn", "plat": "MYM"}],
       "sfs": {"OF|lola": [{"d": "2026-12-27", "t": "18:00", "qui": "@mya", "etat": "prevu", "photo": "/nulle/part.jpg"}]},
       "ok": {"OF": True, "MYM": True}}
-FICHES = {"mym": "SFS DISPO MYM\n\nMODELE 1 :", "of-us": ""}
 
 
 def tour(quand=SAM):
     APPELS.clear()
-    return sd.un_tour(lambda a, b: LU, lambda: dict(FICHES), maintenant=quand)
+    return sd.un_tour(lambda a, b: LU, maintenant=quand)
 
 
 b = tour()
 crees = [j for m, c, j, _ in APPELS if m == "POST" and c.endswith("/channels")]
-verifier("une categorie, deux salons dedans", [j["name"] for j in crees] == [sd.CATEGORIE, sd.SALON_FICHE, sd.SALON_PLANNING]
+verifier("une categorie, le planning seul dedans", [j["name"] for j in crees] == [sd.CATEGORIE, sd.SALON_PLANNING]
          and all(j["parent_id"] == sd.etat()["salons"]["categorie"] for j in crees[1:]))
-droits = {o["id"]: o for o in crees[2]["permission_overwrites"]}
+droits = {o["id"]: o for o in crees[1]["permission_overwrites"]}
 verifier("cache a tous, lu par l'equipe, personne n'y ecrit", int(droits["999"]["deny"]) & pt.VIEW
          and all(int(droits[i]["allow"]) & pt.VIEW and int(droits[i]["deny"]) & pt.SEND for i in ("11", "21", "1")))
 imgs = [(c, j, f) for m, c, j, f in APPELS if f]
 verifier("une image par compte", len(imgs) == 2 and all(Image.open(io.BytesIO(f[1])).width == sd.LARGEUR for _, _, f in imgs))
 verifier("l'image est dans l'encadre", imgs[0][1]["embeds"][0]["image"]["url"] == "attachment://planning.png")
 verifier("compte sans SFS : dit", "Aucun SFS" in imgs[1][1]["embeds"][0]["description"] and "1 SFS à venir" in imgs[0][1]["embeds"][0]["description"])
-textes = [j["content"] for _, c, j, _ in APPELS if j and j.get("content")]
-verifier("fiche du site telle quelle, page vide sautee", textes == [FICHES["mym"]])
 verifier("aucune mention qui sonne", all(j["allowed_mentions"] == {"parse": []} for m, c, j, _ in APPELS if c.endswith("/messages")))
 
 tour()
@@ -79,9 +76,6 @@ LU["sfs"]["OF|lola"][0]["t"] = "19:00"
 b = tour()
 verifier("un SFS deplace : seul ce planning, modifie sur place", [a[0] for a in APPELS if "/messages" in a[1]] == ["PATCH"] and b["OF|lola"] == "posé")
 verifier("l'ancienne image est remplacee", next(a[2] for a in APPELS if a[0] == "PATCH")["attachments"] == [{"id": 0, "filename": "planning.png"}])
-FICHES["mym"] += "\n-> Abonnes : 10"
-tour()
-verifier("fiche changee : modifiee", [a[0] for a in APPELS if "/messages" in a[1]] == ["PATCH"])
 
 LU["ok"]["OF"], garde = False, LU["sfs"].pop("OF|lola")
 b = tour()

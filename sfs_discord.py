@@ -7,13 +7,13 @@ activees. Sur mon site c'est deja en place, autant prendre les images et les
 drop ici, et quand il y a un changement, faire le changement. Comme ca mes
 equipes savent directement les SFS. »
 
-- 📋・fiche-sfs : le message « SFS DISPO » du site (Setup SFS), un par page.
 - 📅・planning-sfs : une image par compte, cette semaine et la suivante.
+- la fiche SFS (« SFS DISPO » du site) a ete retiree le jour meme : « fiche SFS,
+  ca ne sert a rien, laisse uniquement le planning ».
 
-« Activees » = le meme interrupteur que le site (⚙ Reglages du planning SFS)
-et « Inclure » du Setup SFS. Rien n'est decide ici : web_upload donne les SFS
-et les fiches, ce module dessine et tient les messages a jour, SUR PLACE :
-personne n'est notifie a chaque changement.
+« Activees » = le meme interrupteur que le site (⚙ Reglages du planning SFS).
+Rien n'est decide ici : web_upload donne les SFS, ce module dessine et tient les
+messages a jour, SUR PLACE : personne n'est notifie a chaque changement.
 
 UN RELEVE VIDE N'EST PAS « PLUS DE SFS » : cookie MyPuls mort, la liste arrive
 vide. Les messages restent alors tels quels.
@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 import safe_json
 
 ETAT = Path(__file__).resolve().parent / "data" / "sfs_discord.json"
-CATEGORIE, SALON_FICHE, SALON_PLANNING = "🔁 SFS", "📋・fiche-sfs", "📅・planning-sfs"
+CATEGORIE, SALON_PLANNING = "🔁 SFS", "📅・planning-sfs"
 LECTEURS = ("CHATTER OF", "CHETTER MYM", "MANAGER OF", "MANAGER MYM", "MANAGEW CHETTEW", "BOSS")
 JOURS = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
 NOMS = {"OF": "OnlyFans", "MYM": "MYM"}
@@ -54,7 +54,7 @@ def dire(cle: str, texte: str) -> None:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    for k in ("salons", "plannings", "fiches"):
+    for k in ("salons", "plannings"):
         d.setdefault(k, {})
     return d
 
@@ -124,10 +124,10 @@ def dessiner(nom: str, plat: str, sfs: List[Dict[str, Any]], jour: date) -> byte
 # ─── les messages ────────────────────────────────────────────────────────────
 
 def installer() -> Optional[Dict[str, str]]:
-    """La categorie et ses deux salons : lus par les equipes, ecrits par le bot."""
+    """La categorie et son salon : lus par les equipes, ecrits par le bot."""
     import pointage_discord as pt
     d = etat()
-    if all(d["salons"].get(k) for k in ("categorie", "fiche", "planning")):
+    if all(d["salons"].get(k) for k in ("categorie", "planning")):
         return d["salons"]
     gid = pt.guilde()
     if not gid:
@@ -142,8 +142,7 @@ def installer() -> Optional[Dict[str, str]]:
               + [{"id": i, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)} for i in ids]
               + [{"id": str(moi["id"]), "type": 1, "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY | 1 << 15),
                   "deny": "0"}])
-    for cle, corps in (("categorie", {"name": CATEGORIE, "type": 4}), ("fiche", {"name": SALON_FICHE, "type": 0}),
-                       ("planning", {"name": SALON_PLANNING, "type": 0})):
+    for cle, corps in (("categorie", {"name": CATEGORIE, "type": 4}), ("planning", {"name": SALON_PLANNING, "type": 0})):
         if d["salons"].get(cle):
             continue
         if corps["type"] == 0:
@@ -179,17 +178,15 @@ def _retirer(salon: str, mid: str) -> bool:
     return pt._api("DELETE", f"/channels/{salon}/messages/{mid}")[0] in (200, 204, 404)
 
 
-def un_tour(lire_sfs: Callable[[str, str], Dict[str, Any]], lire_fiches: Callable[[], Dict[str, str]],
-            maintenant: Optional[datetime] = None) -> Dict[str, str]:
+def un_tour(lire_sfs: Callable[[str, str], Dict[str, Any]], maintenant: Optional[datetime] = None) -> Dict[str, str]:
     """Appele toutes les 5 minutes par le site.
 
-    lire_sfs(du, au) -> {"comptes": [{cle, nom, plat}], "sfs": {cle: [...]}, "ok": {plat: bool}}
-    lire_fiches()    -> {"SFS MYM": texte, ...}"""
+    lire_sfs(du, au) -> {"comptes": [{cle, nom, plat}], "sfs": {cle: [...]}, "ok": {plat: bool}}"""
     import pointage_discord as pt
     jour = pt._maintenant(maintenant).date()
     jours = periode(jour)
     bilan: Dict[str, str] = {}
-    lu, fiches = lire_sfs(jours[0].isoformat(), jours[-1].isoformat()), lire_fiches()
+    lu = lire_sfs(jours[0].isoformat(), jours[-1].isoformat())
     with _VERROU:
         salons = installer()
         d = etat()
@@ -223,17 +220,5 @@ def un_tour(lire_sfs: Callable[[str, str], Dict[str, Any]], lire_fiches: Callabl
             if _retirer(salons["planning"], d["plannings"][cle]["id"]):
                 d["plannings"].pop(cle)
                 bilan[cle] = "retiré"
-        for cle, texte in fiches.items():
-            vieux = d["fiches"].get(cle) or {}
-            if not texte or (vieux.get("id") and vieux.get("texte") == texte):
-                continue
-            try:
-                mid = _envoyer(salons["fiche"], vieux.get("id") or "", {"content": texte[:2000]})
-                d["fiches"][cle] = {"id": mid, "texte": texte}
-                bilan[cle] = "posé"
-                dire(cle, "")
-            except Exception as e:                      # noqa: BLE001
-                bilan[cle] = "erreur"
-                dire(cle, f"{cle} : {type(e).__name__}: {e}")
         safe_json.write(str(ETAT), d)
     return bilan

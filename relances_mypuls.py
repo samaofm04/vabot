@@ -29,6 +29,10 @@ _travaux: Dict[str, Dict[str, Any]] = {}
 # ne leur part, quel que soit le reglage : ce n'est pas un choix a cocher.
 _MINEURS = re.compile(r"mineur|minor|underage|moins de 18|-\s*18\b", re.I)
 
+# La liste ou les chatteurs rangent un fan en plein script (proprietaire,
+# 26/12/2026) : aucune relance du site ne doit le couper.
+_SCRIPT = re.compile(r"script\s+en\s+cours", re.I)
+
 RELIER = "MyPuls ne reconnaît plus le site. Clique ton extension Cookies, puis réessaie."
 
 
@@ -112,7 +116,7 @@ class MyPuls:
             raise ValueError("MyPuls a changé sa page Mass DM : rien n'a été programmé. Dis-le-moi, je corrige.")
         self.jeton, self.groupes = st["jeton"], st["groupes"]
         for g in self.groupes:
-            g["interdit"] = bool(_MINEURS.search(g["name"]))
+            g["interdit"] = bool(_MINEURS.search(g["name"]) or _SCRIPT.search(g["name"]))
 
     def garder(self) -> None:
         try:
@@ -190,7 +194,8 @@ def demande(mid: int, g: Dict[str, List[int]]) -> Dict[str, Any]:
 
 
 def _regles(L: Dict[str, Any], mp: MyPuls) -> Dict[str, List[int]]:
-    """Les groupes qui existent encore, et les mineurs toujours exclus."""
+    """Les groupes qui existent encore, les mineurs et les scripts en
+    cours toujours exclus."""
     la, non = {g["id"] for g in mp.groupes}, {g["id"] for g in mp.groupes if g["interdit"]}
     return {"limiter": [i for i in L["limiter"] if i in la - non],
             "exclure": sorted({i for i in L["exclure"] if i in la} | non)}
