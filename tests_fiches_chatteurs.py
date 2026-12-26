@@ -35,6 +35,10 @@ def api(m, c, **kw):
         return 500, None
     if c == "/users/@me":
         return 200, {"id": "777"}
+    if "/members?limit" in c:
+        return 200, list(MEMBRES.values())
+    if m == "PATCH" and "/messages/" in c and c.startswith("/channels"):
+        return 200, {"id": c.rsplit("/", 1)[1]}
     if "/members/" in c:
         x = c.split("/")
         mb = MEMBRES.get(x[4])
@@ -56,6 +60,10 @@ pt._api, pt.guilde, pt.roles = api, lambda: "42", lambda force=False: ROLES
 vd.api, vd._EN_FOND, vd.app_de_reponse = api, lambda f: f(), lambda p=None, gid=None: "app"
 fc._telecharger = lambda p: b"image"
 REEL = fc.SALONS
+import noms_equipe as ne
+ne.ETAT, fc.FICHIER_ARCHIVES = fc.FICHIER_ETAT.with_name("noms.json"), fc.FICHIER_ETAT.with_name("archives.json")
+TOURS = []
+ne.un_tour = lambda: TOURS.append(1)
 
 # installation
 fc.installer()
@@ -73,23 +81,41 @@ def clic(type_, cid, roles=("5",), data=None):
                        "member": {"user": {"id": "9"}, "roles": list(roles), "permissions": "0"}})
 
 
-def envoi(uid="700", shift="MYM:20-2", prenom="Ronel", models="Emma", taille=1000, roles=("5",)):
+def envoi(uid="700", shift="MYM:20-2", choisi=True, prenom="Ronel", models="Emma", taille=1000, roles=("5",)):
     APPELS.clear()
-    champs = [("membre", "values", [uid]), ("shift", "values", [shift]), ("prenom", "value", prenom), ("models", "value", models), ("docs", "values", ["d1"])]
-    r = clic(5, "fch:envoi", roles, {"components": [{"type": 18, "component": {"custom_id": c, k: v}} for c, k, v in champs],
+    marche, _, shift = shift.partition(":")
+    champs = ([] if choisi else [("membre", "values", [uid])]) + [("shift", "values", [shift]), ("prenom", "value", prenom), ("models", "value", models), ("docs", "values", ["d1"])]
+    r = clic(5, f"fch:envoi:{marche}:{uid if choisi else ''}", roles, {"components": [{"type": 18, "component": {"custom_id": c, k: v}} for c, k, v in champs],
              "resolved": {"attachments": {"d1": {"url": "u", "filename": "cni.jpg", "size": taille, "content_type": "image/jpeg"}}}})
     dit = [k["json"]["content"] for m, c, k in APPELS if m == "PATCH" and c.startswith("/webhooks/app/tok/")]
     return r, (dit or [""])[0]
 
 
 verifier("un chatteur ne peut pas ouvrir le formulaire", "managers" in clic(3, "fch:ajout", ("12",))["data"]["content"])
-f = clic(3, "fch:ajout")
-types = [c["component"]["type"] for c in f["data"]["components"]]
-verifier("formulaire : membre, shift, prenom, models, documents", f["type"] == 9 and types == [5, 3, 4, 4, 19])
-verifier("8 choix : 2 equipes, 4 shifts", len(f["data"]["components"][1]["component"]["options"]) == 8)
+bouton = next(k["json"] for m, c, k in APPELS if m == "POST" and c.endswith("/messages"))
+verifier("deux boutons : OF et MYM", [b["custom_id"] for b in bouton["components"][0]["components"]] == ["fch:qui:OF", "fch:qui:MYM"])
+MEMBRES.update({str(i): {"user": {"id": str(i), "username": f"g{i}"}, "nick": n, "roles": r} for i, n, r in (
+    (701, "Zoe", ["12", "24"]), (702, "Abel", ["12"]), (703, "Pierre", ["11"]), (704, "Paul", []))})
+fc.FICHIER_ARCHIVES.write_text(json.dumps({"702": "5/6"}))
+APPELS.clear(); r = clic(3, "fch:qui:MYM")
+vu = APPELS[-1][2]["json"]
+verifier("MYM : seulement ceux qui ont le role, sans documents d'abord", r["type"] == 5 and [(o["label"], o["emoji"]["name"]) for o in vu["components"][0]["components"][0]["options"]] == [("Zoe", "🆕"), ("Abel", "✅")])
+verifier("et une sortie pour qui n'a pas le role", vu["components"][-1]["components"][0]["custom_id"] == "fch:autre:MYM")
+for i in range(60):
+    MEMBRES[f"8{i:02d}"] = {"user": {"id": f"8{i:02d}", "username": f"h{i}"}, "nick": f"Nom{i}", "roles": ["11"]}
+APPELS.clear(); clic(3, "fch:qui:OF"); vu = APPELS[-1][2]["json"]["components"]
+verifier("61 personnes : trois menus", [len(x["components"][0].get("options") or []) for x in vu] == [25, 25, 11, 0] and len({x["components"][0]["custom_id"] for x in vu}) == 4)
+for k in [k for k in MEMBRES if k != "700"]:
+    MEMBRES.pop(k)
+ne._changer(lambda x: x["racines"].__setitem__("701", "Zoe"))
+f = clic(3, "fch:choix:MYM:0", data={"values": ["701"]})
+verifier("choisi : plus que shift, prenom, models, documents", [c["component"]["type"] for c in f["data"]["components"]] == [3, 4, 4, 19] and len(f["data"]["components"][0]["component"]["options"]) == 4)
+verifier("son prenom deja ecrit", f["data"]["components"][1]["component"]["value"] == "Zoe" and f["data"]["custom_id"] == "fch:envoi:MYM:701")
+f = clic(3, "fch:autre:OF")
+verifier("pas encore le role : la liste du serveur en plus", [c["component"]["type"] for c in f["data"]["components"]] == [5, 3, 4, 4, 19] and all(len(c["label"]) <= 45 and len(c.get("description") or "") <= 100 for c in f["data"]["components"]))
 verifier("clic d'un autre module : None", clic(3, "ptg:arrivee:OF") is None)
 
-r, dit = envoi(uid="999")
+r, dit = envoi(uid="999", choisi=False)
 verifier("pas sur le serveur : refuse, rien de poste", "pas sur le serveur" in dit and not any(m == "POST" for m, _c, _k in APPELS) and not fc.etat()["fiches"])
 r, dit = envoi(taille=20_000_000)
 verifier("document trop lourd : refuse, rien de poste", "trop lourd" in dit and not any(m == "POST" for m, _c, _k in APPELS))
@@ -102,40 +128,37 @@ info = fc.etat()["salons"]["info_MYM"]
 verifier("info-mym : la fiche, et un lien vers les documents, sans copie", posts[1][0] == f"/channels/{info}/messages" and "files" not in posts[1][1]
          and posts[1][1]["json"]["components"][0]["components"][0]["url"].endswith(fc.etat()["fiches"]["700:MYM"]["histo"]))
 verifier("roles : equipe, shift, verifie ; l'ancien shift retire", sorted(MEMBRES["700"]["roles"]) == ["12", "24", "30"])
-verifier("renomme avec le ✅", MEMBRES["700"]["nick"] == "✅ Ronel MYM 20h-02h Emma")
+verifier("son nom : retenu, et pose tout de suite", ne.etat()["racines"]["700"] == "Ronel" and TOURS)
+verifier("ses models sur sa fiche", "Emma" in str(posts[1][1]["json"]["embeds"]))
 verifier("aucune mention qui sonne", json.loads(posts[0][1]["data"]["payload_json"])["allowed_mentions"] == {"parse": []})
 verifier("les documents ne restent pas sur le site", "image" not in fc.FICHIER_ETAT.read_text() and "cni" not in fc.FICHIER_ETAT.read_text())
 
-vieille = fc.etat()["fiches"]["700:MYM"]["info"]
+vieille = fc.etat()["presents"]["700:MYM"]["id"]
 envoi(shift="MYM:8-14")
-verifier("change de shift : une seule fiche presente", any(m == "DELETE" and c.endswith("/" + vieille) for m, c, _k in APPELS)
+verifier("change de shift : une seule fiche presente", fc.etat()["presents"]["700:MYM"]["id"] == vieille
          and sorted(MEMBRES["700"]["roles"]) == ["12", "22", "30"])
 envoi(shift="OF:20-2")
 verifier("deux equipes : le shift de l'autre est garde", sorted(MEMBRES["700"]["roles"]) == ["11", "12", "22", "24", "30"])
 
 # departs
 APPELS.clear()
+fc.presents(); APPELS.clear()
 verifier("present : rien ne bouge", fc.relever_departs() == [] and not any(m != "GET" for m, _c, _k in APPELS))
 garde = MEMBRES["700"]
 REFUS.add(("GET", "members")); verifier("Discord en panne : personne n'est parti", fc.relever_departs() == []); REFUS.clear()
 garde["roles"].remove("11"); APPELS.clear()
 verifier("role OF retire : parti d'OF seulement", fc.relever_departs() == ["ronel"] and fc.etat()["fiches"]["700:OF"]["parti"]
          and not fc.etat()["fiches"]["700:MYM"].get("parti"))
-verifier("sort de info-of, l'historique le dit", [m for m, _c, _k in APPELS if m != "GET"] == ["DELETE", "PATCH"]
-         and any(x["name"] == "Parti" for x in APPELS[-1][2]["json"]["embeds"][0]["fields"] ) if APPELS[-1][0] == "PATCH" else
-         any(m == "DELETE" for m, _c, _k in APPELS) and any(m == "PATCH" and k["json"]["embeds"][0]["title"].startswith("🔴") for m, _c, k in APPELS))
+verifier("l'historique le dit", [m for m, _c, _k in APPELS if m != "GET"] == ["PATCH"] and APPELS[-1][2]["json"]["embeds"][0]["title"].startswith("🔴"))
+fc.presents()
+verifier("et il sort des actifs OF, pas de MYM", set(fc.etat()["presents"]) == {"700:MYM"})
 MEMBRES.pop("700")
 verifier("quitte le serveur : parti", fc.relever_departs() == ["ronel"] and fc.etat()["fiches"]["700:MYM"]["parti"])
 verifier("deja parti : plus releve", fc.relever_departs() == [])
 
-long = fc.pseudo("Jean-Christophe-Marie", "MYM", "14-20", "Emma / Lola")
-verifier("32 signes au plus, equipe et shift gardes", len(long) <= 32 and "MYM 14h-20h" in long)
-verifier("trop long : la premiere model reste", fc.pseudo("Charbel", "MYM", "20-2", "Emma / Lola") == "✅ Charbel MYM 20h-02h Emma"
-         and fc.pseudo("Ronel", "OF", "20-2", "") == "✅ Ronel OF 20h-02h")
+_d = fc.etat(); _d["presents"] = {}; _d["fiches"] = {}; fc._ecrire(_d)
 
 # ─── info-of / info-mym suivent les roles ───
-import noms_equipe as ne
-ne.ETAT, fc.FICHIER_ARCHIVES = fc.FICHIER_ETAT.with_name("noms.json"), fc.FICHIER_ETAT.with_name("archives.json")
 fc.FICHIER_ARCHIVES.write_text(json.dumps({"31": "55/66"}))
 LUS = {"code": 200, "membres": []}
 _ancien = pt._api
@@ -172,8 +195,8 @@ LUS["code"] = 200; LUS["membres"][0]["roles"] = ["12", "24"]; APPELS.clear(); fc
 verifier("change de shift : la meme fiche est modifiee", [m for m, _x, _k in APPELS if m != "GET"] == ["PATCH"])
 LUS["membres"][0]["roles"] = ["24"]; APPELS.clear(); fc.presents()
 verifier("perd le role : sort", [m for m, _x, _k in APPELS if m != "GET"] == ["DELETE"] and "31:MYM" not in fc.etat()["presents"])
-_d = fc.etat(); _d["fiches"]["32:OF"] = {"uid": "32", "marche": "OF", "info": "9", "histo": "8", "compte": "i"}; fc._ecrire(_d); fc.presents()
-verifier("ajoute par le formulaire : pas de doublon", "32:OF" not in fc.etat()["presents"] and "32:MYM" in fc.etat()["presents"])
+_d = fc.etat(); _d["fiches"]["32:OF"] = {"uid": "32", "marche": "OF", "histo": "8", "compte": "i"}; fc._ecrire(_d); fc.presents()
+verifier("ajoute par le formulaire : la meme fiche recoit le lien", all(k in fc.etat()["presents"]["32:OF"]["empreinte"] for k in (fc.SALONS["histo_OF"] + "/8",)) and len(fc.etat()["presents"]) == 2)
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
