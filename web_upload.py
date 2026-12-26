@@ -65054,6 +65054,28 @@ def create_app():
                 print(f"[fiches-modeles] route : {type(_e_fmd).__name__}: {_e_fmd}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Les listes d'equipe : corriger un nom (noms_equipe, 26/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("neq:"):
+            try:
+                import noms_equipe as _neq
+                _rep_neq = _neq.traiter(charge)
+                if _rep_neq is not None:
+                    return jsonify(_rep_neq)
+            except Exception as _e_neq:
+                print(f"[noms-equipe] route : {type(_e_neq).__name__}: {_e_neq}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
+        # Ajouter une formation ou un cas pratique (outils_formation, 26/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("ofo:"):
+            try:
+                import outils_formation as _ofo
+                _rep_ofo = _ofo.traiter(charge)
+                if _rep_ofo is not None:
+                    return jsonify(_rep_ofo)
+            except Exception as _e_ofo:
+                print(f"[outils-formation] route : {type(_e_ofo).__name__}: {_e_ofo}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Le pointage des managers chatting (pointage_managers, 23/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("ptm:"):
             try:
@@ -74211,6 +74233,17 @@ def create_app():
                     _pld.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[planning-discord] passage : {type(e).__name__}: {e}", flush=True)
+                # les pseudos (nom, horaire, OF / MYM) et la liste des equipes
+                try:
+                    import noms_equipe as _neq
+                    _neq._tour_dit()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[noms-equipe] passage : {type(e).__name__}: {e}", flush=True)
+                try:
+                    import outils_formation as _ofo
+                    _ofo.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[outils-formation] passage : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
 
