@@ -63,26 +63,35 @@ verifier("sans « Gérer les salons » : refuse et le dit", not r["ok"] and "Gé
 pd._CACHE.update(perms=pd.ADMIN)
 r = pd.installer()
 e = pd.etat()
-verifier("installation : 4 salons + categorie", r["ok"] and all(e["salons"].get(k) for k in
-         ("categorie", "pointage_OF", "pointage_MYM", "suivi_OF", "suivi_MYM")))
-verifier("installation : les boutons sont poses", all(e["messages"].get(f"pointage_{m}") for m in ("OF", "MYM")))
+verifier("installation : 3 salons + categorie", r["ok"] and all(e["salons"].get(k) for k in
+         ("categorie", "pointage", "suivi_OF", "suivi_MYM")))
+verifier("installation : les boutons sont poses", bool(e["messages"].get("pointage")))
 crees = [j for m, c, j in APPELS if m == "POST" and c.endswith("/channels")]
-of = next(j for j in crees if j["name"] == "🕐・pointage-of")
-verifier("pointage-of : cache a @everyone", any(o["id"] == "999" and int(o["deny"]) & pd.VIEW for o in of["permission_overwrites"]))
-verifier("pointage-of : vu par CHATTER OF, sans ecrire", any(o["id"] == "11" and int(o["allow"]) & pd.VIEW and int(o["deny"]) & pd.SEND
-                                                           for o in of["permission_overwrites"]))
+of = next(j for j in crees if j["name"] == "🕐・début-fin-de-shift")
+verifier("un seul salon de pointage", len(crees) == 4 and not any("pointage-" in j["name"] for j in crees))
+verifier("début-fin : cache a @everyone", any(o["id"] == "999" and int(o["deny"]) & pd.VIEW for o in of["permission_overwrites"]))
+verifier("début-fin : vu des deux equipes et de leurs managers, sans ecrire",
+         {o["id"] for o in of["permission_overwrites"] if int(o["allow"]) & pd.VIEW and int(o["deny"]) & pd.SEND}
+         == {"11", "12", "21", "22"})
 verifier("le bot s'ajoute par son identifiant Discord", any(o["id"] == "555" and o["type"] == 1 for o in of["permission_overwrites"]))
-verifier("pointage-of : pas vu par CHETTER MYM", not any(o["id"] == "12" for o in of["permission_overwrites"]))
+bts = next(j for m, c, j in APPELS if m == "POST" and j.get("components"))["components"][0]["components"]
+verifier("quatre boutons, marche lu dans le role", [b["custom_id"] for b in bts]
+         == [f"ptg:{a}:AUTO" for a in ("arrivee", "pause", "reprise", "depart")])
 suivi = next(j for j in crees if j["name"] == "📡・suivi-of")
 verifier("suivi-of : chatteurs exclus, managers OF admis",
          not any(o["id"] == "11" for o in suivi["permission_overwrites"]) and any(o["id"] == "21" for o in suivi["permission_overwrites"]))
 n = len(APPELS)
 pd.installer()
 verifier("installation rejouee : rien de recree", not any(m == "POST" and c.endswith("/channels") for m, c, _ in APPELS[n:]))
+pd._api = lambda m, c, **k: (500, None) if m == "GET" and c.endswith("/channels") else faux_api(m, c, **k)
+n = len(APPELS)
+r = pd.installer()
+verifier("liste des salons illisible : rien de recree", not r["ok"] and not any(m == "POST" for m, _, _ in APPELS[n:]))
+pd._api = faux_api
 
 
-def clic(action, marche, uid="7", roles=("11", "31"), perms="0"):
-    return pd.traiter({"type": 3, "data": {"custom_id": f"ptg:{action}:{marche}"},
+def clic(action, marche, uid="7", roles=("11", "31"), perms="0", flags=0):
+    return pd.traiter({"type": 3, "message": {"flags": flags}, "data": {"custom_id": f"ptg:{action}:{marche}"},
                        "member": {"user": {"id": uid, "username": "yelian"}, "nick": "Yelian",
                                   "roles": list(roles), "permissions": perms}})
 
@@ -124,6 +133,28 @@ verifier("suivi : aucune mention qui sonne", all(j.get("allowed_mentions") == {"
 verifier("tableau reposte : l'ancien est retire", any(m == "DELETE" for m, _, _ in APPELS[n:]))
 r = clic("arrivee", "OF", uid="11", roles=(), perms=str(pd.ADMIN))
 verifier("un admin peut pointer (essais)", "Arrivée notée" in r["data"]["content"])
+# les boutons communs : le marche vient du role
+def dans(marche, uid):
+    return (pd.etat()["presences"][marche].get(uid) or {}).get("statut")
+
+
+clic("arrivee", "AUTO", uid="20", roles=("11",))
+clic("arrivee", "AUTO", uid="21", roles=("12",))
+verifier("AUTO : chacun dans son marche", dans("OF", "20") == "en_poste" and dans("MYM", "20") is None
+         and dans("MYM", "21") == "en_poste" and dans("OF", "21") is None)
+n = len(APPELS)
+r = clic("arrivee", "AUTO", uid="22", roles=("31",))
+verifier("AUTO : sans role de chatteur, refuse sans rien publier", "rôle" in r["data"]["content"] and len(APPELS) == n)
+r = clic("arrivee", "AUTO", uid="23", roles=("11", "12"))
+verifier("AUTO : les deux roles, on demande", [b["custom_id"] for b in r["data"]["components"][0]["components"]]
+         == ["ptg:arrivee:OF", "ptg:arrivee:MYM"] and r["data"]["flags"] == 64 and dans("OF", "23") is None)
+r = clic("arrivee", "MYM", uid="23", roles=("11", "12"), flags=64)
+verifier("le choix se remplace par la confirmation", r["type"] == 7 and r["data"]["components"] == [] and dans("MYM", "23") == "en_poste")
+for a, attendu in (("pause", "pause"), ("reprise", "en_poste"), ("depart", "parti")):
+    r = clic(a, "AUTO", uid="23", roles=("11", "12"))
+    verifier(f"AUTO : {a} la ou il est pointe, sans redemander", "components" not in r["data"] and dans("MYM", "23") == attendu)
+r = clic("depart", "AUTO", uid="23", roles=("11", "12"))
+verifier("AUTO : depart sans etre pointe", "pas pointé" in r["data"]["content"])
 verifier("pas le sien : None", pd.traiter({"type": 3, "data": {"custom_id": "cpt:x"}}) is None)
 
 print(f"{OK} réussites, {len(KO)} échecs")

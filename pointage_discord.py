@@ -6,9 +6,13 @@ pointage, avec plusieurs boutons, et un salon suivi OF et un autre MYM [...] un
 truc suivi qui me montre en direct l'arrivee du chatteur, sa pause et quand il
 part. »
 
-- 🕐・pointage-of / 🕐・pointage-mym : un message avec quatre boutons
-  (Arrivee, Pause, Reprise, Depart). Visible des chatteurs du marche (role
-  CHATTER OF / CHETTER MYM) et de ses managers ; personne n'y ecrit.
+- 🕐・début-fin-de-shift : UN SEUL salon pour les deux equipes, un message avec
+  quatre boutons (Arrivee, Pause, Reprise, Depart). Visible des chatteurs
+  (roles CHATTER OF / CHETTER MYM) et de leurs managers ; personne n'y ecrit.
+  Le marche vient du role ; celui qui a les deux choisit en arrivant.
+  Proprietaire, 26/12/2026 : « tu l'appelles debut, fin de shift [...] juste
+  un truc avec un menu [...] on peut pas ecrire dans ce salon ». Avant : un
+  salon par marche, en double des salons ou l'on ecrivait debut / fin.
 - 📡・suivi-of / 📡・suivi-mym : chaque clic y tombe en direct, et un tableau
   « en poste / en pause » est reposte en bas a chaque fois, pour rester sous
   les yeux. Visible des managers du marche (et des admins).
@@ -42,11 +46,13 @@ DOSSIER_JOURNAL = DATA_DIR / "pointage"
 
 MARCHES: Dict[str, Dict[str, Any]] = {
     "OF": {"lib": "OnlyFans", "role": "CHATTER OF", "manager": "MANAGER OF", "couleur": 0x00AFE8,
-           "pointage": "🕐・pointage-of", "suivi": "📡・suivi-of"},
+           "suivi": "📡・suivi-of"},
     "MYM": {"lib": "MYM", "role": "CHETTER MYM", "manager": "MANAGER MYM", "couleur": 0x2A8CF4,
-            "pointage": "🕐・pointage-mym", "suivi": "📡・suivi-mym"},
+            "suivi": "📡・suivi-mym"},
 }
 CATEGORIE = "⏱️ POINTAGE"
+SALON_POINTAGE = "🕐・début-fin-de-shift"
+AUTO = "AUTO"            # le marche des boutons communs : il se lit dans le role
 SHIFTS = ("2-8", "8-14", "14-20", "20-2")
 AVANT_SHIFT_MIN = 45     # pointer jusqu'a 45 min avant, c'est pointer pour ce shift
 TOLERANCE_MIN = 5        # au-dela : en retard
@@ -342,20 +348,57 @@ def _publier_suivi(marche: str, evt: Dict[str, Any]) -> None:
             _ecrire_etat(d)
 
 
+def _ouvert(p: Dict[str, Any], now: datetime) -> bool:
+    """Pointe en ce moment ? (un depart oublie ne compte plus, comme dans pointer)"""
+    if p.get("statut") not in ("en_poste", "pause") or not p.get("jour") or not p.get("shift"):
+        return False
+    return now < bornes(p["jour"], p["shift"])[1] + timedelta(hours=OUBLI_H)
+
+
+def marche_du_clic(action: str, uid: str, possibles: List[str],
+                   maintenant: Optional[datetime] = None) -> Optional[str]:
+    """Le marche d'un clic sur les boutons communs ; None s'il faut le
+    demander (il a les deux roles et rien ne tranche). Celui ou il est deja
+    pointe passe d'abord : sa pause et son depart n'ont pas a etre demandes."""
+    if len(possibles) == 1:
+        return possibles[0]
+    now = _maintenant(maintenant)
+    presences = etat()["presences"]
+    ouverts = [m for m in possibles if _ouvert(presences[m].get(uid) or {}, now)]
+    if len(ouverts) == 1:
+        return ouverts[0]
+    if not ouverts and action != "arrivee":
+        return possibles[0]             # pointe nulle part : pointer() le lui dit
+    return None
+
+
+def _choix_marche(action: str, possibles: List[str]) -> Dict[str, Any]:
+    em, lib, _, _ = ACTIONS[action]
+    return {"type": 4, "data": {"content": f"{em} **{lib}** : pour quelle équipe ?", "flags": 64, "components": [
+        {"type": 1, "components": [{"type": 2, "style": 1, "label": MARCHES[m]["lib"],
+                                    "custom_id": f"{PREFIXE}{action}:{m}"} for m in possibles]}]}}
+
+
 def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Un clic sur un bouton de pointage ; None si ce n'est pas le sien."""
     cid = str((charge.get("data") or {}).get("custom_id") or "")
     if charge.get("type") != 3 or not cid.startswith(PREFIXE):
         return None
 
+    # Clic sur le choix OnlyFans / MYM (message prive) : la reponse prend sa
+    # place, sinon ses boutons restent la et se cliquent une seconde fois.
+    prive = bool(int((charge.get("message") or {}).get("flags") or 0) & 64)
+
     def rep(texte):
+        if prive:
+            return {"type": 7, "data": {"content": texte, "components": []}}
         return {"type": 4, "data": {"content": texte, "flags": 64}}
 
     try:
         _, action, marche = cid.split(":")[:3]
     except ValueError:
         return rep("Bouton inconnu.")
-    if marche not in MARCHES or action not in ACTIONS:
+    if (marche != AUTO and marche not in MARCHES) or action not in ACTIONS:
         return rep("Bouton inconnu.")
     membre = charge.get("member") or {}
     u = membre.get("user") or {}
@@ -366,9 +409,19 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         admin = bool(int(membre.get("permissions") or 0) & ADMIN)
     except (TypeError, ValueError):
         admin = False
+    siens = {n.strip().upper() for n in noms_roles}
+    possibles = [m for m, c in MARCHES.items() if siens & {c["role"], c["manager"]}]
+    if admin and not possibles:
+        possibles = list(MARCHES)
+    if marche == AUTO:
+        if not uid or not possibles:
+            return rep("Ce pointage est pour les chatteurs : il te manque le rôle **CHATTER OF** ou "
+                       "**CHETTER MYM**. Demande-le à ton manager.")
+        marche = marche_du_clic(action, uid, possibles)
+        if marche is None:
+            return _choix_marche(action, possibles)
     cfg = MARCHES[marche]
-    autorise = admin or any(n.strip().upper() in (cfg["role"], cfg["manager"]) for n in noms_roles)
-    if not uid or not autorise:
+    if not uid or not (admin or marche in possibles):
         return rep(f"Ce pointage est pour les chatteurs **{cfg['lib']}** (rôle {cfg['role']}).")
     r = pointer(marche, action, uid, nom, noms_roles)
     if r.get("ok"):
@@ -379,12 +432,11 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # ─── l'installation des salons ───────────────────────────────────────────────
 
-def _message_pointage(marche: str) -> Dict[str, Any]:
-    cfg = MARCHES[marche]
+def _message_pointage() -> Dict[str, Any]:
     boutons = [{"type": 2, "style": style, "label": lib, "emoji": {"name": em},
-                "custom_id": f"{PREFIXE}{action}:{marche}"}
+                "custom_id": f"{PREFIXE}{action}:{AUTO}"}
                for action, (em, lib, style, _) in ACTIONS.items()]
-    return {"embeds": [{"title": f"🕐 Pointage · {cfg['lib']}", "color": cfg["couleur"],
+    return {"embeds": [{"title": "🕐 Début et fin de shift", "color": 0x22C55E,
                         "description": ("**🟢 Arrivée** en commençant ton shift\n"
                                         "**⏸️ Pause** quand tu t’absentes\n"
                                         "**▶️ Reprise** en revenant\n"
@@ -394,7 +446,7 @@ def _message_pointage(marche: str) -> Dict[str, Any]:
 
 
 def installer() -> Dict[str, Any]:
-    """Cree la categorie et les quatre salons s'ils manquent, et y pose les
+    """Cree la categorie et les trois salons s'ils manquent, et y pose les
     messages. Rend {"ok", "fait": [...], "manque": "..."}."""
     gid = guilde()
     if not gid:
@@ -406,7 +458,10 @@ def installer() -> Dict[str, Any]:
         d = etat()
         fait = []
         code, salons = _api("GET", f"/guilds/{gid}/channels")
-        existants = {str(c["id"]) for c in salons} if code == 200 and isinstance(salons, list) else set()
+        if code != 200 or not isinstance(salons, list):
+            # sans la liste, tous passeraient pour manquants et seraient recrees
+            return {"ok": False, "manque": f"liste des salons illisible ({code})"}
+        existants = {str(c["id"]) for c in salons}
         # L'identifiant DISCORD du bot (« siri » est son nom dans le registre :
         # Discord refusait la categorie, « Value "siri" is not snowflake »).
         c_moi, moi_u = _api("GET", "/users/@me")
@@ -428,22 +483,22 @@ def installer() -> Dict[str, Any]:
 
         cat = creer("categorie", {"name": CATEGORIE, "type": 4, "permission_overwrites":
                                   [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}] + lui})
+        creer("pointage", {"name": SALON_POINTAGE, "type": 0, "parent_id": cat, "permission_overwrites":
+                           [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
+                           + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)}
+                              for i in ids.values() if i]
+                           + lui})
+        if not d["messages"].get("pointage"):
+            c, msg = _api("POST", f"/channels/{d['salons']['pointage']}/messages", json=_message_pointage())
+            if c in (200, 201) and isinstance(msg, dict):
+                d["messages"]["pointage"] = str(msg["id"])
+                fait.append("boutons")
         for m, cfg in MARCHES.items():
-            lecteurs = [i for i in (ids[f"role_{m}"], ids[f"manager_{m}"]) if i]
-            creer(f"pointage_{m}", {"name": cfg["pointage"], "type": 0, "parent_id": cat, "permission_overwrites":
-                                     [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
-                                     + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)} for i in lecteurs]
-                                     + lui})
             gerants = [i for i in (ids[f"manager_{m}"],) if i]
             creer(f"suivi_{m}", {"name": cfg["suivi"], "type": 0, "parent_id": cat, "permission_overwrites":
                                   [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
                                   + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)} for i in gerants]
                                   + lui})
-            if not d["messages"].get(f"pointage_{m}"):
-                c, msg = _api("POST", f"/channels/{d['salons'][f'pointage_{m}']}/messages", json=_message_pointage(m))
-                if c in (200, 201) and isinstance(msg, dict):
-                    d["messages"][f"pointage_{m}"] = str(msg["id"])
-                    fait.append(f"boutons {m}")
             if not d["messages"].get(f"tableau_{m}"):
                 c, msg = _api("POST", f"/channels/{d['salons'][f'suivi_{m}']}/messages",
                               json={"embeds": [tableau(m)], "allowed_mentions": {"parse": []}})
@@ -460,8 +515,7 @@ def installer_si_possible() -> Optional[Dict[str, Any]]:
     """Appele toutes les 5 minutes par le site : installe des que Siri en a
     le droit, et ne dit le manque qu'une fois dans le journal."""
     d = etat()
-    if all(d["salons"].get(k) for k in ("pointage_OF", "pointage_MYM", "suivi_OF", "suivi_MYM")) \
-            and all(d["messages"].get(f"pointage_{m}") for m in MARCHES):
+    if all(d["salons"].get(k) for k in ("pointage", "suivi_OF", "suivi_MYM")) and d["messages"].get("pointage"):
         return None
     with _VERROU:
         _CACHE["gid_ts"] = 0.0          # relire les permissions : elles ont pu changer
