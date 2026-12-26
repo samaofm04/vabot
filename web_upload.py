@@ -33189,49 +33189,6 @@ def _envois_du_jour(jour: str) -> dict:
     return {"comptes": comptes, "partis": partis, "prevus": prevus, "illisible": illisible}
 
 
-def _massdm_programmes() -> dict:
-    """Les mass DM programmes, par plateforme, pour 📣・mass-dm (massdm_discord).
-    Memes comptes que _envois_du_jour. None = lecture ratee."""
-    import datetime as _dt
-    import acces_mypuls as _acm
-    import mypuls
-    import relances_equipe as _re_eq
-    import relances_semaine as _sem
-    from zoneinfo import ZoneInfo
-
-    def _n(x):
-        return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
-
-    off = {_n(k) for k, v in (_sfs_alertes_cfg().get("models") or {}).items() if v is False}
-    pseudos = {int(c["id"]): c.get("pseudo") or "" for c in mypuls.api_creators_cached() if c.get("id")}
-    if not pseudos:
-        raise RuntimeError("liste des comptes MyPuls illisible")
-    file_of = _load_of_pushs().get("items") or []
-    out = {"OF": [] if file_of else None, "MYM": []}
-    for modele, m in _sem.MODELES.items():
-        pseudo = pseudos.get(m["id"], "")
-        if not pseudo or _n(pseudo) in off:
-            continue
-        if m["plateforme"] == "OF":
-            for it in file_of:
-                if it.get("sent") or it.get("type") not in ("chat", "", None) or _n(it.get("creator")) != _n(pseudo) \
-                        or not (it.get("date") and it.get("time")):
-                    continue
-                le = _dt.datetime.fromisoformat(f"{it['date']}T{it['time']}").replace(tzinfo=ZoneInfo("Europe/Paris"))
-                out["OF"].append({"id": str(it.get("id")), "le": le.isoformat(), "nom": m["nom"], "texte": (it.get("text") or "")[:200],
-                                  "sfs": mypuls.is_sfs_text(it.get("text")), "inclus": it.get("inclus"), "exclus": it.get("exclus")})
-        elif out["MYM"] is not None:
-            try:
-                _re_eq.lire(modele, _acm.mcp, mypuls._make_session, mypuls._save_rotated_cookies)
-                out["MYM"] += [{"id": a["lot"], "nom": m["nom"], "sfs": _sem.est_sfs(a["texte"]), "texte": a["texte"][:200],
-                                **{k: a.get(k) for k in ("le", "inclus", "exclus", "public", "conversations")}}
-                               for a in _re_eq._etat[modele]["attente"]]
-            except Exception as e:                      # noqa: BLE001
-                log.warning(f"[massdm-discord] {modele} illisible : {type(e).__name__}: {e}")
-                out["MYM"] = None
-    return out
-
-
 def _heure_paris():
     """Maintenant a Paris, sans fuseau : MyPuls ecrit ses heures ainsi."""
     import datetime as _dt
@@ -74315,20 +74272,6 @@ def create_app():
                     _ed.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
                 time.sleep(600)
         _th.Thread(target=_boucle_envois, daemon=True, name="envois-discord").start()
-
-        # Les mass DM programmes, pour les chatteurs (massdm_discord, 26/12/2026).
-        def _boucle_massdm():
-            import massdm_discord as _md
-            time.sleep(260)
-            while True:
-                debut = time.time()
-                try:
-                    _md.un_tour(_massdm_programmes)
-                    _md.dire("tour", "")
-                except Exception as e:                  # noqa: BLE001
-                    _md.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
-                time.sleep(max(20, 60 - (time.time() - debut)))
-        _th.Thread(target=_boucle_massdm, daemon=True, name="massdm-discord").start()
 
         # Les rappels « toujours là ? » des managers (pointage_managers)
         def _boucle_managers():

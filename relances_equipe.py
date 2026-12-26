@@ -54,10 +54,7 @@ def detail(p: str) -> Dict[str, Any]:
     t = re.search(r"<strong>Contenu:</strong>\s*(?:<br\s*/?>)?\s*<span[^>]*>(.*?)</span>", p, re.S)
     d = _date(f.get("Programmé"))
     return {"lu": "Date création" in f, "le": d.isoformat() if d else "", "texte": _net(t[1]) if t else "",
-            "par": f.get("Lancé par", ""), "exclus": "" if f.get("Groupes exclus", "Aucun") == "Aucun" else f["Groupes exclus"],
-            # pour 📣・mass-dm (massdm_discord) ; None = MyPuls ne l'a pas dit
-            "inclus": None if "Groupes inclus" not in f else "" if f["Groupes inclus"] == "Aucun" else f["Groupes inclus"],
-            "public": f.get("Audience", ""), "conversations": f.get("Conversations en cours exclues", "Non") != "Non"}
+            "par": f.get("Lancé par", ""), "exclus": "" if f.get("Groupes exclus", "Aucun") == "Aucun" else f["Groupes exclus"]}
 
 
 class _Lecture:
@@ -128,8 +125,7 @@ def _attente(modele: str, partis: set, avant: List[Dict[str, Any]], session, gar
             if not d["lu"]:
                 illisibles += 1
             elif d["le"] and datetime.fromisoformat(d["le"]) > datetime.now(sem.PARIS):
-                out.append({"lot": lot, "mid": x.get("mid") or 0, 
-                            **{c: d[c] for c in ("le", "texte", "par", "exclus", "inclus", "public", "conversations")}})
+                out.append({"lot": lot, "mid": x.get("mid") or 0, **{c: d[c] for c in ("le", "texte", "par", "exclus")}})
             elif x.get("cree") and x["cree"] < datetime.now(sem.PARIS) - timedelta(days=1):
                 partis.add(lot)             # parti sans livrer personne : ne plus le rouvrir
     finally:

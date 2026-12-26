@@ -4382,18 +4382,6 @@ def _of_local_datetime(iso: str) -> Tuple[str, str]:
     return d.strftime("%Y-%m-%d"), d.strftime("%H:%M")
 
 
-_OF_LISTES = {"fans": "Fans", "following": "Abonnements (comptes suivis)", "recent": "Récents", "muted": "En sourdine",
-              "rebill_on": "Renouvellement actif", "rebill_off": "Renouvellement coupé"}
-
-
-def of_listes_lisibles(listes: Any) -> Optional[str]:
-    """« Fans, Abonnements » ; None si OnlyFans n'a rien donne."""
-    if not isinstance(listes, list) or not listes:
-        return None
-    noms = [str((x.get("name") or x.get("id")) if isinstance(x, dict) else x) for x in listes]
-    return ", ".join(_OF_LISTES.get(n, f"liste n° {n}" if n.isdigit() else n) for n in noms)
-
-
 def of_queue(creator_id: int, start: str, end: str,
              session: Optional[requests.Session] = None,
              switched: bool = False) -> Dict[str, Any]:
@@ -4481,9 +4469,6 @@ def of_queue(creator_id: int, start: str, end: str,
             "links": list(dict.fromkeys(_OF_LINK_RE.findall(text))),
             "mentions": list(dict.fromkeys(_OF_MENTION_RE.findall(text))),
             "lists": ent.get("sentRulesExtra") or "",
-            # Les listes INCLUSES (« fans », « following », ou l'id d'une liste a
-            # lui). OnlyFans ne donne pas les exclues ici (releve le 26/12/2026).
-            "inclus": of_listes_lisibles(ent.get("userLists")),
             "media": media,
             "media_count": max(int(ent.get("mediaCount") or 0), len(media)),
         })
