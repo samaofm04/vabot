@@ -7,7 +7,7 @@ au modele [...] le modele, le fan avec son arrobase, le prix, ce qu'il a deja
 paye, combien ca dure, et le detail. Les managers font plus custom et ca vient
 au niveau des customs. Cree un truc qui s'appelle outils. »
 
-- ➕・ajouter-custom : le bouton « ‼️ Customs ». Il demande le modele, puis ouvre le
+- ‼️・ajouter-custom : le bouton « ‼️ Customs ». Il demande le modele, puis ouvre le
   formulaire. EN DEUX TEMPS parce que Discord limite un formulaire a 5 cases et
   qu'il en faut 6 ; et par un bouton, pas un menu pose dans le salon : un menu
   garde le dernier choix, et rechoisir le meme modele n'envoie rien.
@@ -31,7 +31,7 @@ import safe_json
 PREFIXE = "cst:"
 FICHIER_ETAT = Path(__file__).resolve().parent / "data" / "demandes_custom.json"
 CATEGORIE, CATEGORIE_CUSTOMS = "🧰 OUTILS", "‼️ CUSTOMS"
-SALON_OUTILS, SALON_CUSTOMS = "➕・ajouter-custom", "‼️・customs"
+SALON_OUTILS, SALON_CUSTOMS = "‼️・ajouter-custom", "‼️・customs"
 DEVISE = {"OF": "$", "MYM": "€"}
 ROSE = 0xEC4899
 
