@@ -65043,6 +65043,17 @@ def create_app():
                 print(f"[demandes-custom] route : {type(_e_cst).__name__}: {_e_cst}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Les fiches des models : bouton « Modifier » (fiches_modeles, 26/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("fmd:"):
+            try:
+                import fiches_modeles as _fmd
+                _rep_fmd = _fmd.traiter(charge)
+                if _rep_fmd is not None:
+                    return jsonify(_rep_fmd)
+            except Exception as _e_fmd:
+                print(f"[fiches-modeles] route : {type(_e_fmd).__name__}: {_e_fmd}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Le pointage des managers chatting (pointage_managers, 23/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("ptm:"):
             try:
@@ -74189,6 +74200,11 @@ def create_app():
                     _cst.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[demandes-custom] passage : {type(e).__name__}: {e}", flush=True)
+                try:
+                    import fiches_modeles as _fmd
+                    _fmd.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[fiches-modeles] passage : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
 
