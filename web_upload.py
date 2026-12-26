@@ -74205,6 +74205,12 @@ def create_app():
                     _fmd.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[fiches-modeles] passage : {type(e).__name__}: {e}", flush=True)
+                # le planning des chatteurs, dans leurs deux salons
+                try:
+                    import planning_discord as _pld
+                    _pld.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[planning-discord] passage : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
 
