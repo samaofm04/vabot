@@ -10,22 +10,28 @@ TOUTES LES MINUTES, pour les models de SUIVIES travaillees sur le shift en cours
 - MyPuls donne les conversations sans reponse (`conversations/unanswered`,
   sans contenu de message, prevu pour etre lu toutes les 1 a 5 min) ;
 - son journal d'equipe dit qui a pris le fan (`fan_assigned`) ;
-- un salon par model (🚨・emma-mym, 🚨・lola-of) et un message : chaque fan, son
-  attente, le lien direct vers sa conversation, et qui l'a pris.
+- un salon par marche (🚨・fans-of, 🚨・fans-mym) et, dedans, une fiche par
+  model, toujours a la meme place : chaque fan, son attente, le lien direct
+  vers sa conversation, et qui l'a pris.
+
+UN SALON OF, UN SALON MYM (proprietaire, 26/12/2026 : « juste un truc OF et MYM,
+et les planches qui s'affichent a cote [...] ou le mec il peut se reperer
+directement »). Avant : un salon par model, dont le message etait reposte a
+chaque alerte. Dans un salon commun, les models auraient change de place sans
+arret : les fiches sont donc MODIFIEES sur place, et c'est une ligne d'alerte,
+sous elles, qui est repostee pour notifier.
 
 QUI EST PREVENU : celui qui a pris le fan s'il est en shift ; sinon tous les
-chatteurs en shift sur cette model. A 5, 10, 15, 20, 30 min, 1 h et 2 h : le
-message est alors REPOSTE (une modification ne notifie personne) et l'ancien
-retire, pour que le salon montre toujours la situation du moment. Entre deux
-paliers il est seulement modifie. Fan repondu = il disparait ; plus personne
-n'attend = le message disparait.
+chatteurs en shift sur cette model. A 5, 10, 15, 20, 30 min, 1 h et 2 h : la
+ligne d'alerte est alors REPOSTEE (une modification ne notifie personne) et
+l'ancienne retiree. Plus personne n'attend = elle disparait.
 
 DEUX MODES (data/alertes_fans.json) : « essai » — salons visibles des seuls
 admins, mentions affichees sans notifier ; « en_ligne » — chatteurs et managers
 voient le salon et sont notifies. ouvrir() passe de l'un a l'autre.
 
-UNE LECTURE RATEE N'EST PAS « TOUT LE MONDE A REPONDU » : le message de la
-model reste tel quel et l'erreur va au journal.
+UNE LECTURE RATEE N'EST PAS « TOUT LE MONDE A REPONDU » : la fiche de la
+model reste telle quelle et l'erreur va au journal.
 """
 from __future__ import annotations
 
@@ -44,9 +50,10 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 FICHIER_ETAT = DATA_DIR / "alertes_fans.json"
 PALIERS = (5, 10, 15, 20, 30, 60, 120)     # minutes
 OUBLI_MIN = 240          # au-dela : du passif, pas une alerte
-LIGNES_MAX = 20
+LIGNES_MAX = 10          # par fiche : a 20, une model chargee poussait les autres hors de l'ecran
 MARCHES = {"onlyfans": "OF", "mym": "MYM"}
-CATEGORIES = {"MYM": "🚨 FANS EN ATTENTE · MYM", "OF": "🚨 FANS EN ATTENTE · OF"}
+CATEGORIE = "🚨 FANS EN ATTENTE"
+SALONS = {"OF": "🚨・fans-of", "MYM": "🚨・fans-mym"}
 
 #: Le code de chaque compte dans l'adresse de MyPuls (/c/<code>/chat#<fan>).
 #: L'API ne le donne pas ; releve dans le menu du chat le 22/12/2026.
@@ -85,8 +92,9 @@ def etat() -> Dict[str, Any]:
     d = safe_json.load(str(FICHIER_ETAT), default=None)
     d = d if isinstance(d, dict) else {}
     d.setdefault("mode", "essai")
-    d.setdefault("salons", {})
-    d.setdefault("messages", {})
+    d.setdefault("salons", {})      # {"OF": id, "MYM": id}
+    d.setdefault("fiches", {})      # {compte: {"id", "vu", "paliers"}}
+    d.setdefault("alertes", {})     # {"OF": id du message qui notifie}
     return d
 
 
@@ -215,19 +223,29 @@ def _dans_lien(t: str) -> str:
     return re.sub(r"[\\*~`|\[\]()<>]", "", t).strip()[:60] or "fan"
 
 
+def _embed(compte: Dict[str, Any], titre: str, texte: str, couleur: int, pied: str = "") -> Dict[str, Any]:
+    e = {"title": f"{compte['pseudo']} · {titre}"[:250], "description": texte[:4000], "color": couleur}
+    return {**e, "footer": {"text": pied}} if pied else e
+
+
 def composer(compte: Dict[str, Any], fans: List[Dict[str, Any]], equipe: List[Dict[str, Any]],
-             pris: Dict[Tuple[int, str], Dict[str, Any]], paliers_dits: Dict[str, Any], mode: str) -> Dict[str, Any]:
-    """{"corps", "ping": bool, "paliers"} pour une model."""
+             pris: Dict[Tuple[int, str], Dict[str, Any]], paliers_dits: Dict[str, Any]) -> Dict[str, Any]:
+    """La fiche d'une model : {"embed", "prevenir": [ids Discord], "paliers"}.
+    prevenir n'est rempli que si un fan vient de passer un palier."""
+    if not equipe:
+        return {"embed": _embed(compte, "personne en shift", "💤 Aucun chatteur prévu en ce moment.", 0x6B7280),
+                "prevenir": [], "paliers": {}}
+    if not fans:
+        return {"embed": _embed(compte, "à jour", "✅ Aucun fan n’attend.", 0x30A46C), "prevenir": [], "paliers": {}}
     par_uid = {str(c["uid"]): c for c in equipe if c.get("uid")}
     a_prevenir: List[str] = []
-    lignes, ping, libres, nouveaux = [], False, 0, {}
+    lignes, libres, nouveaux = [], 0, {}
     for f in fans:
         p = pris.get((compte["id"], f["fan"])) or {}
         tenant = par_uid.get(p.get("uid") or "-")
         cle, pal = f"{f['fan']}@{f['at']}", palier(f["age"])
         nouveaux[cle] = pal
         if pal > int(paliers_dits.get(cle) or 0):
-            ping = True
             for c in ([tenant] if tenant else equipe):
                 if c.get("did") and c["did"] not in a_prevenir:
                     a_prevenir.append(c["did"])
@@ -242,20 +260,49 @@ def composer(compte: Dict[str, Any], fans: List[Dict[str, Any]], equipe: List[Di
     if reste > 0:
         lignes = lignes[:LIGNES_MAX] + [f"… et {reste} autre{'s' if reste > 1 else ''} fan{'s' if reste > 1 else ''} qui attend{'ent' if reste > 1 else ''}"]
     n = len(fans)
-    embed = {"title": f"🚨 {compte['pseudo']} · {n} fan{'s' if n > 1 else ''} sans réponse"[:250],
-             "description": "\n".join(lignes)[:4000],
-             "color": 0xEF4444 if any(f["age"] >= 15 for f in fans) else 0xF59E0B,
-             "footer": {"text": "Clique sur le fan pour ouvrir sa conversation" + (
-                 f" · {libres} à prendre" if libres else "")}}
-    texte = " ".join(f"<@{d}>" for d in a_prevenir)
-    if texte:
-        texte += " un fan attend une réponse" if n == 1 else " des fans attendent une réponse"
-    return {"corps": {"content": texte[:1900], "embeds": [embed], "allowed_mentions":
-                      {"parse": [], "users": a_prevenir[:100]} if mode == "en_ligne" else {"parse": []}},
-            "ping": ping, "paliers": nouveaux}
+    return {"embed": _embed(compte, f"{n} fan{'s' if n > 1 else ''} sans réponse", "\n".join(lignes),
+                            0xEF4444 if any(f["age"] >= 15 for f in fans) else 0xF59E0B,
+                            "Clique sur le fan pour ouvrir sa conversation" + (f" · {libres} à prendre" if libres else "")),
+            "prevenir": a_prevenir, "paliers": nouveaux}
 
 
 # ─── un passage ──────────────────────────────────────────────────────────────
+
+def _poser(api, d: Dict[str, Any], salon: str, ordre: List[str], embeds: Dict[str, Dict[str, Any]]) -> None:
+    """Pose ou met a jour les fiches d'un salon. Une fiche manque (premiere
+    fois, effacee a la main, model ajoutee) : toutes sont reposees, seul moyen
+    de les garder dans l'ordre."""
+    fiches = d["fiches"]
+    for cid in ordre:
+        f, vu = fiches.get(cid) or {}, json.dumps(embeds.get(cid), ensure_ascii=False)
+        if not f.get("id") or cid not in embeds or f.get("vu") == vu:
+            continue
+        code, _ = api("PATCH", f"/channels/{salon}/messages/{f['id']}", json={"embeds": [embeds[cid]]})
+        if code == 200:
+            f["vu"] = vu
+        elif code == 404:
+            f.pop("id")
+    if all((fiches.get(cid) or {}).get("id") for cid in ordre):
+        return
+    if any(cid not in embeds for cid in ordre):
+        return                                          # une model illisible : on attend de pouvoir toutes les poser
+    for cid in ordre:
+        f = fiches.setdefault(cid, {})
+        if f.get("id"):
+            code, _ = api("DELETE", f"/channels/{salon}/messages/{f['id']}")
+            if code not in (200, 204, 404):
+                return
+            f.pop("id")
+    for cid in ordre:
+        code, msg = api("POST", f"/channels/{salon}/messages",
+                        json={"embeds": [embeds[cid]], "allowed_mentions": {"parse": []}})
+        if code not in (200, 201) or not isinstance(msg, dict):
+            _dire(f"post{salon}", f"fiches : Discord refuse le message ({code})")
+            return
+        fiches[cid].update(id=str(msg["id"]), vu=json.dumps(embeds[cid], ensure_ascii=False))
+        _ecrire(d)                                      # sans attendre : un redemarrage ici doublerait la fiche
+    _dire(f"post{salon}", "")
+
 
 def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
             equipes: Dict[str, List[Dict[str, Any]]], maintenant: datetime,
@@ -266,47 +313,57 @@ def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
         d = etat()
         pris = _PRIS if pris is None else pris
         bilan: Dict[str, Any] = {}
-        for c in comptes:
-            marche = MARCHES.get(str(c.get("platform") or ""))
-            salon = (d["salons"].get(str(c["id"])) or {}).get("id")
-            if not salon:
+        rang = {cid: i for i, cid in enumerate(SUIVIES)}
+        for marche in MARCHES.values():
+            salon = d["salons"].get(marche)
+            siens = sorted([c for c in comptes if MARCHES.get(str(c.get("platform") or "")) == marche],
+                           key=lambda c: rang.get(c["id"], 99))
+            if not salon or not siens:
                 continue
-            cle = str(c["id"])
-            vieux = d["messages"].get(cle) or {}
-            equipe = [e for e in equipes.get(marche) or [] if travaille(e.get("modele"), c["pseudo"], marche)]
-            try:
-                # Personne en shift sur cette model : personne a prevenir.
-                fans = lire(c["id"], maintenant) if equipe else []
-            except Exception as e:                      # noqa: BLE001
-                _dire(f"lu{cle}", f"{c['pseudo']} illisible : {e}")
-                continue
-            _dire(f"lu{cle}", "")
-            if not fans:
-                if vieux.get("id"):
-                    code, _ = api("DELETE", f"/channels/{salon}/messages/{vieux['id']}")
-                    if code not in (200, 204, 404):
-                        continue                        # retente au prochain passage
-                d["messages"].pop(cle, None)
-                continue
-            m = composer(c, fans, equipe, pris, vieux.get("paliers") or {}, d["mode"])
-            bilan[c["pseudo"]] = len(fans)
-            if vieux.get("id") and not m["ping"]:
-                corps = {**m["corps"], "content": vieux.get("texte") or ""}
-                code, _ = api("PATCH", f"/channels/{salon}/messages/{vieux['id']}", json=corps)
-                if code == 200:
-                    d["messages"][cle] = {**vieux, "paliers": m["paliers"]}
+            embeds, prevenir, dits, attendent, rate = {}, [], {}, 0, False
+            for c in siens:
+                cle = str(c["id"])
+                equipe = [e for e in equipes.get(marche) or [] if travaille(e.get("modele"), c["pseudo"], marche)]
+                try:
+                    # Personne en shift sur cette model : personne a prevenir.
+                    fans = lire(c["id"], maintenant) if equipe else []
+                except Exception as e:                  # noqa: BLE001
+                    _dire(f"lu{cle}", f"{c['pseudo']} illisible : {e}")
+                    rate = True
                     continue
-                if code != 404:
+                _dire(f"lu{cle}", "")
+                f = d["fiches"].setdefault(cle, {})
+                dits[cle] = f.get("paliers") or {}
+                m = composer(c, fans, equipe, pris, dits[cle])
+                embeds[cle] = m["embed"]
+                attendent += len(fans)
+                bilan[c["pseudo"]] = len(fans)
+                if m["prevenir"]:
+                    prevenir.append((c["pseudo"], len(fans), m["prevenir"]))
+                f["paliers"] = m["paliers"]
+            _poser(api, d, salon, [str(c["id"]) for c in siens], embeds)
+            vieille = d["alertes"].get(marche)
+            if prevenir:
+                ids = list(dict.fromkeys(i for _, _, lot in prevenir for i in lot))[:100]
+                texte = "\n".join(f"🚨 **{_echappe(nom)}** · {n} fan{'s' if n > 1 else ''} · " + " ".join(f"<@{i}>" for i in lot)
+                                  for nom, n, lot in prevenir)
+                code, msg = api("POST", f"/channels/{salon}/messages", json={
+                    "content": texte[:1900], "allowed_mentions":
+                    {"parse": [], "users": ids} if d["mode"] == "en_ligne" else {"parse": []}})
+                if code not in (200, 201) or not isinstance(msg, dict):
+                    _dire(f"alerte{marche}", f"alerte {marche} : Discord refuse le message ({code})")
+                    for cle, p in dits.items():         # personne n'a ete prevenu : on retente au prochain passage
+                        d["fiches"][cle]["paliers"] = p
                     continue
-            code, msg = api("POST", f"/channels/{salon}/messages", json=m["corps"])
-            if code not in (200, 201) or not isinstance(msg, dict):
-                _dire(f"post{cle}", f"{c['pseudo']} : Discord refuse le message ({code})")
+                _dire(f"alerte{marche}", "")
+                d["alertes"][marche] = str(msg["id"])
+                _ecrire(d)
+            elif not vieille or attendent or rate:
                 continue
-            _dire(f"post{cle}", "")
-            d["messages"][cle] = {"id": str(msg["id"]), "paliers": m["paliers"], "texte": m["corps"]["content"]}
-            _ecrire(d)                                  # sans attendre : un redemarrage ici doublerait le message
-            if vieux.get("id"):
-                api("DELETE", f"/channels/{salon}/messages/{vieux['id']}")
+            else:
+                d["alertes"].pop(marche)
+            if vieille:
+                api("DELETE", f"/channels/{salon}/messages/{vieille}")
         _ecrire(d)
         return bilan
 
@@ -330,30 +387,17 @@ def _droits(marche: str, mode: str) -> List[Dict[str, Any]]:
     return res
 
 
-def nom_salon(compte: Dict[str, Any], marche: str) -> str:
-    """🚨・emma-mym : le prenom du planning, sinon le pseudo du compte."""
-    import chatting
-    p = _norm(compte["pseudo"])
-    noms = [_norm(m) for m in (chatting.MODELES_OF if marche == "OF" else chatting.MODELES_MYM)]
-    court = next((n for n in noms if p.startswith(n) or p.endswith(n)), p or str(compte["id"]))
-    return f"🚨・{court}-{marche.lower()}"
-
-
-def installer(comptes: List[Dict[str, Any]]) -> None:
-    """Un salon PAR MODEL (proprietaire, 22/12/2026 : « creer un truc pour
-    chaque modele »), une categorie par marche (« un tri entre OF et MYM »). Ne
-    cree que ce qui manque."""
+def installer() -> None:
+    """Une categorie, un salon OF, un salon MYM. Ne cree que ce qui manque."""
     import pointage_discord as pt
     with _VERROU:
         d = etat()
-        if any(m in d["salons"] for m in MARCHES.values()):
-            # Avant : deux salons communs, OF et MYM. Leurs messages ne sont
-            # plus suivis ; les salons eux-memes ne sont pas supprimes ici.
-            d["anciens_salons"] = {m: d["salons"].pop(m) for m in list(d["salons"]) if m in MARCHES.values()}
-            d["messages"] = {}
+        if any(isinstance(x, dict) for x in d["salons"].values()):
+            # Avant le 26/12/2026 : un salon par model. Notes ici, jamais
+            # supprimes par ce module ; leurs messages ne sont plus suivis.
+            d = {"mode": d["mode"], "remplaces": d["salons"], "salons": {}, "fiches": {}, "alertes": {}}
             _ecrire(d)
-        manquants = [c for c in comptes if str(c["id"]) not in d["salons"]]
-        if not manquants and not d.get("categorie") and not d.get("a_ranger"):
+        if d.get("categorie") and all(d["salons"].get(m) for m in SALONS):
             return
         gid = pt.guilde()
         if not gid:
@@ -364,81 +408,16 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
             if c not in (200, 201) or not isinstance(s, dict):
                 raise RuntimeError(f"création de {corps['name']} refusée ({c})")
             return str(s["id"])
-        cats = d.setdefault("categories", {})
-        if d.get("categorie"):                          # l'ancienne, commune : elle devient celle de MYM
-            c, _ = pt._api("PATCH", f"/channels/{d['categorie']}", json={"name": CATEGORIES["MYM"]})
-            if c not in (200, 404):
-                raise RuntimeError(f"catégorie non renommée ({c})")
-            if c == 200:
-                cats["MYM"] = d["categorie"]
-            d["a_ranger"] = [k for k, x in d["salons"].items() if x["marche"] == "OF" or c == 404]
-            d.pop("categorie")
+        if not d.get("categorie"):
+            d["categorie"] = creer({"name": CATEGORIE, "type": 4, "permission_overwrites": _droits("OF", "essai")})
             _ecrire(d)
-        a_ranger = [d["salons"][k]["marche"] for k in d.get("a_ranger") or [] if k in d["salons"]]
-        for m in sorted({MARCHES[c["platform"]] for c in manquants} | set(a_ranger)):
-            if not cats.get(m):
-                cats[m] = creer({"name": CATEGORIES[m], "type": 4, "permission_overwrites": _droits(m, "essai")})
+        for m, nom in SALONS.items():
+            if not d["salons"].get(m):
+                d["salons"][m] = creer({
+                    "name": nom, "type": 0, "parent_id": d["categorie"], "permission_overwrites": _droits(m, d["mode"]),
+                    "topic": f"Les fans {m} qui attendent une réponse depuis plus de 5 minutes, une fiche par model. "
+                             "Clique sur le fan pour ouvrir sa conversation."})
                 _ecrire(d)
-        pris = {x.get("nom") for x in d["salons"].values()}
-        for c in sorted(manquants, key=lambda c: (MARCHES[c["platform"]], _norm(c["pseudo"]))):
-            m = MARCHES[c["platform"]]
-            nom = nom_salon(c, m)
-            if nom in pris:                             # deux comptes de la meme model
-                nom = f"🚨・{_norm(c['pseudo']) or c['id']}-{m.lower()}"
-            d["salons"][str(c["id"])] = {"marche": m, "nom": nom, "id": creer({
-                "name": nom, "type": 0, "parent_id": cats[m], "permission_overwrites": _droits(m, d["mode"]),
-                "topic": f"Les fans de {c['pseudo']} qui attendent une réponse depuis plus de 5 minutes. "
-                         "Clique sur le fan pour ouvrir sa conversation."[:1000]})}
-            pris.add(nom)
-            _ecrire(d)
-        for k in list(d.get("a_ranger") or []):
-            if k in d["salons"]:
-                x = d["salons"][k]
-                c, _ = pt._api("PATCH", f"/channels/{x['id']}", json={"parent_id": cats[x["marche"]]})
-                if c != 200:
-                    _dire(f"range{k}", f"{x['nom']} non déplacé ({c})")
-                    continue
-            d["a_ranger"].remove(k)
-            _ecrire(d)
-
-
-def retirer_en_trop() -> List[str]:
-    """Supprime les salons d'alertes qui ne servent plus : models non suivies
-    et les deux anciens salons communs. Seulement ceux que CE module a crees, et
-    seulement s'ils ne contiennent que les messages du bot : un salon supprime
-    ne se recupere pas, donc un mot ecrit par quelqu'un le fait garder."""
-    import pointage_discord as pt
-    with _VERROU:
-        d = etat()
-        en_trop = [("salons", k, s["id"], s["nom"]) for k, s in d["salons"].items()
-                   if k.isdigit() and int(k) not in SUIVIES]
-        en_trop += [("anciens_salons", k, i, f"ancien salon {k}") for k, i in (d.get("anciens_salons") or {}).items()]
-        if not en_trop:
-            return []
-        c, moi = pt._api("GET", "/users/@me")
-        if c != 200 or not isinstance(moi, dict):
-            _dire("menage", f"salons en trop gardés : bot non reconnu ({c})")
-            return []
-        retires = []
-        for ou, k, sid, nom in en_trop:
-            c, msgs = pt._api("GET", f"/channels/{sid}/messages?limit=100")
-            if c != 404:
-                if c != 200 or not isinstance(msgs, list):
-                    _dire(f"menage{sid}", f"{nom} gardé : contenu illisible ({c})")
-                    continue
-                if len(msgs) >= 100 or any(str((m.get("author") or {}).get("id")) != str(moi["id"]) for m in msgs):
-                    _dire(f"menage{sid}", f"{nom} gardé : il contient autre chose que les alertes du bot")
-                    continue
-                c, _ = pt._api("DELETE", f"/channels/{sid}")
-                if c not in (200, 204, 404):
-                    _dire(f"menage{sid}", f"{nom} : suppression refusée ({c})")
-                    continue
-            d[ou].pop(k, None)
-            d["messages"].pop(k, None)
-            _ecrire(d)
-            retires.append(nom)
-            print(f"[alertes-fans] salon retiré : {nom}", flush=True)
-        return retires
 
 
 def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
@@ -449,10 +428,10 @@ def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
         raise ValueError(mode)
     with _VERROU:
         d = etat()
-        for s in d["salons"].values():
-            c, _ = pt._api("PATCH", f"/channels/{s['id']}", json={"permission_overwrites": _droits(s["marche"], mode)})
+        for m, sid in d["salons"].items():
+            c, _ = pt._api("PATCH", f"/channels/{sid}", json={"permission_overwrites": _droits(m, mode)})
             if c != 200:
-                return {"ok": False, "erreur": f"{s['nom']} : Discord refuse ({c})"}
+                return {"ok": False, "erreur": f"{SALONS[m]} : Discord refuse ({c})"}
         d["mode"] = mode
         _ecrire(d)
     return {"ok": True, "mode": mode}
@@ -479,6 +458,5 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
                       for c in equipe_en_shift(m)]
     comptes = [c for c in mypuls.api_creators_cached() if c.get("active") and c.get("platform") in MARCHES
                and int(c["id"]) in SUIVIES]
-    installer(comptes)
-    retirer_en_trop()
+    installer()
     return passage(pt._api, comptes, equipes, datetime.now(ZoneInfo("Europe/Paris")))

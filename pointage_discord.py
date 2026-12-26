@@ -427,7 +427,8 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if r.get("ok"):
         import verif_discord as _vd
         _vd._EN_FOND(lambda: _publier_suivi(marche, r["evt"]))
-    return rep(r["texte"])
+    # il lit de quelle equipe c'est : le salon est commun (proprietaire, 26/12)
+    return rep(f"**Pointage {marche}**\n{r['texte']}")
 
 
 # ─── l'installation des salons ───────────────────────────────────────────────

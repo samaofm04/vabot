@@ -142,6 +142,8 @@ clic("arrivee", "AUTO", uid="20", roles=("11",))
 clic("arrivee", "AUTO", uid="21", roles=("12",))
 verifier("AUTO : chacun dans son marche", dans("OF", "20") == "en_poste" and dans("MYM", "20") is None
          and dans("MYM", "21") == "en_poste" and dans("OF", "21") is None)
+verifier("la confirmation dit l'equipe", "Pointage OF" in clic("pause", "AUTO", uid="20", roles=("11",))["data"]["content"]
+         and "Pointage MYM" in clic("pause", "AUTO", uid="21", roles=("12",))["data"]["content"])
 n = len(APPELS)
 r = clic("arrivee", "AUTO", uid="22", roles=("31",))
 verifier("AUTO : sans role de chatteur, refuse sans rien publier", "rôle" in r["data"]["content"] and len(APPELS) == n)
