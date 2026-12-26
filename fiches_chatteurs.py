@@ -14,8 +14,9 @@ prevu. Un rename automatique, avec le truc vert quand il est verifie. »
   sont venues, qui sont parties ». La fiche et les documents y restent.
 - info-of / info-mym : SEULEMENT LES PRESENTS, « ceux qui sont actifs
   actuellement, qui ont les roles ». Un chatteur qui a le role de son equipe et
-  un shift y a sa fiche, meme sans passer par le formulaire (presents()). Elle
-  renvoie aux documents : une piece d'identite n'est pas recopiee deux fois.
+  un shift y a sa fiche, meme sans passer par le formulaire (presents()), avec
+  ses documents : un lien vers l'historique ne lui suffisait pas (« remets-les
+  aussi au niveau des actifs », 26/12/2026). Les deux salons ont les memes acces.
 - Le membre recoit le role de son equipe, celui de son shift et ☑️・Identite
   verifiee, et prend son nom (noms_equipe : « Ronel · 20h-02h MYM »).
 
@@ -407,7 +408,20 @@ def relever_departs(maintenant: Optional[datetime] = None) -> List[str]:
     return partis
 
 
-def _carte(gid: str, p: Dict[str, str], docs: str) -> Dict[str, Any]:
+def _fichiers_de(docs: str) -> Dict[str, Any]:
+    """Les pieces du message « salon/message », en memoire, relues chez Discord :
+    l'adresse d'une piece jointe expire."""
+    import pointage_discord as pt
+    salon, _, mid = docs.partition("/")
+    c, m = pt._api("GET", f"/channels/{salon}/messages/{mid}")
+    pieces = (m.get("attachments") or []) if c == 200 and isinstance(m, dict) else []
+    if not pieces:
+        raise RuntimeError(f"documents illisibles ({c})")
+    return {f"files[{i}]": (str(x.get("filename") or f"document-{i + 1}"), _telecharger(x),
+                            str(x.get("content_type") or "application/octet-stream")) for i, x in enumerate(pieces)}
+
+
+def _carte(gid: str, p: Dict[str, str], docs: str, joints: bool) -> Dict[str, Any]:
     champs = [("Discord", f"<@{p['uid']}>"), ("Pseudo", f"`@{p['compte']}`"), ("Identifiant", f"`{p['uid']}`"), ("Horaire", p["shift"])]
     if p.get("models"):
         champs.append(("Models", p["models"]))
@@ -416,7 +430,7 @@ def _carte(gid: str, p: Dict[str, str], docs: str) -> Dict[str, Any]:
     corps: Dict[str, Any] = {"embeds": [{"title": f"✅ {p['nom']}", "color": VERT,
                                          "fields": [{"name": n, "value": v, "inline": True} for n, v in champs]}],
                              "components": [], "allowed_mentions": {"parse": []}}
-    if docs:
+    if docs and not joints:                             # pas pu les joindre : au moins le lien
         corps["components"] = [{"type": 1, "components": [{"type": 2, "style": 5, "label": "Ses documents", "emoji": {"name": "📎"},
                                                            "url": f"https://discord.com/channels/{gid}/{docs}"}]}]
     return corps
@@ -459,15 +473,33 @@ def presents() -> Dict[str, int]:
             if not salon:
                 continue
             p["models"] = str(fiche.get("models") or "")
-            corps, x = _carte(gid, p, _documents(d, archives, p["uid"], p["marche"])), d["presents"].get(cle) or {}
-            if x.get("empreinte") == repr(corps):
+            docs, x = _documents(d, archives, p["uid"], p["marche"]), d["presents"].get(cle) or {}
+            fichiers = None
+            if docs and x.get("docs") != docs:
+                try:
+                    fichiers = _fichiers_de(docs)
+                    dire(f"docs{cle}", "")
+                except Exception as e:                  # noqa: BLE001
+                    dire(f"docs{cle}", f"documents de {p['nom']} pas joints, nouvel essai : {type(e).__name__}: {e}")
+            joints = bool(fichiers) or bool(docs and x.get("docs") == docs)
+            corps = _carte(gid, p, docs, joints)
+            if x.get("empreinte") == repr(corps) and not fichiers:
                 continue
-            c, r = pt._api("PATCH", f"/channels/{salon}/messages/{x['id']}", json=corps) if x.get("id") else (404, None)
+            # sans « attachments », une modification garde les pieces deja la
+            kw: Dict[str, Any] = {"json": corps}
+            if fichiers:
+                noms_f = [{"id": n, "filename": v[0]} for n, v in enumerate(fichiers.values())]
+                kw = {"data": {"payload_json": json.dumps({**corps, "attachments": noms_f})}, "files": fichiers}
+            c, r = pt._api("PATCH", f"/channels/{salon}/messages/{x['id']}", **kw) if x.get("id") else (404, None)
             if c == 404:
-                c, r = pt._api("POST", f"/channels/{salon}/messages", json=corps)
+                if x.get("id") and joints and not fichiers:         # message efface : ses pieces avec
+                    d["presents"].pop(cle)
+                    _ecrire(d)
+                    continue                            # repose en entier au prochain passage
+                c, r = pt._api("POST", f"/channels/{salon}/messages", **kw)
             if c not in (200, 201) or not isinstance(r, dict):
                 raise RuntimeError(f"fiche de {p['nom']} refusée ({c})")
-            d["presents"][cle] = {"id": str(r["id"]), "salon": salon, "empreinte": repr(corps)}
+            d["presents"][cle] = {"id": str(r["id"]), "salon": salon, "empreinte": repr(corps), "docs": docs if joints else ""}
             _ecrire(d)
             bilan["poses"] += 1
     return bilan

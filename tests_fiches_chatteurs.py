@@ -37,6 +37,8 @@ def api(m, c, **kw):
         return 200, {"id": "777"}
     if "/members?limit" in c:
         return 200, list(MEMBRES.values())
+    if m == "GET" and "/messages/" in c:
+        return 200, {"attachments": [{"url": "u", "filename": "cni.jpg", "content_type": "image/jpeg"}]}
     if m == "PATCH" and "/messages/" in c and c.startswith("/channels"):
         return 200, {"id": c.rsplit("/", 1)[1]}
     if "/members/" in c:
@@ -125,11 +127,12 @@ posts = [(c, k) for m, c, k in APPELS if m == "POST"]
 verifier("reponse differee privee", r == {"type": 5, "data": {"flags": 64}} and "est ajouté" in dit)
 verifier("historique : la fiche AVEC les documents", posts[0][0] == f"/channels/{REEL['histo_MYM']}/messages" and posts[0][1]["files"]["files[0]"][0] == "cni.jpg")
 info = fc.etat()["salons"]["info_MYM"]
-verifier("info-mym : la fiche, et un lien vers les documents, sans copie", posts[1][0] == f"/channels/{info}/messages" and "files" not in posts[1][1]
-         and posts[1][1]["json"]["components"][0]["components"][0]["url"].endswith(fc.etat()["fiches"]["700:MYM"]["histo"]))
+carte = json.loads(posts[1][1]["data"]["payload_json"])
+verifier("actifs MYM : la fiche AVEC les documents, sans bouton", posts[1][0] == f"/channels/{info}/messages" and posts[1][1]["files"]["files[0]"][0] == "cni.jpg"
+         and carte["attachments"] == [{"id": 0, "filename": "cni.jpg"}] and not carte["components"])
 verifier("roles : equipe, shift, verifie ; l'ancien shift retire", sorted(MEMBRES["700"]["roles"]) == ["12", "24", "30"])
 verifier("son nom : retenu, et pose tout de suite", ne.etat()["racines"]["700"] == "Ronel" and TOURS)
-verifier("ses models sur sa fiche", "Emma" in str(posts[1][1]["json"]["embeds"]))
+verifier("ses models sur sa fiche", "Emma" in str(carte["embeds"]))
 verifier("aucune mention qui sonne", json.loads(posts[0][1]["data"]["payload_json"])["allowed_mentions"] == {"parse": []})
 verifier("les documents ne restent pas sur le site", "image" not in fc.FICHIER_ETAT.read_text() and "cni" not in fc.FICHIER_ETAT.read_text())
 
@@ -181,8 +184,8 @@ b = fc.presents()
 cles = set(fc.etat()["presents"])
 verifier("les actifs seulement : equipe et shift", cles == {"31:MYM", "32:MYM", "32:OF"} and b == {"poses": 3, "retires": 0})
 verifier("chacun dans le salon de son equipe", fc.etat()["presents"]["32:OF"]["salon"] == fc.SALONS["info_OF"] and fc.etat()["presents"]["31:MYM"]["salon"] == fc.etat()["salons"]["info_MYM"])
-_c = {k["json"]["embeds"][0]["title"]: k["json"] for m, c, k in APPELS if m == "POST"}
-verifier("le lien vers ses documents, ou « aucun retrouvé »", _c["✅ Odin"]["components"][0]["components"][0]["url"].endswith("/55/66") and "Aucun" in str(_c["✅ Ismael"]["embeds"]) and not _c["✅ Ismael"]["components"])
+_c = {(k.get("json") or json.loads(k["data"]["payload_json"]))["embeds"][0]["title"]: k for m, c, k in APPELS if m == "POST"}
+verifier("ses documents joints, ou « aucun retrouvé »", "files" in _c["✅ Odin"] and "Aucun" in str(_c["✅ Ismael"]["json"]) and "files" not in _c["✅ Ismael"])
 APPELS.clear(); fc.presents()
 verifier("deuxieme passage : rien", not any(m != "GET" for m, _x, _k in APPELS))
 LUS["code"] = 500
@@ -192,11 +195,18 @@ except RuntimeError:
     _leve = True
 verifier("membres illisibles : personne ne sort", _leve and set(fc.etat()["presents"]) == cles)
 LUS["code"] = 200; LUS["membres"][0]["roles"] = ["12", "24"]; APPELS.clear(); fc.presents()
-verifier("change de shift : la meme fiche est modifiee", [m for m, _x, _k in APPELS if m != "GET"] == ["PATCH"])
+verifier("change de shift : la meme fiche est modifiee, ses documents restent", [(m, "files" in k, "attachments" in k.get("json", {})) for m, _x, k in APPELS if m != "GET"] == [("PATCH", False, False)])
+_t = fc._telecharger
+fc._telecharger = lambda p: (_ for _ in ()).throw(RuntimeError("HTTP 500"))
+fc.FICHIER_ARCHIVES.write_text(json.dumps({"31": "55/67"})); APPELS.clear(); fc.presents()
+_k = [k for m, _x, k in APPELS if m == "PATCH"][0]["json"]
+verifier("documents illisibles : le lien en attendant", _k["components"][0]["components"][0]["url"].endswith("/55/67") and fc.etat()["presents"]["31:MYM"]["docs"] == "")
+fc._telecharger = _t; APPELS.clear(); fc.presents()
+verifier("puis joints au passage suivant", ["files" in k for m, _x, k in APPELS if m == "PATCH"] == [True] and fc.etat()["presents"]["31:MYM"]["docs"] == "55/67")
 LUS["membres"][0]["roles"] = ["24"]; APPELS.clear(); fc.presents()
 verifier("perd le role : sort", [m for m, _x, _k in APPELS if m != "GET"] == ["DELETE"] and "31:MYM" not in fc.etat()["presents"])
 _d = fc.etat(); _d["fiches"]["32:OF"] = {"uid": "32", "marche": "OF", "histo": "8", "compte": "i"}; fc._ecrire(_d); fc.presents()
-verifier("ajoute par le formulaire : la meme fiche recoit le lien", all(k in fc.etat()["presents"]["32:OF"]["empreinte"] for k in (fc.SALONS["histo_OF"] + "/8",)) and len(fc.etat()["presents"]) == 2)
+verifier("ajoute par le formulaire : la meme fiche recoit les documents", fc.etat()["presents"]["32:OF"]["docs"] == fc.SALONS["histo_OF"] + "/8" and len(fc.etat()["presents"]) == 2)
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
