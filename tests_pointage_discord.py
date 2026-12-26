@@ -54,6 +54,10 @@ pd._CACHE.update(perms=0)
 verif_discord._EN_FOND = lambda f: f()
 verif_discord.bot_du_serveur = lambda gid=None: {"id": "555"}
 
+import suivi_shifts
+SUIVIS = []
+suivi_shifts.au_clic = SUIVIS.append
+
 Z = pd._zone()
 SOIR = datetime(2026, 12, 21, 20, 0, tzinfo=Z)
 
@@ -110,15 +114,15 @@ verifier("reprise : duree de la pause", r["ok"] and r["evt"]["pause_s"] == 900 a
 r = pd.pointer("OF", "depart", "7", "Yelian", [], maintenant=SOIR + timedelta(hours=5, minutes=30))
 verifier("depart : travail net des pauses, parti en avance signale",
          r["ok"] and r["evt"]["travail_s"] == 5 * 3600 + 25 * 60 and r["evt"]["avance_min"] == 30)
-verifier("suivi : la ligne de depart dit l'avance", "30 min avant la fin" in pd.ligne_suivi(r["evt"]))
 r = pd.pointer("OF", "arrivee", "8", "Lamar", ["CHATTER OF", "20h-02h"], maintenant=SOIR + timedelta(minutes=126))
-verifier("arrivee en retard : 126 min", r["evt"]["retard_min"] == 126 and "126 min de retard" in pd.ligne_suivi(r["evt"]))
+verifier("arrivee en retard : 126 min", r["evt"]["retard_min"] == 126 and "126 min de retard" in r["texte"])
+verifier("18h30 avec le role 20h-02h : son shift, en avance, pas 14h-20h en retard",
+         pd.shift_de(SOIR - timedelta(minutes=90), ["20-2"]) == ("2026-12-21", "20-2"))
+verifier("16h avec le role 20h-02h : remplacement sur 14h-20h",
+         pd.shift_de(SOIR - timedelta(hours=4), ["20-2"]) == ("2026-12-21", "14-20"))
 verifier("journal du jour : evenements gardes", len(pd.journal("2026-12-21")) == 5)
 r = pd.pointer("OF", "arrivee", "8", "Lamar", ["CHATTER OF", "20h-02h"], maintenant=SOIR + timedelta(days=1, minutes=3))
 verifier("depart oublie : clos tout seul, nouvelle arrivee acceptee", r["ok"] and r["evt"]["jour"] == "2026-12-22")
-t = pd.tableau("OF", maintenant=SOIR + timedelta(days=1, minutes=5))
-verifier("tableau : Lamar en poste, Yelian parti", "<@8>" in t["fields"][0]["value"] and "<@7>" not in t["fields"][0]["value"])
-
 # traiter (le clic Discord)
 n = len(APPELS)
 r = clic("arrivee", "MYM", uid="9", roles=("11",))
@@ -126,11 +130,7 @@ verifier("un chatteur OF ne pointe pas sur MYM", "MYM" in r["data"]["content"] a
 verifier("refus : rien dans le suivi", len(APPELS) == n)
 r = clic("arrivee", "MYM", uid="10", roles=("12", "32"))
 verifier("clic MYM : reponse privee", r["type"] == 4 and r["data"]["flags"] == 64 and "Arrivée notée" in r["data"]["content"])
-posts = [(c, j) for m, c, j in APPELS[n:] if m == "POST"]
-suivi_mym = pd.etat()["salons"]["suivi_MYM"]
-verifier("clic MYM : ligne + tableau dans suivi-mym", len(posts) == 2 and all(c == f"/channels/{suivi_mym}/messages" for c, _ in posts))
-verifier("suivi : aucune mention qui sonne", all(j.get("allowed_mentions") == {"parse": []} for _, j in posts))
-verifier("tableau reposte : l'ancien est retire", any(m == "DELETE" for m, _, _ in APPELS[n:]))
+verifier("clic MYM : le tableau de son shift suit", SUIVIS and SUIVIS[-1]["uid"] == "10" and SUIVIS[-1]["marche"] == "MYM")
 r = clic("arrivee", "OF", uid="11", roles=(), perms=str(pd.ADMIN))
 verifier("un admin peut pointer (essais)", "Arrivée notée" in r["data"]["content"])
 # les boutons communs : le marche vient du role

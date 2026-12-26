@@ -216,6 +216,8 @@ def un_tour(lire_equipe: Callable[[str, str, str], List[Dict[str, Any]]],
             equipe = _equipe(lire_equipe, marche, jour, shift, relier)
             fiche = d["shifts"].setdefault(f"{jour}|{cle}", {"vus": {}})
             noter(fiche, equipe, direct, maintenant, debut, fin)
+            # suivi_shifts dit « pas pointe, mais vu sur MyPuls » grace a ce lien
+            fiche["equipe"] = [{"did": c["did"], "uid": c["uid"]} for c in equipe]
             corps = composer(marche, shift, jour, debut, fin, maintenant, equipe, fiche)
             vieux = d["messages"].get(cle) or {}
             empreinte = repr(corps)

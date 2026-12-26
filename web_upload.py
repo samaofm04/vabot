@@ -74083,6 +74083,21 @@ def create_app():
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_connexions, daemon=True, name="connexions-shifts").start()
 
+        # suivi-of / suivi-mym : quatre tableaux par jour, un par shift
+        # (suivi_shifts, 26/12/2026), chaque minute.
+        def _boucle_suivi():
+            import suivi_shifts as _sv
+            time.sleep(110)
+            while True:
+                debut = time.time()
+                try:
+                    _sv.un_tour(_equipe_du_shift)
+                    _sv.dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _sv.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, 60 - (time.time() - debut)))
+        _th.Thread(target=_boucle_suivi, daemon=True, name="suivi-shifts").start()
+
         # Les rappels « toujours là ? » des managers (pointage_managers)
         def _boucle_managers():
             import pointage_managers as _ptm

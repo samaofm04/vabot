@@ -13,9 +13,8 @@ part. »
   Proprietaire, 26/12/2026 : « tu l'appelles debut, fin de shift [...] juste
   un truc avec un menu [...] on peut pas ecrire dans ce salon ». Avant : un
   salon par marche, en double des salons ou l'on ecrivait debut / fin.
-- 📡・suivi-of / 📡・suivi-mym : chaque clic y tombe en direct, et un tableau
-  « en poste / en pause » est reposte en bas a chaque fois, pour rester sous
-  les yeux. Visible des managers du marche (et des admins).
+- 📡・suivi-of / 📡・suivi-mym : quatre tableaux par jour, un par shift
+  (suivi_shifts). Visible des managers du marche (et des admins).
 
 C'EST SIRI QUI FAIT TOUT, SANS PROGRAMME BRANCHE SUR DISCORD. Les clics
 arrivent sur /discord/interactions (web_upload), comme ceux des autres
@@ -55,6 +54,7 @@ SALON_POINTAGE = "🕐・début-fin-de-shift"
 AUTO = "AUTO"            # le marche des boutons communs : il se lit dans le role
 SHIFTS = ("2-8", "8-14", "14-20", "20-2")
 AVANT_SHIFT_MIN = 45     # pointer jusqu'a 45 min avant, c'est pointer pour ce shift
+TRES_EN_AVANCE_H = 2     # plus tot que ca, c'est un remplacement sur le shift en cours
 TOLERANCE_MIN = 5        # au-dela : en retard
 OUBLI_H = 2              # un depart oublie se clot tout seul 2 h apres la fin du shift
 
@@ -170,6 +170,16 @@ def shift_de(maintenant: datetime, shifts_roles: List[str]) -> Tuple[str, str]:
             if debut - timedelta(minutes=AVANT_SHIFT_MIN) <= maintenant < fin:
                 candidats.append((debut, jour, sh))
     if not candidats and shifts_roles:
+        # Tres en avance (18h30 pour 20h-2h) : c'est SON shift qu'il ouvre, pas
+        # celui des autres, ou il passerait pour 4 h en retard.
+        for sh in shifts_roles:
+            for decal in (0, 1):
+                jour = (maintenant.date() + timedelta(days=decal)).isoformat()
+                debut, _ = bornes(jour, sh)
+                if maintenant < debut <= maintenant + timedelta(hours=TRES_EN_AVANCE_H):
+                    candidats.append((debut, jour, sh))
+        if candidats:
+            return min(candidats)[1:]
         return shift_de(maintenant, [])
     if not candidats:
         import rapport_managers as _rp
@@ -239,7 +249,9 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
             p = {"nom": nom, "statut": "en_poste", "jour": jour, "shift": shift,
                  "arrivee": now.timestamp(), "pauses_s": 0, "retard_min": max(0, retard)}
             evt.update(jour=jour, shift=shift, retard_min=max(0, retard))
-            ret = (f"⏰ **{retard} min de retard**" if retard > TOLERANCE_MIN else "à l’heure")
+            avance = int((debut - now).total_seconds() // 60)
+            ret = (f"⏰ **{retard} min de retard**" if retard > TOLERANCE_MIN else
+                   f"{_duree(avance * 60)} en avance" if avance > 0 else "à l’heure")
             texte = f"🟢 Arrivée notée à **{_hm(now)}** (shift {shift.replace('-', 'h–')}h) · {ret}. Bon shift !"
         elif action == "pause":
             if statut != "en_poste":
@@ -278,74 +290,6 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
         _ecrire_etat(d)
         _journal(evt["jour"], evt)
     return {"ok": True, "texte": texte, "evt": evt}
-
-
-def ligne_suivi(evt: Dict[str, Any]) -> str:
-    """Le texte d'un evenement dans le salon de suivi."""
-    em, lib, _, _ = ACTIONS[evt["action"]]
-    t = _hm(datetime.fromtimestamp(evt["ts"], _zone()))
-    qui = f"<@{evt['uid']}>" if str(evt.get("uid") or "").isdigit() else f"**{evt.get('nom')}**"
-    sh = str(evt.get("shift") or "").replace("-", "h–") + "h" if evt.get("shift") else ""
-    if evt["action"] == "arrivee":
-        r = int(evt.get("retard_min") or 0)
-        suite = f" · shift {sh} · " + (f"⏰ **{r} min de retard**" if r > TOLERANCE_MIN else "à l’heure")
-        verbe = "arrive"
-    elif evt["action"] == "pause":
-        suite, verbe = "", "part en pause"
-    elif evt["action"] == "reprise":
-        suite, verbe = f" · pause de {_duree(evt.get('pause_s') or 0)}", "reprend"
-    else:
-        a = int(evt.get("avance_min") or 0)
-        suite = (f" · {_duree(evt.get('travail_s') or 0)} de travail"
-                 + (f", {_duree(evt.get('pauses_s') or 0)} de pause" if int(evt.get("pauses_s") or 0) >= 60 else "")
-                 + (f" · ⚠️ part **{a} min avant la fin**" if a > TOLERANCE_MIN else ""))
-        verbe = "part"
-    return f"{em} {qui} {verbe} à **{t}**{suite}"
-
-
-def tableau(marche: str, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
-    """L'embed « en direct » : qui est en poste, qui est en pause."""
-    now = _maintenant(maintenant)
-    d = etat()
-    en_poste, en_pause = [], []
-    for uid, p in sorted(d["presences"][marche].items(), key=lambda kv: kv[1].get("arrivee") or 0):
-        if p.get("statut") not in ("en_poste", "pause") or not p.get("jour"):
-            continue
-        _, fin = bornes(p["jour"], p["shift"])
-        if now >= fin + timedelta(hours=OUBLI_H):
-            continue
-        qui = f"<@{uid}>" if str(uid).isdigit() else str(p.get("nom") or "?")
-        if p["statut"] == "pause":
-            en_pause.append(f"{qui} depuis {_hm(datetime.fromtimestamp(p['pause_debut'], _zone()))}")
-        else:
-            r = int(p.get("retard_min") or 0)
-            en_poste.append(f"{qui} depuis {_hm(datetime.fromtimestamp(p['arrivee'], _zone()))}"
-                            + (f" (⏰ +{r} min)" if r > TOLERANCE_MIN else ""))
-    champs = [{"name": f"🟢 En poste ({len(en_poste)})", "value": "\n".join(en_poste)[:1024] or "Personne", "inline": False},
-              {"name": f"⏸️ En pause ({len(en_pause)})", "value": "\n".join(en_pause)[:1024] or "Personne", "inline": False}]
-    return {"title": f"📡 En direct · {MARCHES[marche]['lib']}", "color": MARCHES[marche]["couleur"],
-            "fields": champs, "footer": {"text": f"Mis à jour à {_hm(now)}"}}
-
-
-def _publier_suivi(marche: str, evt: Dict[str, Any]) -> None:
-    """La ligne de l'evenement, puis le tableau reposte en bas du salon."""
-    with _VERROU:
-        d = etat()
-        sid = d["salons"].get(f"suivi_{marche}")
-        if not sid:
-            return
-        _api("POST", f"/channels/{sid}/messages",
-             json={"embeds": [{"description": ligne_suivi(evt), "color": ACTIONS[evt["action"]][3]}],
-                   "allowed_mentions": {"parse": []}})
-        ancien = d["messages"].get(f"tableau_{marche}")
-        if ancien:
-            _api("DELETE", f"/channels/{sid}/messages/{ancien}")
-        code, m = _api("POST", f"/channels/{sid}/messages",
-                       json={"embeds": [tableau(marche)], "allowed_mentions": {"parse": []}})
-        if code in (200, 201) and isinstance(m, dict):
-            d = etat()
-            d["messages"][f"tableau_{marche}"] = str(m.get("id"))
-            _ecrire_etat(d)
 
 
 def _ouvert(p: Dict[str, Any], now: datetime) -> bool:
@@ -426,7 +370,8 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     r = pointer(marche, action, uid, nom, noms_roles)
     if r.get("ok"):
         import verif_discord as _vd
-        _vd._EN_FOND(lambda: _publier_suivi(marche, r["evt"]))
+        import suivi_shifts as _sv
+        _vd._EN_FOND(lambda: _sv.au_clic(r["evt"]))
     # il lit de quelle equipe c'est : le salon est commun (proprietaire, 26/12)
     return rep(f"**Pointage {marche}**\n{r['texte']}")
 
@@ -495,11 +440,6 @@ def installer() -> Dict[str, Any]:
                                   [{"id": gid, "type": 0, "allow": "0", "deny": str(VIEW)}]
                                   + [{"id": i, "type": 0, "allow": str(VIEW | HISTORY), "deny": str(SEND)} for i in gerants]
                                   + lui})
-            if not d["messages"].get(f"tableau_{m}"):
-                c, msg = _api("POST", f"/channels/{d['salons'][f'suivi_{m}']}/messages",
-                              json={"embeds": [tableau(m)], "allowed_mentions": {"parse": []}})
-                if c in (200, 201) and isinstance(msg, dict):
-                    d["messages"][f"tableau_{m}"] = str(msg["id"])
         _ecrire_etat(d)
     return {"ok": True, "fait": fait}
 
