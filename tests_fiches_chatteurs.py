@@ -133,6 +133,48 @@ verifier("32 signes au plus, equipe et shift gardes", len(long) <= 32 and "MYM 1
 verifier("trop long : la premiere model reste", fc.pseudo("Charbel", "MYM", "20-2", "Emma / Lola") == "✅ Charbel MYM 20h-02h Emma"
          and fc.pseudo("Ronel", "OF", "20-2", "") == "✅ Ronel OF 20h-02h")
 
+# ─── info-of / info-mym suivent les roles ───
+import noms_equipe as ne
+ne.ETAT, fc.FICHIER_ARCHIVES = fc.FICHIER_ETAT.with_name("noms.json"), fc.FICHIER_ETAT.with_name("archives.json")
+fc.FICHIER_ARCHIVES.write_text(json.dumps({"31": "55/66"}))
+LUS = {"code": 200, "membres": []}
+_ancien = pt._api
+
+
+def _api2(m, c, **k):
+    if "/members?limit" in c:
+        return LUS["code"], LUS["membres"]
+    if m == "PATCH" and "/messages/" in c:
+        _ancien(m, c, **k)
+        return 200, {"id": c.rsplit("/", 1)[1]}
+    return _ancien(m, c, **k)
+
+
+pt._api = _api2
+M = lambda uid, nom, *roles: {"nick": nom, "roles": list(roles), "user": {"id": uid, "username": nom.lower() + "1"}}  # noqa: E731
+LUS["membres"] = [M("31", "Odin", "12", "23"), M("32", "Ismael", "11", "12", "22"), M("33", "Sansrole", "23"), M("34", "Ancien", "12"), M("35", "Chef", "5", "12", "23")]
+APPELS.clear()
+b = fc.presents()
+cles = set(fc.etat()["presents"])
+verifier("les actifs seulement : equipe et shift", cles == {"31:MYM", "32:MYM", "32:OF"} and b == {"poses": 3, "retires": 0})
+verifier("chacun dans le salon de son equipe", fc.etat()["presents"]["32:OF"]["salon"] == fc.SALONS["info_OF"] and fc.etat()["presents"]["31:MYM"]["salon"] == fc.etat()["salons"]["info_MYM"])
+_c = {k["json"]["embeds"][0]["title"]: k["json"] for m, c, k in APPELS if m == "POST"}
+verifier("le lien vers ses documents, ou « aucun retrouvé »", _c["✅ Odin"]["components"][0]["components"][0]["url"].endswith("/55/66") and "Aucun" in str(_c["✅ Ismael"]["embeds"]) and not _c["✅ Ismael"]["components"])
+APPELS.clear(); fc.presents()
+verifier("deuxieme passage : rien", not any(m != "GET" for m, _x, _k in APPELS))
+LUS["code"] = 500
+try:
+    fc.presents(); _leve = False
+except RuntimeError:
+    _leve = True
+verifier("membres illisibles : personne ne sort", _leve and set(fc.etat()["presents"]) == cles)
+LUS["code"] = 200; LUS["membres"][0]["roles"] = ["12", "24"]; APPELS.clear(); fc.presents()
+verifier("change de shift : la meme fiche est modifiee", [m for m, _x, _k in APPELS if m != "GET"] == ["PATCH"])
+LUS["membres"][0]["roles"] = ["24"]; APPELS.clear(); fc.presents()
+verifier("perd le role : sort", [m for m, _x, _k in APPELS if m != "GET"] == ["DELETE"] and "31:MYM" not in fc.etat()["presents"])
+_d = fc.etat(); _d["fiches"]["32:OF"] = {"uid": "32", "marche": "OF", "info": "9", "histo": "8", "compte": "i"}; fc._ecrire(_d); fc.presents()
+verifier("ajoute par le formulaire : pas de doublon", "32:OF" not in fc.etat()["presents"] and "32:MYM" in fc.etat()["presents"])
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

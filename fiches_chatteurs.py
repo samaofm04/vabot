@@ -10,9 +10,10 @@ prevu. Un rename automatique, avec le truc vert quand il est verifie. »
   membre (liste du serveur), equipe et shift, prenom, models, documents.
 - info-chatter-of / info-chatter-mym : L'HISTORIQUE, « toutes les personnes qui
   sont venues, qui sont parties ». La fiche et les documents y restent.
-- info-of / info-mym : SEULEMENT LES PRESENTS, « comme ca j'arrive a les
-  retrouver au cas ou il y a un probleme ». La fiche y renvoie aux documents :
-  une piece d'identite n'est pas recopiee dans deux salons.
+- info-of / info-mym : SEULEMENT LES PRESENTS, « ceux qui sont actifs
+  actuellement, qui ont les roles ». Un chatteur qui a le role de son equipe et
+  un shift y a sa fiche, meme sans passer par le formulaire (presents()). Elle
+  renvoie aux documents : une piece d'identite n'est pas recopiee deux fois.
 - Le membre recoit le role de son equipe, celui de son shift et ☑️・Identite
   verifiee, et devient « ✅ Prenom OF 20h-02h Emma ».
 
@@ -39,6 +40,9 @@ import safe_json
 
 PREFIXE = "fch:"
 FICHIER_ETAT = Path(__file__).resolve().parent / "data" / "fiches_chatteurs.json"
+#: {uid: "salon/message"} : ou sont les documents deposes avant le formulaire
+#: (reprise des anciens salons, 26/12/2026). Le site le lit, ne l'ecrit pas.
+FICHIER_ARCHIVES = FICHIER_ETAT.with_name("fiches_archives.json")
 CATEGORIE_STAFF = "1508060921581277294"
 #: Les salons qui existaient deja ; info-mym manquait, ce module le cree.
 #: L'historique a ete refait au propre le 26/12/2026 (🪪・infos-chatteurs-of /
@@ -68,7 +72,7 @@ def dire(cle: str, texte: str) -> None:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(FICHIER_ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    for k in ("salons", "messages", "fiches"):
+    for k in ("salons", "messages", "fiches", "presents"):
         d.setdefault(k, {})
     return d
 
@@ -347,6 +351,71 @@ def relever_departs(maintenant: Optional[datetime] = None) -> List[str]:
     return partis
 
 
+def _carte(gid: str, p: Dict[str, str], docs: str) -> Dict[str, Any]:
+    champs = [("Discord", f"<@{p['uid']}>"), ("Pseudo", f"`@{p['compte']}`"), ("Identifiant", f"`{p['uid']}`"), ("Horaire", p["shift"])]
+    if not docs:
+        champs.append(("Documents", "⚠️ Aucun retrouvé"))
+    corps: Dict[str, Any] = {"embeds": [{"title": f"✅ {p['nom']}", "color": VERT,
+                                         "fields": [{"name": n, "value": v, "inline": True} for n, v in champs]}],
+                             "components": [], "allowed_mentions": {"parse": []}}
+    if docs:
+        corps["components"] = [{"type": 1, "components": [{"type": 2, "style": 5, "label": "Ses documents", "emoji": {"name": "📎"},
+                                                           "url": f"https://discord.com/channels/{gid}/{docs}"}]}]
+    return corps
+
+
+def presents() -> Dict[str, int]:
+    """info-of / info-mym suivent les roles. Ceux du formulaire y ont deja leur
+    fiche (relever_departs s'en occupe)."""
+    import noms_equipe
+    import pointage_discord as pt
+    gid, roles = pt.guilde(), pt.roles()
+    code, membres = pt._api("GET", f"/guilds/{gid}/members?limit=1000")
+    # une lecture ratee n'est pas un depart : on ne touche a rien
+    if not roles or code != 200 or not isinstance(membres, list) or not membres:
+        raise RuntimeError(f"membres illisibles ({code})")
+    noms = noms_equipe.etat()["racines"]
+    archives = safe_json.load(str(FICHIER_ARCHIVES), default=None) or {}
+    par_uid = {str(m["user"]["id"]): m for m in membres}
+    voulus = {}
+    for uid, r in noms_equipe.ranger(membres, roles).items():
+        m = par_uid[uid]
+        nom = noms.get(uid) or noms_equipe.racine(m.get("nick"), m["user"].get("global_name"), m["user"].get("username"))
+        for marche in r["listes"]:
+            if marche in pt.MARCHES:
+                voulus[f"{uid}:{marche}"] = {"uid": uid, "nom": nom, "compte": str(m["user"].get("username") or uid),
+                                             "shift": " et ".join(r["shifts"]), "marche": marche}
+    bilan = {"poses": 0, "retires": 0}
+    with _VERROU:
+        d = etat()
+        for cle, x in list(d["presents"].items()):
+            du_formulaire = (d["fiches"].get(cle) or {}).get("info")
+            if cle in voulus and not du_formulaire:
+                continue
+            c, _ = pt._api("DELETE", f"/channels/{x['salon']}/messages/{x['id']}")
+            if c in (200, 204, 404):
+                d["presents"].pop(cle)
+                _ecrire(d)
+                bilan["retires"] += 1
+        for cle, p in sorted(voulus.items(), key=lambda kv: (kv[1]["marche"], kv[1]["shift"], kv[1]["nom"].lower())):
+            fiche, salon = d["fiches"].get(cle) or {}, _salon(d, f"info_{p['marche']}")
+            if fiche.get("info") or not salon:
+                continue
+            docs = f"{_salon(d, 'histo_' + p['marche'])}/{fiche['histo']}" if fiche.get("histo") else str(archives.get(p["uid"]) or "")
+            corps, x = _carte(gid, p, docs), d["presents"].get(cle) or {}
+            if x.get("empreinte") == repr(corps):
+                continue
+            c, r = pt._api("PATCH", f"/channels/{salon}/messages/{x['id']}", json=corps) if x.get("id") else (404, None)
+            if c == 404:
+                c, r = pt._api("POST", f"/channels/{salon}/messages", json=corps)
+            if c not in (200, 201) or not isinstance(r, dict):
+                raise RuntimeError(f"fiche de {p['nom']} refusée ({c})")
+            d["presents"][cle] = {"id": str(r["id"]), "salon": salon, "empreinte": repr(corps)}
+            _ecrire(d)
+            bilan["poses"] += 1
+    return bilan
+
+
 def un_tour() -> None:
     try:
         installer()
@@ -354,3 +423,8 @@ def un_tour() -> None:
     except Exception as e:                              # noqa: BLE001
         dire("installation", f"installation : {type(e).__name__}: {e}")
     relever_departs()
+    try:
+        presents()
+        dire("presents", "")
+    except Exception as e:                              # noqa: BLE001
+        dire("presents", f"présents : {type(e).__name__}: {e}")
