@@ -148,6 +148,17 @@ verifier("beaucoup de monde : reste sous la limite et le dit", len(gros["embeds"
 apres = sv.composer("OF", J, "2-8", {"attendus": [{"nom": "A", "did": "1"}], "cree": T.replace(hour=19).timestamp()}, [], {}, T.replace(hour=19))
 verifier("tableau pose apres coup : personne n'est accuse", "🔴" not in apres["embeds"][0]["description"] and "pas pointé" in apres["embeds"][0]["description"])
 
+# Ronel, samedi 26/12/2026 : son jour de repos, le suivi le donnait « absent ».
+_f = {"attendus": sv.attendus_de([{"nom": "Ronel", "did": "21", "repos": True}, {"nom": "Eudes", "did": "22"}]), "cree": 0}
+_nuit = datetime(2026, 12, 26, 22, 0, tzinfo=Z)
+_e = sv.composer("MYM", "2026-12-26", "20-2", _f, [], {}, _nuit)["embeds"][0]
+verifier("jour de repos : dit, jamais absent, pas compte", "💤 **Ronel** · <@21>\n-# jour de repos" in _e["description"] and "🔴 **Eudes**" in _e["description"] and _e["footer"]["text"] == "en cours · 0/1 pointé(s) · 1 absent(s)")
+_e = sv.composer("MYM", "2026-12-26", "20-2", _f, [{"uid": "21", "nom": "Ronel", "action": "arrivee", "ts": _nuit.timestamp()}], {}, _nuit)["embeds"][0]
+verifier("il vient quand meme : son arrivee se voit", "🟢 **Ronel**" in _e["description"] and "repos" not in _e["description"])
+import chatting
+_sam = lambda off, v=None: chatting.en_repos({"off": off, **({"presence_by_week": {"2026-12-21": {"sam": v}}} if v else {})}, "2026-12-21", "sam")
+verifier("repos : son jour, et la case remplie a la main l'emporte", _sam("Samedi") and not _sam("Vendredi") and not _sam("FULLTIME") and not _sam("") and not _sam("Samedi", "Retard"))
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

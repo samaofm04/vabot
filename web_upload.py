@@ -74067,10 +74067,11 @@ def create_app():
         except Exception:                               # noqa: BLE001
             return None
 
-    def _rm_chatteurs(jour, marche, shift):
+    def _rm_chatteurs(jour, marche, shift, avec_repos=False):
         """Les chatteurs du planning sur ce shift, ce jour-la : [{nom, photo}].
         Une ligne dont le role n'est pas confirme (planning_roles) ou OFF ce
-        jour n'y est pas."""
+        jour n'y est pas. Son jour de repos non plus, sauf avec_repos : la
+        ligne porte alors « repos »."""
         import chatting
         import datetime as _dt
         # Les roles decident (proprietaire, 21/12/2026 : « fais automatique,
@@ -74109,8 +74110,11 @@ def create_app():
                 try:
                     if str(chatting.row_presence(row, lundi).get(jour_court) or "").upper() == "OFF":
                         continue
+                    repos = chatting.en_repos(row, lundi, jour_court)
                 except Exception:                       # noqa: BLE001
-                    pass
+                    repos = False
+                if repos and not avec_repos:
+                    continue
                 photo = ""
                 dc = str(row.get("discord_username") or "").strip()
                 if dc:
@@ -74128,7 +74132,7 @@ def create_app():
                         except Exception:               # noqa: BLE001
                             photo = ""
                 sortie.append({"nom": str(row.get("pseudo") or ""), "photo": photo, "discord": dc,
-                               "modele": str(row.get("modele") or "")})
+                               "modele": str(row.get("modele") or ""), **({"repos": True} if repos else {})})
         return sortie
 
     # ─── Pointage automatique par MyPuls (proprietaire, 22/12/2026) ───────────
@@ -74269,9 +74273,9 @@ def create_app():
 
         # Le tableau « connecté / pas connecté » de chaque horaire
         # (connexions_shifts, 23/12/2026), chaque minute.
-        def _equipe_du_shift(marche, jour, shift):
+        def _equipe_du_shift(marche, jour, shift, avec_repos=False):
             return [{**c, "did": str((_membre_chatting(c.get("discord") or "") or {}).get("id") or "")}
-                    for c in _rm_chatteurs(jour, marche, shift)]
+                    for c in _rm_chatteurs(jour, marche, shift, avec_repos)]
 
         def _boucle_connexions():
             import connexions_shifts as _cs
@@ -74294,7 +74298,7 @@ def create_app():
             while True:
                 debut = time.time()
                 try:
-                    _sv.un_tour(_equipe_du_shift)
+                    _sv.un_tour(lambda m, j, s: _equipe_du_shift(m, j, s, avec_repos=True))
                     _sv.dire("tour", "")
                 except Exception as e:                  # noqa: BLE001
                     _sv.dire("tour", f"passage en erreur : {type(e).__name__}: {e}")

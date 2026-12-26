@@ -96,6 +96,17 @@ def jour_de_repos(row: Dict[str, Any]) -> str:
     return JOUR_DE_REPOS.get((row.get("off") or "").strip(), "")
 
 
+def en_repos(row: Dict[str, Any], week_start: str, jour: str) -> bool:
+    """Son jour de repos hebdomadaire tombe-t-il ce jour-la ?
+
+    Le repos vit dans la colonne « off », pas dans la case du jour, qui dit
+    « Present » par defaut. 26/12/2026 : le suivi donnait Ronel « absent » un
+    samedi, son jour de repos. Une case remplie a la main (Retard, Absent)
+    l emporte : il etait attendu ce jour-la.
+    """
+    return jour == jour_de_repos(row) and str(row_presence(row, week_start).get(jour) or "Present") == "Present"
+
+
 def creneau_lisible(creneau: str) -> str:
     """« 02h-08h » -> « 02h - 08h », pour l en-tete de colonne.
 

@@ -59,15 +59,17 @@ def _plat(s: Any) -> str:
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 
 
-def attendus_de(equipe: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+def attendus_de(equipe: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Le planning, une ligne par personne (deux models = une seule presence)."""
-    vus, sortie = set(), []
+    vus: Dict[str, Dict[str, Any]] = {}
     for c in equipe:
         cle = str(c.get("did") or "") or _plat(c.get("nom"))
-        if cle and cle not in vus:
-            vus.add(cle)
-            sortie.append({"nom": str(c.get("nom") or "?"), "did": str(c.get("did") or "")})
-    return sortie
+        if not cle:
+            continue
+        a = vus.setdefault(cle, {"nom": str(c.get("nom") or "?"), "did": str(c.get("did") or "")})
+        if c.get("repos"):
+            a["repos"] = True
+    return list(vus.values())
 
 
 def faits(evenements: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -114,7 +116,7 @@ def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenemen
             return 3, "⏸️", txt + f" · en pause depuis {hm(f['ts'])}"
         return 2, "🟢", txt
 
-    lignes, reste, absents, arrives = [], dict(pointes), 0, 0
+    lignes, reste, absents, arrives, repos = [], dict(pointes), 0, 0, 0
     for c in fiche.get("attendus") or []:
         uid = c["did"] if c["did"] in reste else ""
         if not c["did"] and len(_plat(c["nom"])) >= 4:
@@ -124,6 +126,9 @@ def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenemen
         if f:
             rang, icone, txt = pointe(f)
             arrives += 1
+        elif c.get("repos"):
+            repos += 1
+            rang, icone, txt = 6, "💤", "jour de repos"
         elif not c["did"]:
             rang, icone, txt = 5, "❔", "Discord pas relié à cette ligne du planning"
         elif vus_mypuls.get(c["did"]):
@@ -151,7 +156,7 @@ def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenemen
         texte += f"\n… et {trop} autre(s)"
     a, b = (int(x) for x in shift.split("-"))
     j = datetime.fromisoformat(jour)
-    n = len(fiche.get("attendus") or [])
+    n = len(fiche.get("attendus") or []) - repos      # en repos : pas attendu, pas compte
     etat_ = "terminé" if fini else "à venir" if maintenant < debut else "en cours"
     return {"embeds": [{
         "title": f"{marche} · {a:02d}h-{b:02d}h · {JOURS[j.weekday()]} {j:%d/%m}",

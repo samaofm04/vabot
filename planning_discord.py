@@ -54,11 +54,11 @@ def lignes(edt: Dict[str, Any], lundi: str) -> List[Dict[str, Any]]:
     res = []
     for r in planning_roles.visibles(edt)[0]:
         creneau = r.get("creneau") if r.get("creneau") in CRENEAUX else chatting.CRENEAUX[0]     # comme le site
-        presence, repos = chatting.row_presence(r, lundi), chatting.jour_de_repos(r)
+        presence = chatting.row_presence(r, lundi)
         jours = []
         for j in chatting.DAYS:
             v = [p for p in str(presence.get(j) or "").split("+") if p in CASES] or ["Present"]
-            jours.append(["OFF"] if j == repos and v == ["Present"] else v[:2])
+            jours.append(["OFF"] if chatting.en_repos(r, lundi, j) else v[:2])
         res.append({"creneau": creneau, "nom": str(r.get("pseudo") or "").strip() or "?", "jours": jours,
                     "modele": str(r.get("modele") or "").replace("+", " + "), "rang": ordre.get(str(r.get("statut") or ""), 9)})
     return sorted(res, key=lambda x: (chatting.CRENEAUX.index(x["creneau"]), x["rang"]))
