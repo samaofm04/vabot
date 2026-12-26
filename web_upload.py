@@ -64872,6 +64872,17 @@ def create_app():
                 print(f"[pointage-discord] route : {type(_e_ptg).__name__}: {_e_ptg}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Ajouter un chatteur : bouton et formulaire (fiches_chatteurs, 26/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("fch:"):
+            try:
+                import fiches_chatteurs as _fch
+                _rep_fch = _fch.traiter(charge)
+                if _rep_fch is not None:
+                    return jsonify(_rep_fch)
+            except Exception as _e_fch:
+                print(f"[fiches-chatteurs] route : {type(_e_fch).__name__}: {_e_fch}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Le pointage des managers chatting (pointage_managers, 23/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("ptm:"):
             try:
@@ -74007,6 +74018,12 @@ def create_app():
                     _ptg.installer_si_possible()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[pointage-discord] installation : {type(e).__name__}: {e}", flush=True)
+                # l'ajout des chatteurs : ses salons, et ceux qui sont partis
+                try:
+                    import fiches_chatteurs as _fch
+                    _fch.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[fiches-chatteurs] passage : {type(e).__name__}: {e}", flush=True)
                 time.sleep(300)
         _th.Thread(target=_boucle, daemon=True, name="pointage-mypuls-boucle").start()
 
