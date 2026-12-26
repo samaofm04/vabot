@@ -41,8 +41,10 @@ PREFIXE = "fch:"
 FICHIER_ETAT = Path(__file__).resolve().parent / "data" / "fiches_chatteurs.json"
 CATEGORIE_STAFF = "1508060921581277294"
 #: Les salons qui existaient deja ; info-mym manquait, ce module le cree.
+#: L'historique a ete refait au propre le 26/12/2026 (🪪・infos-chatteurs-of /
+#: -mym, une fiche par personne) ; les anciens info-chatter-* restent a cote.
 SALONS = {"info_OF": "1551724729587728434",
-          "histo_OF": "1513801799784464454", "histo_MYM": "1551618212238467142"}
+          "histo_OF": "1586466952472301658", "histo_MYM": "1586466958902173839"}
 NOM_AJOUT, NOM_INFO_MYM = "🪪・ajouter-chatteur", "【🪪】info-mym"
 RESPONSABLES = ("BOSS", "MANAGEW CHETTEW", "MANAGER OF", "MANAGER MYM")
 ROLE_VERIFIE = "☑️・Identité vérifiée"
@@ -132,7 +134,9 @@ def _telecharger(piece: Dict[str, Any]) -> bytes:
 
 def _embed(f: Dict[str, Any]) -> Dict[str, Any]:
     parti = f.get("parti")
-    champs = [("Discord", f"<@{f['uid']}> · {f['compte']}"), ("Équipe", f["marche"]), ("Shift", SHIFTS[f["shift"]]),
+    # l'identifiant ne change jamais, meme s'il change de pseudo ou s'en va :
+    # « si quelqu'un scam, je peux retrouver son arrobase » (26/12/2026)
+    champs = [("Discord", f"<@{f['uid']}>"), ("Pseudo", f"`@{f['compte']}`"), ("Identifiant", f"`{f['uid']}`"), ("Équipe", f["marche"]), ("Shift", SHIFTS[f["shift"]]),
               ("Models", f["models"] or "à définir"), ("Ajouté", f"le {f['le']} par <@{f['par']}>")]
     if parti:
         champs.append(("Parti", f"le {parti}"))
