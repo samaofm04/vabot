@@ -33,8 +33,8 @@ def api(m, c, json=None):
 pt._api, pt.guilde, pt.roles = api, lambda: "42", lambda force=False: ROLES
 dc.installer()
 crees = [j for m, c, j in APPELS if c.endswith("/channels")]
-verifier("categorie OUTILS, puis outils et customs dedans", [j["name"] for j in crees] == [dc.CATEGORIE, dc.SALON_OUTILS, dc.SALON_CUSTOMS]
-         and all(j["parent_id"] == dc.etat()["salons"]["categorie"] for j in crees[1:]))
+verifier("le bouton dans OUTILS, les demandes a part", [j["name"] for j in crees] == [dc.CATEGORIE, dc.CATEGORIE_CUSTOMS, dc.SALON_OUTILS, dc.SALON_CUSTOMS]
+         and [j["parent_id"] for j in crees[2:]] == [dc.etat()["salons"][k] for k in ("categorie", "cat_customs")])
 verifier("vus des responsables seulement, sans ecrire", all({o["id"] for o in j["permission_overwrites"][2:]} == {"1", "3", "4", "5"}
          and all(o["deny"] == str(pt.SEND) for o in j["permission_overwrites"][2:])
          and j["permission_overwrites"][0]["deny"] == str(pt.VIEW) for j in crees))

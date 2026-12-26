@@ -11,7 +11,8 @@ au niveau des customs. Cree un truc qui s'appelle outils. »
   formulaire. EN DEUX TEMPS parce que Discord limite un formulaire a 5 cases et
   qu'il en faut 6 ; et par un bouton, pas un menu pose dans le salon : un menu
   garde le dernier choix, et rechoisir le meme modele n'envoie rien.
-- ‼️・customs : la demande, en texte simple. Le message ne contient QUE ce qui
+- ‼️・customs, A PART des outils (« c'est dans un truc separe, ca c'est juste
+  pour le generer ») : la demande, en texte simple. Le message ne contient QUE ce qui
   part au modele (il se copie d'un geste) ; qui l'a demandee est a cote, dans
   l'encadre.
 
@@ -29,7 +30,8 @@ import safe_json
 
 PREFIXE = "cst:"
 FICHIER_ETAT = Path(__file__).resolve().parent / "data" / "demandes_custom.json"
-CATEGORIE, SALON_OUTILS, SALON_CUSTOMS = "🧰 OUTILS", "➕・ajouter-custom", "‼️・customs"
+CATEGORIE, CATEGORIE_CUSTOMS = "🧰 OUTILS", "‼️ CUSTOMS"
+SALON_OUTILS, SALON_CUSTOMS = "➕・ajouter-custom", "‼️・customs"
 DEVISE = {"OF": "$", "MYM": "€"}
 ROSE = 0xEC4899
 
@@ -136,7 +138,7 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def installer() -> None:
-    """La categorie OUTILS, ses deux salons, le bouton. Ne cree que ce qui manque."""
+    """Les outils d'un cote, les customs recus de l'autre, et le bouton. Ne cree que ce qui manque."""
     import fiches_chatteurs as fc
     import pointage_discord as pt
     with _VERROU:
@@ -154,13 +156,13 @@ def installer() -> None:
             if not rid:
                 raise RuntimeError(f"rôle {n} introuvable")
             droits.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
-        for cle, corps in (("categorie", {"name": CATEGORIE, "type": 4}),
+        for cle, corps in (("categorie", {"name": CATEGORIE, "type": 4}), ("cat_customs", {"name": CATEGORIE_CUSTOMS, "type": 4}),
                            ("outils", {"name": SALON_OUTILS, "type": 0, "topic": "Clique sur l’outil dont tu as besoin."}),
                            ("customs", {"name": SALON_CUSTOMS, "type": 0, "topic": "Les demandes de contenu personnalisé, prêtes à envoyer au modèle."})):
             if d["salons"].get(cle):
                 continue
-            if cle != "categorie":
-                corps["parent_id"] = d["salons"]["categorie"]
+            if corps["type"] == 0:
+                corps["parent_id"] = d["salons"]["categorie" if cle == "outils" else "cat_customs"]
             c, s = pt._api("POST", f"/guilds/{gid}/channels", json={**corps, "permission_overwrites": droits})
             if c not in (200, 201) or not isinstance(s, dict):
                 raise RuntimeError(f"création de {corps['name']} refusée ({c})")
