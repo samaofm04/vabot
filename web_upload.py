@@ -15035,6 +15035,7 @@ document.addEventListener('click',function(e){
         <button class="item" id="tab-saikey" onclick="showTab('settings','saikey','Clé IA','Lecture du texte sur les vidéos + bios IA')"><span class="left" style="display:inline-flex;align-items:center;gap:8px"><svg class="lgi"><use href="#lg-claude"/></svg>Clé IA</span></button>
         <button class="item" id="tab-sgms" onclick="showTab('settings','sgms','Cookies GetMySocial','Session getmysocial.com — part Seren des liens VA')"><span class="left" style="display:inline-flex;align-items:center;gap:8px"><svg class="lgi"><use href="#lg-gms"/></svg>Cookies GetMySocial</span></button>
         <button class="item" id="tab-sproxeasy" onclick="showTab('settings','sproxeasy','Clé ProxEasy','Clé API des proxys — logins postés dans les salons proxy')"><span class="left" style="display:inline-flex;align-items:center;gap:8px">🌐 Clé ProxEasy</span></button>
+        <button class="item" id="tab-sonlychat" onclick="showTab('settings','sonlychat','Clés OnlyChat','')"><span class="left" style="display:inline-flex;align-items:center;gap:8px">💬 Clés OnlyChat</span></button>
       </div>
     </div>
   </div>
@@ -17495,6 +17496,14 @@ document.addEventListener('keydown', function(e){
 <h3 style="margin-top:0">🌐 Clé ProxEasy</h3>
 <small>API REST ProxEasy — lit l’hôte, le port, l’utilisateur et le mot de passe de chaque proxy pour les salons « proxyeasy-N-pe-XXXX »</small>
 <div style="margin-top:14px">{proxeasy_html}</div>
+</div>
+</div>
+
+<div class="form-section" id="form-sonlychat" style="display:none">
+<div class="box">
+<h3 style="margin-top:0">💬 Clés OnlyChat</h3>
+<small>Une clé par compte OnlyChat. Elle se crée avec le compte du propriétaire : Account › API Keys.</small>
+<div style="margin-top:14px">{onlychat_html}</div>
 </div>
 </div>
 
@@ -60855,6 +60864,11 @@ def _render_gms_cookie_settings() -> str:
     )
 
 
+def _render_onlychat_settings() -> str:
+    import scripts_site
+    return scripts_site.panneau_html()
+
+
 def _render_proxeasy_settings() -> str:
     """Section Settings : la clé API ProxEasy (fin de la clé seulement) et
     l'état des salons proxy, tout entier dans proxeasy.py."""
@@ -61398,6 +61412,7 @@ ROLE_MENU_STRUCTURE = [
         # « view » montre la fin de la clé et l'état des salons ; l'écriture
         # reste admin seule (/settings/ dans _ADMIN_ONLY_WRITE)
         {"key": "sproxeasy", "name": "Clé ProxEasy", "perms": ["view"]},
+        {"key": "sonlychat", "name": "Clés OnlyChat", "perms": ["view"]},
     ]},
     {"section": "Remote — iPhone", "items": [
         {"key": "remote", "name": "Drop, Console et Editeur de scenarios",
@@ -62725,6 +62740,7 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{mypuls_cookies_html}", _g("smypuls", _render_mypuls_cookies_settings))
         .replace("{gms_cookie_html}", _g("sgms", _render_gms_cookie_settings))
         .replace("{proxeasy_html}", _g("sproxeasy", _render_proxeasy_settings))
+        .replace("{onlychat_html}", _g("sonlychat", _render_onlychat_settings))
         .replace("{numgen_html}", _g("snumgen", _render_numgen_settings))
         .replace("{aikey_html}", _g("saikey", _render_aikey_settings))
         .replace("{video_manager_html}", _g("svideo", _render_video_manager))
@@ -85990,6 +86006,7 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         import acces_mypuls as _acm_sc
         import scripts_site
         scripts_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
+                                    "dire": lambda ok, m: (_success("✓ " + m, tab="sonlychat") if ok else _error("✕ " + m, tab="sonlychat")),
                                     "onglets": lambda: _role_allowed_tabs(_live_role()),
                                     "utilisateur": lambda: (session.get("username") or "admin"),
                                     "mypuls": _acm_sc.mcp, "comptes": _acm_sc.comptes,

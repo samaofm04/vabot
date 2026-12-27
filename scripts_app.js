@@ -16,7 +16,7 @@
     pareil: 'Comme sur OnlyChat', a_envoyer: 'À envoyer', conflit: 'Deux versions', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
     vault: 'Dans le vault, pas encore en script', ajouter: '+ Ajouter', photos: 'photos', videos: 'vidéos', autres: 'Voir les autres dossiers', moins: 'Seulement les scripts',
     cleTitre: 'Relier OnlyChat', cleTexte: 'La clé se crée dans OnlyChat, avec le compte du propriétaire : Account › API Keys. Elle commence par oc_live_.', cleBouton: 'Relier',
-    cleOk: 'Clé posée', changerCle: 'Changer la clé', lu: 'OnlyChat relu', jamais: 'jamais', relire: 'Relire OnlyChat', relit: 'Lecture d’OnlyChat…',
+    cles: 'Clés OnlyChat', lu: 'OnlyChat relu', jamais: 'jamais', relire: 'Relire OnlyChat', relit: 'Lecture d’OnlyChat…',
     pasRelie: 'Cette model n’est pas dans l’organisation OnlyChat de la clé.', retour: 'Retour', editer: 'Modifier le script', guide: 'Guide des champs', guideSous: 'Chaque champ de cette page, expliqué.', lire: 'Lire le guide',
     description: 'Description', generer: 'Écrire avec l’IA', descAide: 'Quand l’envoyer, l’ambiance, ce que raconte le script, pour quel fan. C’est ce que l’IA d’OnlyChat lit pour choisir ce script.',
     qui: 'Qui peut recevoir ce script', tous: 'Tout le monde', depensiers: 'Dépensiers seulement', quiAide: 'Crée d’abord un palier de dépensiers dans OnlyChat, sinon personne ne le reçoit.',
@@ -52,7 +52,7 @@
     pareil: 'Same as OnlyChat', a_envoyer: 'To send', conflit: 'Two versions', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
     vault: 'In the vault, not a script yet', ajouter: '+ Add', photos: 'photos', videos: 'videos', autres: 'Show the other folders', moins: 'Scripts only',
     cleTitre: 'Connect OnlyChat', cleTexte: 'Create the key in OnlyChat with the owner’s account: Account › API Keys. It starts with oc_live_.', cleBouton: 'Connect',
-    cleOk: 'Key set', changerCle: 'Change the key', lu: 'OnlyChat read', jamais: 'never', relire: 'Read OnlyChat again', relit: 'Reading OnlyChat…',
+    cles: 'OnlyChat keys', lu: 'OnlyChat read', jamais: 'never', relire: 'Read OnlyChat again', relit: 'Reading OnlyChat…',
     pasRelie: 'This model is not in the OnlyChat organization of the key.', retour: 'Back', editer: 'Edit Script', guide: 'Field guide', guideSous: 'Every field on this page, explained: what it does, and what to put in it.', lire: 'Read the guide',
     description: 'Description', generer: 'Generate with AI', descAide: 'When to send it, the mood, what the script tells, for which fan. This is what the OnlyChat AI reads to pick this script.',
     qui: 'Who can get this script', tous: 'Everyone', depensiers: 'Spenders only', quiAide: 'Create a spender tier first in OnlyChat, otherwise no one gets it.',
@@ -177,13 +177,13 @@
     if (!D) { return; }
     var y = window.scrollY, m = plat(), t = [];
     t.push('<div class="mods">' + D.models.map(function (x) {
-      return '<button class="mb' + (x.cle === D.model ? ' on' : '') + '" data-a="model" data-k="' + h(x.cle) + '">' + (x.photo ? '<img src="/scripts/photo/' + h(x.cle) + '" alt="">' : '<b class="ini">' + h(x.nom.slice(0, 1)) + '</b>') + h(x.nom) + (x.n ? '<small>' + x.n + '</small>' : '') + '</button>';
+      return '<button class="mb' + (x.cle === D.model ? ' on' : '') + '" data-a="model" data-k="' + h(x.cle) + '">' + (x.photo ? '<img src="/scripts/photo/' + h(x.cle) + '" alt="">' : '<b class="ini">' + h(x.nom.slice(0, 1)) + '</b>') + '<span>' + h(x.nom) + '<small>' + (x.plateforme === 'mym' ? 'MYM' : 'OnlyFans') + (x.n ? ' · ' + x.n : '') + '</small></span></button>';
     }).join('') + '</div>');
     if (vue === 'liste' || vue === 'medias' || vue === 'drive') {
       t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button>' + (plat().plateforme === 'mym' ? '<button data-a="vue" data-k="drive" class="' + (vue === 'drive' ? 'on' : '') + '">' + T.drive + '</button>' : '') + '</div>' : '') + '<span class="sp"></span>');
       if (D.admin && D.cle) {
         t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
-          '<button class="cr" data-a="cle" title="' + T.changerCle + ' (…' + h(D.cle_fin) + ')" aria-label="' + T.changerCle + '">' + ic('cle') + '</button>');
+          '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>');
       }
       t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + T.aveug + '</button></div>');
       if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
@@ -580,11 +580,8 @@
     vue: function (b) { vue = b.dataset.k; if (vue === 'medias') { ouvrirBiblio(); } if (vue === 'drive') { chargerDr(); } dessiner(); },
     nsfw: function () { clair = !clair; try { localStorage.setItem('sco-nsfw', clair ? '1' : ''); } catch (e) {} dessiner(); },
     relire: function () { seul(function () { return agir('synchroniser').then(function () { return etat(); }); }); },
-    cle: function () {
-      var f = fenetre('<h2>' + T.cleTitre + '</h2><p>' + T.cleTexte + '</p><input class="ch" type="password" autocomplete="off" placeholder="oc_live_…"><p class="mal" role="alert"></p><div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.cleBouton + '</button></div>');
-      var i = f.querySelector('input'); i.focus();
-      f.querySelector('[data-ok]').onclick = function () { seul(function () { return api('cle', { cle: i.value }).then(function (r) { f.close(); mot(T.cleOk + ' · ' + r.models + ' models'); return etat(); }, function (e) { f.querySelector('.mal').textContent = e.message; }); }); };
-    },
+    // une seule page pour les clés : Settings › Intégrations
+    cle: function () { sortir(function () { showTab('settings', 'sonlychat', T.cles, ''); }); },
     pli: function (b) { ouverts[b.dataset.k] = ouverts[b.dataset.k] === false; dessiner(); },
     autres: function () { tousDossiers = !tousDossiers; dessiner(); },
     ouvrir: function (b) { ouvrir(b.dataset.k); },

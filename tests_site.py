@@ -610,7 +610,9 @@ try:
              {"file_id": "x|brutes|y.mp4"}),
             # la clé ProxEasy lit les mots de passe des proxys : admin seul
             ("poser la clé ProxEasy", "/settings/proxeasy/cle", {"cle": "x" * 30}),
-            ("lancer les logins proxy", "/settings/proxeasy/salons", {"mode": "tous"})):
+            ("lancer les logins proxy", "/settings/proxeasy/salons", {"mode": "tous"}),
+            ("poser une clé OnlyChat", "/settings/onlychat/ajouter", {"cle": "oc_live_" + "x" * 30}),
+            ("retirer une clé OnlyChat", "/settings/onlychat/retirer", {"id": "x"})):
         _r = _c.post(_path, data=_data)
         check(f"rôle restreint bloqué : {_label}", _r.status_code == 403, f"HTTP {_r.status_code}")
     _r = _c.post("/chatting/update_cell", data={"edt": "x", "row": "0", "col": "0", "value": "v"})

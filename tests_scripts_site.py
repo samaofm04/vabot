@@ -30,7 +30,7 @@ def ok(nom, vrai):
 
 TMP = Path(tempfile.mkdtemp())
 sc.DOSSIER, sc.VUES, oc.FICHIER_CLE = TMP, TMP / "vues", TMP / "cle.json"
-CLE = "oc_live_" + "a" * 24
+CLE, CLE2 = "oc_live_" + "a" * 24, "oc_live_" + "b" * 24
 
 
 class Faux:
@@ -40,7 +40,8 @@ class Faux:
         self.n, self.appels, self.scripts, self.dossiers, self.panne = 0, [], {}, [], None
         self.medias = {"dA": [{"id": f"oc{i}", "type": "video" if i == 3 else "photo", "mymMediaId": str(77000000 + i), "description": None,
                                "thumbnailUrl": "https://img.exemple/x.jpg", "duration": 27} for i in range(4)]}
-        self.descriptions = {}
+        self.descriptions, self.par, self.mortes = {}, [], set()
+        self.chez = {CLE: ["cr1", "cr2"], CLE2: ["of1", "of2", "cr2"]}
 
     def neuf(self, p):
         self.n += 1
@@ -67,22 +68,25 @@ class Faux:
     def __call__(self, cle, corps):
         nom, a = corps["params"]["name"], corps["params"]["arguments"]
         self.appels.append((nom, copy.deepcopy(a)))
+        self.par.append((cle[-1], nom, a.get("creatorId")))
         if self.panne and self.panne[0] == nom:
             p, self.panne = self.panne[1], None
             if p == "apres":              # l'écriture passe, la réponse se perd
                 getattr(self, "f_" + nom)(a)
             raise TimeoutError()
-        if cle != CLE:
+        if cle not in self.chez or cle in self.mortes or a.get("creatorId", self.chez[cle][0]) not in self.chez[cle]:
             r = {"content": [{"type": "text", "text": "Error 401 (unauthorized): Invalid or revoked API key."}], "isError": True}
         else:
             try:
+                self.cle = cle
                 r = {"content": [{"type": "text", "text": json.dumps(getattr(self, "f_" + nom)(a), ensure_ascii=False)}]}
             except KeyError as e:
                 r = {"content": [{"type": "text", "text": f"Error 404 (not_found): {e} introuvable"}], "isError": True}
         return 200, "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": r}, ensure_ascii=False) + "\n\n"
 
     def f_list_creators(self, a):
-        return {"data": [{"id": "cr1", "name": "Emmabrn", "platform": "mym"}, {"id": "cr2", "name": "Autre", "platform": "onlyfans"}], "total": 2}
+        tous = {"cr1": ("Emmabrn", "mym"), "cr2": ("Autre", "onlyfans"), "of1": ("Lola ღ", "onlyfans"), "of2": ("Kiara", "onlyfans")}
+        return {"data": [{"id": i, "name": tous[i][0], "platform": tous[i][1]} for i in self.chez[self.cle]]}
 
     def f_list_scripts(self, a):
         l = [{k: v for k, v in s.items() if k != "steps"} for s in self.scripts.values()]
@@ -127,7 +131,7 @@ sc._telecharger = lambda url: b.getvalue() if url.startswith("https://") else (_
 QUI = {"auth": True, "admin": True, "onglets": None}
 app = flask.Flask(__name__)
 sc.register(app, {"is_auth": lambda: QUI["auth"], "is_admin": lambda: QUI["admin"], "onglets": lambda: QUI["onglets"], "utilisateur": lambda: "admin",
-                  "mypuls": faux_mypuls, "comptes": lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}}})
+                  "mypuls": faux_mypuls, "dire": lambda bon, m: flask.jsonify({"ok": bon, "dit": m}), "comptes": lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}}})
 c = app.test_client()
 
 
@@ -158,7 +162,7 @@ def le(nom, d=None):
 
 # --- sans clé : le site marche déjà avec le vault
 d = etat()
-ok("cinq models sans clé", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "amelia", "julia"])
+ok("sans clé : MYM et OnlyFans séparés", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of"])
 ok("pas de clé, pas d'appel", d["cle"] is False and not F.appels)
 v = c.get("/scripts/vault?m=emma").get_json()["dossiers"]
 ok("dossiers de script reconnus", [x["script"] for x in v] == [True, False, True, False])
@@ -182,13 +186,18 @@ ok("ancienne version : refusée", post("enregistrer", m="emma", cle=sid, script=
 ok("envoi sans clé : refusé", post("envoyer", m="emma", cle=sid, v=x["v"], essai=False)[0] == 400)
 
 # --- la clé
-ok("clé mal copiée", post("cle", cle="bonjour")[0] == 400 and not oc.cle())
-ok("clé refusée, pas gardée", post("cle", cle="oc_live_" + "z" * 20)[0] == 400 and not oc.cle())
-s_, r = post("cle", cle=" " + CLE + " ")
-ok("clé gardée", s_ == 200 and r["models"] == 2 and oc.cle() == CLE)
+def regle(quoi, **f):
+    return c.post("/settings/onlychat/" + quoi, data=f).get_json()
+
+
+ok("clé mal copiée", not regle("ajouter", cle="bonjour")["ok"] and not oc.cles())
+ok("clé refusée, pas gardée", not regle("ajouter", cle="oc_live_" + "z" * 20)["ok"] and not oc.cles())
+r = regle("ajouter", cle=" " + CLE + " ", nom="Dorian")
+ok("clé gardée", r["ok"] and "Emmabrn" in r["dit"] and [k["cle"] for k in oc.cles()] == [CLE])
+ok("la même clé deux fois : une ligne", regle("ajouter", cle=CLE)["ok"] and [k["nom"] for k in oc.cles()] == ["Dorian"])
 ok("fichier de clé fermé", oct(oc.FICHIER_CLE.stat().st_mode)[-3:] == "600")
 d = etat()
-ok("la clé ne sort jamais", CLE not in json.dumps(d) and d["cle_fin"] == "aaaa")
+ok("la clé ne sort jamais", CLE not in json.dumps(d) and CLE not in sc.panneau_html() and "…aaaa" in sc.panneau_html())
 ok("Emma reliée, l'autre model ajoutée", d["models"][0]["relie"] and d["models"][-1]["nom"] == "Autre" and not d["models"][1]["relie"])
 
 # --- créer sur OnlyChat
@@ -341,8 +350,9 @@ ok("vignette : numéro bizarre refusé", c.get("/scripts/vignette/emma/mym/..%2f
 ok("autre site : refusé", c.post("/scripts/agir", json={"m": "emma", "action": "synchroniser"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403)
 QUI.update(admin=False, onglets={"scripts"})
 d = c.get("/scripts/etat?m=emma").get_json()
-ok("chatteur avec l'onglet : lit les messages bleus", d["ok"] and not d["admin"] and d["cle_fin"] == "" and any(s["debut"] for s in d["scripts"]))
-ok("chatteur : n'écrit rien", all(post(x, m="emma")[0] == 403 for x in ("cle", "ajouter", "enregistrer", "envoyer", "agir", "decrire", "importer")))
+ok("chatteur avec l'onglet : lit les messages bleus", d["ok"] and not d["admin"] and any(s["debut"] for s in d["scripts"]))
+ok("chatteur : ne touche pas aux clés", not regle("ajouter", cle=CLE2)["ok"] and len(oc.cles()) == 1)
+ok("chatteur : n'écrit rien", all(post(x, m="emma")[0] == 403 for x in ("ajouter", "enregistrer", "envoyer", "agir", "decrire", "importer")))
 ok("chatteur : pas le vault", c.get("/scripts/vault?m=emma").status_code == 403 and c.get("/scripts/grand?m=emma&src=mym&id=1").status_code == 403)
 QUI["onglets"] = {"home"}
 ok("sans l'onglet : rien", c.get("/scripts/etat?m=emma").status_code == 403 and c.get("/scripts/vignette/emma/mym/77000001").status_code == 404)
@@ -353,6 +363,34 @@ ok("la page se rend dans les deux langues", all('id="sco-root"' in sc.rendu_html
 js = (sc.BOT_DIR / "scripts_app.js").read_text(encoding="utf-8")
 cles = [set(__import__("re").findall(r"(?:^|[ {])(\w+): '", js.split(f"var {k} = {{")[1].split("\n  };")[0])) for k in ("FR_T", "EN_T")]
 ok("mêmes textes en français et en anglais", cles[0] == cles[1] and len(cles[0]) > 120)
+
+
+# --- plusieurs clés, une par compte OnlyChat
+QUI.update(auth=True, admin=True, onglets=None)
+regle("ajouter", cle=CLE2, nom="<b>Nel</b>")
+ms = {m["cle"]: m for m in etat()["models"]}
+ok("Lola : MYM et OnlyFans à part", ms["lola-of"]["relie"] and ms["lola-of"]["plateforme"] == "onlyfans" and not ms["lola"]["relie"] and not ms["amelia-of"]["relie"])
+ok("les autres models, chacune une fois", sorted(m["nom"] for k, m in ms.items() if k.startswith("oc-")) == ["Autre", "Kiara"])
+F.par.clear()
+sc.synchroniser("lola-of", attendre=True, force=True)
+sc.synchroniser("emma", attendre=True, force=True)
+ok("chaque model lue avec sa clé", {(k, x) for k, n, x in F.par if x} == {("b", "of1"), ("a", "cr1")})
+ok("prix en dollars chez OnlyFans", oc.facteur(ms["lola-of"]["plateforme"]) == 1)
+ok("nom du compte échappé", "<b>Nel" not in sc.panneau_html() and "Kiara OF" in sc.panneau_html())
+F.mortes.add(CLE2)
+sc._CACHE.clear()
+ms = {m["cle"]: m for m in etat()["models"]}
+ok("une clé morte n'enlève rien aux autres", ms["emma"]["relie"] and ms["lola-of"]["relie"] and "refuse la clé" in sc.panneau_html())
+ok("model partagée : la clé qui marche", oc._cle_de("cr2") == CLE)
+F.mortes.clear()
+F.chez[CLE2] = ["of1", "of2", "of3"]
+_vrai = F.f_list_creators
+F.f_list_creators = lambda a: {"data": _vrai(a)["data"]} if F.cle == CLE else {"data": [{"id": "of1", "name": "Lola", "platform": "onlyfans"}, {"id": "of3", "name": "LOLA", "platform": "onlyfans"}]}
+sc._CACHE.clear()
+ms = {m["cle"]: m for m in etat()["models"]}
+ok("deux Lola sur OnlyFans : aucune choisie d'office", not ms["lola-of"]["relie"] and {"oc-of1", "oc-of3"} <= set(ms))
+regle("retirer", id=next(k["id"] for k in oc.cles() if k["cle"] == CLE2))
+ok("clé retirée, l'autre reste", [k["cle"] for k in oc.cles()] == [CLE] and "oc-of1" not in {m["cle"] for m in etat()["models"]})
 
 print(f"\n{OK} OK, {KO} ECHEC")
 sys.exit(1 if KO else 0)

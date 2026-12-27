@@ -20,6 +20,7 @@ n'ont pas de place dans la forme envoyée (onlychat_mcp.pour_envoi).
 from __future__ import annotations
 
 import copy
+import html
 import json
 import re
 import threading
@@ -39,6 +40,9 @@ VUES = DOSSIER / "vues"
 #: Au-delà, ouvrir la page relit OnlyChat en fond.
 FRAIS_S = 120
 VAULT_S = 600
+
+#: Les models qui ont aussi un compte OnlyFans.
+SUR_OF = ("Lola", "Amelia", "Julia")
 
 _VERROU = threading.RLock()
 _SYNCHRO: Dict[str, Dict[str, Any]] = {}
@@ -64,7 +68,7 @@ def _createurs(force: bool = False) -> List[Dict[str, Any]]:
     """Les models de l'organisation OnlyChat, relues toutes les 10 min. En
     cas de panne, la dernière liste connue."""
     c = _CACHE.get("createurs")
-    if not oc.cle():
+    if not oc.cles():
         return []
     if c and not force and time.time() - c[0] < VAULT_S:
         return c[1]
@@ -83,9 +87,11 @@ def _createurs(force: bool = False) -> List[Dict[str, Any]]:
 
 
 def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """Les models MYM de l'agence d'abord, puis les autres de l'organisation
-    OnlyChat. Le compte MYM (« Emmabrn ») fait le lien : le même pseudo des
-    deux côtés, à la casse et aux tirets près."""
+    """Les models de l'agence d'abord, puis les autres d'OnlyChat. Lola,
+    Amelia et Julia y sont deux fois, MYM et OnlyFans : ce sont deux comptes,
+    avec chacun ses scripts. Le lien se fait par le pseudo du compte ou le
+    prénom ; deux comptes OnlyFans du même prénom : aucun n'est choisi à sa
+    place, ils sont montrés à part."""
     import fiches_modeles
     cs = list(createurs if createurs is not None else [])
     out, pris = [], set()
@@ -94,6 +100,10 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
         if lui:
             pris.add(lui["id"])
         out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else ""})
+        if nom in SUR_OF:
+            eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
+            pris.update([eux[0]["id"]] if len(eux) == 1 else [])
+            out.append({"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else ""})
     for c in cs:
         if c["id"] not in pris:
             out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"],
@@ -322,7 +332,7 @@ def synchroniser(cle: str, attendre: bool = False, force: bool = False) -> Dict[
     """Relit OnlyChat pour une model, en fond, une seule fois à la fois."""
     e = _SYNCHRO.setdefault(cle, {"en_cours": False, "erreur": "", "fait": 0, "bilan": {}})
     with _VERROU:
-        if e["en_cours"] or not oc.cle() or (not force and time.time() - e["fait"] < FRAIS_S):
+        if e["en_cours"] or not oc.cles() or (not force and time.time() - e["fait"] < FRAIS_S):
             return e
         e["en_cours"] = True
 
@@ -471,7 +481,7 @@ def controler(m: Dict[str, Any], s: Dict[str, Any]) -> List[str]:
 
 def _relier(cle: str) -> Dict[str, Any]:
     m = model(cle)
-    if not oc.cle():
+    if not oc.cles():
         raise Refus("La clé OnlyChat n'est pas encore posée (bouton 🔑).")
     if not m["oc"]:
         raise Refus(f"{m['nom']} n'est pas dans l'organisation OnlyChat de cette clé.")
@@ -793,7 +803,7 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
             for n in (connus.get(f"oc:{i}") or {}).get("mym") or []:
                 d["descriptions"][f"mym:{n}"] = texte
         _ecrire(cle, d)
-    if not (chez and oc.cle() and m["oc"]):
+    if not (chez and oc.cles() and m["oc"]):
         return {"onlychat": False}
     oc.appeler("update_media", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaId": chez, "description": texte or None})
     return {"onlychat": True}
@@ -842,7 +852,6 @@ def etat(cle: str, admin: bool) -> Dict[str, Any]:
         scripts.append(x)
     scripts.sort(key=lambda x: (x["ordre"] is None, x["ordre"] or 0, x["cree"]))
     vus = {f"{y['src']}:{y['id']}" for s in scripts for e in s["etapes"] for l in (e["medias"], *(p["medias"] for p in e["apres"])) for y in l}
-    fiche = oc.fiche_cle()
     y = _SYNCHRO.get(m["cle"]) or {}
     comptes = {}
     for x in ms:
@@ -853,13 +862,14 @@ def etat(cle: str, admin: bool) -> Dict[str, Any]:
             "scripts": scripts, "dossiers": d["dossiers"], "lu": d["lu"], "admin": admin,
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
                        for k, v in d["medias"].items() if k in vus},
-            "cle": bool(fiche.get("cle")), "cle_fin": str(fiche.get("cle") or "")[-4:] if admin else "",
+            "cle": bool(oc.cles()),
             "synchro": {"en_cours": bool(y.get("en_cours")), "erreur": (y.get("erreur") or souci) if admin else ""}}
 
 
 def photo(cle: str) -> Optional[Path]:
     import fiches_modeles
-    f = fiches_modeles.PHOTOS / f"{re.sub(r'[^A-Za-z0-9_-]', '', cle)}.jpg"
+    # la même personne sur MYM et sur OnlyFans : la même photo
+    f = fiches_modeles.PHOTOS / f"{re.sub(r'[^A-Za-z0-9_-]|-of$', '', cle)}.jpg"
     return f if f.exists() else None
 
 
@@ -872,10 +882,39 @@ def rendu_html(langue: str = "fr") -> str:
             f'<div class="sco-attente"></div></div><script src="/scripts/app.js?v={v}" defer></script>')
 
 
+def panneau_html() -> str:
+    """Settings › Intégrations › Clés OnlyChat : une ligne par clé, avec les
+    models qu'elle ouvre. Jamais la valeur, seulement sa fin."""
+    e = html.escape
+    champ = "font-size:11px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em"
+    t = []
+    for k in oc.cles():
+        noms = ", ".join(f"{x['nom']} {'MYM' if x['plateforme'] == 'mym' else 'OF'}" for x in k.get("models") or [])
+        mal = k.get("erreur")
+        t.append(
+            f"<div style='display:flex;gap:12px;align-items:center;padding:12px 14px;margin-bottom:8px;border-radius:8px;"
+            f"border:1px solid {'rgba(239,68,68,.35)' if mal else 'rgba(148,163,184,.25)'}'><div style='flex:1;min-width:0'>"
+            f"<div style='font-weight:600;font-size:13px'>{e(str(k.get('nom') or ''))} <span style='color:#888;font-weight:400;font-family:monospace'>…{e(k['cle'][-4:])}</span></div>"
+            f"<div style='font-size:12px;color:#888;margin-top:3px'>{e(noms) or 'Aucune model'}</div>"
+            + (f"<div style='font-size:12px;color:#f87171;margin-top:3px'>{e(str(mal))}</div>" if mal else "")
+            + "</div><form method='POST' action='/settings/onlychat/retirer' style='margin:0' onsubmit=\"return confirm('Retirer cette clé du site ?')\">"
+            f"<input type='hidden' name='id' value='{e(str(k.get('id')))}'>"
+            "<button type='submit' style='width:auto;margin:0;background:transparent!important;border:1px solid rgba(239,68,68,.4)!important;color:#ef4444!important;font-size:12px;padding:7px 12px'>Retirer</button></form></div>")
+    if not t:
+        t.append("<div style='padding:12px 14px;margin-bottom:8px;border-radius:8px;border:1px solid rgba(148,163,184,.25);font-size:13px;color:#888'>Aucune clé pour l’instant.</div>")
+    return "".join(t) + (
+        "<form method='POST' action='/settings/onlychat/ajouter' style='display:flex;flex-direction:column;gap:8px;margin-top:18px'>"
+        f"<label style='{champ}'>Nom du compte</label><input type='text' name='nom' maxlength='40' autocomplete='off' placeholder='Dorian'>"
+        f"<label style='{champ}'>Clé OnlyChat</label><input type='password' name='cle' autocomplete='off' spellcheck='false' required minlength='16' "
+        "placeholder='oc_live_…' style='font-family:monospace;font-size:12px'>"
+        "<button type='submit' style='width:100%;margin-top:8px'>Ajouter la clé</button></form>")
+
+
 def register(app, deps: Dict[str, Any]) -> None:
     """`deps` : is_auth, is_admin, onglets (-> onglets du rôle, None = tout),
-    utilisateur, mypuls(outil, args), comptes() (-> comptes MyPuls)."""
-    from flask import abort, jsonify, request, send_file
+    utilisateur, mypuls(outil, args), comptes() (-> comptes MyPuls),
+    dire(ok, texte) (-> la page Settings avec ce message)."""
+    from flask import abort, jsonify, redirect, request, send_file
     global _MYPULS, _COMPTES
     _MYPULS, _COMPTES = deps.get("mypuls") or _MYPULS, deps.get("comptes") or _COMPTES
     sd.demarrer()
@@ -975,14 +1014,33 @@ def register(app, deps: Dict[str, Any]) -> None:
             return {"url": u if u.startswith("https://") else ""}
         return _repondre(faire)
 
-    @app.route("/scripts/cle", methods=["POST"])
-    def scripts_cle():
+    # Settings › Intégrations › Clés OnlyChat : des formulaires, comme les
+    # autres clés du site. Sous /settings/ : le garde-fou refuse les autres rôles.
+    def _reglage(faire):
+        if not deps["is_auth"]():
+            return redirect("/")
+        if not deps["is_admin"]():
+            return deps["dire"](False, "Réservé aux administrateurs")
+        if (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return deps["dire"](False, "Demande refusée")
+        try:
+            ok, mot = faire()
+        except oc.Erreur as e:
+            ok, mot = False, str(e)
+        _CACHE.clear()
+        _SYNCHRO.clear()
+        return deps["dire"](ok, mot)
+
+    @app.route("/settings/onlychat/ajouter", methods=["POST"])
+    def settings_onlychat_ajouter():
         def faire():
-            n = oc.enregistrer_cle(str(_c().get("cle") or ""), _qui())
-            _CACHE.clear()
-            _SYNCHRO.clear()
-            return {"models": n}
-        return _repondre(faire, ecrit=True)
+            l = oc.ajouter_cle(request.form.get("cle") or "", request.form.get("nom") or "", _qui())
+            return True, "Clé posée : " + (", ".join(x["nom"] for x in l) or "aucune model dans ce compte")
+        return _reglage(faire)
+
+    @app.route("/settings/onlychat/retirer", methods=["POST"])
+    def settings_onlychat_retirer():
+        return _reglage(lambda: (True, "Clé retirée du site") if oc.retirer_cle(request.form.get("id") or "") else (False, "Clé déjà retirée"))
 
     @app.route("/scripts/ajouter", methods=["POST"])
     def scripts_ajouter():

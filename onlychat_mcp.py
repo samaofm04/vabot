@@ -2,10 +2,10 @@
 """onlychat_mcp.py — parler à OnlyChat par son connecteur officiel.
 
 Adresse : https://mcp.only-chat.ai/mcp, en JSON-RPC, une clé « oc_live_… »
-faite par le propriétaire de l'organisation (Account › API Keys). Le client de
+par organisation, faite par son propriétaire (Account › API Keys). Le client de
 l'extension (extension-onlychat-ia/mcp.js) parle au même endroit.
 
-Ce fichier ne sait rien de la page Scripts : il garde la clé, respecte les
+Ce fichier ne sait rien de la page Scripts : il garde les clés, respecte les
 limites (120 lectures et 30 écritures par minute et par clé) et traduit les
 réponses. Les réponses n'ont pas de schéma publié : la lecture accepte donc
 les deux formes connues (mediaIds du connecteur, mediaFiles + mediaOrder de
@@ -19,6 +19,8 @@ import os
 import re
 import threading
 import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,8 +32,10 @@ FICHIER_CLE = Path(__file__).resolve().parent / "data" / "scripts_site" / "cle.j
 #: En dessous des vraies limites : l'extension du Mac peut servir la même clé.
 LECTURES_MIN, ECRITURES_MIN = 90, 24
 _LIT = ("get_", "list_", "count_")
-_PASSAGES: Dict[str, collections.deque] = {"lit": collections.deque(), "ecrit": collections.deque()}
+_PASSAGES: Dict[Tuple[str, str], collections.deque] = collections.defaultdict(collections.deque)
 _VERROU = threading.Lock()
+_FICHIER = threading.Lock()
+CLES_MAX = 12
 
 RYTHMES = ("instant", "few", "normal", "many")
 
@@ -45,43 +49,78 @@ class Erreur(RuntimeError):
         self.code = code
 
 
-# --------------------------------------------------------------- la clé ----
+# -------------------------------------------------------------- les clés ----
+#
+# Une clé ouvre UNE organisation OnlyChat ; l'agence en a plusieurs. Chacune
+# retient les models qu'elle a montrées : c'est ce qui dit, à chaque appel,
+# quelle clé prendre.
 
-def fiche_cle() -> Dict[str, Any]:
+def cles() -> List[Dict[str, Any]]:
     d = safe_json.load_cached(FICHIER_CLE, {})
-    return d if isinstance(d, dict) else {}
+    l = d.get("cles") if isinstance(d, dict) else None
+    return [x for x in l or [] if isinstance(x, dict) and x.get("cle")]
 
 
-def cle() -> str:
-    return str(fiche_cle().get("cle") or "").strip()
+def _changer_cles(faire) -> None:
+    with _FICHIER:
+        d = safe_json.load(FICHIER_CLE, {})
+        l = [x for x in (d.get("cles") if isinstance(d, dict) else None) or [] if isinstance(x, dict)]
+        l = faire(l)
+        FICHIER_CLE.parent.mkdir(parents=True, exist_ok=True)
+        if not safe_json.write(FICHIER_CLE, {"cles": l}, backup=False):
+            raise Erreur("La clé n'a pas pu être écrite sur le serveur.")
+        try:
+            os.chmod(FICHIER_CLE, 0o600)
+        except OSError:
+            pass
 
 
-def enregistrer_cle(valeur: str, par: str) -> int:
-    """Essaie la clé sur la liste des models AVANT de la garder : une clé mal
-    copiée n'écrase pas une clé qui marche. Rend le nombre de models vues."""
+def ajouter_cle(valeur: str, nom: str = "", par: str = "") -> List[Dict[str, Any]]:
+    """Essaie la clé sur la liste des models AVANT de la garder. La même clé
+    collée deux fois ne fait qu'une ligne. Rend les models qu'elle ouvre."""
     v = (valeur or "").strip()
     if v.lower().startswith("bearer "):
         v = v[7:].strip()
     if not re.fullmatch(r"oc_live_[A-Za-z0-9_\-]{8,200}", v):
         raise Erreur("Clé mal copiée : elle commence par oc_live_ et n'a pas d'espace.")
-    vus = createurs(cle_=v)
-    FICHIER_CLE.parent.mkdir(parents=True, exist_ok=True)
-    if not safe_json.write(FICHIER_CLE, {"cle": v, "le": time.time(), "par": par or ""}, backup=False):
-        raise Erreur("La clé n'a pas pu être écrite sur le serveur.")
-    try:
-        os.chmod(FICHIER_CLE, 0o600)
-    except OSError:
-        pass
-    return len(vus)
+    vus = _createurs_de(v)
+    nom = re.sub(r"\s+", " ", str(nom or "")).strip()[:40]
+
+    def faire(l):
+        x = next((y for y in l if y["cle"] == v), None)
+        if x is None:
+            if len(l) >= CLES_MAX:
+                raise Erreur(f"Déjà {CLES_MAX} clés : retire-en une d'abord.")
+            x = {"id": uuid.uuid4().hex[:8], "cle": v}
+            l.append(x)
+        x.update(nom=nom or x.get("nom") or f"Compte {l.index(x) + 1}", le=time.time(), par=par or "", models=vus, erreur="")
+        return l
+    _changer_cles(faire)
+    return vus
+
+
+def retirer_cle(ident: str) -> bool:
+    avant = len(cles())
+    _changer_cles(lambda l: [x for x in l if x.get("id") != ident])
+    return len(cles()) < avant
+
+
+def _cle_de(createur: str) -> str:
+    """La clé qui ouvre cette model ; d'abord une qui marche."""
+    l = sorted(cles(), key=lambda x: bool(x.get("erreur")))
+    x = next((x for x in l if any(m.get("id") == createur for m in x.get("models") or [])), None)
+    if x is None and createur and l:
+        raise Erreur("Aucune des clés OnlyChat n'ouvre cette model.", 401)
+    return str((x or (l[0] if l else {})).get("cle") or "")
 
 
 # ------------------------------------------------------------- l'appel ----
 
-def _attendre(genre: str) -> None:
+def _attendre(genre: str, cle_: str) -> None:
     limite = LECTURES_MIN if genre == "lit" else ECRITURES_MIN
     while True:
         with _VERROU:
-            q, t = _PASSAGES[genre], time.time()
+            q, t = _PASSAGES[genre, cle_], time.time()
             while q and t - q[0] > 60:
                 q.popleft()
             if len(q) < limite:
@@ -113,14 +152,14 @@ def _json_du_texte(t: str) -> Any:
 
 
 def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any:
-    k = cle_ or cle()
+    k = cle_ or _cle_de(str(args.get("creatorId") or ""))
     if not k:
         raise Erreur("La clé OnlyChat n'est pas encore posée.", 401)
     lecture = outil.startswith(_LIT)
     corps = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": outil, "arguments": args}}
     # une lecture se retente ; une écriture jamais : elle ferait deux scripts
     for essai in range(3 if lecture else 1):
-        _attendre("lit" if lecture else "ecrit")
+        _attendre("lit" if lecture else "ecrit", k)
         try:
             code, texte = _poster(k, corps)
         except Exception as ex:                                    # noqa: BLE001
@@ -199,7 +238,33 @@ def pages(outil: str, args: Dict[str, Any], *noms: str, cle_: Optional[str] = No
     return out
 
 
-def createurs(cle_: Optional[str] = None) -> List[Dict[str, Any]]:
+def createurs() -> List[Dict[str, Any]]:
+    """Les models de toutes les clés, chacune une fois. Une clé en panne garde
+    ses models connues et le dit ; si toutes le sont, l'erreur remonte."""
+    ks = cles()
+    if not ks:
+        return []
+
+    def lit(k):
+        try:
+            return _createurs_de(k["cle"]), None
+        except Erreur as e:
+            return k.get("models") or [], e
+    with ThreadPoolExecutor(5) as ex:
+        lus = dict(zip([k["id"] for k in ks], ex.map(lit, ks)))
+    neuf = {i: {"models": l, "erreur": str(e) if e else ""} for i, (l, e) in lus.items()}
+    if any(k.get(n) != v for k in ks for n, v in neuf[k["id"]].items()):
+        _changer_cles(lambda l: [{**x, **neuf.get(x.get("id"), {})} for x in l])
+    if all(e for _, e in lus.values()):
+        raise next(e for _, e in lus.values())
+    out: Dict[str, Dict[str, Any]] = {}
+    for l, e in sorted(lus.values(), key=lambda x: bool(x[1])):
+        for c in l:
+            out.setdefault(c["id"], c)
+    return list(out.values())
+
+
+def _createurs_de(cle_: str) -> List[Dict[str, Any]]:
     out = []
     for c in pages("list_creators", {"platform": "all"}, "creators", cle_=cle_):
         out.append({"id": str(c.get("id") or ""), "nom": str(c.get("name") or c.get("username") or c.get("id")),
