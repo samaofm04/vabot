@@ -256,7 +256,8 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
             if s is None:
                 # un script préparé ici sous le même nom : c'est le même. Sert
                 # aussi quand un envoi est passé sans que la réponse revienne.
-                memes = [x for x in d["scripts"].values() if not x.get("oc_id") and not x.get("prive") and _norme(x["nom"]) == _norme(r["nom"])]
+                memes = [x for x in d["scripts"].values() if not x.get("oc_id") and not x.get("prive") and _norme(x["nom"]) == _norme(r["nom"])
+                         and not (x.get("mypuls") and x.get("v", 1) == 1)]   # repris de MyPuls, pas retouché : ce n'est pas lui
                 jumeaux = [x for x in distants if _norme(x["nom"]) == _norme(r["nom"])]
                 s = memes[0] if len(memes) == 1 and len(jumeaux) == 1 else None
                 if s is None:
@@ -422,7 +423,7 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
         return copy.deepcopy(s)
 
 
-def ajouter(cle: str, nom: str, vault: str = "") -> Dict[str, Any]:
+def ajouter(cle: str, nom: str, vault: str = "", medias: Any = ()) -> Dict[str, Any]:
     """Un script de plus, sur le site seulement. Venu d'un dossier du vault,
     il en prend le nom : c'est le même nom partout."""
     nom = _texte(nom, 200).strip()
@@ -434,10 +435,132 @@ def ajouter(cle: str, nom: str, vault: str = "") -> Dict[str, Any]:
             if vault and s.get("vault") == vault:
                 raise Refus(f"« {s['nom']} » est déjà dans tes scripts.")
         s = _vide(nom)
+        s["etapes"] = _en_etapes(list(medias))
         s["vault"], s["cree"] = vault, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         d["scripts"][s["cle"]] = s
         _ecrire(cle, d)
         return copy.deepcopy(s)
+
+
+def _etape(message: str = "", prix: float = 0, medias: Any = (), suite: Any = ()) -> Dict[str, Any]:
+    return {"cle": uuid.uuid4().hex[:8], "id": "", "message": message, "avant": "", "prix": prix, "promo": False, "prix_promo": 0,
+            "medias": [{"src": "mym", "id": i} for i in medias], "rythme": "normal", "suite": False, "attendre": True,
+            "nego": [], "entre": list(suite), "apres": []}
+
+
+def _dossier_entier(m: Dict[str, Any], dossier: str) -> List[str]:
+    """Les médias d'un dossier du vault, du premier envoyé au dernier."""
+    out, suite = [], ""
+    for _ in range(20):
+        r = medias_vault(m, dossier, suite)
+        out += [x["id"] for x in r["medias"]]
+        suite = r["suite"]
+        if not suite:
+            break
+    return list(dict.fromkeys(reversed(out)))
+
+
+def _en_etapes(ids: List[str]) -> List[Dict[str, Any]]:
+    # rien ne dit où couper : par 60, le plus qu'une étape accepte
+    return [_etape(medias=ids[k:k + 60]) for k in range(0, len(ids), 60)]
+
+
+def _de_mypuls(x: Dict[str, Any], r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Un script de MyPuls dans la forme du site. Là-bas chaque message est une
+    étape : celles qui portent un média restent des étapes ; les textes seuls
+    sont ce que le chatteur dit entre deux médias, donc des transitions. Un
+    script sans aucun média est une liste de messages prêts, jamais envoyée."""
+    s = _vide(_texte(x.get("name"), 200).strip() or "Script")
+    s["description"], s["mypuls"], ou = _texte(x.get("description"), 10000), str(x["id"]), s["debut"]
+    for e in r.get("steps") or []:
+        texte, ids = _texte(e.get("text"), 3000).strip(), [str(i) for i in e.get("media_ids") or []]
+        if ids:
+            s["etapes"].append(_etape(texte, round(_nombre(e.get("price"), 0, 100000, 0), 2), ids[:60]))
+            ou = s["etapes"][-1]["entre"]
+        elif texte:
+            ou.append(texte)
+    if s["etapes"]:
+        s["fin"], s["etapes"][-1]["entre"] = s["etapes"][-1]["entre"], []
+    s["prive"] = not s["etapes"]
+    return s if s["etapes"] or s["debut"] else None
+
+
+def importer_tout(cle: str) -> Dict[str, Any]:
+    """Tous les scripts d'une model d'un coup : ceux de MyPuls avec leurs
+    étapes, puis les dossiers de scripts du vault qui n'en ont pas. Lit MyPuls,
+    écrit seulement sur le site. Relancé, n'ajoute que ce qui manque."""
+    from concurrent.futures import ThreadPoolExecutor
+    m = model(cle)
+    i = _mypuls_id(m)
+    faits = set(lire(cle).get("importes") or [])
+    tous = _mp("list_scripts", {"creator_id": i}).get("scripts") or []
+    dossiers = [x for x in vault(m, True) if x["script"]]
+    a_lire = [x for x in tous if f"mypuls:{x['id']}" not in faits]
+    with ThreadPoolExecutor(4) as p:
+        fiches = list(p.map(lambda x: _mp("get_script", {"creator_id": i, "script_id": x["id"]}), a_lire))
+        contenus = dict(zip([x["id"] for x in dossiers], p.map(lambda x: _dossier_entier(m, x["id"]), dossiers)))
+    neufs, n = [], {"scripts": 0, "messages": 0, "dossiers": 0, "vides": 0, "doubles": 0, "deja": len(tous) - len(a_lire)}
+    for x, r in zip(a_lire, fiches):
+        s = _de_mypuls(x, r)
+        n["vides"] += s is None
+        if s:
+            neufs.append(s)
+    # le type et la vignette de ceux qu'aucun dossier n'a montrés
+    connus = set(lire(cle)["medias"])
+    manque = list(dict.fromkeys(y["id"] for s in neufs for e in s["etapes"] for y in e["medias"] if f"mym:{y['id']}" not in connus))
+
+    def voir(k: str) -> Optional[Dict[str, Any]]:
+        try:
+            g = _mp("get_media", {"creator_id": i, "media_id": k}).get("media") or {}
+        except Refus:
+            return None
+        return {"id": k, "type": str(g.get("type") or "photo"), "duree": str(g.get("duration") or ""), "vignette": g.get("thumb_url") or "",
+                "description": (g.get("meta") or {}).get("description") or ""} if g else None
+    with ThreadPoolExecutor(4) as p:
+        _retenir(m, "mym", [x for x in p.map(voir, manque) if x])
+
+    def corps(s: Dict[str, Any]) -> str:
+        return json.dumps([_norme(s["nom"].replace("(copie)", "")), s["debut"], s["fin"], [[e["message"], e["prix"], e["medias"], e["entre"]] for e in s["etapes"]]])
+    maintenant = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with _VERROU:
+        d = lire(cle)
+        faits, vus = set(d.get("importes") or []), {corps(s) for s in d["scripts"].values()}
+        for s in neufs:
+            if f"mypuls:{s['mypuls']}" in faits:        # deux clics en même temps
+                continue
+            if corps(s) in vus:
+                n["doubles"] += 1
+                continue
+            vus.add(corps(s))
+            s["cree"] = maintenant
+            d["scripts"][s["cle"]] = s
+            n["scripts" if s["etapes"] else "messages"] += 1
+        for x in dossiers:
+            if f"vault:{x['id']}" in faits or any(s.get("vault") == x["id"] for s in d["scripts"].values()):
+                continue
+            la = set(contenus[x["id"]])
+            # le script tiré de ce dossier : au moins la moitié de ses médias y sont
+            def part(s):
+                ids = [y["id"] for e in s["etapes"] for y in e["medias"] if y["src"] == "mym"]
+                return sum(k in la for k in ids) / len(ids) if ids else 0
+            libres = [s for s in d["scripts"].values() if not s.get("vault") and not s.get("prive") and not s.get("absent")]
+            s = max(libres, key=part, default=None)
+            if s is None or part(s) < .5:
+                s = next((s for s in libres if _norme(s["nom"]) == _norme(x["nom"])), None)
+            if s:
+                s["vault"] = x["id"]
+            elif la:
+                s = _vide(x["nom"])
+                s.update(vault=x["id"], cree=maintenant, etapes=_en_etapes(contenus[x["id"]]))
+                d["scripts"][s["cle"]] = s
+                n["dossiers"] += 1
+            else:
+                n["vides"] += 1
+                continue                                # vide aujourd'hui : repris une fois rempli
+            faits.add(f"vault:{x['id']}")
+        d["importes"] = sorted(faits | {f"mypuls:{x['id']}" for x in a_lire})
+        _ecrire(cle, d)
+    return n
 
 
 #: Envoi fini -> quand on a commencé à chercher ses médias dans le vault.
@@ -478,8 +601,7 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
             for ids in e["suite"]["etapes"]:
                 l = [n for n in (e["numeros"].get(i) for i in ids) if n in la and not (n in pris or pris.add(n))]
                 if l:
-                    etapes.append({"cle": uuid.uuid4().hex[:8], "id": "", "message": "", "avant": "", "prix": 0, "promo": False, "prix_promo": 0,
-                                   "medias": [{"src": "mym", "id": n} for n in l], "rythme": "normal", "suite": False, "attendre": True, "nego": [], "entre": [], "apres": []})
+                    etapes.append(_etape(medias=l))
             places = len(pris) - len(deja)
             if s is None and etapes:
                 s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")
@@ -987,7 +1109,9 @@ def etat(cle: str, admin: bool) -> Dict[str, Any]:
         if s.get("conflit"):
             x["choix"] = differences(s, s["conflit"])
         scripts.append(x)
-    scripts.sort(key=lambda x: (x["ordre"] is None, x["ordre"] or 0, x["cree"]))
+    scripts.sort(key=lambda x: (x["ordre"] is None, x["ordre"] or 0, x["cree"],
+                                # importés ensemble : « Script 2 » avant « Script 10 »
+                                [(0, int(y), "") if y.isdigit() else (1, 0, y.lower()) for y in re.findall(r"\d+|\D+", x["nom"])]))
     vus = {f"{y['src']}:{y['id']}" for s in scripts for e in s["etapes"] for l in (e["medias"], *(p["medias"] for p in e["apres"])) for y in l}
     y = _SYNCHRO.get(m["cle"]) or {}
     comptes = {}
@@ -1190,8 +1314,12 @@ def register(app, deps: Dict[str, Any]) -> None:
                 if not x:
                     raise Refus("Ce dossier n'est plus dans le vault.")
                 nom, dos = x["nom"], x["id"]
-            return {"cle": ajouter(m["cle"], nom, dos)["cle"]}
+            return {"cle": ajouter(m["cle"], nom, dos, _dossier_entier(m, dos) if dos else ())["cle"]}
         return _repondre(faire, ecrit=True)
+
+    @app.route("/scripts/importer-tout", methods=["POST"])
+    def scripts_importer_tout():
+        return _repondre(lambda: importer_tout(model(str(_c().get("m") or ""))["cle"]), ecrit=True)
 
     @app.route("/scripts/enregistrer", methods=["POST"])
     def scripts_enregistrer():

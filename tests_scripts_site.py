@@ -449,6 +449,43 @@ _c0, sc.oc.cles = sc.oc.cles, lambda: []
 r = sc.raconter("emma", neuf("SANS CLE", [("", ["88000001", "88000002"]), ("coucou", [])]))
 sc.oc.cles = _c0
 ok("sans clé OnlyChat : le résumé de MyPuls", r["par"] == "mypuls" and r["description"] == "Étape 1 : vu 88000001 / vu 88000002\nÉtape 2 : coucou")
+
+# --- tout importer : les scripts de MyPuls, puis les dossiers du vault
+DOS = {"d1": ("SCRIPT DOUCHE", ["5", "4", "3", "2", "1"]), "d2": ("SCRIPT NEUF", [str(1000 + i) for i in range(70, 0, -1)]), "d3": ("SCRIPT VIDE", []), "d4": ("FEED", ["9"])}
+def pas(texte="", prix=0, *ids):
+    return {"text": texte, "price": prix, "media_ids": list(ids)}
+MPS = {1: ("Douche MyPuls", [pas("salut"), pas("photo", 0, "1"), pas("tu aimes ?"), pas("alors ?"), pas("video", 15, "2", "3"), pas("merci")]),
+       2: ("Négo 1", [pas("non"), pas("si")]), 3: ("Négo 1", [pas("non"), pas("si")]), 4: ("Relance", [])}
+def mp_tout(o, a):
+    if o == "list_scripts":
+        return {"scripts": [{"id": i, "name": x[0], "description": ""} for i, x in MPS.items()]}
+    if o == "get_script":
+        return {"steps": MPS[a["script_id"]][1]}
+    if o == "list_media_collections":
+        return {"collections": [{"id": i, "name": x[0], "photos": len(x[1]), "videos": 0} for i, x in DOS.items()]}
+    if o == "list_media":
+        l, k = DOS[a["collection_id"]][1], int(a.get("cursor") or 0)
+        return {"media": [{"id": i, "type": "photo", "thumb_url": "https://x/y"} for i in l[k:k + 50]], "next_cursor": str(k + 50) if k + 50 < len(l) else None}
+    return faux_mypuls(o, a)
+_m0, sc._MYPULS = sc._MYPULS, mp_tout
+sc._ecrire("emma", {**sc.lire("emma"), "scripts": {}, "importes": []})
+n_oc = len(F.appels)
+r = post("importer-tout", m="emma")[1]
+s = {x["nom"]: x for x in sc.lire("emma")["scripts"].values()}
+x = s["Douche MyPuls"]
+ok("tout importé, compté", {k: r[k] for k in ("scripts", "messages", "dossiers", "vides", "doubles", "deja")} == {"scripts": 1, "messages": 1, "dossiers": 1, "vides": 2, "doubles": 1, "deja": 0})
+ok("étapes, prix, et les textes seuls en transition", [(e["message"], e["prix"], [y["id"] for y in e["medias"]], e["entre"]) for e in x["etapes"]] == [("photo", 0, ["1"], ["tu aimes ?", "alors ?"]), ("video", 15, ["2", "3"], [])]
+   and x["debut"] == ["salut"] and x["fin"] == ["merci"])
+ok("relié à son dossier par ses médias, malgré l'autre nom", x["vault"] == "d1" and "SCRIPT DOUCHE" not in s)
+ok("dossier sans script : rempli, du premier envoyé au dernier, par 60", [len(e["medias"]) for e in s["SCRIPT NEUF"]["etapes"]] == [60, 10] and s["SCRIPT NEUF"]["etapes"][0]["medias"][0]["id"] == "1001")
+ok("liste de messages : jamais envoyée", s["Négo 1"]["prive"] and s["Négo 1"]["debut"] == ["non", "si"])
+ok("rien n'est parti sur OnlyChat", not [1 for n, _ in F.appels[n_oc:] if not n.startswith(("get_", "list_"))])
+DOS["d3"] = ("SCRIPT VIDE", ["77"])
+r = post("importer-tout", m="emma")[1]
+ok("relancé : seulement ce qui manque", (r["scripts"], r["messages"], r["dossiers"], r["deja"]) == (0, 0, 1, 4) and len(sc.lire("emma")["scripts"]) == 4)
+QUI["admin"] = False
+ok("import : réservé aux admins", post("importer-tout", m="emma")[0] in (401, 403))
+sc._MYPULS = _m0
 QUI.clear(); QUI.update(QUI_AV)
 
 print(f"\n{OK} OK, {KO} ECHEC")
