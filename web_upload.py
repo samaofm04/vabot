@@ -74447,7 +74447,8 @@ def create_app():
             return ""
         return ("<div style='display:flex;gap:8px;margin:0 0 14px'>"
                 + lien("rapport", f"/rapport-managers?jour={j}", "📝 Rapport journalier")
-                + lien("bilan", f"/rapport-managers/bilan?jour={j}", "📊 Bilan par manager") + "</div>")
+                + lien("bilan", f"/rapport-managers/bilan?jour={j}", "📊 Bilan par manager")
+                + lien("report", f"/rapport-managers/report?semaine={j}", "📈 Report global") + "</div>")
 
     @app.route("/rapport-managers/bilan")
     def rapport_managers_bilan():
@@ -74573,8 +74574,10 @@ def create_app():
                     _auto = ("🤖 " + _st_lib.get(st.get("etat_auto"), "") + " (" + (st.get("auto_motif") or "") + ")"
                              if st.get("etat_auto") and not st.get("etat") else "")
                     morceaux = [_st_lib.get(st.get("etat"), "") or _auto,
+                                "🔌 panne de courant" if st.get("panne") and st.get("etat") != "panne" else "",
                                 f"dernier message {st['dernier_msg']}" if st.get("dernier_msg") else "",
                                 _st_lib.get(st.get("partage"), ""),
+                                " · ".join(f"{_lib} {st[_k]}/5" for _k, _lib in _rp.NOTES if st.get(_k)),
                                 st.get("pourquoi") or "", st.get("commentaire") or ""]
                     return _h.escape(" · ".join(x for x in morceaux if x), quote=True)
                 puces = "".join(
@@ -74624,8 +74627,15 @@ def create_app():
             return (f"<a href='{url}' style='display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;"
                     f"text-decoration:none;font-weight:700;font-size:13px;color:#fff;background:{fond};border:1px solid #2a2a2f'>"
                     + (_pastille(val) if val else "") + texte + "</a>")
+        # Le report global de la semaine : dans le site (iframe « Bilan chatting »),
+        # les onglets ne sont pas montres, ce bouton y mene.
+        _vers_report = (f"<a href='/rapport-managers/report?semaine={j}" + ("&dans_site=1" if _dans_site else "")
+                        + (f"&marche={_filtre}" if _filtre else "")
+                        + "' style='margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;"
+                          "text-decoration:none;font-weight:700;font-size:13px;color:#fff;background:#6442c9;border:1px solid #6442c9'>"
+                          "📈 Report global de la semaine</a>")
         _filtres_html = ("<div style='display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px'>"
-                         + _bouton("", "Tous") + _bouton("MYM", "MYM") + _bouton("OF", "OnlyFans") + "</div>")
+                         + _bouton("", "Tous") + _bouton("MYM", "MYM") + _bouton("OF", "OnlyFans") + _vers_report + "</div>")
         corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
                  "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
                  f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style>"
@@ -74638,6 +74648,38 @@ def create_app():
                     + (f"<input type='hidden' name='marche' value='{_filtre}'>" if _filtre else "") + "</form></div>")
                  + _filtres_html
                  + ("" if _dans_site else _rm_onglets("bilan", jour)) + "".join(cartes) + "</div></body></html>")
+        resp = _outlook_entetes(_R(corps, mimetype="text/html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/rapport-managers/report")
+    def rapport_managers_report():
+        """Le report global (report_chatteurs) : les bilans de shift relus,
+        chatteur par chatteur, semaine par semaine. Memes acces que le bilan
+        par manager ; l'estimation en % (essai) au proprietaire seul."""
+        from flask import Response as _R
+        import report_chatteurs as _rc
+        import mes_revenus as _mr
+        if not _rm_qui() or _rm_moi_manager():
+            return redirect("/rapport-managers")
+        if is_auth() and not session.get("mr_staff"):
+            _ok = _role_allowed_tabs(_live_role())
+            if _ok is not None and "bilanchat" not in _ok:
+                return redirect("/rapport-managers")
+        # « semaine » : le lien du bilan (jour choisi) ; « ref » : la navigation
+        per = _rc.periode("mois" if request.args.get("periode") == "mois" else "semaine",
+                          request.args.get("ref") or request.args.get("semaine"))
+        try:
+            att = _rc.attendus()
+        except Exception as e:                          # noqa: BLE001
+            print(f"[report] planning illisible : {type(e).__name__}: {e}", flush=True)
+            att = {}
+        dans_site = request.args.get("dans_site") == "1"
+        filtre = request.args.get("marche") if request.args.get("marche") in ("OF", "MYM") else ""
+        corps = _rc.page(per=per, donnees=_rc.lire(per["jours"], att), filtre=filtre,
+                         chatteur=str(request.args.get("chatteur") or "")[:200], proprio=_est_proprietaire(),
+                         css_site=_mr_css_paie(), css_page=_mr._CSS, dans_site=dans_site,
+                         onglets="" if dans_site else _rm_onglets("report", per["debut"].isoformat()))
         resp = _outlook_entetes(_R(corps, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -74677,8 +74719,12 @@ def create_app():
         jour, marche, shift = _rm_cles()
         f = request.form
         try:
+            # panne_vu / notes_vu : le formulaire porte ces cases ; sans eux (une
+            # page ouverte avant la mise a jour), on n'y touche pas.
             v = _rp.enregistrer_statut(jour, marche, shift, f.get("chatteur"), f.get("etat"), f.get("partage"),
-                                       f.get("pourquoi"), qui, commentaire=f.get("commentaire"))
+                                       f.get("pourquoi"), qui, commentaire=f.get("commentaire"),
+                                       panne=(f.get("panne") == "1") if f.get("panne_vu") else None,
+                                       notes={k: f.get(k) for k, _ in _rp.NOTES} if f.get("notes_vu") else None)
         except ValueError as e:
             return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
         print(f"[rapport] {qui} : {f.get('chatteur')} {v.get('etat') or '-'} / {v.get('partage') or '-'} ({jour} {marche} {shift})", flush=True)

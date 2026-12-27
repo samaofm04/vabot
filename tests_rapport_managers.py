@@ -182,6 +182,52 @@ def main() -> int:
             verifier(r.returncode == 0, f"node --check : {r.stderr.strip()}")
         else:
             verifier(False, "node introuvable : JS non vérifié")
+        # ── 27/12/2026 : panne en plus, motif d'absence, notes 1 a 5, report ──
+        R2 = tmp / "notes"
+        J2 = "2026-12-22"
+        verifier(leve(rm.enregistrer_statut, J2, "OF", "8-14", "Ismael", "absent", "", "", "moi", racine=R2)
+                 == "Écris le motif de l’absence.", "absent sans motif refusé")
+        v = rm.enregistrer_statut(J2, "OF", "8-14", "Ismael", "present", "ecran", "coupure", "moi", racine=R2,
+                                  panne=True, notes={"comportement": "4", "chatting": "5", "reponse": "", "consignes": "3"})
+        verifier(v["etat"] == "present" and v["panne"] is True, "présent ET panne de courant")
+        verifier((v["comportement"], v["chatting"], v["reponse"], v["consignes"]) == (4, 5, "", 3), "notes rangées, vide = rien")
+        verifier(leve(rm.enregistrer_statut, J2, "OF", "8-14", "Ismael", "present", "", "", "moi", racine=R2,
+                      notes={"chatting": "6"}) == "Une note va de 1 à 5.", "note hors 1-5 refusée")
+        rm.enregistrer_statut(J2, "OF", "8-14", "Ismael", "retard", "", "x", "moi", racine=R2)
+        c = rm.charger(J2, "OF", "8-14", racine=R2)["chatteurs"]["Ismael"]
+        verifier(c.get("panne") is True and c.get("comportement") == 4, "formulaire sans panne/notes : gardées")
+        rm.enregistrer_statut(J2, "OF", "8-14", "Ismael", "", "", "", "moi", racine=R2, panne=False, notes={})
+        c = rm.charger(J2, "OF", "8-14", racine=R2)["chatteurs"]["Ismael"]
+        verifier("panne" not in c and "comportement" not in c, "panne décochée et notes effacées")
+        # une ancienne « panne » de présence devient la case
+        import safe_json
+        ancien = rm.chemin_json("2026-12-23", "MYM", "20-2", R2)
+        ancien.parent.mkdir(parents=True, exist_ok=True)
+        safe_json.write(ancien, {"chatteurs": {"Eudes": {"etat": "panne"}, "Indéterminé (Créatrice)": {"etat": "present"}}})
+        page2 = rm.page(jour="2026-12-23", marche="MYM", shift="20-2", chatteurs=[{"nom": "Eudes", "photo": ""}],
+                        donnees=rm.charger("2026-12-23", "MYM", "20-2", racine=R2))
+        verifier("name='panne' value='1' checked" in page2, "ancienne panne : case cochée")
+        verifier("value='panne'" not in page2, "la panne n'est plus un choix de présence")
+        import report_chatteurs as rc
+        from datetime import date as _d
+        per = rc.periode("semaine", "2026-12-23", aujourdhui=_d(2026, 12, 27))
+        verifier(per["jours"][0] == "2026-12-21" and per["apres"] is None, "semaine du lundi, pas de suivante")
+        verifier(len(rc.periode("mois", "2026-02-10", aujourdhui=_d(2026, 12, 27))["jours"]) == 28, "mois de février : 28 jours")
+        rm.enregistrer_statut(J2, "OF", "8-14", "Ismael", "present", "ecran", "", "moi", racine=R2, panne=True,
+                              notes={"comportement": "5", "chatting": "5", "reponse": "5", "consignes": "5"})
+        don = rc.lire(per["jours"], {("OF", "8-14"): ["Ismael", "Gedonos"]}, racine=R2, aujourdhui=_d(2026, 12, 27))
+        noms = {(l["marche"], l["nom"]): l for l in don["lignes"]}
+        verifier(("OF", "Gedonos") in noms and not noms[("OF", "Gedonos")]["jours"], "attendu sans rien : sa ligne, vide")
+        verifier(not any("Indéterminé" in n for _, n in noms), "« Indéterminé (Créatrice) » n'est pas un chatteur")
+        verifier(noms[("MYM", "Eudes")]["resume"]["compte"]["panne"] == 1, "ancienne panne comptée")
+        isma = noms[("OF", "Ismael")]["resume"]
+        verifier(isma["generale"] == 5 and isma["estimation"]["pct"] == 16, "tout à 5 : 16 % en essai")
+        verifier(rc.resume({})["estimation"]["vide"], "rien de rempli : pas d'estimation")
+        h = rc.page(per=per, donnees=don, proprio=False)
+        verifier("Ismael" in h and "≈" not in h, "le % essai caché hors propriétaire")
+        verifier("≈ 16 %" in rc.page(per=per, donnees=don, proprio=True), "le % essai montré au propriétaire")
+        f = rc.page(per=per, donnees=don, chatteur="OF|8-14|Ismael", proprio=False)
+        verifier("Jour par jour" in f and "Gedonos" not in f, "fiche d'un chatteur : lui seul")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         rm.RACINE = None

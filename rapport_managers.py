@@ -56,6 +56,19 @@ ETATS: Tuple[Tuple[str, str], ...] = (("present", "✅ Présent"), ("absent", "�
                                       ("repos", "😴 Repos"))
 PARTAGES: Tuple[Tuple[str, str], ...] = (("ecran", "🖥️ Partage écran"), ("partiel", "◐ Partage partiel"),
                                          ("aucun", "🚫 Pas de partage"))
+#: Proprietaire, 27/12/2026 (dicte) : « il peut etre present et il peut avoir
+#: une panne de courant en meme temps ». La panne n'est plus un choix de
+#: presence mais une case EN PLUS ; « panne » reste dans ETATS pour relire les
+#: rapports d'avant, ou elle remplacait la presence.
+ETATS_CHOIX: Tuple[Tuple[str, str], ...] = tuple(x for x in ETATS if x[0] != "panne")
+#: Les notes de 1 a 5 du shift (meme dictee : « comportement, qualite de
+#: chatting », puis un report global de comment ils vont).
+#: « Ajoute un truc, c'est temps de reponse » (meme jour) : note a la main
+#: pour l'instant, comme les autres. « Application des consignes » : le
+#: chatteur suit-il la remarque qu'on lui a faite.
+NOTES: Tuple[Tuple[str, str], ...] = (("comportement", "Comportement"), ("chatting", "Qualité du chatting"),
+                                      ("reponse", "Temps de réponse"), ("consignes", "Application des consignes"))
+NOTE_LIBS = {1: "Très mauvais", 2: "Mauvais", 3: "Moyen", 4: "Bien", 5: "Excellent"}
 GENERAL_MAX = 3000
 #: Le commentaire du manager sur le chatteur pendant le shift (proprietaire,
 #: 21/12/2026 : « est-ce qu'il a bien travaille, s'il vient en retard, s'il
@@ -232,6 +245,11 @@ def _normaliser(d: Any, jour: str, marche: str, shift: str) -> Dict[str, Any]:
                 entree["etat"] = c["etat"]
             if c.get("partage") in dict(PARTAGES):
                 entree["partage"] = c["partage"]
+            if c.get("panne") is True:
+                entree["panne"] = True
+            for k, _ in NOTES:
+                if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and 1 <= c[k] <= 5:
+                    entree[k] = c[k]
             for k in ("pourquoi", "commentaire", "statut_auteur", "statut_maj"):
                 if c.get(k):
                     entree[k] = str(c[k])
@@ -313,9 +331,12 @@ def enregistrer_fiche(jour, marche, shift, chatteur, index, erreur, ameliorer, a
 
 
 def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, auteur,
-                       *, commentaire=None, racine=None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+                       *, commentaire=None, panne=None, notes=None, racine=None,
+                       maintenant: Optional[datetime] = None) -> Dict[str, Any]:
     """Presence (ETATS) et partage d'ecran (PARTAGES) d'un chatteur sur le
-    shift, avec le « pourquoi ». Une valeur vide efface le choix."""
+    shift, avec le « pourquoi ». Une valeur vide efface le choix.
+    `panne` (case en plus de la presence) et `notes` ({comportement, chatting}
+    : 1 a 5, vide = efface) : None = absents du formulaire, on n'y touche pas."""
     _verifier_cles(jour, marche, shift)
     nom = nettoyer_nom(chatteur)
     etat = str(etat or "").strip()
@@ -324,6 +345,22 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
         raise ValueError("État inconnu.")
     if partage and partage not in dict(PARTAGES):
         raise ValueError("Partage d’écran inconnu.")
+    # « Il peut etre absent et pour motif » : une absence sans motif ne dit
+    # rien au bilan de la semaine.
+    if etat == "absent" and not _texte(pourquoi):
+        raise ValueError("Écris le motif de l’absence.")
+    notes_lues: Dict[str, int] = {}
+    for k, _ in NOTES:
+        v = (notes or {}).get(k)
+        if v in (None, ""):
+            continue
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise ValueError("Une note va de 1 à 5.")
+        if not 1 <= n <= 5:
+            raise ValueError("Une note va de 1 à 5.")
+        notes_lues[k] = n
     p = chemin_json(jour, marche, shift, racine)
     with _VERROU:
         d = _normaliser(safe_json.load(p, {}), jour, marche, shift)
@@ -335,6 +372,13 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
         champs = [("etat", etat), ("partage", partage), ("pourquoi", _texte(pourquoi))]
         if commentaire is not None:         # absent du formulaire : on n'y touche pas
             champs.append(("commentaire", re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", str(commentaire).replace("\r\n", "\n").replace("\r", "\n")).strip()[:COMMENTAIRE_MAX]))
+        if panne is not None:
+            champs.append(("panne", True if panne else ""))
+            # l'ancienne « panne » qui tenait lieu de presence devient la case
+            if c.get("etat") == "panne" and not etat:
+                c.pop("etat", None)
+        if notes is not None:
+            champs += [(k, notes_lues.get(k, "")) for k, _ in NOTES]
         for k, v in champs:
             if v:
                 c[k] = v
@@ -343,7 +387,8 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
         c["statut_auteur"] = str(auteur or "")[:NOM_MAX]
         c["statut_maj"] = _horodatage(maintenant)
         _ecrire(p, d, maintenant)
-        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "statut_maj")}
+        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "panne", "statut_auteur",
+                                          "statut_maj") + tuple(k for k, _ in NOTES)}
 
 
 def enregistrer_general(jour, marche, shift, texte, auteur,
@@ -451,6 +496,8 @@ def resume_statuts(donnees: Optional[Dict[str, Any]], chatteurs) -> Dict[str, Li
             res[etat_effectif(e)].append(c["nom"])
         else:
             res["non_renseigne"].append(c["nom"])
+        if e.get("panne") and etat_effectif(e) != "panne":
+            res["panne"].append(c["nom"])
         if e.get("partage") in res:
             res[e["partage"]].append(c["nom"])
     return res
@@ -558,7 +605,8 @@ def _noms_planning(chatteurs) -> Tuple[List[Dict[str, str]], int]:
     return res, ecartes
 
 
-_CLES_STATUT = ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "etat_auto", "auto_motif", "dernier_msg")
+_CLES_STATUT = ("etat", "partage", "pourquoi", "commentaire", "statut_auteur", "etat_auto", "auto_motif", "dernier_msg",
+                "panne") + tuple(k for k, _ in NOTES)
 
 
 def liste_chatteurs(chatteurs, donnees: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -673,7 +721,7 @@ body{margin:0;background:#0f0f11;color:#f4f4f5;font:14px/1.5 -apple-system,syste
 .mr .rm-ajout input{flex:1;min-width:200px;max-width:340px}
 .mr .rm-statuts{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:12px;border:1px solid var(--mpt-bord);border-radius:12px;background:var(--mpt-detail)}
 .mr .rm-ligne-choix{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.mr .rm-ligne-choix .lib{min-width:118px;font-size:11px;font-weight:700;color:var(--mpt-faible);text-transform:uppercase;letter-spacing:.03em}
+.mr .rm-ligne-choix .lib{width:152px;flex:none;line-height:1.25;font-size:11px;font-weight:700;color:var(--mpt-faible);text-transform:uppercase;letter-spacing:.03em}
 .mr .rm-choix{position:relative;cursor:pointer;margin:0}
 .mr .rm-choix input{position:absolute;opacity:0;pointer-events:none}
 .mr .rm-choix span{display:inline-block;padding:5px 11px;border-radius:999px;border:1px solid var(--mpt-bord);font-size:12.5px;font-weight:600;color:#c9c9cf;background:transparent}
@@ -686,6 +734,14 @@ body{margin:0;background:#0f0f11;color:#f4f4f5;font:14px/1.5 -apple-system,syste
 .mr .rm-choix.c-panne input:checked+span{background:#fb923c}
 .mr .rm-choix.c-repos input:checked+span{background:#93c5fd}
 .mr .rm-pourquoi{flex:1;min-width:220px}
+.mr .rm-note span{min-width:34px;text-align:center;padding:5px 0}
+.mr .rm-note.n1 input:checked+span{background:#f87171}
+.mr .rm-note.n2 input:checked+span{background:#fb923c}
+.mr .rm-note.n3 input:checked+span{background:#f5c542}
+.mr .rm-note.n4 input:checked+span{background:#a3e635}
+.mr .rm-note.n5 input:checked+span{background:#4ade80}
+.mr .rm-note-lib{font-size:12px;color:var(--mpt-faible);margin-left:4px}
+.mr .rm-requis{border-color:#f87171!important}
 .mr .rm-general textarea{min-height:90px}
 .mr .rm-choix.auto span{outline:1px dashed currentColor;outline-offset:1px}
 .mr .rm-auto>span:last-child{font-size:12.5px}
@@ -732,6 +788,7 @@ _JS = r"""
       var auto = cartes[i].getAttribute('data-auto') || '';
       if (!aEtat && auto) { noms[auto] = (noms[auto] || 0) + 1; }
       else if (!aEtat) { noms.non_renseigne = (noms.non_renseigne || 0) + 1; }
+      if (cartes[i].querySelector('input[name=panne]:checked')) { noms.panne = (noms.panne || 0) + 1; }
     }
     var puces = bloc.querySelectorAll('[data-cle]');
     for (var p = 0; p < puces.length; p++) {
@@ -745,7 +802,25 @@ _JS = r"""
     (function (form) {
       form.addEventListener('submit', function (ev) { ev.preventDefault(); envoyerSimple(form); });
       if (form.classList.contains('rm-statuts')) {
-        form.addEventListener('change', function () { envoyerSimple(form); });
+        form.addEventListener('change', function (ev) {
+          // une note : son libelle (Moyen, Bien…) suit tout de suite
+          if (ev.target && ev.target.hasAttribute('data-lib')) {
+            var l = form.querySelector('[data-note-lib=' + ev.target.name + ']');
+            if (l) { l.textContent = ev.target.getAttribute('data-lib'); }
+          }
+          // absent sans motif : rien ne part, le motif est demande
+          var abs = form.querySelector('input[name=etat][value=absent]:checked');
+          var motif = form.querySelector('input[name=pourquoi]');
+          if (motif) { motif.classList.remove('rm-requis'); }
+          if (abs && motif && !motif.value.trim()) {
+            motif.classList.add('rm-requis');
+            motif.focus();
+            var m = form.querySelector('.rm-msg');
+            if (m) { m.textContent = 'Écris le motif de l’absence : ça s’enregistre ensuite.'; m.className = 'rm-msg rouge'; }
+            return;
+          }
+          envoyerSimple(form);
+        });
       }
     })(formes[fi]);
   }
@@ -1128,14 +1203,26 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                 f"<label class='rm-choix c-{k}" + (" auto" if auto == k and not actuel else "") + f"'><input type='radio' name='{nom_champ}' value='{k}'"
                 + (" checked" if actuel == k else "") + f"><span>{_e(lib)}</span></label>"
                 for k, lib in choix)
+        def notes(k, lib):
+            actuel = st.get(k) if isinstance(st.get(k), int) else 0
+            return (f"<div class='rm-ligne-choix'><span class='lib'>{_e(lib)}</span>"
+                    + "".join(f"<label class='rm-choix rm-note n{i}' title='{i} · {_e(NOTE_LIBS[i])}'>"
+                              f"<input type='radio' name='{k}' value='{i}' data-lib='{_e(NOTE_LIBS[i])}'" + (" checked" if actuel == i else "")
+                              + f"><span>{i}</span></label>" for i in range(1, 6))
+                    + f"<span class='rm-note-lib' data-note-lib='{k}'>{_e(NOTE_LIBS.get(actuel, ''))}</span></div>")
         auto_k = _e(st.get("etat_auto") or "")
         return (f"<form class='rm-statuts rm-simple' method='POST' action='/rapport-managers/statut' data-auto='{auto_k}'>"
                 + caches + f"<input type='hidden' name='chatteur' value='{_e(c['nom'])}'>"
-                "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS, st.get("etat"), st.get("etat_auto") or "") + "</div>"
+                "<input type='hidden' name='panne_vu' value='1'><input type='hidden' name='notes_vu' value='1'>"
+                "<div class='rm-ligne-choix'><span class='lib'>Présence</span>"
+                + groupe("etat", ETATS_CHOIX, "" if st.get("etat") == "panne" else st.get("etat"), st.get("etat_auto") or "")
+                + "</div><div class='rm-ligne-choix'><span class='lib'>En plus</span><label class='rm-choix c-panne' title='Se coche en plus de la présence'><input type='checkbox' name='panne' value='1'"
+                + (" checked" if st.get("panne") or st.get("etat") == "panne" else "") + "><span>🔌 Panne de courant</span></label></div>"
                 + _auto_html(st) + _dernier_html(st)
                 + "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
-                "<div class='rm-ligne-choix'><span class='lib'>Pourquoi ?</span>"
-                f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Explique (retard, panne, pas de partage…)'>"
+                + "".join(notes(k, lib) for k, lib in NOTES)
+                + "<div class='rm-ligne-choix'><span class='lib'>Motif / pourquoi</span>"
+                f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence · retard, panne, pas de partage…'>"
                 "</div>"
                 "<div class='rm-ligne-choix' style='align-items:flex-start'><span class='lib' style='padding-top:7px'>Commentaire</span>"
                 f"<textarea class='rm-pourquoi' name='commentaire' maxlength='{COMMENTAIRE_MAX}' rows='2' "
