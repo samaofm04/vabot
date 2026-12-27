@@ -205,6 +205,19 @@ def _uid_de(nom: str, discord: str, chatters: Dict[str, Any], ids: Dict[str, Any
     return uid
 
 
+def relies(lignes: List[Dict[str, str]]) -> Dict[str, bool]:
+    """{id de ligne: reliee a un compte MyPuls ?}, d'apres la table deja relevee
+    par le pointage : aucun appel, le planning ne doit pas attendre MyPuls.
+    {} si elle n'existe pas encore."""
+    d = safe_json.load(str(FICHIER_IDS), default=None)
+    if not isinstance(d, dict) or not isinstance(d.get("ids"), dict):
+        return {}
+    import mypuls
+    chatters = mypuls._load_chatters()
+    return {l["id"]: _uid_de(l["nom"], l["discord"], chatters, d["ids"], d.get("pseudos") or {},
+                             l.get("discord_id") or "") is not None for l in lignes}
+
+
 # ─── messages ────────────────────────────────────────────────────────────────
 
 def compter(debut: datetime, fin: datetime) -> Dict[str, int]:

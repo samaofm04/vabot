@@ -54727,6 +54727,42 @@ def _render_chatplanning_html() -> str:
             f"border-radius:6px;font-size:12px;width:120px'>"
         )
 
+    # LA PHOTO DISCORD, A GAUCHE DU NOM (proprietaire, 27/12/2026 : « mets leur
+    # PP a gauche, comme ca je suis sur a 100 % »). La pastille dit si la ligne
+    # est reliee a un compte MyPuls : la meme regle que le pointage.
+    try:
+        import presence_mypuls as _pm_pl
+        _relies = _pm_pl.relies([
+            {"id": r["id"], "nom": r.get("pseudo") or "", "discord": r.get("discord_username") or "",
+             "discord_id": (_membre_chatting((r.get("discord_username") or "").strip()) or {}).get("id") or ""}
+            for r in ([] if is_mgr else active_edt.get("rows") or [])])
+    except Exception as e:                             # noqa: BLE001
+        print(f"[planning] liens MyPuls illisibles : {type(e).__name__}: {e}", flush=True)
+        _relies = {}
+
+    def _pseudo_cell(r):
+        dc = (r.get("discord_username") or "").strip()
+        photo = ""
+        if dc:
+            try:
+                photo = _discord_du_chatteur(dc).get("avatar") or (_chatteur_par_rest(dc) or {}).get("avatar_url") or ""
+            except Exception:                          # noqa: BLE001
+                photo = ""
+        nom = (r.get("pseudo") or "").strip()
+        ini = html_escape("".join(m[0] for m in nom.replace("_", " ").split()[:2] if m[0].isalnum()).upper() or "?")
+        relie = _relies.get(r["id"])
+        titre = ("Photo de son Discord" if photo else "Pas de photo Discord trouvée") + (
+            " · relié à MyPuls" if relie else " · pas relié à un compte MyPuls" if relie is False else "")
+        fond = f"<img src='{html_escape(photo)}' alt='' loading='lazy' style='width:30px;height:30px;border-radius:50%;object-fit:cover;display:block' onerror=\"this.replaceWith('{ini}')\">" if photo else ini
+        point = "" if relie is None else (
+            f"<span class='chat-rond' style='position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;"
+            f"border:2px solid #0f0f0f;background:{'#4ade80' if relie else '#6b7280'}'></span>")
+        return (f"<td style='padding:4px 6px'><div style='display:flex;align-items:center;gap:8px'>"
+                f"<span class='chat-rond chat-pp' title='{html_escape(titre)}' style='position:relative;width:30px;height:30px;flex:none;"
+                f"border-radius:50%;background:#2a2a30;color:#c9c9cf;font-size:11px;font-weight:700;display:inline-flex;"
+                f"align-items:center;justify-content:center'>{fond}{point}</span>"
+                f"{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</div></td>")
+
     def _discord_cell(r):
         """La cellule du pseudo Discord, peinte par _etat_discord.
 
@@ -54737,6 +54773,8 @@ def _render_chatplanning_html() -> str:
         """
         handle = (r.get("discord_username") or "").strip()
         bord, titre, pastille = _etat_discord(handle, _dl_nb, _guilde_chatteurs())
+        if pastille.startswith("<img"):
+            pastille = ""              # la photo est maintenant a gauche du nom
         largeur = 100 if pastille else 120
         # Rangee d'apres ses roles Discord : dit sur la ligne. « perdu » = il
         # n'a plus le role de ce shift ou de cette model ; la ligne est gardee
@@ -54860,7 +54898,7 @@ def _render_chatplanning_html() -> str:
     def _row_cells_html(r, counts, pres_for_row):
         """Cellules d'une ligne APRES la 1re colonne (créneau OU horaire) —
         identiques pour chatteurs et managers."""
-        pseudo_cell = f"<td style='padding:4px 6px'>{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</td>"
+        pseudo_cell = _pseudo_cell(r)
         discord_cell = _discord_cell(r)
         statut_cell = _statut_cell(r)
         current_mod = r.get('modele', '')
@@ -54962,7 +55000,7 @@ def _render_chatplanning_html() -> str:
                 )
                 first = False
             # Pseudo
-            pseudo_cell = f"<td style='padding:4px 6px'>{_input_cell(r['id'], 'pseudo', r.get('pseudo', ''), 'Pseudo')}</td>"
+            pseudo_cell = _pseudo_cell(r)
             discord_cell = _discord_cell(r)
             # Statut
             statut_cell = _statut_cell(r) + _niveau_cell(r)
@@ -75043,8 +75081,10 @@ def create_app():
         # Les subs : lus dans le relevé gardé, jamais attendus. Ce qui manque
         # ou a vieilli se relit en tâche de fond (MyPuls, un appel par jour).
         _maint = time.time()
+        _per = request.args.get("p") or _sp.PERIODE_DEFAUT
+        _per = _per if _per in _sp.PERIODES else _sp.PERIODE_DEFAUT
         _liens_sp = _sp.trackings_par_fiche()
-        _lus, _a_lire = _sp.subs_lus(_sp.periodes_subs(_maint), _maint)
+        _lus, _a_lire = _sp.subs_lus(_sp.periodes_subs(_maint, _per), _maint)
         try:
             import mypuls as _mpsp
             if _a_lire and _mpsp.api_configured():
@@ -75105,8 +75145,97 @@ def create_app():
             peut_regler=_tabs is None, message=_msg, message_ko=_ko,
             liens=_liens_sp, subs=_lus, avatar_de=_pp_discord,
             subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"],
-            css_va=_css_sp, js_va=_js_sp, comptes_html=_comptes_sp, photo_modele=_identity_avatar_url),
+            css_va=_css_sp, js_va=_js_sp, comptes_html=_comptes_sp, photo_modele=_sp_photo_modele,
+            periode=_per, membres=_sp_membres()),
             mimetype="text/html"))
+
+    def _sp_membres():
+        """Les membres du POLE IG et leurs rôles (propriétaire, 27/12 : « c'est
+        uniquement des personnes qui ont un rôle sur le serveur »), lus dans la
+        mémoire du bot. None si le serveur n'est pas lisible ou n'a pas fini de
+        se charger : cacher des VA là-dessus en effacerait à tort."""
+        try:
+            import noms_equipe as _ne
+            from pseudo_model import cle as _cle_role
+            g = next((x for x in _guildes_des_bots() if str(getattr(x, "id", "")) == _ne.POLE_IG), None)
+            if g is None:
+                return None
+            gens = list(g.members or [])
+            if len(gens) < 0.9 * int(getattr(g, "member_count", 0) or 0):
+                print(f"[suivi-posting] POLE IG : {len(gens)} membres lus sur {g.member_count}, rien n'est caché", flush=True)
+                return None
+            sortie = []
+            for m in gens:
+                if getattr(m, "bot", False) or m.id == g.owner_id:
+                    continue
+                try:
+                    photo = _avatar_petit(str(m.display_avatar.url))
+                except Exception:                       # noqa: BLE001
+                    photo = ""
+                sortie.append({"id": str(m.id), "pseudo": str(m.name or ""), "photo": photo,
+                               "nom": _ne.nom_affiche_pole(m.id) or "",
+                               "roles": {_cle_role(r.name) for r in m.roles}})
+            return sortie or None
+        except Exception as e:                          # noqa: BLE001
+            print(f"[suivi-posting] membres du POLE IG illisibles : {type(e).__name__}: {e}", flush=True)
+            return None
+
+    def _sp_fichier_photo(modele):
+        """La photo de profil MYM d'une model, suivie toutes les heures par
+        fiches_modeles (sa page publique ; MyPuls gardait l'ancienne d'Emma)."""
+        import fiches_modeles as _fm
+        nom = next((n for n in _fm.MODELES if n.lower() == str(modele or "").lower()), "")
+        f = _fm.PHOTOS / f"{nom.lower()}.jpg"
+        return f if nom and f.is_file() else None
+
+    def _sp_photo_modele(modele):
+        f = _sp_fichier_photo(modele)
+        if f:
+            return f"/suivi-posting/photo/{modele}?j={int(f.stat().st_mtime)}"
+        return _identity_avatar_url(modele)
+
+    @app.route("/suivi-posting/photo/<modele>")
+    def suivi_posting_photo(modele):
+        from flask import Response as _R
+        if not is_auth():
+            return ("", 403)
+        f = _sp_fichier_photo(modele)
+        if not f:
+            return ("", 404)
+        octets = f.read_bytes()
+        try:
+            # 200 Ko pour une pastille de 38 px : réduite une fois, l'adresse
+            # change avec la photo, le navigateur la garde
+            import io
+            from PIL import Image
+            with Image.open(io.BytesIO(octets)) as im:
+                im = im.convert("RGB")
+                im.thumbnail((160, 160))
+                b = io.BytesIO()
+                im.save(b, "JPEG", quality=85)
+                octets = b.getvalue()
+        except Exception as e:                          # noqa: BLE001
+            print(f"[suivi-posting] photo de {modele} servie entière : {type(e).__name__}: {e}", flush=True)
+        r = _R(octets, mimetype="image/jpeg")
+        r.headers["Cache-Control"] = "private, max-age=604800"
+        return r
+
+    @app.route("/suivi-posting/ordre", methods=["POST"])
+    def suivi_posting_ordre():
+        """L'ordre des models dans la barre (27/12 : « je reste appuyé sur un et
+        je le mets à la quatrième place »). Admins : il vaut pour tous."""
+        from flask import jsonify
+        if not is_auth():
+            return jsonify(ok=False), 403
+        if _role_allowed_tabs(_live_role()) is not None or not _origine_ok():
+            return jsonify(ok=False), 403
+        import suivi_posting as _sp
+        try:
+            o = _sp.regler_ordre((request.get_json(silent=True) or {}).get("ordre"))
+        except Exception as e:                          # noqa: BLE001
+            print(f"[suivi-posting] ordre refusé : {type(e).__name__}: {e}", flush=True)
+            return jsonify(ok=False), 400
+        return jsonify(ok=True, ordre=o)
 
     @app.route("/suivi-posting/reglage", methods=["POST"])
     def suivi_posting_reglage():
