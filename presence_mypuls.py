@@ -95,11 +95,13 @@ def _hm(dt: datetime) -> str:
 # est « non verifiable », pas absent.
 
 def ids_par_nom(force: bool = False) -> Dict[str, Any]:
-    """{"ids": {nom normalise: user_id}, "noms": {nom normalise: nom}, "maj"}."""
+    """{"ids": {nom normalise: user_id}, "noms": {nom normalise: nom},
+    "pseudos": {pseudo d'equipe normalise: user_id}, "maj"}."""
     with _VERROU:
         d = safe_json.load(str(FICHIER_IDS), default=None)
+        # une table d'avant les pseudos d'equipe (27/12/2026) se relit tout de suite
         if (not force and isinstance(d, dict) and isinstance(d.get("ids"), dict)
-                and time.time() - float(d.get("maj") or 0) < IDS_AGE_MAX):
+                and "pseudos" in d and time.time() - float(d.get("maj") or 0) < IDS_AGE_MAX):
             return d
     import mypuls
     fin = datetime.now(_zone()).date()
@@ -124,27 +126,52 @@ def ids_par_nom(force: bool = False) -> Dict[str, Any]:
         noms[_norm(nom)] = nom
     # Les membres de l'equipe, eux, n'ont qu'une adresse : certains chatteurs
     # sont ranges sous leur adresse sur la page des revenus.
+    # Et le PSEUDO d'equipe de chacun (« Anjara », « Moyle », « Fréjus »...),
+    # celui que l'agence lui a donne sur chaque compte : c'est le nom presque
+    # pareil a celui du planning. Sans lui, un chatteur vendu sous son adresse
+    # restait « pas relie » (27/12/2026 : 7 des 30 lignes du planning). Un
+    # pseudo porte par deux membres ne relie personne.
+    pseudos: Dict[str, Any] = {}
     try:
         u = mypuls.api_users()
         for m in (u.get("membres") or []) if u.get("ok") else []:
             mail, uid = str((m or {}).get("email") or "").strip(), (m or {}).get("user_id")
             if mail and uid not in (None, "") and _norm(mail) not in ids:
                 ids[_norm(mail)] = uid
+            if uid in (None, ""):
+                continue
+            for c in (m or {}).get("creators") or []:
+                ps = _norm((c or {}).get("pseudo") if isinstance(c, dict) else "")
+                if ps:
+                    pseudos.setdefault(ps, set()).add(uid)
     except Exception:                                   # noqa: BLE001
-        pass
-    d = {"ids": ids, "noms": noms, "maj": time.time()}
+        pseudos = {}
+    if pseudos:
+        uniques = {k: next(iter(v)) for k, v in pseudos.items() if len(v) == 1}
+    else:                                # /users illisible : l'ancienne table vaut mieux
+        uniques = dict(anciens.get("pseudos") or {})
+    d = {"ids": ids, "noms": noms, "pseudos": uniques, "maj": time.time()}
     with _VERROU:
         safe_json.write(str(FICHIER_IDS), d)
     return d
 
 
-def nom_mypuls(pseudo: str, discord: str, chatters: Dict[str, Any]) -> str:
+def nom_mypuls(pseudo: str, discord: str, chatters: Dict[str, Any], discord_id: str = "") -> str:
     """Le nom MyPuls d'une ligne du planning : par son Discord relie sur la page
-    des revenus, sinon par le meme nom. "" si rien ne correspond."""
+    des revenus, sinon par le meme nom. "" si rien ne correspond.
+
+    La page des revenus garde le Discord en pseudo OU en identifiant (les
+    chiffres de « Copier l'identifiant ») ; le planning, en pseudo. Angelio
+    (« ba_doo ») etait relie par son identifiant et passait pour « pas
+    relie » (27/12/2026) : `discord_id` est l'identifiant de la ligne."""
     dc = _norm(str(discord or "").lstrip("@"))
-    if dc:
+    di = str(discord_id or "").strip()
+    if dc or di:
         for nom, meta in (chatters or {}).items():
-            if isinstance(meta, dict) and _norm(str(meta.get("discord") or "").lstrip("@")) == dc:
+            if not isinstance(meta, dict):
+                continue
+            lie = str(meta.get("discord") or "").strip().lstrip("@")
+            if (dc and _norm(lie) == dc) or (di and lie == di):
                 return nom
     p = _norm(pseudo)
     if p:
@@ -154,11 +181,28 @@ def nom_mypuls(pseudo: str, discord: str, chatters: Dict[str, Any]) -> str:
     return ""
 
 
-def _uid_de(nom: str, discord: str, chatters: Dict[str, Any], ids: Dict[str, Any]):
-    """L'identifiant MyPuls d'une ligne du planning, ou None."""
-    nm = nom_mypuls(nom, discord, chatters)
+def _uid_de(nom: str, discord: str, chatters: Dict[str, Any], ids: Dict[str, Any],
+            pseudos: Optional[Dict[str, Any]] = None, discord_id: str = ""):
+    """L'identifiant MyPuls d'une ligne du planning, ou None.
+
+    Dans l'ordre : le Discord relie sur la page des revenus ; le meme nom ;
+    le meme pseudo d'equipe MyPuls (« Fréjus » pour « Frejus ») ; enfin UN mot
+    du nom ou du Discord egal au pseudo d'un seul membre (« Itokiana
+    Mickael » -> « Mickael »). Proprietaire, 27/12/2026 : « normalement, ils
+    ont quasiment le meme blaze »."""
+    nm = nom_mypuls(nom, discord, chatters, discord_id)
     uid = ids.get(_norm(nm)) if nm else None
-    return ids.get(_norm(nom)) if uid is None else uid
+    if uid is None:
+        uid = ids.get(_norm(nom))
+    pseudos = pseudos or {}
+    if uid is None:
+        uid = pseudos.get(_norm(nom))
+    if uid is None:
+        mots = {_norm(m) for m in re.split(r"[\s_.\-]+", f"{nom} {str(discord or '').lstrip('@')}")}
+        trouves = {pseudos[m] for m in mots if len(m) >= 4 and not m.isdigit() and m in pseudos}
+        if len(trouves) == 1:
+            uid = next(iter(trouves))
+    return uid
 
 
 # ─── messages ────────────────────────────────────────────────────────────────
@@ -260,13 +304,15 @@ def derniers(jour: str, shift: str, lignes: List[Dict[str, str]],
         return {}
     import mypuls
     chatters = mypuls._load_chatters()
-    ids = ids_par_nom().get("ids") or {}
+    _table = ids_par_nom()
+    ids = _table.get("ids") or {}
+    pseudos = _table.get("pseudos") or {}
     fin = min(maintenant, b["fin"])
     totaux = compter(b["avance"], fin)
     sortie: Dict[str, Dict[str, Any]] = {}
     for l in lignes:
         nom = str(l.get("nom") or "")
-        uid = _uid_de(nom, l.get("discord") or "", chatters, ids) if nom else None
+        uid = _uid_de(nom, l.get("discord") or "", chatters, ids, pseudos, l.get("discord_id") or "") if nom else None
         n = totaux.get(str(uid), 0) if uid is not None else 0
         if not n or (deja or {}).get(nom) == n:
             continue
@@ -298,6 +344,7 @@ def verdicts(jour: str, shift: str, lignes: List[Dict[str, str]],
     chatters = mypuls._load_chatters()
     table = ids_par_nom()
     ids = table.get("ids") or {}
+    pseudos = table.get("pseudos") or {}
     sortie: Dict[str, Dict[str, Any]] = {}
     a_juger = []
     for l in lignes:
@@ -306,7 +353,7 @@ def verdicts(jour: str, shift: str, lignes: List[Dict[str, str]],
             continue
         if (deja or {}).get(nom, {}).get("final"):
             continue
-        uid = _uid_de(nom, l.get("discord") or "", chatters, ids)
+        uid = _uid_de(nom, l.get("discord") or "", chatters, ids, pseudos, l.get("discord_id") or "")
         if uid is None:
             sortie[nom] = {"etat": "", "final": False,
                            "motif": "non vérifiable : pas relié à un compte MyPuls"}

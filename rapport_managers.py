@@ -51,9 +51,16 @@ NB_FICHES = 3
 #: Presence du chatteur sur le shift, et son partage d'ecran (proprietaire,
 #: 21/12/2026 : « absent, en retard, panne de courant, repos » ; « partage
 #: ecran, partage partiel, pas de partage, pourquoi »). Vide = pas renseigne.
-ETATS: Tuple[Tuple[str, str], ...] = (("present", "✅ Présent"), ("absent", "❌ Absent"),
-                                      ("retard", "⏰ En retard"), ("panne", "🔌 Panne de courant"),
-                                      ("repos", "😴 Repos"))
+#: Proprietaire, 27/12/2026 (appel) : « absence justifiee et absence pas
+#: justifiee [...] pour faire vraiment la difference », « et retard justifie
+#: et retard injustifie ». Les cles d'avant, « absent » et « retard », restent
+#: les NON justifies : c'est aussi ce que pose le pointage automatique.
+ETATS: Tuple[Tuple[str, str], ...] = (("present", "✅ Présent"),
+                                      ("retard_j", "⏱️ Retard justifié"), ("retard", "⏰ Retard non justifié"),
+                                      ("absent_j", "📝 Absence justifiée"), ("absent", "❌ Absence non justifiée"),
+                                      ("panne", "🔌 Panne de courant"), ("repos", "😴 Repos"))
+#: Une absence (justifiee ou non) et un retard justifie demandent le motif.
+MOTIF_OBLIGATOIRE = ("absent", "absent_j", "retard_j")
 PARTAGES: Tuple[Tuple[str, str], ...] = (("ecran", "🖥️ Partage écran"), ("partiel", "◐ Partage partiel"),
                                          ("aucun", "🚫 Pas de partage"))
 #: Proprietaire, 27/12/2026 (dicte) : « il peut etre present et il peut avoir
@@ -358,9 +365,9 @@ def enregistrer_statut(jour, marche, shift, chatteur, etat, partage, pourquoi, a
     if partage and partage not in dict(PARTAGES):
         raise ValueError("Partage d’écran inconnu.")
     # « Il peut etre absent et pour motif » : une absence sans motif ne dit
-    # rien au bilan de la semaine.
-    if etat == "absent" and not _texte(pourquoi):
-        raise ValueError("Écris le motif de l’absence.")
+    # rien au bilan de la semaine ; un retard justifie non plus.
+    if etat in MOTIF_OBLIGATOIRE and not _texte(pourquoi):
+        raise ValueError("Écris le motif de l’absence." if etat.startswith("absent") else "Écris le motif du retard.")
     notes_lues: Dict[str, int] = {}
     for k, _ in NOTES:
         v = (notes or {}).get(k)
@@ -467,8 +474,8 @@ def enregistrer_manager(jour, manager, etat, partage, pourquoi, auteur, *, comme
         raise ValueError("État inconnu.")
     if partage and partage not in dict(PARTAGES):
         raise ValueError("Partage d’écran inconnu.")
-    if etat == "absent" and not _texte(pourquoi):
-        raise ValueError("Écris le motif de l’absence.")
+    if etat in MOTIF_OBLIGATOIRE and not _texte(pourquoi):
+        raise ValueError("Écris le motif de l’absence." if etat.startswith("absent") else "Écris le motif du retard.")
     notes_lues: Dict[str, int] = {}
     for k, _ in NOTES_MANAGERS:
         v = (notes or {}).get(k)
@@ -531,7 +538,7 @@ def grille_manager_html(jour: str, nom: str, st: Optional[Dict[str, Any]]) -> st
             "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
             + "".join(notes(k, lib) for k, lib in NOTES_MANAGERS)
             + "<div class='rm-ligne-choix'><span class='lib'>Motif / pourquoi</span>"
-            f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence · retard, panne, pas de partage…'>"
+            f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence ou un retard justifié · panne, pas de partage…'>"
             "</div><div class='rm-ligne-choix' style='align-items:flex-start'><span class='lib' style='padding-top:7px'>Commentaire</span>"
             f"<textarea class='rm-pourquoi' name='commentaire' maxlength='{COMMENTAIRE_MAX}' rows='2' placeholder='Comment il a tenu sa journée : réactivité, suivi de ses chatteurs, consignes…'>"
             f"{_e(st.get('commentaire') or '')}</textarea></div>"
@@ -883,6 +890,8 @@ body{margin:0;background:#0f0f11;color:#f4f4f5;font:14px/1.5 -apple-system,syste
 .mr .rm-choix.c-retard input:checked+span,.mr .rm-choix.c-partiel input:checked+span{background:#f59e0b}
 .mr .rm-choix.c-panne input:checked+span{background:#fb923c}
 .mr .rm-choix.c-repos input:checked+span{background:#93c5fd}
+.mr .rm-choix.c-absent_j input:checked+span{background:#fb923c}
+.mr .rm-choix.c-retard_j input:checked+span{background:#fcd34d}
 .mr .rm-pourquoi{flex:1;min-width:220px}
 .mr .rm-note span{min-width:34px;text-align:center;padding:5px 0}
 .mr .rm-note.n1 input:checked+span{background:#f87171}
@@ -958,15 +967,17 @@ _JS = r"""
             var l = form.querySelector('[data-note-lib=' + ev.target.name + ']');
             if (l) { l.textContent = ev.target.getAttribute('data-lib'); }
           }
-          // absent sans motif : rien ne part, le motif est demande
-          var abs = form.querySelector('input[name=etat][value=absent]:checked');
+          // absence (justifiee ou non) ou retard justifie sans motif : rien
+          // ne part, le motif est demande
+          var choisi = form.querySelector('input[name=etat]:checked');
+          var v = choisi ? choisi.value : '';
           var motif = form.querySelector('input[name=pourquoi]');
           if (motif) { motif.classList.remove('rm-requis'); }
-          if (abs && motif && !motif.value.trim()) {
+          if ((v === 'absent' || v === 'absent_j' || v === 'retard_j') && motif && !motif.value.trim()) {
             motif.classList.add('rm-requis');
             motif.focus();
             var m = form.querySelector('.rm-msg');
-            if (m) { m.textContent = 'Écris le motif de l’absence : ça s’enregistre ensuite.'; m.className = 'rm-msg rouge'; }
+            if (m) { m.textContent = 'Écris le motif ' + (v === 'retard_j' ? 'du retard' : 'de l’absence') + ' : ça s’enregistre ensuite.'; m.className = 'rm-msg rouge'; }
             return;
           }
           envoyerSimple(form);
@@ -1372,7 +1383,7 @@ def page(*, jour: str, marche: str, shift: str, chatteurs, donnees: Optional[Dic
                 + "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
                 + "".join(notes(k, lib) for k, lib in NOTES)
                 + "<div class='rm-ligne-choix'><span class='lib'>Motif / pourquoi</span>"
-                f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence · retard, panne, pas de partage…'>"
+                f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence ou un retard justifié · panne, pas de partage…'>"
                 "</div>"
                 "<div class='rm-ligne-choix' style='align-items:flex-start'><span class='lib' style='padding-top:7px'>Commentaire</span>"
                 f"<textarea class='rm-pourquoi' name='commentaire' maxlength='{COMMENTAIRE_MAX}' rows='2' "

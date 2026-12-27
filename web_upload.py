@@ -280,10 +280,11 @@ def _titre_colonne_discord(nb: int, tronque: bool) -> str:
 GUILDE_CHATTEURS = "YouLab AGENCY"
 
 
-#: Les noms sous lesquels le serveur des chatteurs est reconnu, en minuscules.
-#: Une liste FERMEE, jamais un prefixe : « YouLab AGENCY THREADS » commence
-#: pareil et n'est pas le serveur des chatteurs.
-NOMS_GUILDE_CHATTEURS = ("youlab agency", "youl4b agency", "youlab chatting", "youl4b chatting")
+#: Les noms sous lesquels le serveur des chatteurs est reconnu, en minuscules :
+#: la liste de pointage_discord, une seule pour tout le site. Deux copies
+#: avaient le meme defaut : au renommage du serveur (« POLE CHATTING FR »,
+#: 27/12/2026), chacune etait a corriger.
+from pointage_discord import NOMS_GUILDE as NOMS_GUILDE_CHATTEURS  # noqa: E402
 
 
 def _guilde_chatteurs() -> str:
@@ -74160,7 +74161,15 @@ def create_app():
         import presence_mypuls as _pm
         don = _rp.charger(jour, marche, shift)
         deja = {k: {"final": True} for k, v in (don.get("chatteurs") or {}).items() if v.get("auto_final")}
-        lignes = [{"nom": c["nom"], "discord": c.get("discord") or ""} for c in _rm_chatteurs(jour, marche, shift)]
+        # l'identifiant Discord de chaque ligne : la page des revenus relie
+        # parfois un chatteur par ses chiffres, pas par son pseudo (27/12/2026)
+        try:
+            _id_de = {str(m.get("username") or "").lower(): m.get("id") for m in (_membres_chatting_par_rest() or [])}
+        except Exception:                               # noqa: BLE001
+            _id_de = {}
+        lignes = [{"nom": c["nom"], "discord": c.get("discord") or "",
+                   "discord_id": _id_de.get(str(c.get("discord") or "").lower().lstrip("@"), "")}
+                  for c in _rm_chatteurs(jour, marche, shift)]
         v = _pm.verdicts(jour, shift, lignes, deja=deja)
         n = _rp.poser_auto(jour, marche, shift, v)
         # Et l'heure de leur dernier message. A part : une lecture ratee ici ne
@@ -74598,7 +74607,7 @@ def create_app():
                 _resume = " ".join(
                     f"<span title='{_h.escape(', '.join(_rs[k]), quote=True)}' style='display:inline-block;margin:6px 6px 0 0;font-size:12px;padding:2px 9px;border-radius:999px;background:#0e0e10;border:1px solid #2a2a2f'>"
                     f"{_h.escape(_libs[k])} : <b>{len(_rs[k])}</b></span>"
-                    for k in ("absent", "retard", "panne", "repos", "aucun", "partiel") if _rs.get(k))
+                    for k in ("absent", "absent_j", "retard", "retard_j", "panne", "repos", "aucun", "partiel") if _rs.get(k))
                 _gen = (_don.get("general") or {}).get("texte") or ""
                 _resume += ("<div style='margin-top:6px;font-size:12.5px;color:#d4d4d8;white-space:pre-wrap'>🗒️ " + _h.escape(_gen[:400]) + ("…" if len(_gen) > 400 else "") + "</div>"
                             if _gen else "<div class='faible' style='margin-top:6px'>🗒️ Pas encore de rapport général du shift.</div>")

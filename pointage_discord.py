@@ -37,7 +37,13 @@ from typing import Any, Dict, List, Optional, Tuple
 import safe_json
 
 PREFIXE = "ptg:"
-NOMS_GUILDE = ("youlab agency", "youl4b agency", "youlab chatting", "youl4b chatting")
+#: Les noms du serveur des chatteurs, en minuscules : LA liste, que
+#: web_upload reprend aussi. Une liste FERMEE, jamais un prefixe (« YouLab
+#: AGENCY THREADS » commence pareil). Le serveur a ete renomme « POLE
+#: CHATTING FR » (constate le 27/12/2026) : sans ce nom, le site ne le
+#: trouvait plus — ni membres, ni roles, ni photos, et le pointage disait
+#: « pas relie ».
+NOMS_GUILDE = ("pole chatting fr", "youlab agency", "youl4b agency", "youlab chatting", "youl4b chatting")
 FUSEAU = "Europe/Paris"
 DATA_DIR = Path(__file__).resolve().parent / "data"
 FICHIER_ETAT = DATA_DIR / "pointage_discord.json"

@@ -251,6 +251,24 @@ def main() -> int:
         hg = rm.grille_manager_html(J2, "Ghost", g["Ghost"])
         verifier("Temps de reprise des réponses" in hg and "value='2' data-lib='Mauvais' checked" in hg,
                  "grille du manager : critères et note cochée")
+        # --- justifie / non justifie (27/12/2026)
+        for e in ("absent_j", "retard_j"):
+            try:
+                rm.enregistrer_statut(J2, "OF", "8-14", "Jojo", e, "", "", "moi", racine=R2)
+                verifier(False, f"{e} sans motif refusé")
+            except ValueError:
+                verifier(True, f"{e} sans motif refusé")
+        rm.enregistrer_statut(J2, "OF", "8-14", "Jojo", "retard", "", "", "moi", racine=R2)
+        verifier(rm.charger(J2, "OF", "8-14", racine=R2)["chatteurs"]["Jojo"]["etat"] == "retard",
+                 "retard non justifié sans motif accepté")
+        rm.enregistrer_manager(J2, "Ghost", "absent_j", "", "malade", "moi", racine=R2)
+        verifier(rm.charger_managers(J2, racine=R2)["Ghost"]["etat"] == "absent_j", "manager : absence justifiée")
+        just = rc.estimation({"present": 3, "retard_j": 2, "retard": 0, "absent_j": 2, "absent": 0, "repos": 0, "panne": 0},
+                             [], {}, 1)
+        pasj = rc.estimation({"present": 3, "retard_j": 0, "retard": 0, "absent_j": 0, "absent": 2, "repos": 0, "panne": 0},
+                             [], {}, 1)
+        verifier(just["lignes"][0][1] == 2 and pasj["lignes"][0][1] == 0,
+                 "seules les absences non justifiées coûtent des points")
         verifier("#rm{--mpt-" in rm.css_grille() and "body{" not in rm.css_grille(), "CSS de la grille sans habillage de page")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

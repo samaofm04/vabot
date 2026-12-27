@@ -105,6 +105,26 @@ try:
 except RuntimeError:
     verifier("MyPuls en panne : leve au lieu d accuser", True)
 
+# --- le « blaze presque pareil » (27/12/2026) : pseudo d'equipe MyPuls,
+# Discord relie par son identifiant, un mot du nom
+ECHEC["on"] = False
+faux.api_users = lambda: {"ok": True, "membres": [
+    {"email": "ivane@x.fr", "user_id": 4},
+    {"email": "f@x.fr", "user_id": 5, "creators": [{"pseudo": "Fréjus"}, {"pseudo": "Fréjus"}]},
+    {"email": "m@x.fr", "user_id": 6, "creators": [{"pseudo": "Mickael"}]},
+    {"email": "d1@x.fr", "user_id": 7, "creators": [{"pseudo": "Double"}]},
+    {"email": "d2@x.fr", "user_id": 8, "creators": [{"pseudo": "Double"}]}]}
+pm.FICHIER_IDS = Path(tempfile.mkdtemp()) / "ids.json"
+t = pm.ids_par_nom()
+ch = {"b@x.fr": {"discord": "1551685501927424071"}}
+I = dict(t["ids"], **{"bx.fr": 9, "bxfr": 9})
+verifier("pseudo d equipe : Frejus = Fréjus", pm._uid_de("Frejus", "frejusdjideme", {}, t["ids"], t["pseudos"]) == 5)
+verifier("un mot du nom : Itokiana Mickael -> Mickael",
+         pm._uid_de("Itokiana Mickael", "itokianamickael", {}, t["ids"], t["pseudos"]) == 6)
+verifier("pseudo porte par deux membres : personne", pm._uid_de("Double", "", {}, t["ids"], t["pseudos"]) is None)
+verifier("Discord relie par son identifiant", pm._uid_de("Angelio", "ba_doo", ch, I, t["pseudos"], "1551685501927424071") == 9)
+verifier("sans identifiant, pas de lien devine", pm._uid_de("Angelio", "ba_doo", ch, I, t["pseudos"]) is None)
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

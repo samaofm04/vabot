@@ -31,7 +31,8 @@ JOURS_COURTS = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
         "novembre", "décembre")
 NOTE_COUL = {1: "#f87171", 2: "#fb923c", 3: "#f5c542", 4: "#a3e635", 5: "#4ade80"}
-ICONES_PRESENCE = {"present": "✅", "absent": "❌", "retard": "⏰", "repos": "😴", "panne": "🔌"}
+ICONES_PRESENCE = {"present": "✅", "absent": "❌", "absent_j": "📝", "retard": "⏰", "retard_j": "⏱️",
+                   "repos": "😴", "panne": "🔌"}
 ICONES_PARTAGE = {"ecran": "🖥️", "partiel": "◐", "aucun": "🚫"}
 
 
@@ -169,7 +170,7 @@ def attendus() -> Dict[tuple, List[str]]:
 
 def resume(par_jour: Dict[str, Dict[str, Any]], semaines: float = 1.0) -> Dict[str, Any]:
     cases = list(par_jour.values())
-    compte = {k: sum(1 for c in cases if c.get("etat") == k) for k in ("present", "retard", "absent", "repos")}
+    compte = {k: sum(1 for c in cases if c.get("etat") == k) for k in ("present", "retard_j", "retard", "absent_j", "absent", "repos")}
     compte["panne"] = sum(1 for c in cases if c.get("panne"))
     partages = [c["partage"] for c in cases if c.get("partage")]
     moy: Dict[str, Optional[float]] = {}
@@ -192,7 +193,9 @@ def estimation(compte: Dict[str, int], partages: List[str], moy: Dict[str, Optio
     (se regagne dans la periode : c'est la periode qui compte), chatting
     excellent avec ventes 1. Une note de 4 ou plus = acquis, 3 = moyen.
     Presence : aucun absent et au plus un retard PAR SEMAINE = 2 ; au plus
-    un absent par semaine = 1 (sur un mois, la meme exigence qu'en semaine)."""
+    un absent par semaine = 1 (sur un mois, la meme exigence qu'en semaine).
+    Seuls les retards et absences NON justifies comptent (27/12 : « faire
+    vraiment la difference entre les deux »)."""
     def moyenne(*cles):
         v = [moy[k] for k in cles if moy.get(k) is not None]
         return sum(v) / len(v) if v else None
@@ -202,7 +205,7 @@ def estimation(compte: Dict[str, int], partages: List[str], moy: Dict[str, Optio
             return 0
         return plein if val >= 4 else (moyen if val >= 3 else 0)
 
-    vus = compte["present"] + compte["retard"] + compte["absent"]
+    vus = sum(compte.get(k, 0) for k in ("present", "retard_j", "retard", "absent_j", "absent"))
     if not vus:
         call = 0
     elif compte["absent"] == 0 and compte["retard"] <= max(1, int(semaines)):
@@ -271,7 +274,8 @@ def _score(r: Dict[str, Any], proprio: bool) -> str:
 def _chips(r: Dict[str, Any]) -> str:
     c = r["compte"]
     chips = [f"<span class='rg-chip'>{_e(lib)} <b>{c[k]}</b></span>"
-             for k, lib in (("present", "✅ présent"), ("retard", "⏰ retard"), ("absent", "❌ absent"),
+             for k, lib in (("present", "✅ présent"), ("retard_j", "⏱️ retard justifié"), ("retard", "⏰ retard non justifié"),
+                            ("absent_j", "📝 absence justifiée"), ("absent", "❌ absence non justifiée"),
                             ("panne", "🔌 panne"), ("repos", "😴 repos")) if c[k]]
     if r["partage_note"]:
         chips.append(f"<span class='rg-chip'>🖥️ partage complet <b>{r['partage_complet']}/{r['partage_note']}</b></span>")
@@ -352,7 +356,7 @@ def _classement(lignes: List[Dict[str, Any]], proprio: bool, titre: str, lien_de
     rangs = []
     for lg in notes:
         r, c = lg["resume"], lg["resume"]["compte"]
-        pres = " ".join(f"{ic} {c[k]}" for k, ic in (("present", "✅"), ("retard", "⏰"), ("absent", "❌"), ("panne", "🔌")) if c[k])
+        pres = " ".join(f"{ic} {c[k]}" for k, ic in (("present", "✅"), ("retard_j", "⏱️"), ("retard", "⏰"), ("absent_j", "📝"), ("absent", "❌"), ("panne", "🔌")) if c[k])
         rangs.append(
             f"<tr><td><a class='rg-lien' href='{_e(lien_de(lg))}'>{_e(lg['nom'])} ›</a></td>"
             f"<td><span style='color:{'#00afe8' if lg['marche'] == 'OF' else '#2a8cf4'};font-weight:700'>{_e(lg['marche'])}</span>"
@@ -472,7 +476,7 @@ def page(*, per: Dict[str, Any], donnees: Dict[str, Any], filtre: str = "", chat
             corps.append(f"<div class='mypuls-section'><p class='faible' style='margin:0'>Aucun chatteur au planning ni dans les rapports sur cette période.</p></div>")
     if donnees.get("illisibles"):
         corps.append(f"<p class='faible'>{donnees['illisibles']} rapport(s) de shift illisible(s) sur la période : pas comptés.</p>")
-    legende = ("<p class='sous'>Tout vient des bilans de shift remplis par les managers · ✅ présent · ⏰ retard · ❌ absent · "
+    legende = ("<p class='sous'>Tout vient des bilans de shift remplis par les managers · ✅ présent · ⏱️ retard justifié · ⏰ retard non justifié · 📝 absence justifiée · ❌ absence non justifiée · "
                "😴 repos · 🔌 panne de courant · 🖥️ partage complet · ◐ partiel · 🚫 aucun · grisé = pointage automatique"
                + (" · <b>≈ % essai</b> : grille du 27/12, pas appliquée à la paie, visible par toi seul" if proprio else "")
                + "</p>")
