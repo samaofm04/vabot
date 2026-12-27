@@ -331,6 +331,10 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
             vas = list((entree or {}).get("vas") or [])
         accts = [a for a in accts if isinstance(a, dict)]
         noms, vus = [], set()
+        # le pseudo Discord de chaque VA : sa photo, et ses liens de tracking
+        discord = {str(v.get("name") or "").strip().lower():
+                   str(v.get("discord_username") or "").strip().lstrip("@")
+                   for v in vas if isinstance(v, dict)}
         for v in vas + [{"name": a.get("va")} for a in accts]:
             nm = str((v.get("name") if isinstance(v, dict) else v) or "").strip()
             if nm and nm.lower() not in vus:
@@ -369,6 +373,7 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
             out.append({
                 "identite": il,
                 "va": nm,
+                "discord": discord.get(nm.lower(), ""),
                 "n": n_actifs,
                 "dort": n_dort,
                 "bannis": par_jour[aujourdhui].count("banni"),
@@ -377,10 +382,149 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 "notes": [note_semaine([bj[d] for d in s]) for s in semaines],
                 "moyennes": {p: _moyenne(passe[:p], posts, par_jour) for p in PERIODES},
             })
-    out.sort(key=lambda f: (f["va"].lower(), f["identite"]))
+    out.sort(key=lambda f: (f["identite"], f["va"].lower()))
     return {"reglages": reg, "warmup": warmup, "aujourdhui": aujourdhui,
             "hier": hier, "semaines": semaines, "fiches": out,
             "vides": vides, "dernier_releve": dernier_releve}
+
+
+# --- Les subs ----------------------------------------------------------------
+# SOURCE (propriétaire, 27/12 : « combien de subs ils ont réalisé cette semaine,
+# ou chaque jour »). Chaque VA du POLE IG FR a, par model, un lien JB qui porte
+# ses trackings MYM et OF : data/liens_jb_fr.json, rangé par le bot
+# (liens_jb_fr.py). MyPuls rend, pour une période, les nouveaux abonnés de
+# chaque tracking (mypuls.api_tracking_links, UN appel pour tous les liens) —
+# la même lecture que les classements de POLE TWITTER FR. Aucun montant ici.
+#
+# UN APPEL PAR JOUR AFFICHÉ, gardé dans data/suivi_posting_subs.json : un jour
+# relevé deux jours après sa fin est figé (MyPuls rattache des abonnés avec
+# retard), les autres se relisent au plus toutes les 15 minutes. Le relevé
+# tourne en tâche de fond, une période après l'autre : la page ne l'attend
+# jamais, et MyPuls n'est pas mitraillé (il répond 429 si on va trop vite).
+
+LIENS_FILE = Path("data") / "liens_jb_fr.json"
+SUBS_FILE = Path("data") / "suivi_posting_subs.json"
+SUBS_FRAIS = 15 * 60
+SUBS_GARDE_JOURS = 45
+_SUBS_VERROU = threading.Lock()
+_SUBS_TACHE = {"active": False}
+
+
+def trackings_par_fiche(chemin=None) -> Dict[tuple, List[str]]:
+    """{(pseudo Discord, model): [adresses de tracking]}. Fichier absent ou
+    illisible : {} — chaque VA s'affiche alors « pas de lien tracké »."""
+    try:
+        d = safe_json.load(chemin or LIENS_FILE, default={}) or {}
+    except Exception:                               # noqa: BLE001
+        d = {}
+    out: Dict[tuple, List[str]] = {}
+    for v in ((d.get("liens") or {}) if isinstance(d, dict) else {}).values():
+        if not isinstance(v, dict):
+            continue
+        cle = (str(v.get("pseudo") or "").strip().lower().lstrip("@"),
+               str(v.get("model") or "").strip().lower())
+        for u in (v.get("trackings") or {}).values():
+            u = str(u or "").strip().rstrip("/")
+            if u and u not in out.setdefault(cle, []):
+                out[cle].append(u)
+    return out
+
+
+def _cle_p(a: _dt.date, b: _dt.date) -> str:
+    return f"{a.isoformat()}|{b.isoformat()}"
+
+
+def periodes_subs(maintenant: float) -> List[tuple]:
+    """Les périodes à relever : chaque jour des deux semaines affichées
+    (aujourd'hui compris), puis les 7, 14 et 30 derniers jours finis."""
+    auj = _date(maintenant)
+    hier = auj - _dt.timedelta(days=1)
+    jours = [d for s in _semaines(auj) for d in s if d <= auj]
+    out = [(d, d) for d in sorted(jours, reverse=True)]
+    out += [(hier - _dt.timedelta(days=p - 1), hier) for p in PERIODES]
+    return out
+
+
+def subs_lus(periodes: List[tuple], maintenant: float) -> tuple:
+    """({(a, b): {adresse: subs} ou None}, [périodes à relire]). None : jamais
+    relevée — la page l'écrit « … », jamais 0."""
+    try:
+        cache = safe_json.load(SUBS_FILE, default={}) or {}
+    except Exception:                               # noqa: BLE001
+        cache = {}
+    lus, a_lire = {}, []
+    for a, b in periodes:
+        e = cache.get(_cle_p(a, b)) if isinstance(cache, dict) else None
+        if isinstance(e, dict) and isinstance(e.get("u"), dict):
+            lus[(a, b)] = e["u"]
+            t = float(e.get("t") or 0)
+            fige = t >= _debut(b + _dt.timedelta(days=2))
+            if not fige and maintenant - t > SUBS_FRAIS:
+                a_lire.append((a, b))
+        else:
+            lus[(a, b)] = None
+            a_lire.append((a, b))
+    return lus, a_lire
+
+
+def relever_subs(a_lire: List[tuple], lire: Callable, adresses: set,
+                 pause: float = 2.0) -> bool:
+    """Relit ces périodes en tâche de fond. `lire(debut, fin)` rend les lignes
+    MyPuls (liste vide ou None : MyPuls muet, l'ancien relevé est gardé).
+    Rend False si un relevé tourne déjà."""
+    if not a_lire:
+        return False
+    with _SUBS_VERROU:
+        if _SUBS_TACHE["active"]:
+            return False
+        _SUBS_TACHE["active"] = True
+
+    def tourner():
+        try:
+            for a, b in a_lire:
+                try:
+                    lignes = lire(a.isoformat(), b.isoformat())
+                except Exception as e:              # noqa: BLE001
+                    lignes = None
+                    print(f"[suivi-posting] subs {a}..{b} illisibles : {type(e).__name__}: {e}", flush=True)
+                if not lignes:
+                    print(f"[suivi-posting] MyPuls muet pour {a}..{b} : relevé gardé", flush=True)
+                    continue
+                garde = {}
+                for t in lignes:
+                    u = str((t or {}).get("url") or "").strip().rstrip("/")
+                    if u in adresses:
+                        try:
+                            garde[u] = int(t.get("abonnes_periode") or 0)
+                        except (TypeError, ValueError):
+                            pass
+                with _SUBS_VERROU:
+                    try:
+                        cache = safe_json.load(SUBS_FILE, default={}) or {}
+                    except Exception:               # noqa: BLE001
+                        cache = {}
+                    cache = dict(cache) if isinstance(cache, dict) else {}
+                    cache[_cle_p(a, b)] = {"t": time.time(), "u": garde}
+                    borne = (_dt.date.today() - _dt.timedelta(days=SUBS_GARDE_JOURS)).isoformat()
+                    cache = {k: v for k, v in cache.items() if k.split("|")[-1] >= borne}
+                    safe_json.write(SUBS_FILE, cache)
+                time.sleep(pause)
+        finally:
+            with _SUBS_VERROU:
+                _SUBS_TACHE["active"] = False
+
+    threading.Thread(target=tourner, daemon=True, name="suivi-posting-subs").start()
+    return True
+
+
+def subs_fiche(adresses: List[str], lus: dict, a: _dt.date, b: _dt.date) -> dict:
+    """Subs d'une fiche sur [a, b] : {n, connu, trouves}. connu=False : période
+    pas encore relevée. trouves=0 : MyPuls ne connaît aucun de ses trackings."""
+    u = lus.get((a, b))
+    if u is None:
+        return {"n": None, "connu": False, "trouves": 0}
+    trouves = [x for x in adresses if x in u]
+    return {"n": sum(int(u[x]) for x in trouves), "connu": True, "trouves": len(trouves)}
 
 
 # --- La page ----------------------------------------------------------------
@@ -414,6 +558,18 @@ _TEXTES = {
         "rien": "Aucune fiche VA sur les models du POLE IG FR.",
         "moy_sur": "Moyenne sur", "j": "{p} j",
         "posts_jour": "Posts / jour", "posts_compte": "Posts / compte / jour",
+        "vue_comptes": "Comptes", "vue_subs": "Subs",
+        "lien": "Lien tracké", "sans_lien": "pas de lien tracké",
+        "inconnu_mypuls": "lien inconnu de MyPuls",
+        "liens_n": "{n} tracking(s)", "subs_semaine": "Subs semaine",
+        "subs_jour": "Subs / jour", "subs_periode": "Subs sur la période",
+        "en_cours": "aujourd'hui, en cours", "pas_releve": "pas encore relevé",
+        "subs_resume": "Subs hier ({j}) : {n} · cette semaine : {s}",
+        "subs_attente": "Subs : relevé MyPuls en cours, rafraîchis dans une minute",
+        "subs_source": ("Subs = nouveaux abonnés des trackings MYM et OF du lien JB de chaque VA "
+                        "(MyPuls, par jour, heure de Paris). Un VA sans lien tracké n'a pas de chiffre : ce n'est pas 0."),
+        "sans_photo": "{n} VA sans photo Discord (initiales)",
+        "modele_resume": "{v} VA · {c} comptes qui tournent · hier {k} postés · subs semaine {s}",
         "moy_bulle": "{t} posts en {p} jours · {cj} journées de comptes qui tournent",
         "minimum": "Posté = au moins {m} post(s) par compte et par jour",
         "min_label": "Posts minimum par compte et par jour",
@@ -446,6 +602,18 @@ _TEXTES = {
         "rien": "No VA on the POLE IG FR models.",
         "moy_sur": "Average over", "j": "{p} d",
         "posts_jour": "Posts / day", "posts_compte": "Posts / account / day",
+        "vue_comptes": "Accounts", "vue_subs": "Subs",
+        "lien": "Tracked link", "sans_lien": "no tracked link",
+        "inconnu_mypuls": "link unknown to MyPuls",
+        "liens_n": "{n} tracking(s)", "subs_semaine": "Week subs",
+        "subs_jour": "Subs / day", "subs_periode": "Subs over the period",
+        "en_cours": "today, in progress", "pas_releve": "not read yet",
+        "subs_resume": "Subs yesterday ({j}): {n} · this week: {s}",
+        "subs_attente": "Subs: MyPuls reading in progress, refresh in a minute",
+        "subs_source": ("Subs = new subscribers of the MYM and OF trackings of each VA's JB link "
+                        "(MyPuls, per day, Paris time). A VA without a tracked link has no figure: it is not 0."),
+        "sans_photo": "{n} VA without a Discord photo (initials)",
+        "modele_resume": "{v} VA · {c} running accounts · yesterday {k} posted · week subs {s}",
         "moy_bulle": "{t} posts in {p} days · {cj} running account-days",
         "minimum": "Posted = at least {m} post(s) per account and per day",
         "min_label": "Minimum posts per account and per day",
@@ -465,7 +633,7 @@ h1{font-size:22px;margin:0}
 .retour{margin-left:auto;font-size:13px;opacity:.8}
 .sous{opacity:.6;font-size:13px;margin:2px 0 14px}
 .resume{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.resume span{background:#141416;border:1px solid #232326;border-radius:10px;padding:8px 12px;font-size:13px}
+.resume>span{background:#141416;border:1px solid #232326;border-radius:10px;padding:8px 12px;font-size:13px}
 .sem{display:inline-flex;gap:2px;border:1px solid #2a2a2e;border-radius:9px;padding:2px;margin-bottom:10px}
 .sem button{background:none;border:0;color:inherit;font:inherit;font-size:12px;font-weight:700;padding:5px 12px;border-radius:7px;cursor:pointer;opacity:.6}
 body:not(.prec) .sem .b0,body.prec .sem .b1{background:#232326;opacity:1}
@@ -502,6 +670,21 @@ form.regle select,form.regle button{background:#141416;color:inherit;border:1px 
 form.regle button{cursor:pointer;font-weight:700}
 .msg{background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.3);border-radius:9px;padding:7px 12px;font-size:13px;margin-bottom:12px;display:inline-block}
 .msg.ko{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.3)}
+.vs{display:none}
+body.vsubs .vs{display:inline}
+body.vsubs .vc{display:none}
+body:not(.vsubs) .mode .bc,body.vsubs .mode .bs{background:#232326;opacity:1}
+tr.modele td{background:#0d0d0f;padding:14px 10px 8px;border-bottom:1px solid #232326}
+tr.modele .mnom{font-size:15px;font-weight:800;margin-right:10px}
+tr.modele .mres{font-size:12px;opacity:.6}
+tr.modele:hover td{background:#0d0d0f}
+.qui{display:flex;align-items:center;gap:9px}
+.pp{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;background:#232326}
+.ini{width:28px;height:28px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:#2a2a35;color:#c7c7d9}
+.sub{font-weight:800}
+.sub.zero{opacity:.35;font-weight:600}
+.enc{font-style:italic;opacity:.7}
+.nolien{opacity:.45;font-size:12px}
 .legende{margin-top:12px;font-size:12px;opacity:.65;line-height:1.6}
 .legende .pt{margin:0 3px 0 8px}
 """
@@ -531,60 +714,186 @@ def _note(note: Optional[float], reg: dict) -> str:
     return f"<span class='{cl}'>{note:g}</span><span class='sur'>/20</span>"
 
 
+def _sub_html(r: dict, t: dict, titre: str = "", attente: bool = False) -> str:
+    if r["n"] is None:
+        return f"<span class='nul' title='{_e(t['pas_releve'])}'>…</span>"
+    if not r["trouves"]:
+        return f"<span class='nolien' title='{_e(t['inconnu_mypuls'])}'>?</span>"
+    cl = "sub zero" if r["n"] == 0 else "sub"
+    if attente:
+        cl += " enc"
+    return f"<span class='{cl}'" + (f" title='{_e(titre)}'" if titre else "") + f">{r['n']}</span>"
+
+
+def _initiales(nom: str) -> str:
+    morceaux = [m for m in str(nom or "").replace("_", " ").split() if m]
+    return ("".join(m[0] for m in morceaux[:2]) or "?").upper()
+
+
 def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
               langue: str = "fr", maintenant: Optional[float] = None,
               peut_regler: bool = False, message: str = "",
-              message_ko: bool = False) -> str:
+              message_ko: bool = False, liens: Optional[Dict[tuple, List[str]]] = None,
+              subs: Optional[dict] = None, avatar_de: Optional[Callable[[str], str]] = None,
+              subs_en_cours: bool = False) -> str:
     """La page entière, rendue côté serveur. Les boutons ne font que
-    basculer des classes (semaine, période) : rien n'est recalculé côté
-    client. `peut_regler` : le choix du minimum de posts (admins)."""
+    basculer des classes (vue, semaine, période) : rien n'est recalculé côté
+    client. `peut_regler` : le choix du minimum de posts (admins).
+
+    Une section par model, ses VA dedans, leur photo Discord à gauche
+    (propriétaire, 27/12 : « l'icône à leur gauche, leur PP Discord »). La
+    bascule Comptes / Subs garde les mêmes lignes et les mêmes colonnes.
+    `liens` : trackings_par_fiche() ; `subs` : subs_lus()[0] ;
+    `avatar_de(pseudo Discord)` : l'adresse de sa photo, "" si inconnue."""
     t = _TEXTES.get(langue, _TEXTES["fr"])
+    maintenant = time.time() if maintenant is None else maintenant
     d = fiches(all_accounts, stats, est_fr, maintenant)
     reg, obj, auj = d["reglages"], d["reglages"]["objectif"], d["aujourdhui"]
+    liens = liens or {}
+    subs = subs or {}
+    hier = d["hier"]
 
     tete = ""
     for i, sem in enumerate(d["semaines"]):
         for j in sem:
             cl = f"c s{i}" + (" auj" if j == auj else "")
             tete += f"<th class='{cl}'>{t['jours'][j.weekday()]}<small>{j.strftime('%d/%m')}</small></th>"
+    ncol = 3 + 7 + 3
 
-    lignes = []
+    def subs_de(f, a, b):
+        adr = liens.get((f["discord"].lower(), f["identite"]), [])
+        if not adr:
+            return None
+        return subs_fiche(adr, subs, a, b)
+
+    par_model: Dict[str, List[dict]] = {}
     for f in d["fiches"]:
-        n, h = f["n"], f["hier"]
-        bannis = (f" <span class='sur' title='{_e(t['bannis'])}'>+{f['bannis']}🚫</span>"
-                  if f["bannis"] else "")
-        if f["dort"]:
-            bannis += f" <span class='dort' title='{_e(t['dort'])}'>+{f['dort']} 💤</span>"
-        cl_h = _CL.get(h["couleur"], "nul")
-        pts = "".join(
-            f"<td class='c s{i}'><span class='pt {b['couleur']}' title='{_e(_infobulle(b, j, t))}'></span></td>"
-            for i, sem in enumerate(f["semaines"]) for j, b in zip(d["semaines"][i], sem))
-        notes = "".join(f"<span class='s{i}'>{_note(nt, reg)}</span>" for i, nt in enumerate(f["notes"]))
-        mj = mc = ""
-        for p in PERIODES:
-            m = f["moyennes"][p]
-            bulle = _e(t["moy_bulle"].format(t=m["total"], p=p, cj=m["comptes_jours"]))
-            mj += (f"<span class='pm{p}' title='{bulle}'>"
-                   + ("<span class='nul'>—</span>" if m["jour"] is None else f"{m['jour']:g}") + "</span>")
-            mc += (f"<span class='pm{p}' title='{bulle}'>"
-                   + ("<span class='nul'>—</span>" if m["compte"] is None else
-                      f"<span class='{'ok' if m['compte'] >= reg['posts_min'] else 'bas'}'>{m['compte']:g}</span>")
-                   + "</span>")
+        par_model.setdefault(f["identite"], []).append(f)
+
+    lignes, sans_photo = [], 0
+    tot_subs_hier, tot_subs_sem, sem_connue = 0, 0, True
+    for il, fs in par_model.items():
+        k_h = sum(f["hier"]["k"] for f in fs)
+        sm = 0
+        for f in fs:
+            for j in d["semaines"][0]:
+                if j <= auj:
+                    r = subs_de(f, j, j)
+                    if r and r["n"] is not None:
+                        sm += r["n"]
         lignes.append(
-            f"<tr><td><b>{_e(f['va'])}</b></td><td>{_e(f['identite'].capitalize())}</td>"
-            f"<td class='r'><span class='{'ok' if n >= obj else 'bas'}'>{n}</span>"
-            f"<span class='sur'>/{obj}</span>{bannis}</td>"
-            f"<td class='r' title='{_e(_infobulle(h, d['hier'], t))}'><span class='{cl_h}'>{h['k']}</span>"
-            f"<span class='sur'>/{h['den']}</span></td>{pts}<td class='r'>{notes}</td>"
-            f"<td class='r sep'>{mj}</td><td class='r'>{mc}</td></tr>")
+            f"<tr class='modele'><td colspan='{ncol}'><span class='mnom'>{_e(il.capitalize())}</span>"
+            f"<span class='mres'>{_e(t['modele_resume'].format(v=len(fs), c=sum(f['n'] for f in fs), k=k_h, s=sm))}</span></td></tr>")
+        for f in fs:
+            n, h = f["n"], f["hier"]
+            url = ""
+            if avatar_de and f["discord"]:
+                try:
+                    url = avatar_de(f["discord"]) or ""
+                except Exception:                   # noqa: BLE001
+                    url = ""
+            if url:
+                pp = f"<img class='pp' src='{_e(url)}' alt='' loading='lazy' referrerpolicy='no-referrer'>"
+            else:
+                sans_photo += 1
+                pp = f"<span class='ini'>{_e(_initiales(f['va']))}</span>"
+            qui = (f"<td><div class='qui'>{pp}<b title='{_e('@' + f['discord'] if f['discord'] else '')}'>"
+                   f"{_e(f['va'])}</b></div></td>")
+            adr = liens.get((f["discord"].lower(), f["identite"]), [])
+
+            # --- vue Comptes
+            bannis = (f" <span class='sur' title='{_e(t['bannis'])}'>+{f['bannis']}🚫</span>"
+                      if f["bannis"] else "")
+            if f["dort"]:
+                bannis += f" <span class='dort' title='{_e(t['dort'])}'>+{f['dort']} 💤</span>"
+            cl_h = _CL.get(h["couleur"], "nul")
+            c_comptes = (f"<span class='vc'><span class='{'ok' if n >= obj else 'bas'}'>{n}</span>"
+                         f"<span class='sur'>/{obj}</span>{bannis}</span>")
+            c_hier = (f"<span class='vc' title='{_e(_infobulle(h, hier, t))}'><span class='{cl_h}'>{h['k']}</span>"
+                      f"<span class='sur'>/{h['den']}</span></span>")
+            notes = "".join(f"<span class='s{i}'>{_note(nt, reg)}</span>" for i, nt in enumerate(f["notes"]))
+            mj = mc = ""
+            for p in PERIODES:
+                m = f["moyennes"][p]
+                bulle = _e(t["moy_bulle"].format(t=m["total"], p=p, cj=m["comptes_jours"]))
+                mj += (f"<span class='pm{p}' title='{bulle}'>"
+                       + ("<span class='nul'>—</span>" if m["jour"] is None else f"{m['jour']:g}") + "</span>")
+                mc += (f"<span class='pm{p}' title='{bulle}'>"
+                       + ("<span class='nul'>—</span>" if m["compte"] is None else
+                          f"<span class='{'ok' if m['compte'] >= reg['posts_min'] else 'bas'}'>{m['compte']:g}</span>")
+                       + "</span>")
+
+            # --- vue Subs
+            if not adr:
+                rien = f"<span class='nolien'>{_e(t['sans_lien'])}</span>"
+                s_lien = f"<span class='vs'>{rien}</span>"
+                s_hier = s_sem = s_moy = s_tot = "<span class='vs'><span class='nul'>—</span></span>"
+                s_jours = ["<span class='vs'><span class='nul'>—</span></span>"] * 14
+            else:
+                plats = " · ".join(sorted({"MYM" if "mym." in x else "OF" if "onlyfans." in x else "?"
+                                           for x in adr}, key=lambda x: (x != "MYM", x)))
+                s_lien = f"<span class='vs'><span class='sur' title='{_e(t['liens_n'].format(n=len(adr)))}'>{_e(plats)}</span></span>"
+                rh = subs_fiche(adr, subs, hier, hier)
+                s_hier = f"<span class='vs'>{_sub_html(rh, t)}</span>"
+                if rh["n"] is not None and rh["trouves"]:
+                    tot_subs_hier += rh["n"]
+                s_jours = []
+                sem_tot = []
+                for i, sem in enumerate(d["semaines"]):
+                    somme, connu = 0, True
+                    for j in sem:
+                        if j > auj:
+                            s_jours.append("<span class='vs'><span class='nul'>·</span></span>")
+                            continue
+                        r = subs_fiche(adr, subs, j, j)
+                        s_jours.append(f"<span class='vs'>{_sub_html(r, t, t['en_cours'] if j == auj else '', j == auj)}</span>")
+                        if r["n"] is None:
+                            connu = False
+                        else:
+                            somme += r["n"]
+                    sem_tot.append((somme, connu))
+                if sem_tot[0][1]:
+                    tot_subs_sem += sem_tot[0][0]
+                else:
+                    sem_connue = False
+                s_sem = "<span class='vs'>" + "".join(
+                    f"<span class='s{i}'>" + (f"<span class='sub'>{x}</span>" if ok else "<span class='nul'>…</span>")
+                    + "</span>" for i, (x, ok) in enumerate(sem_tot)) + "</span>"
+                s_moy = s_tot = "<span class='vs'>"
+                for p in PERIODES:
+                    r = subs_fiche(adr, subs, hier - _dt.timedelta(days=p - 1), hier)
+                    if r["n"] is None:
+                        v1 = v2 = "<span class='nul'>…</span>"
+                    else:
+                        v1, v2 = f"{round(r['n'] / p, 1):g}", f"<span class='sub'>{r['n']}</span>"
+                    s_moy += f"<span class='pm{p}'>{v1}</span>"
+                    s_tot += f"<span class='pm{p}'>{v2}</span>"
+                s_moy += "</span>"
+                s_tot += "</span>"
+
+            pts = ""
+            k = 0
+            for i, sem in enumerate(f["semaines"]):
+                for j, b in zip(d["semaines"][i], sem):
+                    pts += (f"<td class='c s{i}'><span class='vc'><span class='pt {b['couleur']}' "
+                            f"title='{_e(_infobulle(b, j, t))}'></span></span>{s_jours[k]}</td>")
+                    k += 1
+            lignes.append(
+                f"<tr>{qui}<td class='r'>{c_comptes}{s_lien}</td>"
+                f"<td class='r'>{c_hier}{s_hier}</td>{pts}"
+                f"<td class='r'><span class='vc'>{notes}</span>{s_sem}</td>"
+                f"<td class='r sep'><span class='vc'>{mj}</span>{s_moy}</td>"
+                f"<td class='r'><span class='vc'>{mc}</span>{s_tot}</td></tr>")
 
     juges = [f["hier"] for f in d["fiches"] if f["hier"]["pct"] is not None]
     resume = t["resume"].format(
-        j=d["hier"].strftime("%d/%m"),
+        j=hier.strftime("%d/%m"),
         k=sum(f["hier"]["k"] for f in d["fiches"]),
         n=sum(f["hier"]["n"] for f in d["fiches"]),
         ok=sum(1 for b in juges if b["pct"] >= reg["vert"]),
         f=len(juges), v=round(reg["vert"] * 100))
+    resume_subs = t["subs_resume"].format(j=hier.strftime("%d/%m"), n=tot_subs_hier,
+                                          s=tot_subs_sem if sem_connue else "…")
     if d["dernier_releve"]:
         q = _dt.datetime.fromtimestamp(d["dernier_releve"], _PARIS).strftime("%d/%m %Hh%M")
         releve = t["releve"].format(q=q)
@@ -592,43 +901,57 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         releve = t["aucun_releve"]
     v, o = round(reg["vert"] * 100), round(reg["orange"] * 100)
 
+    def th(vc: str, vs: str, cl: str = "r") -> str:
+        return f"<th class='{cl}'><span class='vc'>{_e(vc)}</span><span class='vs'>{_e(vs)}</span></th>"
+
     corps = (
         "<div class='cadre'><table><thead><tr>"
-        f"<th>{t['va']}</th><th>{t['model']}</th><th class='r'>{t['comptes']}</th>"
-        f"<th class='r'>{t['hier']}</th>{tete}<th class='r'>{t['note']}</th>"
-        f"<th class='r sep'>{t['posts_jour']}</th><th class='r'>{t['posts_compte']}</th>"
-        "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div>"
+        f"<th>{t['va']}</th>" + th(t["comptes"], t["lien"]) + th(t["hier"], t["hier"])
+        + tete + th(t["note"], t["subs_semaine"]) + th(t["posts_jour"], t["subs_jour"], "r sep")
+        + th(t["posts_compte"], t["subs_periode"])
+        + "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div>"
     ) if lignes else f"<p class='sous'>{_e(t['rien'])}</p>"
+
+    puces = [f"<span class='vc'>{_e(resume)}</span><span class='vs'>{_e(resume_subs)}</span>", _e(releve)]
+    if d["vides"]:
+        puces.append(_e(t["vides"].format(n=d["vides"])))
+    if sans_photo:
+        puces.append(_e(t["sans_photo"].format(n=sans_photo)))
+    if subs_en_cours:
+        puces.append(f"<span class='vs'>{_e(t['subs_attente'])}</span>")
 
     return (
         f"<!doctype html><html lang='{_e(langue)}'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='robots' content='noindex'><meta name='color-scheme' content='dark'>"
-        f"<title>{_e(t['titre'])} · {_e(t['sous'])}</title><style>{_CSS}</style></head><body class='p{PERIODES[0]}'>"
+        f"<title>{_e(t['titre'])} · {_e(t['sous'])}</title><style>{_CSS}</style></head>"
+        f"<body class='p{PERIODES[0]}'>"
         f"<div class='haut'><h1>{_e(t['titre'])}</h1><span class='tag'>{_e(t['sous'])}</span>"
         f"<a class='retour' href='/'>{_e(t['retour'])}</a></div>"
         f"<p class='sous'>{_e(t['obj'].format(obj=obj))}</p>"
-        f"<div class='resume'><span>{_e(resume)}</span><span>{_e(releve)}</span>"
-        + (f"<span>{_e(t['vides'].format(n=d['vides']))}</span>" if d["vides"] else "")
-        + "</div>"
+        "<div class='resume'>" + "".join(f"<span>{x}</span>" for x in puces) + "</div>"
         + (f"<div class='msg{' ko' if message_ko else ''}'>{_e(message)}</div>" if message else "")
-        + "<div class='outils'><div class='sem'>"
+        + "<div class='outils'><div class='sem mode'>"
+        f"<button type='button' class='bc' onclick=\"document.body.classList.remove('vsubs')\">{_e(t['vue_comptes'])}</button>"
+        f"<button type='button' class='bs' onclick=\"document.body.classList.add('vsubs')\">{_e(t['vue_subs'])}</button>"
+        "</div><div class='sem'>"
         f"<button type='button' class='b0' onclick=\"document.body.classList.remove('prec')\">{_e(t['cette'])}</button>"
         f"<button type='button' class='b1' onclick=\"document.body.classList.add('prec')\">{_e(t['derniere'])}</button>"
         f"</div><span class='lab'>{_e(t['moy_sur'])}</span><div class='sem per'>"
         + "".join(f"<button type='button' class='b{p}' onclick=\"document.body.classList.remove("
                   + ",".join(f"'p{q}'" for q in PERIODES) + f");document.body.classList.add('p{p}')\">"
                   f"{_e(t['j'].format(p=p))}</button>" for p in PERIODES)
-        + f"</div><span class='lab'>{_e(t['minimum'].format(m=reg['posts_min']))}</span>"
-        + (f"<form class='regle' method='post' action='/suivi-posting/reglage'>"
+        + f"</div><span class='lab vc'>{_e(t['minimum'].format(m=reg['posts_min']))}</span>"
+        + (f"<form class='regle vc' method='post' action='/suivi-posting/reglage'>"
            f"<label for='pm'>{_e(t['min_label'])}</label><select id='pm' name='posts_min'>"
            + "".join(f"<option value='{i}'{' selected' if i == reg['posts_min'] else ''}>{i}</option>"
                      for i in range(1, POSTS_MIN_MAX + 1))
            + f"</select><button>{_e(t['enregistrer'])}</button></form>" if peut_regler else "")
         + "</div>" + corps +
-        "<div class='legende'>"
+        "<div class='legende'><span class='vc'>"
         f"<span class='pt vert'></span>≥ {v} %<span class='pt orange'></span>≥ {o} %"
         f"<span class='pt rouge'></span>&lt; {o} %<span class='pt gris'></span>{_e(t['gris'])}"
-        f"<br>{_e(t['legende'].format(obj=obj, w=d['warmup'], m=reg['posts_min']))}</div>"
+        f"<br>{_e(t['legende'].format(obj=obj, w=d['warmup'], m=reg['posts_min']))}</span>"
+        f"<span class='vs'>{_e(t['subs_source'])}</span></div>"
         "</body></html>"
     )

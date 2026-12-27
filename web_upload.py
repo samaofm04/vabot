@@ -74941,10 +74941,30 @@ def create_app():
             _msg = _tx["enregistre"].format(m=request.args.get("regle"))
         elif request.args.get("refus"):
             _msg, _ko = _tx["refuse"].format(m=request.args.get("refus")), True
+        # Les subs : lus dans le relevé gardé, jamais attendus. Ce qui manque
+        # ou a vieilli se relit en tâche de fond (MyPuls, un appel par jour).
+        _maint = time.time()
+        _liens_sp = _sp.trackings_par_fiche()
+        _lus, _a_lire = _sp.subs_lus(_sp.periodes_subs(_maint), _maint)
+        try:
+            import mypuls as _mpsp
+            if _a_lire and _mpsp.api_configured():
+                _sp.relever_subs(_a_lire, lambda _a, _b: _mpsp.api_tracking_links(debut=_a, fin=_b),
+                                 {_u for _l in _liens_sp.values() for _u in _l})
+        except Exception as _e:
+            print(f"[suivi-posting] relevé des subs non lancé : {type(_e).__name__}: {_e}", flush=True)
+
+        def _pp_discord(_pseudo):
+            # la photo Discord du VA, lue dans les serveurs du bot (même
+            # processus, rien n'est appelé) ; "" : initiales sur la page
+            return ((_resolve_discord_user_by_handle(_pseudo) or {}).get("avatar_url") or "")
+
         return _outlook_entetes(_R(_sp.page_html(
             _jbsp.list_all(), _sp.stats_reduites(VA_INSTA_3_STATS_FILE),
             lambda _i: identity_market(_i) == "fr", langue=_lg,
-            peut_regler=_tabs is None, message=_msg, message_ko=_ko),
+            peut_regler=_tabs is None, message=_msg, message_ko=_ko,
+            liens=_liens_sp, subs=_lus, avatar_de=_pp_discord,
+            subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"]),
             mimetype="text/html"))
 
     @app.route("/suivi-posting/reglage", methods=["POST"])
