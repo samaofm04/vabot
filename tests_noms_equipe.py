@@ -143,6 +143,77 @@ APPELS.clear(); ne.un_tour()
 verifier("puis plus rien ne bouge", not [a for a in APPELS if a[0] != "GET"])
 threading.Thread = vrai
 
+# ─── POLE IG FR : 📋・liste-va-fr (27/12/2026) ────────────────────────────────
+import types
+import pseudo_model as pmod
+
+ne._changer(lambda x: x["racines"].__setitem__("505", "Andy"))     # deja nomme sur YouLab AGENCY
+
+
+def va(uid, user, glob, *roles, bot=False):
+    return {"uid": uid, "username": user, "global_name": glob, "roles": list(roles), "bot": bot}
+
+
+POLE = [va("501", "nourdine229_08534", "Dine", "Amelia", "Proxy 1", "Emérick"),
+        va("502", "victoire0523_77898", "Victoire", "Amelia", "Emma", "Lola", "Alicia"),
+        va("503", "yous1m", "You", "Amelia", "Julia"),                      # proprietaire du serveur
+        va("504", "ozen2.8", "Enzo", "TEAM LEADER", "Amelia"),
+        va("505", "andeye7", "AND", "TEAM LEADER"),
+        va("506", "septofm", ".", "Lia"),                                  # marche US
+        va("507", "Ryuk.exe", None, "Ryuk", bot=True),
+        va("508", "fenoainir", "Feno ainir", "🩷 Amélia", "Noum")]
+L = ne.lignes_pole(POLE, "503", {("amelia", "nourdine229_08534"): 30})
+par = {mo: [g["uid"] for g in gens] for mo, gens in L["models"]}
+verifier("pole : un VA sous chacune de ses models", par["amelia"] == ["501", "502", "508"] and par["emma"] == ["502"] and par["sarah"] == [])
+verifier("pole : ni proprietaire, ni bot, ni marche US, team leaders a part", set(L["proposes"]) == {"501", "502", "504", "505", "508"}
+         and [g["uid"] for g in L["tl"]] == ["504", "505"] and "503" not in par["julia"])
+verifier("pole : noms proposes, celui d'AGENCY garde", (L["proposes"]["501"], L["proposes"]["508"], L["proposes"]["505"]) == ("Dine", "Feno", "Andy"))
+verifier("pole : equipe et comptes du suivi posting", L["models"][0][1][0]["equipe"] == "Emérick" and L["models"][0][1][0]["comptes"] == 30
+         and L["models"][0][1][1]["comptes"] is None and L["models"][0][1][2]["equipe"] == "Noum")
+ne.noter_proposes(L["proposes"])
+verifier("pole : aucun nom tant qu'il n'a pas dit oui", ne.nom_pole("501") is None and ne.nom_affiche_pole("501") == "Dine")
+C = ne.corps_pole(L, {"amelia": 0xE91E63})
+
+
+def tout(j): return blocs(j)
+
+
+verifier("pole : recap, six models, team leaders", len(C) == 8 and "**Amelia** — 3 VA" in tout(C[0])[1]["content"] and "3 VA différents, dont 1 sur plusieurs" in tout(C[0])[2]["content"])
+verifier("pole : une ligne, un crayon, aucune notification", lignes(C[1])[0] == ("**Dine** · équipe Emérick · 30 comptes · <@501>", "neq:nom:501")
+         and all(j["allowed_mentions"] == {"parse": []} and j["flags"] == 32768 for j in C) and C[1]["components"][0]["accent_color"] == 0xE91E63)
+verifier("pole : model vide dite", tout(C[3])[-1]["content"] == "Personne.")
+
+
+def clic_pole(type_, cid, perms="0", **data):
+    return ne.traiter({"type": type_, "guild_id": ne.POLE_IG, "data": {"custom_id": cid, **data},
+                       "member": {"user": {"id": "9"}, "permissions": perms, "roles": []}})
+
+
+verifier("pole : sans etre admin, refuse", "boss" in clic_pole(3, "neq:nom:501")["data"]["content"])
+f = clic_pole(3, "neq:nom:501", perms=str(1 << 3))
+verifier("pole : le crayon ouvre le nom propose, sans parler d'horaire", f["type"] == 9 and f["data"]["components"][0]["component"]["value"] == "Dine"
+         and "models" in f["data"]["components"][0]["label"])
+r = clic_pole(5, "neq:envoi:501", perms=str(1 << 3), components=[{"type": 18, "component": {"custom_id": "nom", "value": " Nour  Dine "}}])
+verifier("pole : le nom valide entre dans le pseudo du POLE seulement", r["data"]["content"].startswith("✅") and ne.nom_pole("501") == "Nour Dine"
+         and ne.etat()["racines"]["501"] == "Nour Dine")
+verifier("pole : son oui, les autres noms ; AGENCY et crayon gardes", ne.valider_proposes() == 4 and ne.nom_pole("501") == "Nour Dine"
+         and ne.nom_pole("505") == "Andy" and ne.nom_pole("508") == "Feno")
+
+
+def membre(uid, name, gid, *roles, nick=None):
+    return types.SimpleNamespace(id=int(uid), name=name, nick=nick, guild=types.SimpleNamespace(id=int(gid)),
+                                 roles=[types.SimpleNamespace(name=r) for r in roles])
+
+
+MODS = ("amelia", "emma", "sarah", "julia", "lola", "alicia", "lia")
+verifier("pseudo : le nom devant, les models a cote", pmod.pseudo_voulu(membre("502", "victoire0523_77898", ne.POLE_IG, "Amelia", "Emma", "Lola", "Alicia"), MODS)[1]
+         == "Victoire (AMELIA/EMMA/LOLA+1)")
+verifier("pseudo : sans nom valide, le nom d'utilisateur ; ailleurs, rien ne change",
+         pmod.pseudo_voulu(membre("599", "inconnu", ne.POLE_IG, "Emma"), MODS)[1] == "inconnu (EMMA)"
+         and pmod.pseudo_voulu(membre("502", "victoire0523_77898", "1", "Emma"), MODS)[1] == "victoire0523_77898 (EMMA)")
+ne.noter_avant_pole("502", "victoire052 (AMELIA/EMMA/LOLA+1)"); ne.noter_avant_pole("502", "autre")
+verifier("pole : l'ancien pseudo garde une fois", ne.etat()["pole"]["avant"]["502"] == "victoire052 (AMELIA/EMMA/LOLA+1)")
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

@@ -29,6 +29,7 @@ La répartition garde l'id de son salon et de son message
 from __future__ import annotations
 
 import asyncio
+import os
 import traceback
 
 from discord.ext import commands, tasks
@@ -44,6 +45,8 @@ class PseudoModel(commands.Cog):
         self.bot = bot
         self._taches: set = set()
         self._jb_en_cours: set = set()
+        self._liste_pole_verrou = asyncio.Lock()
+        self._liste_pole_prevue = False
         self.boucle.start()
 
     def cog_unload(self):
@@ -194,6 +197,136 @@ class PseudoModel(commands.Cog):
         except Exception:
             traceback.print_exc()
 
+    # ─── POLE IG FR : 📋・liste-va-fr (noms_equipe, 27/12/2026) ─────────────
+
+    def _lancer_liste_pole(self, guild, delai: float = 5.0) -> None:
+        """Un rôle changé : la liste suit, cinq secondes après (une rafale de
+        rôles donnés d'un coup ne la redessine qu'une fois)."""
+        try:
+            import noms_equipe as ne
+            if str(getattr(guild, "id", "")) != ne.POLE_IG or self._liste_pole_prevue:
+                return
+            self._liste_pole_prevue = True
+
+            async def plus_tard():
+                await asyncio.sleep(delai)
+                self._liste_pole_prevue = False
+                await self.liste_pole(guild)
+            t = asyncio.create_task(plus_tard())
+            self._taches.add(t)
+            t.add_done_callback(self._taches.discard)
+        except Exception:
+            traceback.print_exc()
+
+    async def _salon_liste_pole(self, guild):
+        """📋 LISTES / 📋・liste-va-fr, créés une fois. Retrouvés par leur id,
+        sinon par leur nom : jamais un second. Lus par le propriétaire et les
+        TEAM LEADER seulement ; personne n'y écrit, le bot si."""
+        import discord
+        import noms_equipe as ne
+        d = ne.etat()["pole"]
+        salon = guild.get_channel(int(d.get("salon") or 0)) or discord.utils.get(guild.text_channels, name=ne.POLE_SALON)
+        if salon is None:
+            chef = discord.utils.find(lambda r: r.name.strip().upper() == ne.POLE_TEAM_LEADER, guild.roles)
+            droits = {guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                      guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True,
+                                                            read_message_history=True)}
+            if chef is not None:
+                droits[chef] = discord.PermissionOverwrite(view_channel=True, read_message_history=True, send_messages=False)
+            categorie = discord.utils.get(guild.categories, name=ne.POLE_CATEGORIE) or await guild.create_category(
+                ne.POLE_CATEGORIE, overwrites=droits, reason="Liste des VA par model (POLE IG FR)")
+            salon = await guild.create_text_channel(ne.POLE_SALON, category=categorie, overwrites=droits,
+                                                    reason="Liste des VA par model (POLE IG FR)")
+        if str(salon.id) != str(d.get("salon") or ""):
+            ne._changer(lambda x: x["pole"].__setitem__("salon", str(salon.id)))
+        return salon
+
+    async def liste_pole(self, guild) -> None:
+        """Les noms validés dans les pseudos, puis la liste. Sur la seule
+        machine de production : le bot lancé sur le Mac a le même jeton."""
+        try:
+            import noms_equipe as ne
+            import pseudo_model as pm
+            from discord.http import Route
+            if str(getattr(guild, "id", "")) != ne.POLE_IG or os.environ.get("VA_MACHINE_PROD") != "1":
+                return
+            async with self._liste_pole_verrou:
+                membres = [{"uid": str(m.id), "username": m.name, "global_name": m.global_name, "bot": m.bot,
+                            "roles": [r.name for r in m.roles]} for m in guild.members]
+                comptes = await asyncio.to_thread(ne.comptes_pole)
+                listes = ne.lignes_pole(membres, str(guild.owner_id), comptes)
+                ne.noter_proposes(listes["proposes"])
+                # le nom validé entre dans le pseudo ; l'ancien est gardé avant
+                models = pm.models_du_serveur(guild)
+                for m in guild.members:
+                    if ne.nom_pole(m.id) and not m.bot:
+                        changer, _voulu = pm.pseudo_voulu(m, models)
+                        if changer:
+                            ne.noter_avant_pole(m.id, m.nick)
+                            if await pm.appliquer(m) == "pose":
+                                await asyncio.sleep(0.5)
+                if not ne.etat()["pole"].get("ouvert"):
+                    return                      # pas de salon avant son oui sur la maquette
+                salon = await self._salon_liste_pole(guild)
+                couleurs = {m: (pm.role_de(guild, m).colour.value if pm.role_de(guild, m) else 0) for m in ne.POLE_MODELS}
+                vieux = [x for x in ne.etat()["pole"].get("messages") or [] if isinstance(x, dict)]
+                poses = []
+                for n, corps in enumerate(ne.corps_pole(listes, couleurs)):
+                    avant = vieux[n] if n < len(vieux) else {}
+                    empreinte = repr(corps)
+                    if not (avant.get("id") and avant.get("empreinte") == empreinte):
+                        mid = None
+                        if avant.get("id"):
+                            try:
+                                await self.bot.http.request(Route("PATCH", "/channels/{channel_id}/messages/{message_id}",
+                                                                  channel_id=salon.id, message_id=avant["id"]), json=corps)
+                                mid = avant["id"]
+                            except Exception as e:      # noqa: BLE001 — effacé à la main : on le repose
+                                print(f"[liste-va-fr] message {avant['id']} non modifié ({type(e).__name__}) : reposé", flush=True)
+                        if mid is None:
+                            r = await self.bot.http.request(Route("POST", "/channels/{channel_id}/messages",
+                                                                  channel_id=salon.id), json=corps)
+                            mid = str(r["id"])
+                        avant = {"id": mid, "empreinte": empreinte}
+                    poses.append(avant)
+                    reste = poses + vieux[n + 1:]       # noté à chaque message : une panne au milieu n'en double aucun
+                    ne._changer(lambda x: x["pole"].__setitem__("messages", reste))
+                for trop in vieux[len(poses):]:         # la liste a raccourci : ses propres messages en trop
+                    try:
+                        await self.bot.http.request(Route("DELETE", "/channels/{channel_id}/messages/{message_id}",
+                                                          channel_id=salon.id, message_id=trop["id"]))
+                    except Exception:                   # noqa: BLE001
+                        pass
+                ne._changer(lambda x: x["pole"].__setitem__("messages", poses))
+        except Exception:
+            traceback.print_exc()
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction):
+        """Le crayon ✏️ de 📋・liste-va-fr et sa fenêtre : noms_equipe.traiter,
+        comme sur YouLab AGENCY. La réponse part telle quelle (fenêtre ou
+        message éphémère) : aucune vue discord.py n'a ce custom_id."""
+        try:
+            import noms_equipe as ne
+            from discord.http import Route
+            data = getattr(interaction, "data", None) or {}
+            cid = str(data.get("custom_id") or "")
+            if (not cid.startswith(ne.PREFIXE) or str(interaction.guild_id or "") != ne.POLE_IG
+                    or os.environ.get("VA_MACHINE_PROD") != "1"):
+                return
+            charge = {"type": interaction.type.value, "guild_id": ne.POLE_IG, "data": data,
+                      "member": {"permissions": str(interaction.permissions.value),
+                                 "user": {"id": str(interaction.user.id)}}}
+            rep = ne.traiter(charge)
+            if rep is None:
+                return
+            await self.bot.http.request(Route("POST", "/interactions/{interaction_id}/{interaction_token}/callback",
+                                              interaction_id=interaction.id, interaction_token=interaction.token), json=rep)
+            if cid.startswith(ne.PREFIXE + "envoi:") and str(rep.get("data", {}).get("content", "")).startswith("✅"):
+                self._lancer_liste_pole(interaction.guild, delai=0.5)
+        except Exception:
+            traceback.print_exc()
+
     @commands.Cog.listener()
     async def on_member_update(self, before, after):
         try:
@@ -211,6 +344,7 @@ class PseudoModel(commands.Cog):
                 self._lancer_pole_us(guild)
                 self._lancer_proxy_plein(guild)
                 self._lancer_creer_lien(guild)
+                self._lancer_liste_pole(guild)
             if not pm.serveur(guild):
                 return
             # Seuls les rôles et le pseudo comptent : l'événement part aussi
@@ -276,6 +410,7 @@ class PseudoModel(commands.Cog):
                 # rattrapage : un rôle Proxy donné pendant un redémarrage
                 self._lancer_proxy_plein(guild)
                 self._lancer_creer_lien(guild)
+                await self.liste_pole(guild)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
             traceback.print_exc()

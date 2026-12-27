@@ -56,8 +56,10 @@ def dire(cle: str, texte: str) -> None:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    for k in ("racines", "avant", "poses", "fermes", "salons", "messages"):
+    for k in ("racines", "avant", "poses", "fermes", "salons", "messages", "pole"):
         d.setdefault(k, {})
+    for k in ("noms", "proposes", "avant"):
+        d["pole"].setdefault(k, {})
     return d
 
 
@@ -268,6 +270,195 @@ def _tour_dit() -> None:
         dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
 
 
+# ─── POLE IG FR : la liste des VA par model (27/12/2026) ─────────────────────
+# Proprietaire, 27/12/2026 (dicte) : « fais-moi un truc comme sur le serveur de
+# chatting, avec liste des VA [...] une vision globale sur combien de VA pour
+# chaque modele, et je peux changer leur name » ; puis : « bien sur, ils ont
+# toujours le prefixe avec leur modele a cote ».
+#
+# Le pseudo du POLE IG est deja pose par pseudo_model (« dilane__ (EMMA/LOLA) ») :
+# ce module ne pose AUCUN pseudo la-bas, il donne seulement le nom a mettre
+# devant les models (nom_pole). Deux modules qui posent le meme pseudo se le
+# disputeraient a chaque passage.
+#
+# Le serveur est tenu par Ryuk (bot principal, en gateway) : les clics du crayon
+# arrivent par cogs/pseudomodel, qui passe ici par traiter() comme ceux de YouLab
+# AGENCY. Les noms sont les memes `racines` : une personne, un nom.
+
+POLE_IG = "1569560463887442022"
+POLE_CATEGORIE = "📋 LISTES"
+POLE_SALON = "📋・liste-va-fr"
+#: le marche FR (« Lia, c'est le marche US ») ; ordre des salons du serveur
+POLE_MODELS = ("amelia", "emma", "sarah", "julia", "lola", "alicia")
+POLE_TEAM_LEADER = "TEAM LEADER"
+#: les roles d'equipe montres sur la ligne d'un VA (organigramme : York / Noum)
+POLE_EQUIPES = ("Noum", "Emérick", "York")
+ADMINISTRATEUR = 1 << 3
+
+
+def _boss_pole(membre: Dict[str, Any]) -> bool:
+    """« Moi, et les boss du POLE IG » : le serveur n'a pas de role BOSS, ses
+    chefs sont les TEAM LEADER, administrateurs. Le proprietaire du serveur a
+    toutes les permissions dans la charge d'un clic."""
+    try:
+        return bool(int(membre.get("permissions") or 0) & ADMINISTRATEUR)
+    except (TypeError, ValueError):
+        return False
+
+
+def nom_pole(uid) -> Optional[str]:
+    """Le nom a mettre devant les models dans le pseudo du POLE IG, ou None
+    (son nom d'utilisateur reste). Seul un nom VALIDE pour ce serveur compte
+    (crayon, ou liste acceptee) : `racines` est partage avec YouLab AGENCY, et
+    un nom pose la-bas ne devait renommer personne ici sans son oui."""
+    d, uid = etat(), str(uid)
+    return d["racines"].get(uid) if d["pole"]["noms"].get(uid) else None
+
+
+def nom_affiche_pole(uid) -> Optional[str]:
+    """Le nom de la liste : le nom valide, sinon celui qu'on propose."""
+    d, uid = etat(), str(uid)
+    return nom_pole(uid) or d["pole"]["proposes"].get(uid)
+
+
+def _cle_role(nom) -> str:
+    import pseudo_model
+    return pseudo_model.cle(nom)
+
+
+def lignes_pole(membres: List[Dict[str, Any]], proprietaire: str,
+                comptes: Optional[Dict[tuple, int]] = None) -> Dict[str, Any]:
+    """membres : [{uid, username, global_name, roles: [noms]}].
+    Rend {"models": [(model, [lignes])], "tl": [lignes], "proposes": {uid: nom}}.
+
+    Un VA sur trois models a trois lignes (« le mec s'engage pour chaque
+    modele », suivi_posting). Ni bot, ni proprietaire du serveur ; un TEAM
+    LEADER a son bloc a part et ne compte dans aucune model."""
+    comptes = comptes or {}
+    # un nom deja donne sur YouLab AGENCY (« Andy », « Enzo ») est le sien : on
+    # le propose tel quel plutot que de relire son pseudo Discord
+    connus = etat()["racines"]
+    equipes = {_cle_role(e): e for e in POLE_EQUIPES}
+    par_model: Dict[str, List[Dict[str, Any]]] = {m: [] for m in POLE_MODELS}
+    tl, proposes = [], {}
+    for m in membres:
+        uid = str(m.get("uid") or "")
+        if not uid or m.get("bot") or uid == str(proprietaire or ""):
+            continue
+        cles = {_cle_role(r) for r in m.get("roles") or []}
+        siennes = [x for x in POLE_MODELS if x in cles]
+        chef = _cle_role(POLE_TEAM_LEADER) in cles
+        if not siennes and not chef:
+            continue
+        propose = connus.get(uid) or racine(None, m.get("global_name"), m.get("username"))
+        proposes[uid] = propose
+        ligne = {"uid": uid, "username": str(m.get("username") or ""), "models": siennes,
+                 "equipe": " / ".join(v for k, v in equipes.items() if k in cles)}
+        if chef:
+            tl.append(ligne)
+            continue
+        for x in siennes:
+            par_model[x].append({**ligne, "comptes": comptes.get((x, ligne["username"].lower()))})
+    return {"models": [(x, par_model[x]) for x in POLE_MODELS], "tl": tl, "proposes": proposes}
+
+
+def comptes_pole() -> Dict[tuple, int]:
+    """{(model, pseudo discord): nombre de comptes} : la source de
+    /suivi-posting (jailbreak.list_all, `va` de chaque compte, pseudo Discord
+    de la liste `vas`). Un VA dont le pseudo n'y est pas n'a rien : « pas de
+    compte au suivi posting », jamais un zero invente."""
+    import jailbreak
+    res: Dict[tuple, int] = {}
+    for ident, e in (jailbreak.list_all() or {}).items():
+        model = str(ident or "").lower()
+        if model not in POLE_MODELS:
+            continue
+        accts = e if isinstance(e, list) else (e or {}).get("accounts") or []
+        vas = [] if isinstance(e, list) else (e or {}).get("vas") or []
+        discord = {str(v.get("name") or "").strip().lower(): str(v.get("discord_username") or "").strip().lstrip("@").lower()
+                   for v in vas if isinstance(v, dict)}
+        for a in accts:
+            nom = str((a or {}).get("va") or "").strip().lower() if isinstance(a, dict) else ""
+            if nom:
+                cle = (model, discord.get(nom) or nom)
+                res[cle] = res.get(cle, 0) + 1
+    return res
+
+
+def noter_proposes(proposes: Dict[str, str]) -> None:
+    if proposes != etat()["pole"]["proposes"]:
+        _changer(lambda x: x["pole"].__setitem__("proposes", dict(proposes)))
+
+
+def noter_avant_pole(uid, nick) -> None:
+    """Le pseudo d'avant, une seule fois, AVANT que le nom ne le change."""
+    if str(uid) not in etat()["pole"]["avant"]:
+        _changer(lambda x: x["pole"]["avant"].setdefault(str(uid), nick))
+
+
+def valider_proposes() -> int:
+    """Son oui a la liste : chaque nom propose devient le nom du VA (ceux
+    deja corriges au crayon restent). Rend combien changent."""
+    n = [0]
+
+    def f(x):
+        for uid, nom in x["pole"]["proposes"].items():
+            if not x["pole"]["noms"].get(uid):
+                x["racines"][uid] = nom
+                x["pole"]["noms"][uid] = True
+                n[0] += 1
+    _changer(f)
+    return n[0]
+
+
+def corps_pole(listes: Dict[str, Any], couleurs: Dict[str, int]) -> List[Dict[str, Any]]:
+    """Les messages du salon : le recapitulatif, un bloc par model a la couleur
+    de son role (sans coeur : « c'est des conneries, les coeurs », 10/11),
+    puis les team leaders. Une ligne par VA, son crayon au bout."""
+
+    def texte(x):
+        return {"type": 10, "content": x}
+
+    def ligne(g, suite):
+        nom = nom_affiche_pole(g["uid"]) or g["username"]
+        return {"type": 9, "components": [texte(f"**{nom}** · " + " · ".join(x for x in suite + [f"<@{g['uid']}>"] if x))],
+                "accessory": {"type": 2, "style": 2, "emoji": {"name": "✏️"}, "custom_id": f"{PREFIXE}nom:{g['uid']}"}}
+
+    def message(couleur, blocs):
+        return {"flags": 1 << 15, "allowed_mentions": {"parse": []},
+                "components": [{"type": 17, "accent_color": couleur, "components": blocs}]}
+
+    titre = {m: m.capitalize() for m in POLE_MODELS}
+    vus: Dict[str, int] = {}
+    for _m, gens in listes["models"]:
+        for g in gens:
+            vus[g["uid"]] = vus.get(g["uid"], 0) + 1
+    recap = "\n".join(f"**{titre[m]}** — {len(gens)} VA" for m, gens in listes["models"])
+    plusieurs = sum(1 for n in vus.values() if n > 1)
+    corps = [message(0x5865F2, [texte("## 📋 VA par model · marché FR"), texte(recap),
+                                texte(f"-# {len(vus)} VA différents, dont {plusieurs} sur plusieurs models. "
+                                      "Suit les rôles de model tout seul.")])]
+    for m, gens in listes["models"]:
+        gens = sorted(gens, key=lambda g: (nom_affiche_pole(g["uid"]) or g["username"]).lower())
+        pages = [gens[i:i + PAR_MESSAGE] for i in range(0, len(gens), PAR_MESSAGE)] or [[]]
+        for n, page in enumerate(pages):
+            blocs = [texte(f"## {titre[m]} · {len(gens)} VA")] if n == 0 else []
+            for g in page:
+                c = g.get("comptes")
+                blocs.append(ligne(g, [f"équipe {g['equipe']}" if g["equipe"] else "",
+                                       f"{c} comptes" if c else "pas de compte au suivi posting"]))
+            if not gens:
+                blocs.append(texte("Personne."))
+            corps.append(message(couleurs.get(m) or 0x4E5058, blocs))
+    tl = sorted(listes["tl"], key=lambda g: (nom_affiche_pole(g["uid"]) or g["username"]).lower())
+    blocs = [texte(f"## Team leaders · {len(tl)}")]
+    blocs += [ligne(g, ["/".join(titre[x] for x in g["models"]) or "aucune model"]) for g in tl[:PAR_MESSAGE]]
+    blocs.append(texte("-# Ils ne comptent dans les VA d’aucune model. ✏️ : boss seulement ; "
+                       "le pseudo devient « Nom (AMELIA/LOLA) », ses models restent à côté."))
+    corps.append(message(0xAD1457, blocs))
+    return corps
+
+
 # ─── le crayon ───────────────────────────────────────────────────────────────
 
 def _boss(membre: Dict[str, Any]) -> bool:
@@ -286,24 +477,33 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     def rep(t):
         return {"type": 4, "data": {"content": t, "flags": 64}}
 
-    if not _boss(charge.get("member") or {}):
+    pole = str(charge.get("guild_id") or "") == POLE_IG
+    if not (_boss_pole if pole else _boss)(charge.get("member") or {}):
         return rep("Réservé aux boss.")
     action, _, cible = cid[len(PREFIXE):].partition(":")
     d = etat()
+    connus = nom_affiche_pole if pole else d["racines"].get
     if action == "nom" and charge["type"] == 3:
         uid = cible
-        nom = d["racines"].get(uid)
+        nom = connus(uid)
         if not nom:
             return rep("Je ne trouve plus cette personne, recommence.")
+        label, aide = (("Son nom, sans les models", "Ses models s’ajoutent toutes seules, d’après ses rôles.") if pole else
+                       ("Son nom, sans l’horaire", "L’horaire et OF / MYM s’ajoutent tout seuls."))
         return {"type": 9, "data": {"custom_id": f"{PREFIXE}envoi:{uid}", "title": "Modifier un nom", "components": [
-            {"type": 18, "label": "Son nom, sans l’horaire", "description": "L’horaire et OF / MYM s’ajoutent tout seuls.",
+            {"type": 18, "label": label, "description": aide,
              "component": {"type": 4, "custom_id": "nom", "style": 1, "required": True, "min_length": 1, "max_length": 20, "value": nom[:20]}}]}}
-    if action != "envoi" or charge["type"] != 5 or cible not in d["racines"]:
+    if action != "envoi" or charge["type"] != 5 or not connus(cible):
         return rep("Bouton inconnu.")
     nouveau = " ".join(next((str(c["component"].get("value") or "") for c in data.get("components") or [] if c.get("component")), "").split())
     if not nouveau:
         return rep("❌ Le nom est vide, rien n’a changé.")
     _changer(lambda x: x["racines"].__setitem__(cible, nouveau))
+    if pole:
+        # le nom vaut desormais pour son pseudo du POLE IG ; le cog qui a recu
+        # le clic repose le pseudo et redessine la liste
+        _changer(lambda x: x["pole"]["noms"].__setitem__(cible, True))
+        return rep(f"✅ **{nouveau}** : son pseudo change dans quelques secondes. Ses models restent à côté.")
     # renommer et refaire les listes prend plus que les 3 s d'un clic
     threading.Thread(target=_tour_dit, daemon=True).start()
     if d["fermes"].get(cible):

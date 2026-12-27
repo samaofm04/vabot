@@ -132,17 +132,34 @@ def est_le_notre(pseudo, models) -> bool:
     return all(p in connues for p in m.group(2).split("/"))
 
 
+def _nom_choisi(membre) -> Optional[str]:
+    """Le nom donne au crayon de 📋・liste-va-fr (noms_equipe, 27/12/2026) :
+    « Dine (AMELIA) » au lieu de « nourdine229_08534 (AMELIA) ». Propriétaire :
+    « ils ont toujours le préfixe avec leur modèle à côté » — seul le nom
+    change, les models restent celles des rôles. Sans nom validé, ou ailleurs
+    qu'au POLE IG : le nom d'utilisateur, comme avant."""
+    try:
+        import noms_equipe
+        if str(getattr(getattr(membre, "guild", None), "id", "")) != noms_equipe.POLE_IG:
+            return None
+        return noms_equipe.nom_pole(getattr(membre, "id", ""))
+    except Exception as e:                                   # noqa: BLE001
+        _dire_une_fois(f"nom:{type(e).__name__}", f"[pseudo-model] noms de la liste illisibles "
+                                                  f"({type(e).__name__}: {e}) : nom d'utilisateur gardé")
+        return None
+
+
 def pseudo_voulu(membre, models) -> Tuple[bool, Optional[str]]:
     """(à changer ?, le pseudo à poser — None = le rendre).
 
-    Avec un rôle de model : « <nom d'utilisateur> (<MODELS>) », coupé à 32
+    Avec un rôle de model : « <nom d'utilisateur ou nom de la liste> (<MODELS>) », coupé à 32
     signes côté nom. Sans : rendu seulement si le pseudo actuel est de notre
     forme ; un pseudo choisi à la main reste."""
     actuel = getattr(membre, "nick", None)
     siennes = models_du_membre(membre, models)
     if not siennes:
         return (True, None) if est_le_notre(actuel, models) else (False, actuel)
-    base = str(getattr(membre, "name", "") or "").strip() or "membre"
+    base = (_nom_choisi(membre) or str(getattr(membre, "name", "") or "").strip()) or "membre"
     suffixe = _suffixe(siennes, base)
     base = base[: max(1, PLAFOND - len(suffixe) - 1)].rstrip()
     voulu = f"{base} {suffixe}"[:PLAFOND]
