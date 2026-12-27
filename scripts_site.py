@@ -634,6 +634,8 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
         return {"synchro": dict(synchroniser(cle, force=True))}
     if action in ("prive", "corbeille", "garder", "copier"):
         return _agir_ici(cle, action, sid, val)
+    if action == "decrire":
+        return raconter(cle, sid, bool(val))
     m = _relier(cle)
     qui = {"creatorId": m["oc"], "platform": m["plateforme"]}
     if action == "dossier_creer":
@@ -655,15 +657,6 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
             oc.appeler("move_script_to_folder", {**ce, "folderId": str(val) if val else None})
         elif action == "dupliquer":
             oc.appeler("duplicate_script", {**ce, "name": s["nom"][:190] + " (copie)"})
-        elif action == "decrire":
-            t = oc.appeler("generate_script_description", {
-                **qui, "mode": "improve" if s["description"].strip() else "create", "title": s["nom"],
-                **({"existingDescription": s["description"][:4000]} if s["description"].strip() else {}),
-                "steps": [{"kind": "ppv" if e["prix"] else "free", "caption": e["message"][:1200]} for e in s["etapes"]][:60]})
-            t = t.get("description") or (t.get("data") or {}).get("description") or t.get("texte") if isinstance(t, dict) else ""
-            if not t:
-                raise Refus("OnlyChat n'a pas rendu de description.")
-            return {"description": str(t)}
         else:
             raise Refus("Action inconnue.")
     synchroniser(cle, attendre=True, force=True)
@@ -865,6 +858,64 @@ def vignette(cle: str, src: str, i: str) -> Path:
         if not safe_json.write_text(f, s.getvalue(), backup=False):
             raise Refus("vignette non enregistrée")
     return f
+
+
+def raconter(cle: str, sid: str, finir: bool = False) -> Dict[str, Any]:
+    """La description d'un script, écrite d'après ce que montrent ses médias.
+    MyPuls décrit d'abord ceux qui ne le sont pas, 10 par appel (environ 20 s) :
+    {"reste": n} veut dire « rappelle-moi ». Puis l'IA d'OnlyChat en fait un
+    texte ; sans elle, le résumé étape par étape. Rien n'est enregistré ici."""
+    m = model(cle)
+    d = lire(cle)
+    s = d["scripts"].get(sid)
+    if not s:
+        raise Refus("Ce script n'existe plus : recharge la page.")
+
+    def chez_mym(x: Dict[str, str]) -> str:
+        """Le même média dans le vault : un script venu d'OnlyChat a ses numéros à lui."""
+        return x["id"] if x["src"] == "mym" else next(iter((d["medias"].get(f"oc:{x['id']}") or {}).get("mym") or []), "")
+
+    def dit(x: Dict[str, str]) -> str:
+        for k in (f"{x['src']}:{x['id']}", f"mym:{chez_mym(x)}"):
+            t = str(d["descriptions"].get(k) or (d["medias"].get(k) or {}).get("description") or "").strip()
+            if t:
+                return t
+        return ""
+    tous = [x for e in s["etapes"] for l in (e["medias"], *(p["medias"] for p in e["apres"])) for x in l]
+    vides = list(dict.fromkeys(chez_mym(x) for x in tous if chez_mym(x) and not dit(x)))
+    raison = ""
+    if vides and not finir:
+        try:
+            _mp("generate_media_descriptions", {"creator_id": _mypuls_id(m), "media_ids": vides[:10], "limit": 10})
+            for i in vides[:10]:
+                _connaitre(m, "mym", i, frais=True)
+        except Refus as e:                      # quota du jour, droit manquant : on écrit avec ce qu'on a
+            raison = str(e)
+        d = lire(cle)
+        n = sum(1 for i in vides if not dit({"src": "mym", "id": i}))
+        if n and n < len(vides) and not raison:
+            return {"reste": n, "faits": len(vides) - n}
+    etapes = []
+    for e in s["etapes"]:
+        vu = list(dict.fromkeys(t for t in map(dit, e["medias"]) if t))
+        etapes.append((e, vu))
+    if not any(vu or e["message"].strip() for e, vu in etapes):
+        raise Refus(raison or "Ce script n'a encore ni message ni média décrit : il n'y a rien à raconter.")
+    sans, texte = len({(x["src"], x["id"]) for x in tous if not dit(x)}), ""
+    if m["oc"] and oc.cles():
+        try:
+            t = oc.appeler("generate_script_description", {
+                "creatorId": m["oc"], "platform": m["plateforme"], "mode": "improve" if s["description"].strip() else "create", "title": s["nom"],
+                **({"existingDescription": s["description"][:4000]} if s["description"].strip() else {}),
+                "steps": [{"kind": "ppv" if e["prix"] else "free",
+                           "caption": (e["message"].strip() + (" [" + " / ".join(vu) + "]" if vu else "")).strip()[:1200]} for e, vu in etapes][:60]})
+            texte = str(t.get("description") or (t.get("data") or {}).get("description") or t.get("texte") or "") if isinstance(t, dict) else ""
+        except Refus as e:
+            raison = raison or str(e)
+    par = "onlychat" if texte else "mypuls"
+    if not texte:
+        texte = "\n".join(f"Étape {n} : " + (" / ".join(vu) or e["message"].strip())[:600] for n, (e, vu) in enumerate(etapes, 1) if vu or e["message"].strip())
+    return {"description": texte, "par": par, "sans": sans, "raison": raison}
 
 
 def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:

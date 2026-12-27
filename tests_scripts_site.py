@@ -113,14 +113,24 @@ F = Faux()
 oc._poster = F
 
 
+QUOTA, DECRITS = [99], set()
+
+
 def faux_mypuls(outil, a):
     if outil == "list_media_collections":
         return {"collections": [{"id": "900", "name": "SCRIPT BED VERT ", "photos": 3, "videos": 1}, {"id": "901", "name": "8/26", "photos": 40, "videos": 0},
                                 {"id": "902", "name": "1. 🌛 LIT/MARON", "photos": 2, "videos": 2}, {"id": "903", "name": "FEED", "photos": 1, "videos": 0}]}
     if outil == "list_media":
         return {"media": [{"id": str(77000000 + i), "type": "photo", "duration": "", "thumb_url": "https://img.exemple/y.jpg", "meta": {"description": None}} for i in range(4)], "next_cursor": None}
+    if outil == "generate_media_descriptions":
+        if QUOTA[0] <= 0:
+            return {"erreur": "quota du jour atteint"}
+        QUOTA[0] -= 1
+        DECRITS.update(a["media_ids"][:10])
+        return {"done": len(a["media_ids"])}
     if outil == "get_media":
-        return {"media": {"id": a["media_id"], "type": "photo", "thumb_url": "https://img.exemple/y.jpg", "url": "https://img.exemple/grand.jpg", "meta": {}}}
+        return {"media": {"id": a["media_id"], "type": "photo", "thumb_url": "https://img.exemple/y.jpg", "url": "https://img.exemple/grand.jpg",
+                          "meta": {"description": "vu " + a["media_id"]} if a["media_id"] in DECRITS else {}}}
     return {"erreur": "outil inconnu"}
 
 
@@ -400,6 +410,46 @@ ms = {m["cle"]: m for m in etat()["models"]}
 ok("deux Lola sur OnlyFans : aucune choisie d'office", not ms["lola-of"]["relie"] and {"oc-of1", "oc-of3"} <= set(ms))
 regle("retirer", id=next(k["id"] for k in oc.cles() if k["cle"] == CLE2))
 ok("clé retirée, l'autre reste", [k["cle"] for k in oc.cles()] == [CLE] and "oc-of1" not in {m["cle"] for m in etat()["models"]})
+
+
+# --- la description d'un script, d'après ses médias
+QUI_AV = dict(QUI)
+QUI.update({x: True for x in QUI if isinstance(QUI[x], bool)})
+def neuf(nom, etapes):
+    s = sc._vide(nom)
+    s["etapes"] = [{"cle": str(n), "id": "", "message": m, "avant": "", "prix": 0, "promo": False, "prix_promo": 0, "medias": [{"src": "mym", "id": i} for i in l],
+                    "rythme": "normal", "suite": False, "attendre": True, "nego": [], "entre": [], "apres": []} for n, (m, l) in enumerate(etapes)]
+    d = sc.lire("emma"); d["scripts"][s["cle"]] = s; sc._ecrire("emma", d)
+    return s["cle"]
+k = neuf("RACONTE", [("", [str(88000000 + i) for i in range(12)]), ("bonjour", ["88000099"])])
+r1, r2, F_n = sc.raconter("emma", k), None, len(F.appels)
+ok("MyPuls décrit 10 médias, puis on rappelle", r1 == {"reste": 3, "faits": 10})
+r2 = sc.raconter("emma", k)
+envoye = [a for n, a in F.appels if n == "generate_script_description"][-1]
+ok("puis l'IA d'OnlyChat écrit avec ce qu'on voit", r2["description"] == "Texte de l'IA" and r2["sans"] == 0 and "vu 88000003" in envoye["steps"][0]["caption"] and envoye["steps"][1]["caption"].startswith("bonjour [vu 88000099"))
+ok("rien d'enregistré sans son clic", sc.lire("emma")["scripts"][k]["description"] == "")
+k = neuf("VENU D ONLYCHAT", [("", ["88000300"])])
+d = sc.lire("emma")
+d["scripts"][k]["etapes"][0]["medias"] = [{"src": "oc", "id": "ocX"}]
+d["medias"]["oc:ocX"] = {"type": "photo", "mym": ["88000301"]}
+sc._ecrire("emma", d)
+r = sc.raconter("emma", k)
+ok("média d'OnlyChat : décrit par son jumeau du vault", r["sans"] == 0 and "88000301" in DECRITS)
+QUOTA[0] = 0
+k = neuf("SANS QUOTA", [("salut", ["88000200"])])
+r = sc.raconter("emma", k)
+ok("quota atteint : dit, et écrit quand même", r["sans"] == 1 and "quota" in r["raison"] and r["description"])
+k = neuf("VIDE", [("", ["88000201"])])
+try:
+    sc.raconter("emma", k); r = ""
+except sc.Refus as e:
+    r = str(e)
+ok("rien à raconter : dit pourquoi", "quota" in r)
+_c0, sc.oc.cles = sc.oc.cles, lambda: []
+r = sc.raconter("emma", neuf("SANS CLE", [("", ["88000001", "88000002"]), ("coucou", [])]))
+sc.oc.cles = _c0
+ok("sans clé OnlyChat : le résumé de MyPuls", r["par"] == "mypuls" and r["description"] == "Étape 1 : vu 88000001 / vu 88000002\nÉtape 2 : coucou")
+QUI.clear(); QUI.update(QUI_AV)
 
 print(f"\n{OK} OK, {KO} ECHEC")
 sys.exit(1 if KO else 0)
