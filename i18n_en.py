@@ -22,6 +22,7 @@ MENU = {
     "Story CTA": "Story CTA",
     "Tenues": "Outfits",
     "Tenues (photos rangées par tenue)": "Outfits (photos sorted by outfit)",
+    "Scripts (lecture seule, avec les messages pour les chatteurs)": "Scripts (read only, with the messages for the chatters)",
     "Vidéo brut": "Raw video",
     "Bios": "Bios",
     "CTA": "CTA",

@@ -1,0 +1,587 @@
+/* scripts_app.js — l'écran Scripts (menu Vault) : la page Scripts d'OnlyChat,
+   refaite sur le site. Le serveur (scripts_site.py) garde et envoie ; ici, on
+   dessine. En bleu : les messages pour les chatteurs, qui restent sur YouLab. */
+(function () {
+  'use strict';
+  var root = document.getElementById('sco-root');
+  if (!root || root.dataset.pret) { return; }
+  root.dataset.pret = '1';
+  var EN = root.dataset.langue === 'en';
+
+  var FR_T = {
+    scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier', nouveau: 'Nouveau script',
+    actif: 'Actif', ordre: 'Ordre (IA)', nom: 'Nom', etapes: 'Étapes', cree: 'Créé le', groupe: 'Groupe', sansDossier: 'Sans dossier',
+    script: 'script', script_s: 'scripts', gratuit: 'Gratuit', ia: 'IA', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
+    effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.',
+    pareil: 'Comme sur OnlyChat', a_envoyer: 'À envoyer', conflit: 'Deux versions', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
+    vault: 'Dans le vault, pas encore en script', ajouter: '+ Ajouter', photos: 'photos', videos: 'vidéos', autres: 'Voir les autres dossiers', moins: 'Seulement les scripts',
+    cleTitre: 'Relier OnlyChat', cleTexte: 'La clé se crée dans OnlyChat, avec le compte du propriétaire : Account › API Keys. Elle commence par oc_live_.', cleBouton: 'Relier',
+    cleOk: 'Clé posée', changerCle: 'Changer la clé', lu: 'OnlyChat relu', jamais: 'jamais', relire: 'Relire OnlyChat', relit: 'Lecture d’OnlyChat…',
+    pasRelie: 'Cette model n’est pas dans l’organisation OnlyChat de la clé.', retour: 'Retour', editer: 'Modifier le script', guide: 'Guide des champs', guideSous: 'Chaque champ de cette page, expliqué.', lire: 'Lire le guide',
+    description: 'Description', generer: 'Écrire avec l’IA', descAide: 'Quand l’envoyer, l’ambiance, ce que raconte le script, pour quel fan. C’est ce que l’IA d’OnlyChat lit pour choisir ce script.',
+    qui: 'Qui peut recevoir ce script', tous: 'Tout le monde', depensiers: 'Dépensiers seulement', quiAide: 'Crée d’abord un palier de dépensiers dans OnlyChat, sinon personne ne le reçoit.',
+    strict: 'Garder la pause même quand tout le script est acheté', strictAide: 'Si activé, la pause s’applique aussi quand le fan a tout acheté.',
+    heures: 'Abandon du script après (heures)', heuresAide: 'Sans échange pendant ce temps, le bot sort du script.', etapesTitre: 'Étapes du script', etape: 'Étape',
+    message: 'Message', mediasL: 'Médias', glisser: 'Glisse pour changer l’ordre. Les médias partent dans cet ordre.',
+    attendre: 'Attendre avant d’envoyer la vidéo ou l’audio', attendreAide: 'Si activé, la vidéo part après un délai égal à sa durée. Sinon elle part tout de suite, sans message avant.',
+    prix: 'Prix', promo: 'Activer le prix réduit', prixPromo: 'Prix réduit', rythme: 'Messages environ entre cette étape et la suivante',
+    instant: 'Tout de suite (~0–1)', few: 'Peu (~2–3)', normal: 'Normal (~4–5)', many: 'Beaucoup (~6–9)',
+    suite: 'Si c’est payé, passer à l’étape suivante', suiteAide: 'Si le fan paie sans répondre, le bot saute la relance habituelle et envoie l’étape suivante.',
+    avant: 'Message avant le média (facultatif)', avantAide: 'Envoyé tout de suite quand l’étape a une vidéo ou un audio. Le message principal attend au moins la durée du média.',
+    apres: 'Messages d’après (facultatif)', apresAjout: 'Ajouter un message d’après', apresAide: 'Des messages après le média, chacun avec son délai et ses médias.', apresL: 'Message d’après',
+    delai: 'Délai (en secondes)', relatif: 'Après le précédent', ajoutEtape: 'Ajouter une étape', modele: 'Enregistrer comme modèle', garder: 'Enregistrer', envoyer: 'Enregistrer et envoyer sur OnlyChat',
+    bleuDebut: 'Avant de commencer', bleuEntre: 'Entre l’étape {a} et l’étape {b}', bleuFin: 'Après le script', bleuPour: 'Pour les chatteurs · seulement sur YouLab', bleuAjout: '+ Ajouter un message', bleuVide: 'Ce que le chatteur écrit à ce moment',
+    orphelins: 'Messages d’une étape effacée sur OnlyChat', enregistre: 'Enregistré', envoye: 'Envoyé sur OnlyChat', memeChose: 'OnlyChat a déjà cette version.', nonEnregistre: 'Modifications non enregistrées', quitter: 'Quitter sans enregistrer ?', oui: 'Oui', annuler: 'Annuler', fermer: 'Fermer',
+    ceQuiPart: 'Ce qui part sur OnlyChat', actifAttention: 'Ce script est actif : l’IA l’utilise avec les fans tout de suite.', nouveauInactif: 'Le script sera créé éteint. Tu l’allumes ensuite.', envoyerOui: 'Envoyer',
+    ajoutee: 'étape ajoutée', retiree: 'étape retirée', vide: '(vide)', leScript: 'Script',
+    manquent: '{n} médias ne sont pas encore sur OnlyChat. OnlyChat doit d’abord prendre ce dossier du vault.', importer: 'Importer le dossier dans OnlyChat', importe: 'C’est demandé. Réessaie d’envoyer dans une minute.',
+    choixTitre: 'Changé des deux côtés', choixTexte: 'Ce script a changé ici et sur OnlyChat. Laquelle garder ?', gardeSite: 'Garder celle de YouLab', gardeOC: 'Garder celle d’OnlyChat', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choisir',
+    allumer: 'Allumer ce script ?', allumerTexte: 'L’IA l’utilisera tout de suite avec les vrais fans.', eteindre: 'Éteindre ce script ?', eteindreTexte: 'L’IA ne le proposera plus.', effacerTitre: 'Retirer ce script du site ?', effacerTexte: 'Il part dans la corbeille du site. OnlyChat n’est pas touché.',
+    effacerOC: 'Ce script vit sur OnlyChat. Efface-le là-bas : il sera marqué effacé ici.', gardeIci: 'Garder seulement sur YouLab', gardePlus: 'Autoriser sur OnlyChat', nomDossier: 'Nom du dossier', renommer: 'Renommer', nomScript: 'Nom du script', creer: 'Créer', dossierToggle: 'Tout le dossier',
+    choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'OnlyChat', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
+    descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', aveug: 'NSFW', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio'
+  };
+  var EN_T = {
+    scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New folder', nouveau: 'New script',
+    actif: 'Active', ordre: 'Order (AI)', nom: 'Name', etapes: 'Steps', cree: 'Created at', groupe: 'Group', sansDossier: 'No folder',
+    script: 'script', script_s: 'scripts', gratuit: 'Free', ia: 'AI', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
+    effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.',
+    pareil: 'Same as OnlyChat', a_envoyer: 'To send', conflit: 'Two versions', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
+    vault: 'In the vault, not a script yet', ajouter: '+ Add', photos: 'photos', videos: 'videos', autres: 'Show the other folders', moins: 'Scripts only',
+    cleTitre: 'Connect OnlyChat', cleTexte: 'Create the key in OnlyChat with the owner’s account: Account › API Keys. It starts with oc_live_.', cleBouton: 'Connect',
+    cleOk: 'Key set', changerCle: 'Change the key', lu: 'OnlyChat read', jamais: 'never', relire: 'Read OnlyChat again', relit: 'Reading OnlyChat…',
+    pasRelie: 'This model is not in the OnlyChat organization of the key.', retour: 'Back', editer: 'Edit Script', guide: 'Field guide', guideSous: 'Every field on this page, explained: what it does, and what to put in it.', lire: 'Read the guide',
+    description: 'Description', generer: 'Generate with AI', descAide: 'When to send it, the mood, what the script tells, for which fan. This is what the OnlyChat AI reads to pick this script.',
+    qui: 'Who can get this script', tous: 'Everyone', depensiers: 'Spenders only', quiAide: 'Create a spender tier first in OnlyChat, otherwise no one gets it.',
+    strict: 'Apply strict cooldown even after full script purchase', strictAide: 'If enabled, the script will enter strict cooldown even when fully purchased.',
+    heures: 'Script inactivity timeout (hours)', heuresAide: 'After this delay without interaction, the bot exits the script.', etapesTitre: 'Script Steps', etape: 'Step',
+    message: 'Message', mediasL: 'Medias', glisser: 'Drag to reorder. Medias are sent in this order.',
+    attendre: 'Wait before sending video/audio', attendreAide: 'If enabled, the video/audio will be delayed by its duration. Disable to send it immediately without delay or pre-media teaser.',
+    prix: 'Price', promo: 'Enable discount', prixPromo: 'Discounted Price', rythme: 'Approx. Messages Between This Step And The Next One',
+    instant: 'Instant (~0–1)', few: 'Few (~2–3)', normal: 'Normal (~4–5)', many: 'Many (~6–9)',
+    suite: 'Skip media followup if paid (send next step)', suiteAide: 'If enabled and the fan pays this step’s media but doesn’t reply, the bot will skip the usual media-paid followup and directly send the next step.',
+    avant: 'Pre-Media Teaser (Optional)', avantAide: 'Sent immediately when step contains video/audio. The main media message will be delayed at least by the media duration.',
+    apres: 'Post-Media Messages (Optional)', apresAjout: 'Add Post-Media Message', apresAide: 'Add multiple follow-up messages after the main media, each with its own delay and optional media.', apresL: 'Message Post Media',
+    delai: 'Delay (in seconds)', relatif: 'Relative to previous', ajoutEtape: 'Add Step', modele: 'Save as template', garder: 'Save', envoyer: 'Save and update OnlyChat',
+    bleuDebut: 'Before starting', bleuEntre: 'Between step {a} and step {b}', bleuFin: 'After the script', bleuPour: 'For the chatters · on YouLab only', bleuAjout: '+ Add a message', bleuVide: 'What the chatter writes at this moment',
+    orphelins: 'Messages of a step deleted on OnlyChat', enregistre: 'Saved', envoye: 'Sent to OnlyChat', memeChose: 'OnlyChat already has this version.', nonEnregistre: 'Unsaved changes', quitter: 'Leave without saving?', oui: 'Yes', annuler: 'Cancel', fermer: 'Close',
+    ceQuiPart: 'What goes to OnlyChat', actifAttention: 'This script is active: the AI uses it with fans right away.', nouveauInactif: 'The script is created turned off. You turn it on afterwards.', envoyerOui: 'Send',
+    ajoutee: 'step added', retiree: 'step removed', vide: '(empty)', leScript: 'Script',
+    manquent: '{n} medias are not on OnlyChat yet. OnlyChat must take this vault folder first.', importer: 'Import the folder into OnlyChat', importe: 'Requested. Try sending again in a minute.',
+    choixTitre: 'Changed on both sides', choixTexte: 'This script changed here and on OnlyChat. Which one to keep?', gardeSite: 'Keep the YouLab one', gardeOC: 'Keep the OnlyChat one', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choose',
+    allumer: 'Turn this script on?', allumerTexte: 'The AI will use it right away with real fans.', eteindre: 'Turn this script off?', eteindreTexte: 'The AI will stop offering it.', effacerTitre: 'Remove this script from the site?', effacerTexte: 'It goes to the site trash. OnlyChat is not touched.',
+    effacerOC: 'This script lives on OnlyChat. Delete it there: it will be marked as deleted here.', gardeIci: 'Keep on YouLab only', gardePlus: 'Allow on OnlyChat', nomDossier: 'Folder name', renommer: 'Rename', nomScript: 'Script name', creer: 'Create', dossierToggle: 'Whole folder',
+    choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
+    descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', aveug: 'NSFW', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio'
+  };
+  var T = EN ? EN_T : FR_T;
+
+  var D = null, E = null, vue = 'liste', filtre = '', V = null, tousDossiers = false, touche = false, occupe = false, minuteur = null, ouverts = {};
+  var B = { src: 'mym', dossier: '', l: [], suite: '', dossiers: null, charge: false, sans: false };   // la bibliothèque de médias
+  var clair = false;
+  try { clair = localStorage.getItem('sco-nsfw') === '1'; } catch (e) {}
+
+  var IC = {
+    crayon: '<path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', copie: '<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    dossier: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>', corbeille: '<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>',
+    oeil: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>', cle: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M16 7l3 3"/>', tour: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+    etoile: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>', fleche: '<path d="m6 9 6 6 6-6"/>', retour: '<path d="M19 12H5M12 19l-7-7 7-7"/>', plus: '<path d="M12 5v14M5 12h14"/>', cam: '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+    livre: '<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>', brille: '<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/>',
+    poignee: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>', bulle: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5"/>'
+  };
+  function ic(n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + '</svg>'; }
+  function h(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function dit(s, o) { return s.replace(/\{(\w+)\}/g, function (_, k) { return o[k]; }); }
+  function plat() { return (D.models.filter(function (m) { return m.cle === D.model; })[0] || {}); }
+  function sous(n) {
+    var euro = plat().plateforme === 'mym', t = (Math.round(n * 100) / 100).toLocaleString(EN ? 'en-US' : 'fr-FR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+    return euro ? (EN ? '€' + t : t + ' €') : '$' + t;
+  }
+  function norme(t) { return String(t || '').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').toLowerCase(); }
+  function api(chemin, corps) {
+    return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })
+      .catch(function (e) { throw e instanceof SyntaxError ? new Error(T.horsLigne) : e; })
+      .then(function (d) { if (!d.ok) { throw new Error(d.erreur || d.error || T.horsLigne); } return d; });
+  }
+  function q(o) { return Object.keys(o).map(function (k) { return k + '=' + encodeURIComponent(o[k]); }).join('&'); }
+
+  /* --- petit mot en bas, fenêtre au milieu */
+  var motT = null;
+  function mot(t, mal) {
+    var m = root.querySelector('.sco-mot');
+    if (!m) { m = document.createElement('div'); m.className = 'sco-mot'; m.setAttribute('role', 'status'); root.appendChild(m); }
+    m.textContent = t; m.className = 'sco-mot on' + (mal ? ' mal' : '');
+    clearTimeout(motT); motT = setTimeout(function () { m.className = 'sco-mot'; }, mal ? 9000 : 3500);
+  }
+  function faux(e) { mot(e.message, true); }
+  function fenetre(html, large) {
+    var f = document.createElement('dialog');
+    f.className = 'sco-f' + (large ? ' large' : ''); f.innerHTML = html;
+    root.appendChild(f);
+    f.addEventListener('close', function () { f.remove(); });
+    f.addEventListener('click', function (e) { if (e.target === f || e.target.closest('[data-ferme]')) { f.close(); } });
+    f.showModal();
+    return f;
+  }
+  function demander(titre, texte, bouton, champ) {
+    return new Promise(function (oui) {
+      var rep = null, f = fenetre('<h2>' + h(titre) + '</h2>' + (texte ? '<p>' + h(texte) + '</p>' : '') + (champ !== undefined ? '<input class="ch" maxlength="200" value="' + h(champ) + '">' : '') +
+        '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + h(bouton || T.oui) + '</button></div>');
+      var i = f.querySelector('input');
+      function ok() { rep = i ? i.value.trim() : true; if (rep) { f.close(); } else { i.focus(); } }
+      f.querySelector('[data-ok]').onclick = ok;
+      if (i) { i.focus(); i.select(); i.onkeydown = function (e) { if (e.key === 'Enter') { ok(); } }; }
+      f.addEventListener('close', function () { if (rep) { oui(rep); } });
+    });
+  }
+
+  /* --- morceaux */
+  function vign(m, extra) {
+    var x = D.medias[m.src + ':' + m.id] || m;
+    return '<span class="v ' + (clair ? '' : 'flou') + '"><img loading="lazy" alt="" src="/scripts/vignette/' + encodeURIComponent(D.model) + '/' + m.src + '/' + encodeURIComponent(m.id) + '" onerror="this.remove()">' +
+      (x.type === 'video' || x.type === 'audio' ? '<i class="du">' + ic('cam') + h(duree(x.duree)) + '</i>' : '') + (extra || '') + '</span>';
+  }
+  function duree(d) {
+    if (!d) { return ''; }
+    var s = Number(d);
+    if (!isFinite(s)) { return String(d).replace(/^00:/, ''); }
+    return Math.floor(s / 60) + ':' + ('0' + Math.round(s % 60)).slice(-2);
+  }
+  function inter(oui, a, extra, titre) { return '<button type="button" class="sw' + (oui ? ' on' : '') + '" role="switch" aria-checked="' + !!oui + '" aria-label="' + h(titre || '') + '" data-a="' + a + '" ' + (extra || '') + '></button>'; }
+  function puces(s) {
+    if (!s.etapes.length) { return '<span class="rien">—</span>'; }
+    return s.etapes.map(function (e) {
+      return e.prix ? '<span class="pc">' + sous(e.prix) + '</span>' + (e.promo ? '<span class="pc promo">↘ ' + (e.prix_promo ? sous(e.prix_promo) : T.gratuit) + '</span>' : '') : '<span class="pc gra">' + T.gratuit + '</span>';
+    }).join('<i>›</i>');
+  }
+  function date(s) {
+    var d = new Date(s);
+    if (!s || isNaN(d)) { return ''; }
+    return d.toLocaleDateString(EN ? 'en-GB' : 'fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) + '<small>' + d.toLocaleTimeString(EN ? 'en-GB' : 'fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</small>';
+  }
+  function ilya(t) {
+    if (!t) { return T.jamais; }
+    var m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
+    return m < 60 ? (EN ? m + ' min ago' : 'il y a ' + m + ' min') : new Date(t * 1000).toLocaleString(EN ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  /* --- la page */
+  function dessiner() {
+    if (!D) { return; }
+    var y = window.scrollY, m = plat(), t = [];
+    t.push('<div class="mods">' + D.models.map(function (x) {
+      return '<button class="mb' + (x.cle === D.model ? ' on' : '') + '" data-a="model" data-k="' + h(x.cle) + '">' + (x.photo ? '<img src="/scripts/photo/' + h(x.cle) + '" alt="">' : '<b class="ini">' + h(x.nom.slice(0, 1)) + '</b>') + h(x.nom) + (x.n ? '<small>' + x.n + '</small>' : '') + '</button>';
+    }).join('') + '</div>');
+    if (vue === 'liste' || vue === 'medias') {
+      t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button></div>' : '') + '<span class="sp"></span>');
+      if (D.admin && D.cle) {
+        t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
+          '<button class="cr" data-a="cle" title="' + T.changerCle + ' (…' + h(D.cle_fin) + ')" aria-label="' + T.changerCle + '">' + ic('cle') + '</button>');
+      }
+      t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + T.aveug + '</button></div>');
+      if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
+      if (D.admin && !D.cle) { t.push('<div class="carte relier"><div><b>' + T.cleTitre + '</b><p>' + T.cleTexte + '</p></div><button class="bt p" data-a="cle">' + ic('cle') + T.cleBouton + '</button></div>'); }
+      else if (D.admin && !m.relie) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
+      t.push(vue === 'liste' ? liste() : biblio());
+    } else { t.push(vue === 'edition' ? edition() : lecture()); }
+    var garde = [].slice.call(root.querySelectorAll('dialog,.sco-mot')), f = document.activeElement, fp = f && root.contains(f) && f.getAttribute('data-p');
+    var corps = root.querySelector('.sco-c');
+    if (!corps) { root.innerHTML = '<div class="sco-c"></div>'; garde.forEach(function (x) { root.appendChild(x); }); corps = root.firstChild; }
+    corps.innerHTML = t.join('');
+    if (fp) { var n = corps.querySelector('[data-p="' + fp + '"]'); if (n) { n.focus({ preventScroll: true }); } }
+    window.scrollTo(0, y);
+  }
+
+  function ligne(s) {
+    var la = s.oc_id && s.etat !== 'absent', ad = D.admin;
+    return '<div class="l" data-n="' + h(norme(s.nom)) + '">' +
+      '<div>' + (la && ad ? inter(s.actif, 'actif', 'data-k="' + s.cle + '"', T.actif) : '<span class="pt' + (s.actif ? ' on' : '') + '"></span>') + '</div>' +
+      '<div class="or">' + (la && ad ? '<button class="et' + (s.premier ? ' on' : '') + '" data-a="premier" data-k="' + s.cle + '" title="' + T.premier + '" aria-label="' + T.premier + '">' + ic('etoile') + '</button>' : '') + (s.ordre === null || s.ordre === undefined ? T.ia : Number(s.ordre) + 1) + '</div>' +
+      '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (s.etat !== 'pareil' && ad ? '<span class="es ' + s.etat + '">' + T[s.etat] + '</span>' : '') + '</button>' +
+      '<div class="ps">' + puces(s) + '</div><div class="dt">' + date(s.cree) + '</div><div class="gp">' + h(s.groupe ? s.groupe.slice(-6) : '—') + '</div>' +
+      '<div class="ac"><button class="cr" data-a="lire" data-k="' + s.cle + '" title="' + T.lecture + '" aria-label="' + T.lecture + '">' + ic('oeil') + '</button>' + (ad ?
+        '<button class="cr" data-a="ouvrir" data-k="' + s.cle + '" title="' + T.modifier + '" aria-label="' + T.modifier + '">' + ic('crayon') + '</button><button class="cr" data-a="copier" data-k="' + s.cle + '" title="' + T.copier + '" aria-label="' + T.copier + '">' + ic('copie') + '</button>' +
+        (la ? '<button class="cr" data-a="ranger" data-k="' + s.cle + '" title="' + T.ranger + '" aria-label="' + T.ranger + '">' + ic('dossier') + '</button>' : '') + '<button class="cr r" data-a="effacer" data-k="' + s.cle + '" title="' + T.effacer + '" aria-label="' + T.effacer + '">' + ic('corbeille') + '</button>' : '') + '</div></div>';
+  }
+  function liste() {
+    var t = [], par = {}, relie = plat().relie && D.cle;
+    D.scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : ''; (par[k] = par[k] || []).push(s); });
+    t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '"><span class="sp"></span>' + (D.admin ? (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
+    [{ id: '', nom: T.sansDossier }].concat(D.dossiers).forEach(function (d) {
+      var l = par[d.id] || [], fer = ouverts['d' + d.id] === false;
+      if (!l.length && !d.id && D.dossiers.length) { return; }
+      t.push('<div class="carte tab"><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="d' + h(d.id) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + '</small></button><span class="sp"></span>' +
+        (d.id && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
+      if (!fer) {
+        t.push(l.length ? '<div class="l h"><div>' + T.actif + '</div><div>' + T.ordre + '</div><div>' + T.nom + '</div><div>' + T.etapes + '</div><div>' + T.cree + '</div><div>' + T.groupe + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + T.rien + '</div>');
+      }
+      t.push('</div>');
+    });
+    if (D.admin && plat().plateforme === 'mym') { t.push(vault()); }
+    return t.join('');
+  }
+  function vault() {
+    if (V === null) { return '<div class="carte tab"><div class="dos"><b>' + T.vault + '</b><small>' + T.charge + '</small></div></div>'; }
+    if (V.erreur) { return '<div class="info mal">' + h(V.erreur) + '</div>'; }
+    var la = {}, reste = V.dossiers.filter(function (c) {
+      return (c.script || tousDossiers) && !D.scripts.some(function (s) { return s.vault === c.id || norme(s.nom) === norme(c.nom); });
+    });
+    la = V.dossiers.some(function (c) { return !c.script; });
+    return '<div class="carte tab"><div class="dos"><b>' + T.vault + '</b><small>' + reste.length + '</small><span class="sp"></span>' + (la ? '<button class="lien" data-a="autres">' + (tousDossiers ? T.moins : T.autres) + '</button>' : '') + '</div><div class="vg">' + reste.map(function (c) {
+      return '<div class="vd" data-n="' + h(norme(c.nom)) + '"><div><b title="' + h(c.nom) + '">' + h(c.nom) + '</b><small>' + c.photos + ' ' + T.photos + ' · ' + c.videos + ' ' + T.videos + '</small></div><button class="bt" data-a="du-vault" data-k="' + h(c.id) + '">' + T.ajouter + '</button></div>';
+    }).join('') + '</div></div>';
+  }
+
+  /* --- l'éditeur, champ par champ comme « Edit Script » */
+  function bleu(titre, chemin, l) {
+    return '<div class="ent"><div class="eh">' + ic('bulle') + '<b>' + h(titre) + '</b><em>' + T.bleuPour + '</em></div>' + l.map(function (x, i) {
+      return '<div class="el"><textarea rows="1" class="ch" data-p="' + chemin + '.' + i + '" placeholder="' + h(T.bleuVide) + '">' + h(x) + '</textarea><button class="cr" data-a="ote" data-c="' + chemin + '" data-i="' + i + '" aria-label="' + T.enlever + '">×</button></div>';
+    }).join('') + '<button class="lien" data-a="bleu" data-c="' + chemin + '">' + T.bleuAjout + '</button></div>';
+  }
+  function meds(l, chemin) {
+    return '<div class="meds"><button class="mp" data-a="choisir" data-c="' + chemin + '" aria-label="' + T.choisirMedias + '">+</button>' + l.map(function (m, i) {
+      return '<span class="md" draggable="true" data-z="' + chemin + '" data-i="' + i + '"><button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.descMedia + '">' + vign(m, '<em>' + (i + 1) + '</em>') + '</button><button class="ox" data-a="ote" data-c="' + chemin + '" data-i="' + i + '" aria-label="' + T.enlever + '">×</button></span>';
+    }).join('') + '</div>' + (l.length > 1 ? '<p class="ai">' + T.glisser + '</p>' : '');
+  }
+  function film(e) { return e.medias.some(function (m) { var t = (D.medias[m.src + ':' + m.id] || m).type; return t === 'video' || t === 'audio'; }); }
+  function etape(e, i) {
+    var p = 'etapes.' + i, f = film(e);
+    return '<div class="st" data-z="etapes" data-i="' + i + '"><div class="sg"><span class="nu">' + (i + 1) + '</span><span class="gr" data-prise title="' + T.glisser + '">' + ic('poignee') + '</span><button class="mi" data-a="bouge" data-i="' + i + '" data-k="-1" aria-label="' + T.monter + '"' + (i ? '' : ' disabled') + '>▲</button><button class="mi" data-a="bouge" data-i="' + i + '" data-k="1" aria-label="' + T.descendre + '"' + (i < E.etapes.length - 1 ? '' : ' disabled') + '>▼</button></div><div class="sb">' +
+      '<div class="sh"><b>' + T.etape + ' ' + (i + 1) + '</b><button class="cr r nu0" data-a="ote-etape" data-i="' + i + '" aria-label="' + T.enlever + '">' + ic('corbeille') + '</button></div>' +
+      '<div class="g2"><label><span>' + T.message + '</span><textarea class="ch" rows="3" maxlength="3000" data-p="' + p + '.message">' + h(e.message) + '</textarea></label><div><span class="lab">' + T.mediasL + '</span>' + meds(e.medias, p + '.medias') + '</div></div>' +
+      (f ? '<div class="rg"><div><b>' + T.attendre + '</b><p class="ai">' + T.attendreAide + '</p></div>' + inter(e.attendre, 'bascule', 'data-c="' + p + '.attendre"', T.attendre) + '</div>' : '') +
+      '<div class="g2"><label><span>' + T.prix + ' (' + (plat().plateforme === 'mym' ? '€' : '$') + ')</span><input class="ch" inputmode="decimal" data-num data-p="' + p + '.prix" value="' + h(e.prix) + '"></label><div class="pr"><div class="rg nue"><b>' + T.promo + '</b>' + inter(e.promo, 'bascule', 'data-c="' + p + '.promo"', T.promo) + '</div>' + (e.promo ? '<label><span>' + T.prixPromo + '</span><input class="ch" inputmode="decimal" data-num data-p="' + p + '.prix_promo" value="' + h(e.prix_promo) + '"></label>' : '') + '</div></div>' +
+      '<div class="g2"><label><span>' + T.rythme + '</span><select class="ch" data-p="' + p + '.rythme">' + ['instant', 'few', 'normal', 'many'].map(function (r) { return '<option value="' + r + '"' + (r === e.rythme ? ' selected' : '') + '>' + T[r] + '</option>'; }).join('') + '</select></label>' +
+      '<div><span class="lab">' + T.suite + '</span>' + inter(e.suite, 'bascule', 'data-c="' + p + '.suite"', T.suite) + '<p class="ai">' + T.suiteAide + '</p></div></div>' +
+      (f || e.avant ? '<label><span>' + T.avant + '</span><textarea class="ch" rows="2" maxlength="1000" data-p="' + p + '.avant">' + h(e.avant) + '</textarea></label><p class="ai">' + T.avantAide + '</p>' : '') +
+      '<div class="ah"><b>' + T.apres + '</b><button class="bt" data-a="apres" data-i="' + i + '">' + ic('plus') + T.apresAjout + '</button></div><p class="ai">' + T.apresAide + '</p>' +
+      e.apres.map(function (a, j) {
+        var c = p + '.apres.' + j;
+        return '<div class="pm" data-z="' + p + '.apres" data-i="' + j + '"><span class="gr" data-prise>' + ic('poignee') + '</span><label><span>' + T.apresL + '</span><textarea class="ch" rows="2" maxlength="1000" data-p="' + c + '.texte">' + h(a.texte) + '</textarea></label><label><span>' + T.delai + '</span><input class="ch" inputmode="numeric" data-num data-p="' + c + '.delai" value="' + h(a.delai) + '"><small class="ai">' + T.relatif + '</small></label><div><span class="lab">' + T.mediasL + '</span>' + meds(a.medias, c + '.medias') + '</div><button class="cr r nu0" data-a="ote" data-c="' + p + '.apres" data-i="' + j + '" aria-label="' + T.enlever + '">' + ic('corbeille') + '</button></div>';
+      }).join('') + '</div></div>';
+  }
+  function edition() {
+    var n = E.etapes.length, neuf = !E.oc_id;
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + T.aveug + '</button></div>' +
+      (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
+      '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
+      [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.bleuPour, T.bleuVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
+      '<label><span>' + T.nom + '</span><input class="ch" maxlength="200" data-p="nom" value="' + h(E.nom) + '"></label>' +
+      '<div class="ah"><span class="lab">' + T.description + '</span>' + (E.oc_id && D.cle ? '<button class="bt" data-a="decrire">' + ic('brille') + T.generer + '</button>' : '') + '</div><textarea class="ch desc" rows="4" maxlength="10000" data-p="description" placeholder="' + h(T.descAide) + '">' + h(E.description) + '</textarea>' +
+      '<label><span>' + T.qui + '</span><select class="ch" data-p="depensiers" data-bool><option value="">' + T.tous + '</option><option value="1"' + (E.depensiers ? ' selected' : '') + '>' + T.depensiers + '</option></select></label><p class="ai">' + T.quiAide + '</p>' +
+      '<div class="rg cadre"><div><b>' + T.strict + '</b><p class="ai">' + T.strictAide + '</p></div>' + inter(E.strict, 'bascule', 'data-c="strict"', T.strict) + '</div>' +
+      '<label><span>' + T.heures + ' : <b data-h>' + heures(E.heures) + '</b></span><input type="range" min="0.5" max="48" step="0.5" data-num data-p="heures" value="' + E.heures + '"></label><p class="ai">' + T.heuresAide + '</p></div>' +
+      '<h2 class="ti">' + T.etapesTitre + '</h2>' + bleu(T.bleuDebut, 'debut', E.debut) +
+      E.etapes.map(function (e, i) { return etape(e, i) + (i < n - 1 ? bleu(dit(T.bleuEntre, { a: i + 1, b: i + 2 }), 'etapes.' + i + '.entre', e.entre) : ''); }).join('') +
+      '<button class="bt aj" data-a="etape">' + ic('plus') + T.ajoutEtape + '</button>' + bleu(T.bleuFin, 'fin', E.fin) + ((E.orphelins || []).length ? bleu(T.orphelins, 'orphelins', E.orphelins) : '') +
+      '<div class="pied"><span class="nm" data-nm>' + (touche ? T.nonEnregistre : '') + '</span><span class="sp"></span>' + (neuf || E.etat === 'absent' ? '<button class="bt" data-a="prive">' + (E.prive ? T.gardePlus : T.gardeIci) + '</button>' : '') +
+      '<button class="bt" data-a="modele">' + ic('copie') + T.modele + '</button><button class="bt" data-a="garder">' + T.garder + '</button>' + (D.cle && plat().relie && !E.prive && E.etat !== 'absent' ? '<button class="bt p" data-a="envoyer">' + T.envoyer + '</button>' : '') + '</div>';
+  }
+  function heures(x) { return String(x).replace('.', EN ? '.' : ',') + ' h'; }
+
+  /* --- ce que lit un chatteur : le scénario dans l'ordre */
+  function lecture() {
+    function b(t, cl, pied) { return t ? '<div class="bu ' + (cl || '') + '"><button data-a="copie-texte" title="' + T.copier + '">' + h(t) + '</button>' + (pied ? '<small>' + pied + '</small>' : '') + '</div>' : ''; }
+    function bl(l) { return (l || []).filter(function (x) { return x.trim(); }).map(function (x) { return b(x, 'ble'); }).join(''); }
+    function ph(l) { return l.length ? '<div class="phs">' + l.map(function (m) { return '<button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.medias + '">' + vign(m) + '</button>'; }).join('') + '</div>' : ''; }
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><div><h1>' + h(E.nom) + '</h1></div><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + T.aveug + '</button>' + (D.admin ? '<button class="bt" data-a="ouvrir" data-k="' + E.cle + '">' + ic('crayon') + T.modifier + '</button>' : '') + '</div>' +
+      (E.description ? '<details class="carte gd"><summary><b>' + T.description + '</b><i>' + ic('fleche') + '</i></summary><p class="long">' + h(E.description) + '</p></details>' : '') + '<div class="fil">' + bl(E.debut) + E.etapes.map(function (e, i) {
+        return '<div class="se"><b>' + T.etape + ' ' + (i + 1) + '</b><span class="pc' + (e.prix ? '' : ' gra') + '">' + (e.prix ? sous(e.prix) : T.gratuit) + '</span>' + (e.promo ? '<span class="pc promo">↘ ' + (e.prix_promo ? sous(e.prix_promo) : T.gratuit) + '</span>' : '') + '</div>' + b(e.avant) + ph(e.medias) + b(e.message) +
+          e.apres.map(function (a) { return ph(a.medias) + b(a.texte, '', dit(T.apresS, { n: a.delai })); }).join('') + bl(e.entre);
+      }).join('') + bl(E.fin) + '</div>';
+  }
+
+  /* --- les médias et leurs descriptions */
+  function options(o) {
+    return (o.src === 'mym' ? '<option value="">' + T.toutVault + '</option>' : '') + (o.dossiers || []).map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === o.dossier ? ' selected' : '') + '>' + h(d.nom) + (d.photos !== undefined ? ' (' + (d.photos + d.videos) + ')' : d.n ? ' (' + d.n + ')' : '') + '</option>'; }).join('');
+  }
+  function sources(o) {
+    var m = plat(), mym = m.plateforme === 'mym', la = D.cle && m.relie;
+    return mym && la ? '<div class="tabs"><button data-src="mym" class="' + (o.src === 'mym' ? 'on' : '') + '">' + T.sourceVault + '</button><button data-src="oc" class="' + (o.src === 'oc' ? 'on' : '') + '">' + T.sourceOC + '</button></div>' : '';
+  }
+  function charger(o, encore) {
+    // le changement de dossier pendant un chargement : la réponse en retard
+    // ne doit pas se mélanger au dossier neuf
+    var moi = o.tour = (o.tour || 0) + 1, model = D.model;
+    o.charge = true; o.erreur = '';
+    if (!encore) { o.l = []; o.suite = ''; }
+    var debut = o.dossiers ? Promise.resolve() : api((o.src === 'mym' ? 'vault?' : 'dossiers-onlychat?') + q({ m: model })).then(function (d) {
+      if (moi !== o.tour) { return; }
+      o.dossiers = d.dossiers;
+      if (!o.dossier && o.src === 'oc' && d.dossiers[0]) { o.dossier = d.dossiers[0].id; }
+    });
+    return debut.then(function () { return moi === o.tour && (o.dossier || o.src === 'mym') ? api('medias?' + q({ m: model, src: o.src, dossier: o.dossier, suite: encore ? o.suite : '' })) : null; }).then(function (d) {
+      if (moi !== o.tour || model !== D.model) { return false; }
+      if (d) {
+        d.medias.forEach(function (x) { D.medias[x.src + ':' + x.id] = x; });
+        o.l = o.l.concat(d.medias); o.suite = d.suite;
+      }
+      o.charge = false;
+      return true;
+    }).catch(function (e) { if (moi !== o.tour) { return false; } o.charge = false; o.erreur = e.message; return true; });
+  }
+  function biblio() {
+    var o = B;
+    return '<div class="barre">' + sources(o) + '<select class="ch dossier" data-dossier aria-label="' + T.dossier + '">' + options(o) + '</select><label class="co"><input type="checkbox" data-sans' + (o.sans ? ' checked' : '') + '> ' + T.sansDesc + '</label><span class="sp"></span>' +
+      (o.src === 'mym' && o.dossier && D.cle && plat().relie ? '<button class="bt" data-a="importer" data-k="' + h(o.dossier) + '">' + T.importer + '</button>' : '') + '</div>' + (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : '') +
+      '<div class="bib">' + o.l.filter(function (m) { return !o.sans || !m.description; }).map(function (m) {
+        return '<div class="bi"><button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.descMedia + '">' + vign(m) + '</button><textarea class="ch" rows="3" maxlength="5000" data-desc data-s="' + m.src + '" data-k="' + h(m.id) + '" placeholder="' + h(T.descMediaAide) + '">' + h(m.description) + '</textarea></div>';
+      }).join('') + '</div>' + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-a="plus">' + T.plus + '</button>' : o.l.length || o.erreur ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
+  }
+  function ouvrirBiblio() {
+    B.dossiers = null; B.dossier = ''; B.src = plat().plateforme === 'mym' ? 'mym' : 'oc';
+    if (B.src === 'mym' && V && V.dossiers) { B.dossiers = V.dossiers; var s = V.dossiers.filter(function (d) { return d.script; })[0]; if (s) { B.dossier = s.id; } }
+    if (B.src === 'oc' && !(D.cle && plat().relie)) { B.l = []; B.erreur = T.pasRelie; return; }
+    charger(B).then(redis);
+  }
+  function redis(oui) { if (oui && vue === 'medias') { dessiner(); } }
+  function garderDesc(src, id, texte) {
+    var k = src + ':' + id, x = D.medias[k] || (D.medias[k] = { type: 'photo' });
+    if ((x.description || '') === texte.trim()) { return Promise.resolve(); }
+    return api('decrire', { m: D.model, src: src, id: id, texte: texte }).then(function (r) {
+      x.description = texte.trim();
+      B.l.forEach(function (m) { if (m.src === src && m.id === id) { m.description = texte.trim(); } });
+      mot(r.onlychat ? T.descOC : T.descGardee);
+    }).catch(faux);
+  }
+  function grand(src, id) {
+    var x = D.medias[src + ':' + id] || {}, f = fenetre('<div class="gm">' + vign({ src: src, id: id }) + '</div>' + (D.admin ? '<label><span>' + T.descMedia + '</span><textarea class="ch" rows="4" maxlength="5000" placeholder="' + h(T.descMediaAide) + '">' + h(x.description || '') + '</textarea></label><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button><button class="bt p" data-ok>' + T.garder + '</button></div>' : x.description ? '<p>' + h(x.description) + '</p>' : ''), true);
+    if (!D.admin) { return; }
+    f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
+    if (clair && src === 'mym') {
+      api('grand?' + q({ m: D.model, src: src, id: id })).then(function (r) {
+        if (!r.url || !f.open) { return; }
+        var n = document.createElement(x.type === 'video' ? 'video' : x.type === 'audio' ? 'audio' : 'img');
+        n.referrerPolicy = 'no-referrer'; if (x.type === 'video' || x.type === 'audio') { n.controls = true; }
+        n.src = r.url;
+        f.querySelector('.gm').replaceChildren(n);
+      }).catch(function () {});
+    }
+  }
+  function choisir(chemin) {
+    var m = plat(), o = { src: m.plateforme === 'mym' ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];
+    var f = fenetre('<h2>' + T.choisirMedias + '</h2><div class="barre"></div><div class="gri"></div><div class="fp"><span class="nm"></span><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok></button></div>', true);
+    if (o.src === 'mym' && !o.dossier && V && V.dossiers) { var c = V.dossiers.filter(function (d) { return norme(d.nom) === norme(E.nom); })[0]; if (c) { o.dossier = c.id; } }
+    function refais() {
+      f.querySelector('.barre').innerHTML = sources(o) + '<select class="ch dossier" aria-label="' + T.dossier + '">' + options(o) + '</select>';
+      f.querySelector('.gri').innerHTML = (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : '') + o.l.map(function (x) {
+        var n = pris.map(function (y) { return y.src + y.id; }).indexOf(x.src + x.id);
+        return '<button class="ck' + (n >= 0 ? ' on' : '') + '" data-s="' + x.src + '" data-k="' + h(x.id) + '" title="' + h(x.description) + '" aria-pressed="' + (n >= 0) + '">' + vign(x, n >= 0 ? '<em>' + (n + 1) + '</em>' : '') + '</button>';
+      }).join('') + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-encore>' + T.plus + '</button>' : o.l.length || o.erreur ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
+      f.querySelector('[data-ok]').textContent = T.ajouterN + (pris.length ? ' (' + pris.length + ')' : '');
+    }
+    function va(encore) { var p = charger(o, encore); refais(); p.then(function (oui) { if (oui && f.open) { refais(); } }); }
+    f.addEventListener('change', function (e) { if (e.target.matches('select')) { o.dossier = e.target.value; va(); } });
+    f.addEventListener('click', function (e) {
+      var s = e.target.closest('[data-src]'), k = e.target.closest('.ck');
+      if (s) { if (o.src !== s.dataset.src) { o.src = s.dataset.src; o.dossiers = null; o.dossier = o.src === 'mym' ? E.vault || '' : ''; va(); } }
+      else if (e.target.closest('[data-encore]')) { va(true); }
+      else if (k) {
+        var n = pris.findIndex(function (y) { return y.src === k.dataset.s && y.id === k.dataset.k; });
+        if (n >= 0) { pris.splice(n, 1); } else { pris.push({ src: k.dataset.s, id: k.dataset.k }); }
+        var g = f.querySelector('.gri').scrollTop; refais(); f.querySelector('.gri').scrollTop = g;
+      } else if (e.target.closest('[data-ok]')) {
+        var l = lire(chemin);
+        pris.forEach(function (x) { if (!l.some(function (y) { return y.src === x.src && y.id === x.id; })) { l.push(x); } });
+        if (pris.length) { change(); }
+        f.close(); dessiner();
+      }
+    });
+    va();
+  }
+
+  /* --- le script en cours */
+  function lire(p) { return p.split('.').reduce(function (o, k) { return o[k]; }, E); }
+  function poser(p, v) { var l = p.split('.'), k = l.pop(); (l.length ? lire(l.join('.')) : E)[k] = v; }
+  function change() { touche = true; var n = root.querySelector('[data-nm]'); if (n) { n.textContent = T.nonEnregistre; } }
+  function trouver(k) { return D.scripts.filter(function (s) { return s.cle === k; })[0]; }
+  function ouvrir(k, v, surPlace) {
+    var s = trouver(k);
+    if (!s) { return; }
+    E = JSON.parse(JSON.stringify(s)); touche = false; vue = v || 'edition';
+    ['debut', 'fin', 'orphelins'].forEach(function (x) { E[x] = E[x] || []; });
+    E.etapes.forEach(function (e) { e.entre = e.entre || []; });
+    dessiner(); if (!surPlace) { root.scrollIntoView({ block: 'start' }); }
+  }
+  function propre() {
+    var x = JSON.parse(JSON.stringify(E));
+    function n(v) { return Number(String(v).replace(',', '.')) || 0; }
+    x.etapes.forEach(function (e) { e.prix = n(e.prix); e.prix_promo = n(e.prix_promo); e.apres.forEach(function (a) { a.delai = Math.round(n(a.delai)); }); });
+    return x;
+  }
+  function garder() {
+    if (!touche) { return Promise.resolve(); }
+    var pendant = JSON.stringify(E);
+    return api('enregistrer', { m: D.model, cle: E.cle, script: propre() }).then(function (r) {
+      E.v = r.v;
+      // tapé pendant l'enregistrement : ça reste à enregistrer
+      touche = JSON.stringify(Object.assign(JSON.parse(pendant), { v: r.v })) !== JSON.stringify(Object.assign({}, E));
+      var n = root.querySelector('[data-nm]'); if (n && !touche) { n.textContent = ''; }
+    });
+  }
+  function seul(faire) {
+    if (occupe) { return; }
+    occupe = true; root.classList.add('occ');
+    Promise.resolve().then(faire).catch(faux).then(function () { occupe = false; root.classList.remove('occ'); });
+  }
+  function etat(model, garde) {
+    var voulu = model || (D && D.model) || memoire();
+    return api('etat?' + q({ m: voulu })).then(function (d) {
+      if (D && !model && D.model !== voulu) { return; }              // parti sur une autre model entre-temps
+      if (D && D.model === d.model) { Object.keys(D.medias).forEach(function (k) { if (!d.medias[k]) { d.medias[k] = D.medias[k]; } }); }
+      D = d;
+      if (E && !garde) { var s = trouver(E.cle); if (s && !touche && s.v !== undefined) { ouvrir(E.cle, vue, true); return; } }
+      if (!E || vue === 'liste') { if (vue !== 'medias' || model) { dessiner(); } }
+    }).then(veiller);
+  }
+  /* pendant une lecture d'OnlyChat, la page se remet à jour toute seule ;
+     sinon une fois par minute, jamais par-dessus ce qu'on écrit */
+  function veiller() {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(function () {
+      if (!document.contains(root)) { return; }
+      if (root.offsetParent === null || document.hidden || touche || occupe || vue !== 'liste' || root.querySelector('dialog[open]')) { veiller(); return; }
+      etat().catch(veiller);
+    }, D && D.synchro.en_cours ? 3000 : 60000);
+  }
+  function memoire() { try { return localStorage.getItem('sco-model') || ''; } catch (e) { return ''; } }
+  function chercherVault() {
+    var m = D.model;
+    V = null;
+    if (!D.admin || plat().plateforme !== 'mym') { return; }
+    api('vault?' + q({ m: m })).then(function (d) { if (D.model === m) { V = d; if (vue === 'liste') { dessiner(); } } }).catch(function (e) { if (D.model === m) { V = { erreur: e.message, dossiers: [] }; if (vue === 'liste') { dessiner(); } } });
+  }
+  function agir(action, k, val) { return api('agir', { m: D.model, action: action, cle: k, val: val }); }
+  function sortir(suite) { if (touche) { demander(T.quitter, '', T.oui).then(function () { touche = false; suite(); }); } else { suite(); } }
+
+  function lignesDiff(l) {
+    var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres };
+    function val(k, v) { return v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : String(v).slice(0, 220); }
+    return '<div class="dfs">' + l.map(function (x) {
+      var ou = x.ou ? T.etape + ' ' + x.ou : T.leScript;
+      if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h((x.avant || x.apres).slice(0, 220)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
+      return '<div class="df"><b>' + ou + ' · ' + nomme[x.quoi] + '</b><del>' + h(val(x.quoi, x.avant)) + '</del><ins>' + h(val(x.quoi, x.apres)) + '</ins></div>';
+    }).join('') + '</div>';
+  }
+  function envoyer() {
+    return garder().then(function () { return api('envoyer', { m: D.model, cle: E.cle, v: E.v, essai: true }); }).then(function (r) {
+      if (r.souci) { fenetre('<h2>' + T.ceQuiPart + '</h2><ul>' + r.souci.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button></div>'); return; }
+      if (r.conflit) { return etat().then(function () { ouvrir(E.cle); choix(); }); }
+      if (r.manquent) {
+        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }), r.dossier ? T.importer : T.fermer).then(function () { if (r.dossier) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
+        return;
+      }
+      if (!r.changes.length) { mot(T.memeChose); return etat(); }
+      var f = fenetre('<h2>' + T.ceQuiPart + '</h2>' + (r.nouveau ? '<p>' + T.nouveauInactif + '</p>' : r.actif ? '<p class="att">' + T.actifAttention + '</p>' : '') + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.envoyerOui + '</button></div>', true);
+      f.querySelector('[data-ok]').onclick = function () {
+        f.close();
+        seul(function () {
+          return api('envoyer', { m: D.model, cle: E.cle, v: E.v, essai: false }).then(function (x) {
+            if (x.conflit || x.souci || x.manquent) { return etat(); }
+            mot(T.envoye); return etat();
+          }, function (e) { faux(e); return etat(); });
+        });
+      };
+    });
+  }
+  function choix() {
+    var f = fenetre('<h2>' + T.choixTitre + '</h2><p>' + T.choixTexte + '</p><p class="leg"><del>' + T.ici + '</del> <ins>' + T.labas + '</ins></p>' + lignesDiff(E.choix || []) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt" data-g="site">' + T.gardeSite + '</button><button class="bt p" data-g="onlychat">' + T.gardeOC + '</button></div>', true);
+    f.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-g]');
+      if (b) { f.close(); seul(function () { return agir('garder', E.cle, b.dataset.g).then(function () { touche = false; return etat(); }); }); }
+    });
+  }
+
+  var A = {
+    model: function (b) { sortir(function () { try { localStorage.setItem('sco-model', b.dataset.k); } catch (e) {} E = null; V = null; var med = vue === 'medias'; vue = med ? 'medias' : 'liste'; seul(function () { return etat(b.dataset.k).then(function () { chercherVault(); if (med) { ouvrirBiblio(); dessiner(); } }); }); }); },
+    vue: function (b) { vue = b.dataset.k; if (vue === 'medias') { ouvrirBiblio(); } dessiner(); },
+    nsfw: function () { clair = !clair; try { localStorage.setItem('sco-nsfw', clair ? '1' : ''); } catch (e) {} dessiner(); },
+    relire: function () { seul(function () { return agir('synchroniser').then(function () { return etat(); }); }); },
+    cle: function () {
+      var f = fenetre('<h2>' + T.cleTitre + '</h2><p>' + T.cleTexte + '</p><input class="ch" type="password" autocomplete="off" placeholder="oc_live_…"><p class="mal" role="alert"></p><div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.cleBouton + '</button></div>');
+      var i = f.querySelector('input'); i.focus();
+      f.querySelector('[data-ok]').onclick = function () { seul(function () { return api('cle', { cle: i.value }).then(function (r) { f.close(); mot(T.cleOk + ' · ' + r.models + ' models'); return etat(); }, function (e) { f.querySelector('.mal').textContent = e.message; }); }); };
+    },
+    pli: function (b) { ouverts[b.dataset.k] = ouverts[b.dataset.k] === false; dessiner(); },
+    autres: function () { tousDossiers = !tousDossiers; dessiner(); },
+    ouvrir: function (b) { ouvrir(b.dataset.k); },
+    lire: function (b) { ouvrir(b.dataset.k, 'lecture'); },
+    retour: function () { sortir(function () { E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
+    nouveau: function () { demander(T.nouveau, '', T.creer, '').then(function (n) { seul(function () { return api('ajouter', { m: D.model, nom: n }).then(function (r) { return etat().then(function () { ouvrir(r.cle); }); }); }); }); },
+    'du-vault': function (b) { seul(function () { return api('ajouter', { m: D.model, vault: b.dataset.k }).then(function (r) { return etat().then(function () { ouvrir(r.cle); }); }); }); },
+    actif: function (b) { var s = trouver(b.dataset.k), v = !s.actif; demander(v ? T.allumer : T.eteindre, (v ? T.allumerTexte : T.eteindreTexte) + ' « ' + s.nom + ' »').then(function () { seul(function () { return agir('actif', s.cle, v).then(function () { return etat(); }); }); }); },
+    premier: function (b) { var s = trouver(b.dataset.k); demander(T.premier, s.nom).then(function () { seul(function () { return agir('premier', s.cle, !s.premier).then(function () { return etat(); }); }); }); },
+    copier: function (b) { var s = trouver(b.dataset.k); seul(function () { return agir(s.oc_id && s.etat === 'pareil' && D.cle && plat().relie ? 'dupliquer' : 'copier', s.cle).then(function () { return etat(); }); }); },
+    effacer: function (b) { var s = trouver(b.dataset.k); if (s.oc_id && s.etat !== 'absent') { mot(T.effacerOC, true); return; } demander(T.effacerTitre, s.nom + '. ' + T.effacerTexte, T.effacer).then(function () { seul(function () { return agir('corbeille', s.cle).then(function () { return etat(); }); }); }); },
+    ranger: function (b) {
+      var s = trouver(b.dataset.k), f = fenetre('<h2>' + T.ranger + '</h2><p>' + h(s.nom) + '</p><select class="ch"><option value="">' + T.sansDossier + '</option>' + D.dossiers.map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === s.dossier ? ' selected' : '') + '>' + h(d.nom) + '</option>'; }).join('') + '</select><div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.garder + '</button></div>');
+      f.querySelector('[data-ok]').onclick = function () { var v = f.querySelector('select').value; f.close(); seul(function () { return agir('dossier', s.cle, v).then(function () { return etat(); }); }); };
+    },
+    'dossier-creer': function () { demander(T.nouveauDossier, '', T.creer, '').then(function (n) { seul(function () { return agir('dossier_creer', '', n).then(function () { return etat(); }); }); }); },
+    'dossier-nom': function (b) { var d = D.dossiers.filter(function (x) { return x.id === b.dataset.k; })[0]; demander(T.renommer, '', T.garder, d.nom).then(function (n) { seul(function () { return agir('dossier_renommer', d.id, n).then(function () { return etat(); }); }); }); },
+    'dossier-actif': function (b) { var d = D.dossiers.filter(function (x) { return x.id === b.dataset.k; })[0]; demander(d.actif ? T.eteindre : T.allumer, T.dossierToggle + ' « ' + d.nom + ' ». ' + (d.actif ? T.eteindreTexte : T.allumerTexte)).then(function () { seul(function () { return agir('dossier_actif', d.id, !d.actif).then(function () { return etat(); }); }); }); },
+    bascule: function (b) { poser(b.dataset.c, !lire(b.dataset.c)); change(); dessiner(); },
+    etape: function () { E.etapes.push({ cle: '', id: '', message: '', avant: '', prix: 0, promo: false, prix_promo: 0, medias: [], rythme: 'normal', suite: false, attendre: true, entre: [], apres: [] }); change(); dessiner(); var l = root.querySelectorAll('.st'); l[l.length - 1].querySelector('textarea').focus(); },
+    'ote-etape': function (b) { var e = E.etapes[b.dataset.i], faire = function () { E.etapes.splice(b.dataset.i, 1); change(); dessiner(); }; if (e.message || e.medias.length || e.apres.length || e.entre.length) { demander(T.enlever, T.etape + ' ' + (Number(b.dataset.i) + 1), T.enlever).then(faire); } else { faire(); } },
+    bouge: function (b) { deplacer('etapes', Number(b.dataset.i), Number(b.dataset.i) + Number(b.dataset.k)); },
+    apres: function (b) { E.etapes[b.dataset.i].apres.push({ id: '', texte: '', delai: 30, medias: [] }); change(); dessiner(); },
+    bleu: function (b) { var l = lire(b.dataset.c); l.push(''); change(); dessiner(); var n = root.querySelector('[data-p="' + b.dataset.c + '.' + (l.length - 1) + '"]'); if (n) { n.focus(); } },
+    ote: function (b) { lire(b.dataset.c).splice(b.dataset.i, 1); change(); dessiner(); },
+    choisir: function (b) { choisir(b.dataset.c); },
+    grand: function (b) { grand(b.dataset.s, b.dataset.k); },
+    garder: function () { seul(function () { return garder().then(function () { mot(T.enregistre); return etat(); }); }); },
+    envoyer: function () { seul(envoyer); },
+    choix: choix,
+    prive: function () { seul(function () { return garder().then(function () { return agir('prive', E.cle, !E.prive); }).then(function () { return etat(); }); }); },
+    modele: function () { seul(function () { return garder().then(function () { return agir('copier', E.cle); }).then(function (r) { return agir('prive', r.cle, true); }).then(function () { mot(T.enregistre); return etat(); }); }); },
+    decrire: function () { seul(function () { mot(T.charge); return garder().then(function () { return agir('decrire', E.cle); }).then(function (r) { E.description = r.description; change(); dessiner(); }); }); },
+    plus: function () { charger(B, true).then(redis); dessiner(); },
+    importer: function (b) { demander(T.importer, '', T.importer).then(function () { seul(function () { return api('importer', { m: D.model, dossier: b.dataset.k }).then(function () { mot(T.importe); }); }); }); },
+    'copie-texte': function (b) { navigator.clipboard.writeText(b.textContent).then(function () { mot(T.copie); }, function () {}); }
+  };
+  function deplacer(z, de, vers) {
+    var l = lire(z);
+    if (de === vers || vers < 0 || vers >= l.length) { return; }
+    l.splice(vers, 0, l.splice(de, 1)[0]); change(); dessiner();
+  }
+
+  root.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-a]'), s = e.target.closest('.sco-c [data-src]');
+    if (b && A[b.dataset.a] && !b.disabled) { A[b.dataset.a](b); }
+    else if (s && s.dataset.src !== B.src) { B.src = s.dataset.src; B.dossiers = null; B.dossier = ''; charger(B).then(redis); dessiner(); }
+  });
+  root.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.matches('[data-filtre]')) { filtre = t.value; filtrer(); }
+    if (!t.dataset.p || !E) { return; }
+    // un nombre reste tel que tapé (« 9, » en train de devenir « 9,5 ») :
+    // propre() le convertit à l'enregistrement
+    poser(t.dataset.p, 'bool' in t.dataset ? !!t.value : t.type === 'range' ? Number(t.value) : t.value);
+    if (t.dataset.p === 'heures') { root.querySelector('[data-h]').textContent = heures(t.value); }
+    change();
+  });
+  root.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.closest('dialog')) { return; }
+    if (t.matches('[data-dossier]')) { B.dossier = t.value; charger(B).then(redis); dessiner(); }
+    else if (t.matches('[data-sans]')) { B.sans = t.checked; dessiner(); }
+    else if (t.matches('[data-desc]')) { garderDesc(t.dataset.s, t.dataset.k, t.value); }
+  });
+  function filtrer() { var f = norme(filtre); root.querySelectorAll('[data-n]').forEach(function (l) { l.hidden = !!f && l.dataset.n.indexOf(f) < 0; }); }
+
+  /* glisser : étapes, médias, messages d'après, chacun dans sa rangée */
+  var gl = null;
+  root.addEventListener('mousedown', function (e) { var p = e.target.closest('[data-prise]'); if (p) { p.closest('[data-z]').draggable = true; } });
+  root.addEventListener('mouseup', function () { root.querySelectorAll('.st[draggable],.pm[draggable]').forEach(function (x) { x.removeAttribute('draggable'); }); });
+  root.addEventListener('dragstart', function (e) { var x = e.target.closest && e.target.closest('[draggable=true][data-z]'); if (!x) { return; } gl = { z: x.dataset.z, i: Number(x.dataset.i), x: x }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); x.classList.add('gl'); });
+  function cible(e) { var x = gl && e.target.closest && e.target.closest('[data-z="' + gl.z + '"]'); return x && x !== gl.x ? x : null; }
+  root.addEventListener('dragover', function (e) { var x = cible(e); root.querySelectorAll('.ici').forEach(function (y) { if (y !== x) { y.classList.remove('ici'); } }); if (x) { e.preventDefault(); x.classList.add('ici'); } });
+  root.addEventListener('drop', function (e) { var x = cible(e); if (x) { e.preventDefault(); var g = gl; gl = null; deplacer(g.z, g.i, Number(x.dataset.i)); } });
+  root.addEventListener('dragend', function () { gl = null; root.querySelectorAll('.gl,.ici').forEach(function (x) { x.classList.remove('gl', 'ici'); }); root.querySelectorAll('.st[draggable],.pm[draggable]').forEach(function (x) { x.removeAttribute('draggable'); }); });
+  window.addEventListener('beforeunload', function (e) { if (touche && document.contains(root)) { e.preventDefault(); e.returnValue = ''; } });
+
+  var dessin = dessiner;
+  dessiner = function () { dessin(); if (filtre && vue === 'liste') { filtrer(); } };
+  etat().then(chercherVault).catch(function (e) { root.innerHTML = '<div class="info mal">' + h(e.message) + '</div>'; });
+})();

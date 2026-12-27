@@ -46317,7 +46317,22 @@ _MENU_VAULT = """
     </button>
   </div>
 </div>
+<button class="item solo-item" id="tab-scripts" onclick="showTab('vault','scripts','Scripts','')">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5"/><path d="M8.5 10h7M8.5 14h4"/></svg>
+  Scripts
+</button>
 """
+
+
+def _render_scripts_html() -> str:
+    """Onglet « Scripts » (scripts_site.py), sous Vault : la page Scripts
+    d'OnlyChat, model par model. Import local, comme Tenues."""
+    try:
+        import scripts_site
+        return scripts_site.rendu_html(_langue_courante())
+    except Exception as e:
+        return ("<div style='padding:40px 20px;text-align:center;color:#f99'>"
+                f"Scripts indisponible : {type(e).__name__}: {e}</div>")
 
 
 def _vault_dans_le_menu(page: str) -> str:
@@ -61290,6 +61305,7 @@ ROLE_MENU_STRUCTURE = [
     ]},
     {"section": "Contenu — Vault", "items": [
         {"key": "tenues", "name": "Tenues (photos rangées par tenue)", "perms": ["view"]},
+        {"key": "scripts", "name": "Scripts (lecture seule, avec les messages pour les chatteurs)", "perms": ["view"]},
     ]},
     {"section": "Contenu — Vault PRO", "items": [
         # Bibliothèque SÉPARÉE (dossiers pro_*). Case décochée par défaut : un
@@ -65503,6 +65519,8 @@ def create_app():
         # mais ne touche pas à la clé.
         "/studio-ia/cle",
         "/studio-ia/visage/machine/",
+        # Scripts OnlyChat : écrire là touche ce que l'IA envoie aux fans.
+        "/scripts/",
         # Remote 2 : démarrer le pilote, changer les règles, mettre une machine
         # en pause ou un conteneur en quarantaine — ça pilote des téléphones.
         # Jamais un rôle restreint, même s'il a l'onglet en lecture.
@@ -66106,6 +66124,7 @@ def create_app():
                 # Studio IA : rendu délégué à studio_ia.py (sans état de page).
                 "studioia": lambda: _render_studio_ia_html(_is_admin()),
                 "tenues": _render_tenues_html,
+                "scripts": _render_scripts_html,
                 "cloudbios": lambda: _render_textvault_html("bios"),
                 "cloudctas": lambda: _render_textvault_html("ctas"),
                 "cloudcaptions": _render_cloud_captions_html,
@@ -85959,6 +85978,19 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
                                    "onglets": lambda: _role_allowed_tabs(_live_role())})
     except Exception as _ts_e:
         log.error(f"tenues_site register échoué: {_ts_e}")
+
+    # Onglet « Scripts » (menu Vault) : la page Scripts d'OnlyChat sur le site.
+    # Le vault MYM se lit par le connecteur MyPuls ; OnlyChat par sa clé, collée
+    # dans l'onglet (data/scripts_site/cle.json).
+    try:
+        import acces_mypuls as _acm_sc
+        import scripts_site
+        scripts_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
+                                    "onglets": lambda: _role_allowed_tabs(_live_role()),
+                                    "utilisateur": lambda: (session.get("username") or "admin"),
+                                    "mypuls": _acm_sc.mcp, "comptes": _acm_sc.comptes})
+    except Exception as _sc_e:
+        log.error(f"scripts_site register échoué: {_sc_e}")
 
     # Relances et posts du feed (relances_site.py) : youl4b.com/relances et
     # youl4b.com/posts-feed (admins ; l'extension MYM y depose ses posts), et
