@@ -187,6 +187,15 @@ async def appliquer(membre) -> str:
                        f"[pseudo-model] {getattr(guild, 'name', '?')} : {qui} est le propriétaire "
                        f"du serveur, Discord interdit de le renommer — « {voulu} » à poser par lui")
         return "proprietaire"
+    if _nom_choisi(membre):
+        # l'ancien pseudo, une fois, avant qu'un nom de la liste ne le change
+        # (le passage des pseudos court avant celui de la liste : noté là-bas,
+        # il arrivait trop tard)
+        try:
+            import noms_equipe
+            noms_equipe.noter_avant_pole(getattr(membre, "id", ""), getattr(membre, "nick", None))
+        except Exception:                                    # noqa: BLE001
+            pass
     try:
         await membre.edit(nick=voulu, reason="Le rôle de la model s'écrit dans le pseudo")
     except discord.Forbidden:
