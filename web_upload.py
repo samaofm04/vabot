@@ -52948,6 +52948,17 @@ _MENU_RECRUTEMENT_LIEN = (
     '    </a>\n'
 )
 
+#: « POLE IG FR · Posting tracking » (page /suivi-posting, suivi_posting.py) :
+#: trente comptes qui tournent, postés par jour, par VA et par model. Une page à
+#: part, à la demande du propriétaire (27/12/2026) : « ne touche pas
+#: Activité, Accounts by identity […] fais-moi une page toute seule ».
+_MENU_SUIVI_POSTING_LIEN = (
+    '    <a class="item" id="tab-suiviposting" href="/suivi-posting" style="text-decoration:none">\n'
+    '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>\n'
+    '      POLE IG FR · Posting tracking\n'
+    '    </a>\n'
+)
+
 
 def _menu_avec_equipe(page: str) -> str:
     """Ajoute l'entree « Équipe » en fin du groupe Social Analytics.
@@ -52965,7 +52976,8 @@ def _menu_avec_equipe(page: str) -> str:
         print("[equipe] groupe Social Analytics introuvable dans le menu : "
               "entree Equipe non ajoutee", flush=True)
         return page
-    return page[:j + 1] + _MENU_ORGANIGRAMME_LIEN + _MENU_RECRUTEMENT_LIEN + _MENU_EQUIPE_BTN + page[j + 1:]
+    return (page[:j + 1] + _MENU_ORGANIGRAMME_LIEN + _MENU_RECRUTEMENT_LIEN
+            + _MENU_SUIVI_POSTING_LIEN + _MENU_EQUIPE_BTN + page[j + 1:])
 
 
 #: Textes des ecrans vides de Twitter Analytics. Choisis au rendu selon la
@@ -61297,6 +61309,7 @@ ROLE_MENU_STRUCTURE = [
         # jbglobal, jbactivite et jb2 consécutifs.
         {"key": "organigramme", "name": "Organigramme (marché français)", "perms": ["view"]},
         {"key": "recrutement", "name": "Recrutement (recrues à confirmer)", "perms": ["view"]},
+        {"key": "suiviposting", "name": "POLE IG FR · Posting tracking (30 comptes par VA)", "perms": ["view"]},
         # Clé == nom d'onglet réel : rien à ajouter dans _PERM_KEY_TO_TABS.
         # Le « rôle » qu'on y écrit est une fiche, pas un droit : il n'ouvre
         # rien ici. L'écriture reste admin-only (/jbequipe/ dans
@@ -74907,6 +74920,24 @@ def create_app():
                                                   request.args.get("m") or "", peut_decider=_tabs is None,
                                                   lien_boss=_lien_boss),
                                    mimetype="text/html"))
+
+    @app.route("/suivi-posting")
+    def suivi_posting_page():
+        """POLE IG FR · Posting tracking (suivi_posting.py), en lecture
+        seule. Elle nomme tous les VA : admins, et rôles qui ont la case."""
+        from flask import Response as _R
+        if not is_auth():
+            return redirect("/")
+        _tabs = _role_allowed_tabs(_live_role())
+        if _tabs is not None and "suiviposting" not in _tabs:
+            return _outlook_entetes(_R("Réservé : la page POLE IG FR · Posting tracking n'est pas cochée pour ton rôle.",
+                                       status=403, mimetype="text/plain"))
+        import suivi_posting as _sp
+        import jailbreak as _jbsp
+        return _outlook_entetes(_R(_sp.page_html(
+            _jbsp.list_all(), _sp.stats_reduites(VA_INSTA_3_STATS_FILE),
+            lambda _i: identity_market(_i) == "fr", langue=_langue_courante()),
+            mimetype="text/html"))
 
     def _recrutement_carte(_uid):
         # la carte Discord suit tout de suite, sans attendre le relevé
