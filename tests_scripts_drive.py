@@ -102,8 +102,9 @@ class Vault:
         return [{"id": i, "nom": x[0]} for i, x in self.d.items()]
 
     def creer(self, compte, nom):
-        self.d["11"] = [nom, []]
-        return "11"
+        i = str(10 + len(self.d))
+        self.d[i] = [nom, []]
+        return i
 
     def contenu(self, compte, dossier, n=48):
         return [{"id": x[0]} for x in self.d[dossier][1]]
@@ -127,10 +128,10 @@ MP = Vault()
 QUI = {"admin": True, "auth": True}
 app = flask.Flask(__name__)
 app.config["TESTING"] = True
-CODE = []
+CODE, CACHES = [], set()
 sc.register(app, {"is_auth": lambda: QUI["auth"], "is_admin": lambda: QUI["admin"], "utilisateur": lambda: "essai", "depot": MP, "depot_code": lambda: bool(CODE),
                   "comptes": lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 1116: {"nom": "Lolatacrush", "plateforme": "MYM"}},
-                  "mypuls": lambda o, a: {"collections": [{"id": i, "name": x[0], "photos": len(x[1]), "videos": 0} for i, x in MP.d.items()]}})
+                  "mypuls": lambda o, a: {"media": [{"id": str(x[0]), "type": "photo"} for x in MP.d[a["collection_id"]][1] if x[0] not in CACHES]} if o == "list_media" else {"collections": [{"id": i, "name": x[0], "photos": len(x[1]), "videos": 0} for i, x in MP.d.items()]}})
 c = app.test_client()
 
 
@@ -182,8 +183,29 @@ post("drive/envoyer", m="emma", medias=["p2", "q1"], dossier="11")
 while te.une(MP, None):
     pass
 ok("jamais deux fois le même dans un dossier", [x[1] for x in MP.d["11"][1]].count("img 2.jpg") == 1 and MP.d["11"][1][-1][1] == "a.png")
-r = post("ajouter", m="emma", vault="11", nom="SCRIPT DUCHA")
-ok("le script se crée du dossier neuf, à son nom", r[0] == 200 and next(iter(sc.lire("emma")["scripts"].values()))["nom"] == "SCRIPT DUCHA")
+s = list(sc.lire("emma")["scripts"].values())
+nums = lambda e: [x["id"] for x in e["medias"]]
+arr = {x[1]: str(x[0]) for x in MP.d["11"][1]}
+ok("script rempli tout seul, une étape par Etapa, dans l'ordre", len(s) == 1 and s[0]["nom"] == "SCRIPT DUCHA" and s[0]["vault"] == "11" and
+   [nums(e) for e in s[0]["etapes"][:3]] == [[arr["img 2.jpg"], arr["img 10.jpg"]], [arr["clip.mov"]], [arr["z.jpg"]]])
+r = c.get("/scripts/drive/envoi?m=emma").get_json()["rempli"]
+s = sc.lire("emma")["scripts"][r["cle"]]
+ok("2e envoi : à la suite du même script, sans doublon", r["places"] == 1 and r["manquent"] == 0 and len(s["etapes"]) == 4 and nums(s["etapes"][3]) == [arr["a.png"]])
+c.get("/scripts/drive/envoi?m=emma"); c.get("/scripts/etat?m=emma")
+ok("relu : rien en double", len(sc.lire("emma")["scripts"][r["cle"]]["etapes"]) == 4)
+CACHES.add(MP.n + 1)
+post("drive/envoyer", m="emma", medias=["fin", "p2"], nouveau="Autre")
+while te.une(MP, None):
+    pass
+ok("média pas encore montré : on attend", c.get("/scripts/drive/envoi?m=emma").get_json()["rempli"] == {"attend": True} and len(sc.lire("emma")["scripts"]) == 1)
+sc.CHERCHE_S = -1
+r = c.get("/scripts/etat?m=emma") and c.get("/scripts/drive/envoi?m=emma").get_json()["rempli"]
+ok("jamais montré : compté, le reste placé", r["manquent"] == 1 and r["places"] == 1)
+post("drive/envoyer", m="emma", medias=["p10"], nouveau="Sans script", script=False)
+while te.une(MP, None):
+    pass
+c.get("/scripts/etat?m=emma")
+ok("case décochée : pas de script", len(sc.lire("emma")["scripts"]) == 2)
 
 # --- garde-fous
 sd.LIBRE = 1 << 60

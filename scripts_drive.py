@@ -206,7 +206,17 @@ def octets(i: str):
         f.unlink(missing_ok=True)
 
 
-def envoyer(cle: str, photos: Any, dossier: str, nouveau: str, mp, par: str = "") -> Dict[str, Any]:
+def _etapes(cle: str, photos: List[str]) -> List[List[str]]:
+    """Ses médias coupés en étapes : un dossier « Etapa … » d'un script en fait
+    une, dans l'ordre où il les a pris ; le reste va ensemble."""
+    ou = {m["id"]: (g["id"], p["nom"]) if g["script"] else ("", "") for g in index(cle)["groupes"] for p in g["parts"] for m in p["medias"]}
+    out: Dict[tuple, List[str]] = {}
+    for i in dict.fromkeys(photos):
+        out.setdefault(ou[i], []).append(i)
+    return list(out.values())
+
+
+def envoyer(cle: str, photos: Any, dossier: str, nouveau: str, mp, par: str = "", script: bool = False) -> Dict[str, Any]:
     connues = {i: m["nom"] for i, m in _medias(cle).items()}
     photos = [str(x) for x in photos] if isinstance(photos, list) else []
     if not photos:
@@ -220,7 +230,8 @@ def envoyer(cle: str, photos: Any, dossier: str, nouveau: str, mp, par: str = ""
         # l'envoi serait refusé APRÈS la création du dossier, qui resterait vide
         te.verifier(cle, photos, connues)
         dos = te.creer_dossier(cle, nouveau, mp)
-    te.deposer(cle, dos, photos, par, connues=connues, source=SOURCE)
+    te.deposer(cle, dos, photos, par, connues=connues, source=SOURCE,
+               suite={"etapes": _etapes(cle, photos)} if script else None)
     return {"dossier": dos}
 
 

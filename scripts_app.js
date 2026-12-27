@@ -41,7 +41,7 @@
     choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'OnlyChat', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
     descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', aveug: 'NSFW', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
     drive: 'Drive', drUn: 'média', drTitre: 'Scripts du Drive', drVides: '{n} dossiers de script sans média', drCopies: '{n} copies cachées', drAutres: '{n} fichiers ni photo ni vidéo', drRien: 'Aucun média dans ses dossiers de script.', drAbsent: 'Aucun dossier à son nom dans le Drive.', drRelire: 'Relire le Drive', drOuvrir: 'Ouvrir',
-    drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias',
+    drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drRemplir: 'Remplir le script', drOuvrirScript: 'Ouvrir le script', drManquent: '{n} médias arrivés dans le vault, à mettre dans le script à la main', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias',
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: 'MYM le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
   };
   var EN_T = {
@@ -77,7 +77,7 @@
     choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
     descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', aveug: 'NSFW', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
     drive: 'Drive', drUn: 'media', drTitre: 'Drive scripts', drVides: '{n} script folders without media', drCopies: '{n} copies hidden', drAutres: '{n} files that are not photo or video', drRien: 'No media in her script folders.', drAbsent: 'No folder with her name on the Drive.', drRelire: 'Read the Drive again', drOuvrir: 'Open',
-    drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias',
+    drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drRemplir: 'Fill the script', drOuvrirScript: 'Open the script', drManquent: '{n} medias arrived in the vault, to add to the script by hand', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias',
     drEnCours: 'Sending to {d}', drFini: 'Done sending to {d}', drArretE: 'Sending stopped', drSur: '{a} of {b}', drLaisse: '{n} not sent', drRange: 'MYM is storing it…', drStop: 'Stop', drStopE: 'Stopping after this file', drReprendre: 'Try again', drSauter: 'Skip this one', drScript: 'Create the script'
   };
   var T = EN ? EN_T : FR_T;
@@ -246,7 +246,7 @@
     }).join('') + '<button class="lien" data-a="bleu" data-c="' + chemin + '">' + T.bleuAjout + '</button></div>';
   }
   function meds(l, chemin) {
-    return '<div class="meds"><button class="mp" data-a="choisir" data-c="' + chemin + '" aria-label="' + T.choisirMedias + '">+</button>' + l.map(function (m, i) {
+    return '<div class="meds" data-meds="' + chemin + '"><button class="mp" data-a="choisir" data-c="' + chemin + '" aria-label="' + T.choisirMedias + '">+</button>' + l.map(function (m, i) {
       return '<span class="md" draggable="true" data-z="' + chemin + '" data-i="' + i + '"><button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.descMedia + '">' + vign(m, '<em>' + (i + 1) + '</em>') + '</button><button class="ox" data-a="ote" data-c="' + chemin + '" data-i="' + i + '" aria-label="' + T.enlever + '">×</button></span>';
     }).join('') + '</div>' + (l.length > 1 ? '<p class="ai">' + T.glisser + '</p>' : '');
   }
@@ -299,7 +299,7 @@
   }
 
   /* --- le Drive de la model, et l'envoi un par un dans son vault */
-  var G = { model: '', ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
+  var G = { model: '', script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
   function taille(o) { return o > 1e9 ? (o / 1e9).toFixed(1).replace('.', EN ? '.' : ',') + (EN ? ' GB' : ' Go') : Math.max(1, Math.round(o / 1e6)) + (EN ? ' MB' : ' Mo'); }
   function groupeDr() { return G.ix && G.ix.groupes.filter(function (g) { return g.id === G.ouvert; })[0]; }
   function mediasDr(g) { return g.parts.reduce(function (l, p) { return l.concat(p.medias); }, []); }
@@ -317,7 +317,7 @@
     if (!n && !G.ouvert) { return ''; }
     return '<div class="pied">' + (n ? '<div class="drl">' + l.map(function (m, i) {
       return '<span class="md" draggable="true" data-z="dr" data-i="' + i + '" title="' + h(m.nom) + '">' + vignDr(m) + '<em>' + (i + 1) + '</em></span><button class="ox" data-a="dr-coche" data-k="' + h(m.id) + '" aria-label="' + T.enlever + '">×</button></span>';
-    }).join('') + '</div>' : '') + '<b class="dn">' + n + ' ' + (n > 1 ? T.medias.toLowerCase() : T.drUn) + '</b>' + (n ? '<button class="lien" data-a="dr-vider">' + T.drVider + '</button>' : '') + '<span class="sp"></span>' + (G.vaultErr ? '<span class="mal">' + h(G.vaultErr) + '</span>' : !G.vault ? '<small>' + T.charge + '</small>' :
+    }).join('') + '</div>' : '') + '<b class="dn">' + n + ' ' + (n > 1 ? T.medias.toLowerCase() : T.drUn) + '</b>' + (n ? '<button class="lien" data-a="dr-vider">' + T.drVider + '</button>' : '') + '<span class="sp"></span><label class="drs"><input type="checkbox" data-dr-script' + (G.script ? ' checked' : '') + '>' + T.drRemplir + '</label>' + (G.vaultErr ? '<span class="mal">' + h(G.vaultErr) + '</span>' : !G.vault ? '<small>' + T.charge + '</small>' :
       '<select class="ch dossier" data-dr-vers aria-label="' + T.drVers + '"><option value="">' + T.drNeuf + '</option>' + G.vault.map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === G.vers ? ' selected' : '') + '>' + h(d.nom) + '</option>'; }).join('') + '</select>' + (G.vers ? '' : '<input class="ch dossier" maxlength="60" data-dr-neuf aria-label="' + T.nomDossier + '" placeholder="' + T.nomDossier + '" value="' + h(G.neuf) + '">') +
       '<button class="bt p" data-a="dr-envoyer"' + (n && !actif ? '' : ' disabled') + '>' + T.drEnvoyer + '</button>') + '</div>';
   }
@@ -353,14 +353,15 @@
     e.photos.forEach(function (p) { c[p.etat] = (c[p.etat] || 0) + 1; if (p.etat === 'envoi' || p.etat === 'rate') { va = p; } });
     var fait = c.fait || 0, total = e.photos.length - (c.deja || 0) - (c.laisse || 0), fini = e.etat === 'fini', arr = e.etat === 'arrete', stop = G.stop === e.id && !fini;
     var pct = va && va.etat === 'envoi' ? va.pct || 0 : 0;
+    var r = G.env.rempli || {};
     function b(a, t, fort) { return '<button class="bt' + (fort ? ' p' : '') + '" data-a="dr-agir" data-k="' + a + '">' + t + '</button>'; }
     return '<div class="carte env" role="status"><div class="eh2"><b>' + h(fini ? dit(T.drFini, { d: e.dossier.nom }) : arr ? T.drArretE : dit(T.drEnCours, { d: e.dossier.nom })) + '</b><small>' + dit(T.drSur, { a: fait, b: total }) + (c.deja ? ' · ' + c.deja + ' ' + T.drDeja.toLowerCase() : '') + (c.laisse ? ' · ' + dit(T.drLaisse, { n: c.laisse }) : '') + '</small><span class="sp"></span>' +
-      (fini ? (fait || c.deja ? '<button class="bt p" data-a="dr-script">' + T.drScript + '</button>' : '') + '<button class="bt" data-a="dr-vu">' + T.fermer + '</button>' : (arr ? b('reprendre', T.drReprendre, true) + b('sauter', T.drSauter) : '') + (stop ? '<small>' + T.drStopE + '</small>' : b('arreter', T.drStop))) + '</div>' +
-      '<div class="jauge"><i style="width:' + (fini || !total ? 100 : 100 * (fait + pct * 0.009) / total) + '%"></i></div>' + (arr ? '<p class="mal">' + h(e.raison) + '</p>' : va ? '<p class="ai">' + h(va.nom) + ' · ' + (pct >= 100 ? T.drRange : pct + ' %') + '</p>' : '') + '</div>';
+      (fini ? (fait || c.deja ? '<button class="bt p" data-a="dr-script"' + (r.attend ? ' disabled' : '') + '>' + (r.attend ? T.drRange : r.cle ? T.drOuvrirScript : T.drScript) + '</button>' : '') + '<button class="bt" data-a="dr-vu">' + T.fermer + '</button>' : (arr ? b('reprendre', T.drReprendre, true) + b('sauter', T.drSauter) : '') + (stop ? '<small>' + T.drStopE + '</small>' : b('arreter', T.drStop))) + '</div>' +
+      '<div class="jauge"><i style="width:' + (fini || !total ? 100 : 100 * (fait + pct * 0.009) / total) + '%"></i></div>' + (fini && r.manquent ? '<p class="mal">' + dit(T.drManquent, { n: r.manquent }) + '</p>' : arr ? '<p class="mal">' + h(e.raison) + '</p>' : va ? '<p class="ai">' + h(va.nom) + ' · ' + (pct >= 100 ? T.drRange : pct + ' %') + '</p>' : '') + '</div>';
   }
   function chargerDr(force) {
     var m = D.model;
-    if (G.model !== m) { clearTimeout(G.t); G = { model: m, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
+    if (G.model !== m) { clearTimeout(G.t); G = { model: m, script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
       try { var s = JSON.parse(localStorage.getItem('sco-dr-' + m)) || {}; G.liste = s.l || []; if (G.liste.length) { G.vers = s.v || ''; G.neuf = s.n || ''; } } catch (e) {} }
     var g = G;
     if (force) { g.ix = null; } g.erreur = '';
@@ -382,11 +383,11 @@
     return api('drive/envoi?' + q({ m: g.model })).then(function (d) {
       if (g !== G) { return; }
       var avant = g.env && g.env.envoi && g.env.envoi.etat;
-      g.env = { envoi: d.envoi, envoyes: d.envoyes };
+      g.env = { envoi: d.envoi, envoyes: d.envoyes, rempli: d.rempli || {} };
       // l'envoi fini d'une autre fois ne se remontre pas
       if (entree && !avant && d.envoi && d.envoi.etat === 'fini') { g.vu = d.envoi.id; }
       if (vue === 'drive') { if (avant !== (d.envoi && d.envoi.etat)) { dessiner(); } else { var n = root.querySelector('[data-env]'); if (n) { n.innerHTML = envoiDr(); } } }
-      if (d.envoi && d.envoi.etat === 'en_cours') { g.t = setTimeout(function () { suivreDr(g); }, 2000); }
+      if (d.envoi && (d.envoi.etat === 'en_cours' || g.env.rempli.attend)) { g.t = setTimeout(function () { suivreDr(g); }, 2000); }
     }, function () { if (g === G && document.contains(root)) { g.t = setTimeout(function () { suivreDr(g); }, 6000); } });
   }
 
@@ -647,7 +648,7 @@
     'dr-envoyer': function () {
       var g = G, l = pris().map(function (m) { return m.id; });
       seul(function () {
-        return api('drive/envoyer', { m: g.model, medias: l, dossier: g.vers, nouveau: g.vers ? '' : g.neuf }).then(function (d) {
+        return api('drive/envoyer', { m: g.model, medias: l, dossier: g.vers, nouveau: g.vers ? '' : g.neuf, script: g.script }).then(function (d) {
           if (!g.vault.some(function (x) { return x.id === d.dossier.id; })) { g.vault.unshift(d.dossier); }
           g.vers = d.dossier.id; g.liste = []; retenirDr(); g.stop = ''; g.vu = '';
           mot(T.drLance);
@@ -663,6 +664,8 @@
     },
     'dr-vu': function () { G.vu = G.env.envoi.id; dessiner(); },
     'dr-script': function () {
+      var k = G.env.rempli.cle;
+      if (k) { V = null; seul(function () { return etat().then(function () { ouvrir(k); chercherVault(); }); }); return; }
       var d = G.env.envoi.dossier, s = D.scripts.filter(function (x) { return x.vault === d.id || norme(x.nom) === norme(d.nom); })[0];
       if (s) { ouvrir(s.cle); return; }
       seul(function () { return api('ajouter', { m: D.model, vault: d.id, nom: d.nom }).then(function (r) { V = null; return etat().then(function () { ouvrir(r.cle); chercherVault(); }); }); });
@@ -672,6 +675,11 @@
   function rangerDans(k, id) {
     var s = trouver(k), d = D.dossiers.filter(function (x) { return x.id === id; })[0];
     demander(T.ranger, s.nom + ' → ' + (d ? d.nom : T.sansDossier)).then(function () { seul(function () { return agir('dossier', s.cle, id).then(function () { return etat(); }); }); });
+  }
+  function passer(z, de, z2, vers) {
+    var a = lire(z), b = lire(z2), m = a[de];
+    if (!b.some(function (x) { return x.src === m.src && x.id === m.id; })) { b.splice(vers === undefined ? b.length : Number(vers), 0, m); }
+    a.splice(de, 1); change(); dessiner();
   }
   function auBout() { var x = root.querySelector('.drl'); if (x) { x.scrollLeft = x.scrollWidth; } }
   function deplacer(z, de, vers) {
@@ -701,6 +709,7 @@
     if (t.closest('dialog')) { return; }
     if (t.matches('[data-dossier]')) { B.dossier = t.value; charger(B).then(redis); dessiner(); }
     else if (t.matches('[data-dr-vers]')) { G.vers = t.value; retenirDr(); dessiner(); }
+    else if (t.matches('[data-dr-script]')) { G.script = t.checked; }
     else if (t.matches('[data-sans]')) { B.sans = t.checked; dessiner(); }
     else if (t.matches('[data-desc]')) { garderDesc(t.dataset.s, t.dataset.k, t.value); }
   });
@@ -712,9 +721,12 @@
   root.addEventListener('mouseup', function () { root.querySelectorAll('.st[draggable],.pm[draggable]').forEach(function (x) { x.removeAttribute('draggable'); }); });
   root.addEventListener('dragstart', function (e) { var x = e.target.closest && e.target.closest('[draggable=true][data-z],[data-range]'); if (!x) { return; } gl = { r: x.dataset.range, z: x.dataset.z, i: Number(x.dataset.i), x: x }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); x.classList.add('gl'); });
   // un script se pose sur un dossier ; le reste, à une place de sa rangée
-  function cible(e) { if (gl && gl.r) { var c = e.target.closest && e.target.closest('[data-dos]'); return c && !c.contains(gl.x) ? c : null; } var x = gl && e.target.closest && e.target.closest('[data-z="' + gl.z + '"]'); return x && x !== gl.x ? x : null; }
+  function cible(e) { if (gl && gl.r) { var c = e.target.closest && e.target.closest('[data-dos]'); return c && !c.contains(gl.x) ? c : null; }
+    // un média passe aussi dans une autre étape, sur une photo ou dans le vide
+    if (gl && /medias$/.test(gl.z)) { var y = e.target.closest && (e.target.closest('.md[data-z$="medias"]') || e.target.closest('[data-meds]')); return y && y !== gl.x && y.dataset.meds !== gl.z ? y : null; }
+    var x = gl && e.target.closest && e.target.closest('[data-z="' + gl.z + '"]'); return x && x !== gl.x ? x : null; }
   root.addEventListener('dragover', function (e) { var x = cible(e); root.querySelectorAll('.ici').forEach(function (y) { if (y !== x) { y.classList.remove('ici'); } }); if (x) { e.preventDefault(); x.classList.add('ici'); } });
-  root.addEventListener('drop', function (e) { var x = cible(e); if (x) { e.preventDefault(); var g = gl; gl = null; if (g.r) { rangerDans(g.r, x.dataset.dos); } else { deplacer(g.z, g.i, Number(x.dataset.i)); } } });
+  root.addEventListener('drop', function (e) { var x = cible(e); if (x) { e.preventDefault(); var g = gl; gl = null; if (g.r) { rangerDans(g.r, x.dataset.dos); } else if ((x.dataset.z || x.dataset.meds) !== g.z) { passer(g.z, g.i, x.dataset.z || x.dataset.meds, x.dataset.i); } else { deplacer(g.z, g.i, Number(x.dataset.i)); } } });
   root.addEventListener('dragend', function () { gl = null; root.querySelectorAll('.gl,.ici').forEach(function (x) { x.classList.remove('gl', 'ici'); }); root.querySelectorAll('.st[draggable],.pm[draggable]').forEach(function (x) { x.removeAttribute('draggable'); }); });
   window.addEventListener('beforeunload', function (e) { if (touche && document.contains(root)) { e.preventDefault(); e.returnValue = ''; } });
 

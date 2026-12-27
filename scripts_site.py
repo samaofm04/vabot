@@ -437,6 +437,67 @@ def ajouter(cle: str, nom: str, vault: str = "") -> Dict[str, Any]:
         return copy.deepcopy(s)
 
 
+#: Envoi fini -> quand on a commencé à chercher ses médias dans le vault.
+_CHERCHE: Dict[str, float] = {}
+CHERCHE_S = 120
+
+
+def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
+    """Met dans leur script les médias du Drive arrivés dans le vault. Le
+    script du dossier, sinon celui du même nom, sinon un neuf. Seulement sur
+    le site : rien ne part sur OnlyChat. Rend l'état du dernier envoi."""
+    dit: Dict[str, Any] = {}
+    for e in sd.te.arrives(m["cle"], sd.SOURCE):
+        dit = lire(m["cle"]).get("remplis", {}).get(e["id"]) or {}
+        if dit:
+            continue
+        dos, voulus = str(e["dossier"]["id"]), {n for n in e["numeros"].values() if n}
+        # le dossier fait foi : un numéro qui n'y est pas serait une autre photo
+        la, suite = {}, ""
+        for _ in range(12):
+            r = medias_vault(m, dos, suite)
+            la.update({x["id"]: x for x in r["medias"]})
+            suite = r["suite"]
+            if not suite or voulus <= set(la):
+                break
+        if not voulus <= set(la) and time.time() - _CHERCHE.setdefault(e["id"], time.time()) < CHERCHE_S:
+            return {"attend": True}
+        with _VERROU:
+            d = lire(m["cle"])
+            if e["id"] in d.get("remplis", {}):       # deux pages ouvertes : une seule remplit
+                dit = d["remplis"][e["id"]]
+                continue
+            libres = [s for s in d["scripts"].values() if not s.get("absent")]
+            s = next((s for s in libres if s.get("vault") == dos), None) or \
+                next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None)
+            deja = {x["id"] for t in (s["etapes"] if s else []) for l in (t["medias"], *(p["medias"] for p in t["apres"])) for x in l if x["src"] == "mym"}
+            pris, etapes = set(deja), []
+            for ids in e["suite"]["etapes"]:
+                l = [n for n in (e["numeros"].get(i) for i in ids) if n in la and not (n in pris or pris.add(n))]
+                if l:
+                    etapes.append({"cle": uuid.uuid4().hex[:8], "id": "", "message": "", "avant": "", "prix": 0, "promo": False, "prix_promo": 0,
+                                   "medias": [{"src": "mym", "id": n} for n in l], "rythme": "normal", "suite": False, "attendre": True, "entre": [], "apres": []})
+            places = len(pris) - len(deja)
+            if s is None and etapes:
+                s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")
+                s["cree"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                d["scripts"][s["cle"]] = s
+            elif etapes:
+                _jeter(d, s, "avant l'ajout des médias du Drive")
+                s["v"] = s.get("v", 1) + 1
+            if etapes:
+                s["vault"], s["touche"] = s.get("vault") or dos, time.time()
+                s["etapes"] += etapes
+            dit = {"cle": s["cle"] if s else "", "places": places,
+                   "manquent": sum(1 for n in e["numeros"].values() if n not in la)}
+            d["remplis"] = dict(list({**d.get("remplis", {}), e["id"]: dit}.items())[-100:])
+            _ecrire(m["cle"], d)
+        _CHERCHE.pop(e["id"], None)
+        for k in [k for k in _CACHE if k.endswith("-" + m["cle"])]:
+            _CACHE.pop(k, None)
+    return dit
+
+
 # ----------------------------------------------------------------- envoyer ----
 
 def _resoudre(m: Dict[str, Any], s: Dict[str, Any]) -> List[str]:
@@ -842,6 +903,11 @@ def etat(cle: str, admin: bool) -> Dict[str, Any]:
     m = next((x for x in ms if x["cle"] == cle), ms[0])
     if admin and m["oc"]:
         synchroniser(m["cle"])
+    if admin:
+        try:                            # un envoi fini, page fermée
+            remplir(m)
+        except (Refus, sd.te.Refus) as e:
+            print(f"[scripts] médias du Drive à ranger ({m['cle']}) : {e}", flush=True)
     d = lire(m["cle"])
     scripts = []
     for s in d["scripts"].values():
@@ -1120,13 +1186,18 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/drive/envoi")
     def scripts_drive_envoi():
-        return _repondre(lambda: sd.te.etat(model(_m())["cle"], sd.SOURCE))
+        def faire():
+            m = model(_m())
+            r = sd.te.etat(m["cle"], sd.SOURCE)
+            fini = r["envoi"] and r["envoi"]["etat"] == "fini" and r["envoi"].get("suite")
+            return {**r, "rempli": remplir(m) if fini else {}}
+        return _repondre(faire)
 
     @app.route("/scripts/drive/envoyer", methods=["POST"])
     def scripts_drive_envoyer():
         c = _c()
         return _repondre(lambda: sd.envoyer(model(str(c.get("m") or ""))["cle"], c.get("medias"), str(c.get("dossier") or ""),
-                                            str(c.get("nouveau") or ""), _depot(), _qui()), ecrit=True)
+                                            str(c.get("nouveau") or ""), _depot(), _qui(), c.get("script") is not False), ecrit=True)
 
     @app.route("/scripts/drive/agir", methods=["POST"])
     def scripts_drive_agir():
