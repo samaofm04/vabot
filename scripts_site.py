@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import onlychat_mcp as oc
 import safe_json
+import scripts_drive as sd
 
 BOT_DIR = Path(__file__).resolve().parent
 DOSSIER = BOT_DIR / "data" / "scripts_site"
@@ -877,6 +878,7 @@ def register(app, deps: Dict[str, Any]) -> None:
     from flask import abort, jsonify, request, send_file
     global _MYPULS, _COMPTES
     _MYPULS, _COMPTES = deps.get("mypuls") or _MYPULS, deps.get("comptes") or _COMPTES
+    sd.demarrer()
 
     def _voit() -> bool:
         if not deps["is_auth"]():
@@ -894,7 +896,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             return jsonify({"ok": False, "erreur": "forbidden"}), 403
         try:
             r = jsonify({"ok": True, **(faire() or {})})
-        except (Refus, oc.Erreur) as e:
+        except (Refus, oc.Erreur, sd.te.Refus) as e:
             r = jsonify({"ok": False, "erreur": str(e)})
             r.status_code = 400
         except Exception as e:                                     # noqa: BLE001
@@ -989,9 +991,12 @@ def register(app, deps: Dict[str, Any]) -> None:
             m, dos = model(str(c.get("m") or "")), str(c.get("vault") or "")
             nom = str(c.get("nom") or "")
             if dos:
-                nom = next((x["nom"] for x in vault(m) if x["id"] == dos), "")
-                if not nom:
+                # relu si besoin : le dossier vient peut-être d'être créé par un envoi
+                x = next((x for f in (False, True) for x in vault(m, f) if x["id"] == dos), None) or \
+                    next((x for x in vault(m) if nom and _norme(x["nom"]) == _norme(nom)), None)
+                if not x:
                     raise Refus("Ce dossier n'est plus dans le vault.")
+                nom, dos = x["nom"], x["id"]
             return {"cle": ajouter(m["cle"], nom, dos)["cle"]}
         return _repondre(faire, ecrit=True)
 
@@ -1022,3 +1027,50 @@ def register(app, deps: Dict[str, Any]) -> None:
     def scripts_importer():
         c = _c()
         return _repondre(lambda: importer_dossier(model(str(c.get("m") or ""))["cle"], str(c.get("dossier") or "")), ecrit=True)
+
+    # --- du Drive au vault (scripts_drive.py)
+
+    def _depot():
+        """Ce qui dépose dans le vault MYM. Sur le serveur seulement : une
+        copie du projet enverrait les mêmes fichiers une deuxième fois."""
+        if deps.get("depot_code", bool)():
+            raise Refus("MyPuls redemande son code par e-mail : Réglages › Cookies MyPuls.")
+        if not deps.get("depot"):
+            raise Refus("L'envoi vers le vault marche seulement sur le site en ligne.")
+        return deps["depot"]
+
+    @app.route("/scripts/drive")
+    def scripts_drive_index():
+        return _repondre(lambda: sd.index(model(_m())["cle"], request.args.get("force") == "1"))
+
+    @app.route("/scripts/drive/vignette/<cle>/<i>")
+    def scripts_drive_vignette(cle, i):
+        if not _voit() or not deps["is_admin"]():
+            abort(404)
+        try:
+            f = sd.vignette(cle, i)
+        except Exception as e:                                     # noqa: BLE001
+            print(f"[scripts] vignette Drive {cle} {i} : {type(e).__name__} {e}", flush=True)
+            abort(404)
+        r = send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=86400)
+        r.headers["Cache-Control"] = "private, max-age=86400"
+        return r
+
+    @app.route("/scripts/drive/dossiers")
+    def scripts_drive_dossiers():
+        return _repondre(lambda: {"dossiers": sd.te.dossiers(model(_m())["cle"], _depot())})
+
+    @app.route("/scripts/drive/envoi")
+    def scripts_drive_envoi():
+        return _repondre(lambda: sd.te.etat(model(_m())["cle"], sd.SOURCE))
+
+    @app.route("/scripts/drive/envoyer", methods=["POST"])
+    def scripts_drive_envoyer():
+        c = _c()
+        return _repondre(lambda: sd.envoyer(model(str(c.get("m") or ""))["cle"], c.get("medias"), str(c.get("dossier") or ""),
+                                            str(c.get("nouveau") or ""), _depot(), _qui()), ecrit=True)
+
+    @app.route("/scripts/drive/agir", methods=["POST"])
+    def scripts_drive_agir():
+        c = _c()
+        return _repondre(lambda: sd.te.agir(model(str(c.get("m") or ""))["cle"], str(c.get("envoi") or ""), str(c.get("action") or "")), ecrit=True)

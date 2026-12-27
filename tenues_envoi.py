@@ -51,6 +51,9 @@ _REVEIL = threading.Event()
 #: Ce qui envoie en ce moment : l'écran y lit le pourcentage du fichier.
 _ENVOYEUR: Any = None
 _FIL: Optional[threading.Thread] = None
+#: Comment lire un fichier selon l'écran qui l'envoie (« scripts » :
+#: scripts_drive.octets). Sans entrée : la lecture donnée à demarrer().
+LIRE: Dict[str, Callable[[str], Any]] = {}
 
 
 class Refus(Exception):
@@ -145,26 +148,39 @@ def creer_dossier(model: str, nom: str, mp) -> Dict[str, Any]:
         return {"id": str(mp.creer(_compte(model), nom)), "nom": nom}
 
 
-def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "") -> str:
-    """Met un envoi dans la file, dans l'ordre reçu."""
+def _refuser(d: Dict[str, Any], model: str, photos: List[str], connues: Dict[str, str]) -> None:
+    if any(i not in connues for i in photos):
+        raise Refus("Une des photos n'est plus dans l'écran. Recharge la page.")
+    if not photos:
+        raise Refus("Aucune photo cochée.")
+    if len(set(photos)) > PHOTOS_MAX:
+        raise Refus(f"{PHOTOS_MAX} photos au plus par envoi.")
+    if any(e["etat"] != "fini" and e["model"] == model for e in d["envois"]):
+        raise Refus("Un envoi est déjà en cours pour cette model.")
+
+
+def verifier(model: str, photos: List[str], connues: Dict[str, str]) -> None:
+    """Ce qui ferait refuser l'envoi, su avant de créer un dossier pour lui."""
     _compte(model)
-    connues, vues, l = _photos(model), set(), []
+    with _VERROU:
+        _refuser(_lire(), model, photos, connues)
+
+
+def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "",
+            connues: Optional[Dict[str, str]] = None, source: str = "tenues") -> str:
+    """Met un envoi dans la file, dans l'ordre reçu. `connues` : ce que l'écran
+    a le droit d'envoyer ({id: nom}) ; par défaut, les photos de Tenues."""
+    _compte(model)
+    connues, vues, l = _photos(model) if connues is None else connues, set(), []
     with _VERROU:
         d = _lire()
+        _refuser(d, model, photos, connues)
         deja = _deja(d, model, dossier["id"])
         for i in photos:
-            if i not in connues:
-                raise Refus("Une des photos n'est plus dans l'écran. Recharge la page.")
             if i not in vues:
                 vues.add(i)
                 l.append({"id": i, "nom": connues[i], "etat": "deja" if i in deja else "attente"})
-        if not l:
-            raise Refus("Aucune photo cochée.")
-        if len(l) > PHOTOS_MAX:
-            raise Refus(f"{PHOTOS_MAX} photos au plus par envoi.")
-        if any(e["etat"] != "fini" and e["model"] == model for e in d["envois"]):
-            raise Refus("Un envoi est déjà en cours pour cette model.")
-        e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par,
+        e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par, "source": source,
              "quand": int(time.time()), "raison": "",
              "etat": "en_cours" if any(p["etat"] == "attente" for p in l) else "fini"}
         d["envois"] = (d["envois"] + [e])[-GARDES:]
@@ -201,10 +217,11 @@ def agir(model: str, envoi: str, action: str) -> None:
     _REVEIL.set()
 
 
-def etat(model: str) -> Dict[str, Any]:
+def etat(model: str, source: str = "tenues") -> Dict[str, Any]:
+    """Le dernier envoi de CET écran : la file est commune, l'affichage non."""
     with _VERROU:
         d = _lire()
-    l = [e for e in d["envois"] if e["model"] == model]
+    l = [e for e in d["envois"] if e["model"] == model and e.get("source", "tenues") == source]
     for p in (l[-1]["photos"] if l else []):
         if p["etat"] == "envoi":
             p["pct"] = 100 if p.get("media") else int(getattr(_ENVOYEUR, "avance", 0) or 0)
@@ -290,7 +307,7 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
             noter(media=media, doute=False)
         if not media:
             noter(repere=mp.repere(compte, dossier))
-            media = str(mp.envoyer(compte, dossier, p["nom"], lire(p["id"])) or "")
+            media = str(mp.envoyer(compte, dossier, p["nom"], LIRE.get(e.get("source", ""), lire)(p["id"])) or "")
             if not media:
                 raise Refus("MyPuls n'a pas confirmé la réception.")
             noter(media=media)

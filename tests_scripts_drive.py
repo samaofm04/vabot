@@ -1,0 +1,205 @@
+# -*- coding: utf-8 -*-
+"""tests_scripts_drive.py — du Drive au vault MYM, avec un faux Drive et un
+faux MyPuls. Rien ne sort sur le réseau, rien n'est écrit dans le vrai data/.
+
+    python tests_scripts_drive.py
+"""
+import hashlib
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+import flask
+
+import scripts_drive as sd
+import scripts_site as sc
+import tenues_envoi as te
+
+OK = KO = 0
+
+
+def ok(nom, vrai):
+    global OK, KO
+    OK, KO = OK + bool(vrai), KO + (not vrai)
+    if not vrai:
+        print("  [ECHEC]", nom)
+
+
+TMP = Path(tempfile.mkdtemp())
+te.FICHIER, sc.DOSSIER, sd.TMP, sd.LIBRE = TMP / "envois.json", TMP / "scripts", TMP / "tmp", 0
+sd.td.SEMAINES = TMP / "semaines.json"
+sd.te.safe_json.write(sd.td.SEMAINES, {"root_id": "racine"})
+te.REGARD_S = 0
+
+FICHIERS = {}
+
+
+def pose(i, nom, parent, genre="", contenu=None):
+    FICHIERS[i] = {"id": i, "name": nom, "parents": [parent], "mimeType": genre or sd.td.DOSSIER}
+    if genre:
+        b = contenu if contenu is not None else (i * 50).encode()
+        FICHIERS[i].update(size=str(len(b)), md5Checksum=hashlib.md5(b).hexdigest(), octets=b)
+
+
+for i, n in (("r1", "01 — Dossiers des modèles"), ("r3", "03 — ALL — Contenus classés")):
+    pose(i, n, "racine")
+pose("emma", "Emma", "r1"); pose("emma3", "Emma content", "r3"); pose("lola", "Lola", "r1")
+pose("plat", "Plataforma", "emma"); pose("sA", "☀️ SCRIPT DUCHA 🚿", "plat"); pose("sV", "SCRIPT TAROT", "plat")
+pose("e10", "Etapa 10 - final", "sA"); pose("e2", "Etapa 02 - videos", "sA"); pose("e0", "Etapa 00 - fotos", "sA")
+pose("p2", "img 2.jpg", "e0", "image/jpeg"); pose("p10", "img 10.jpg", "e0", "image/jpeg"); pose("v1", "clip.mov", "e2", "video/quicktime")
+pose("fin", "z.jpg", "e10", "image/jpeg"); pose("note", "lisez.txt", "e10", "text/plain")
+pose("scr", "Scripts", "emma"); pose("s3", "Script 3", "scr"); pose("q1", "a.png", "s3", "image/png")
+pose("feed", "Feed", "emma"); pose("f1", "feed 1.jpg", "feed", "image/jpeg")
+for i, s in (("w1", "2026-12-14 au 2026-12-20"), ("w2", "2026-12-21 au 2026-12-27")):
+    pose(i, s, "emma"); pose(i + "R", "Reels", i); pose(i + "a", "Reel-1", i + "R"); pose(i + "b", "Reel-2", i + "R")
+    pose(i + "x", "x.mp4", i + "a", "video/mp4"); pose(i + "y", "y.mp4", i + "b", "video/mp4")
+pose("cl", "Classé", "emma3"); pose("copie", "copie.jpg", "cl", "image/jpeg", ("f1" * 50).encode())
+pose("l1", "lola.jpg", "lola", "image/jpeg")
+
+
+class Rep:
+    def __init__(self, j=None, b=b""):
+        self.j, self.b, self.status_code, self.headers = j, b, 200, {"Content-Length": str(len(b))}
+
+    def json(self):
+        return self.j
+
+    def iter_content(self, n):
+        for k in range(0, len(self.b), n):
+            yield self.b[k:k + n]
+
+    def close(self):
+        pass
+
+
+class Drive:
+    lus = 0
+
+    def get(self, url, params=None, **k):
+        if (params or {}).get("alt") == "media":
+            return Rep(b=FICHIERS[url.rsplit("/", 1)[1]]["octets"])
+        Drive.lus += 1
+        ps, dos = re.findall(r"'([^']+)' in parents", params["q"]), "mimeType =" in params["q"]
+        return Rep({"files": [{a: b for a, b in f.items() if a != "octets"} for f in FICHIERS.values()
+                              if f["parents"][0] in ps and (f["mimeType"] == sd.td.DOSSIER) == dos]})
+
+    def __getattr__(self, n):
+        raise AssertionError(f"le Drive est seulement lu ({n})")
+
+
+sd.td.gdrive_sync._session_thread = lambda: Drive()
+
+
+class Vault:
+    """La médiathèque : garde ce qui arrive, dans l'ordre."""
+
+    def __init__(self):
+        self.d, self.n, self.rate = {"10": ["SCRIPT ROSE", []]}, 100, ""
+
+    def dossiers(self, compte):
+        assert compte == 1733
+        return [{"id": i, "nom": x[0]} for i, x in self.d.items()]
+
+    def creer(self, compte, nom):
+        self.d["11"] = [nom, []]
+        return "11"
+
+    def contenu(self, compte, dossier, n=48):
+        return [{"id": x[0]} for x in self.d[dossier][1]]
+
+    def repere(self, compte, dossier):
+        return max([x[0] for x in self.d[dossier][1]] or [0])
+
+    def envoyer(self, compte, dossier, nom, octets):
+        if nom == self.rate:
+            raise te.Refus("panne")
+        self.n += 1
+        self.d[dossier][1].append((self.n, nom, bytes(octets[0:len(octets)])))
+        return f"k|{self.n - 1}"
+
+    def visible(self, compte, dossier, suivi):
+        self.numero = self.n
+        return True
+
+
+MP = Vault()
+QUI = {"admin": True, "auth": True}
+app = flask.Flask(__name__)
+app.config["TESTING"] = True
+CODE = []
+sc.register(app, {"is_auth": lambda: QUI["auth"], "is_admin": lambda: QUI["admin"], "utilisateur": lambda: "essai", "depot": MP, "depot_code": lambda: bool(CODE),
+                  "comptes": lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 1116: {"nom": "Lolatacrush", "plateforme": "MYM"}},
+                  "mypuls": lambda o, a: {"collections": [{"id": i, "name": x[0], "photos": len(x[1]), "videos": 0} for i, x in MP.d.items()]}})
+c = app.test_client()
+
+
+def post(x, **k):
+    r = c.post("/scripts/" + x, json=k)
+    return r.status_code, r.get_json()
+
+
+# --- lire
+d = c.get("/scripts/drive?m=emma").get_json()
+g = {x["nom"]: x for x in d["groupes"]}
+ok("les scripts d'abord", [x["script"] for x in d["groupes"]] == sorted([x["script"] for x in d["groupes"]], reverse=True))
+ok("étapes et fichiers dans l'ordre des numéros", [(p["nom"][:8], [m["id"] for m in p["medias"]]) for p in g["☀️ SCRIPT DUCHA 🚿"]["parts"]] == [("Etapa 00", ["p2", "p10"]), ("Etapa 02", ["v1"]), ("Etapa 10", ["fin"])])
+ok("« Scripts / Script 3 » : le script est Script 3", "Script 3" in g and "Scripts" not in g and g["Script 3"]["ou"].endswith("Scripts"))
+ok("script vide compté, pas montré", d["vides"] >= 1 and "SCRIPT TAROT" not in g)
+ok("copie cachée et comptée, l'original gardé", d["copies"] == 1 and "Feed" in g and "Classé" not in g)
+ok("fichier ni photo ni vidéo compté", d["autres"] == 1)
+reels = [x for x in d["groupes"] if x["nom"] == "Reels"]
+ok("reels ensemble par semaine, la plus récente en haut", [(x["ou"][:10], x["videos"], len(x["parts"])) for x in reels] == [("2026-12-21", 2, 2), ("2026-12-14", 2, 2)])
+ok("rien d'une autre model", "l1" not in str(d))
+n = Drive.lus
+c.get("/scripts/drive?m=emma")
+ok("pas relu à chaque ouverture", Drive.lus == n)
+c.get("/scripts/drive?m=emma&force=1")
+ok("relu sur demande", Drive.lus > n)
+
+# --- envoyer
+ok("média d'une autre model refusé, sans créer de dossier", post("drive/envoyer", m="emma", medias=["l1"], nouveau="X")[0] == 400 and list(MP.d) == ["10"])
+ok("rien de coché : refusé, sans créer de dossier", post("drive/envoyer", m="emma", medias=[], nouveau="X")[0] == 400 and list(MP.d) == ["10"])
+ok("dossier inconnu refusé", post("drive/envoyer", m="emma", medias=["p2"], dossier="99")[0] == 400)
+r = post("drive/envoyer", m="emma", medias=["p2", "p10", "v1", "fin"], nouveau="SCRIPT DUCHA")
+ok("dossier créé, envoi dans la file", r[1]["ok"] and r[1]["dossier"]["id"] == "11")
+ok("un seul envoi à la fois", "déjà en cours" in post("drive/envoyer", m="emma", medias=["fin"], dossier="10")[1]["erreur"])
+MP.rate = "clip.mov"
+while te.une(MP, lambda i: (_ for _ in ()).throw(AssertionError("lecture de Tenues"))):
+    pass
+e = c.get("/scripts/drive/envoi?m=emma").get_json()["envoi"]
+ok("un raté arrête tout : le suivant ne double pas", e["etat"] == "arrete" and [x[1] for x in MP.d["11"][1]] == ["img 2.jpg", "img 10.jpg"])
+ok("Tenues ne voit pas cet envoi", te.etat("emma")["envoi"] is None)
+MP.rate = ""
+ok("réessayer", post("drive/agir", m="emma", envoi=e["id"], action="reprendre")[0] == 200)
+while te.une(MP, None):
+    pass
+ok("tout arrivé, dans l'ordre, octets intacts", [x[1] for x in MP.d["11"][1]] == ["img 2.jpg", "img 10.jpg", "clip.mov", "z.jpg"] and MP.d["11"][1][2][2] == FICHIERS["v1"]["octets"])
+ok("rien ne reste sur le disque", not list(sd.TMP.iterdir()))
+e = c.get("/scripts/drive/envoi?m=emma").get_json()
+ok("fini, et noté comme déjà là", e["envoi"]["etat"] == "fini" and set(e["envoyes"]["11"]) == {"p2", "p10", "v1", "fin"})
+post("drive/envoyer", m="emma", medias=["p2", "q1"], dossier="11")
+while te.une(MP, None):
+    pass
+ok("jamais deux fois le même dans un dossier", [x[1] for x in MP.d["11"][1]].count("img 2.jpg") == 1 and MP.d["11"][1][-1][1] == "a.png")
+r = post("ajouter", m="emma", vault="11", nom="SCRIPT DUCHA")
+ok("le script se crée du dossier neuf, à son nom", r[0] == 200 and next(iter(sc.lire("emma")["scripts"].values()))["nom"] == "SCRIPT DUCHA")
+
+# --- garde-fous
+sd.LIBRE = 1 << 60
+try:
+    sd.octets("p2"); plein = False
+except te.Refus:
+    plein = True
+ok("disque presque plein : refusé", plein)
+CODE.append(1)
+ok("code MyPuls attendu : dit", "code" in c.get("/scripts/drive/dossiers?m=emma").get_json()["erreur"])
+ok("vignette : seulement un média de la model", c.get("/scripts/drive/vignette/emma/l1").status_code == 404)
+QUI["admin"] = False
+ok("chatteur : rien du Drive", all(c.get("/scripts/" + x).status_code in (403, 404) for x in ("drive?m=emma", "drive/dossiers?m=emma", "drive/envoi?m=emma", "drive/vignette/emma/p2")) and
+   all(post(x, m="emma")[0] == 403 for x in ("drive/envoyer", "drive/agir")))
+QUI["auth"] = False
+ok("sans session : rien", c.get("/scripts/drive?m=emma").status_code == 401 and post("drive/envoyer", m="emma")[0] == 401)
+
+print(f"\n{OK} OK, {KO} ECHEC")
+sys.exit(1 if KO else 0)

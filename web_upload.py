@@ -46303,7 +46303,10 @@ def _render_tenues_html() -> str:
 #: créer un truc juste en bas, Vault ». Posé AU RENDU : écrit dans UPLOAD_HTML,
 #: il ferait tomber les patchs du VPS (voir _menu_avec_equipe). Rien à voir
 #: avec l'ancien « Vault PRO » (grp-provault), masqué.
+#: Les entrées du menu écartent icône et texte (space-between) : « Outfits » se
+#: collait au bord droit. Corrigé ici pour les deux du Vault.
 _MENU_VAULT = """
+<style>.sidebar #grp-vault .items .item{justify-content:flex-start;gap:10px}</style>
 <div class="group" id="grp-vault">
   <button class="group-head" onclick="toggleGroup('vault')">
     <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="16" x="3" y="3"/><circle cx="12" cy="11" r="3.5"/><path d="M12 7.5V6M12 16v-1.5M15.5 11H17M7 11h1.5M7 19v2M17 19v2"/></svg>
@@ -46315,12 +46318,12 @@ _MENU_VAULT = """
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 8.6 16 3h-1.5a2.5 2.5 0 0 1-5 0H8L3.6 8.6 7 11v10h10V11z"/></svg>
       Tenues
     </button>
+    <button class="item" id="tab-scripts" onclick="showTab('vault','scripts','Scripts','')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5"/><path d="M8.5 10h7M8.5 14h4"/></svg>
+      Scripts
+    </button>
   </div>
 </div>
-<button class="item solo-item" id="tab-scripts" onclick="showTab('vault','scripts','Scripts','')">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5"/><path d="M8.5 10h7M8.5 14h4"/></svg>
-  Scripts
-</button>
 """
 
 
@@ -85965,6 +85968,7 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     # Onglet « Tenues » : les photos rangées par tenues_drive.py. L'envoi vers
     # MyPuls (tenues_mypuls.py) sur le VPS seulement : une copie du projet
     # rangerait les mêmes photos une deuxième fois.
+    _envoi_mp = None
     try:
         import mypuls as _mp_tenues
         import tenues_envoi
@@ -85988,7 +85992,9 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         scripts_site.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
                                     "onglets": lambda: _role_allowed_tabs(_live_role()),
                                     "utilisateur": lambda: (session.get("username") or "admin"),
-                                    "mypuls": _acm_sc.mcp, "comptes": _acm_sc.comptes})
+                                    "mypuls": _acm_sc.mcp, "comptes": _acm_sc.comptes,
+                                    # l'envoi du Drive au vault : celui de l'écran Tenues
+                                    "depot": _envoi_mp, "depot_code": lambda: bool(_mp_tenues.cookies_etat()["code_depuis"])})
     except Exception as _sc_e:
         log.error(f"scripts_site register échoué: {_sc_e}")
 

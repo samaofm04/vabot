@@ -110,6 +110,7 @@ nom inconnu, un fichier sans miniature : compter et remonter. La plupart des
 | `tenues_drive.py` | dossier Drive « TENUES », hors de la synchro : copie les photos livrées sur Telegram en Feed / Push / Stories / Día a día, une même tenue à la suite |
 | `tenues_site.py` | onglet « Tenues » (menu Vault) : montre ce que `tenues_drive.py` a rangé, lecture seule |
 | `scripts_site.py`, `onlychat_mcp.py` | onglet « Scripts » (menu Vault) : la page Scripts d'OnlyChat sur le site, par son connecteur MCP ; les messages en bleu, pour les chatteurs, ne partent jamais là-bas (JS et CSS dans `scripts_app.*`) |
+| `scripts_drive.py` | vue « Drive » de l'écran Scripts : les dossiers Drive d'une model (lecture seule), envoyés un par un dans un dossier de son vault MYM par la file de `tenues_envoi.py` |
 | `tenues_proches.py` | photos presque pareilles d'une model (calcul local) : l'écran Tenues les met côte à côte, rien n'est retiré |
 | `tenues_envoi.py`, `tenues_mypuls.py` | file d'envoi des photos de l'écran Tenues vers un dossier MyPuls d'Emma, une par une, la suivante quand la précédente est visible |
 | `kie_ai.py` | client Kie.ai + registre des modèles (Kling, Seedance, Wan, Seedream) et prix |
