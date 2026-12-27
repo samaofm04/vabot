@@ -74528,7 +74528,8 @@ def create_app():
             cible = g["dits"] if _r.get("shifts_dits") else g["tous"]
             cible |= {(m, sh) for m in _r["marches"] for sh in _r["shifts"]}
         for g in sorted(par_nom.values(), key=lambda x: x["nom"].lower()):
-            gens.append({"nom": g["nom"] + " (" + ", ".join(sorted(g["comptes"])) + ")", "tenus": g["dits"] or g["tous"]})
+            gens.append({"nom": g["nom"] + " (" + ", ".join(sorted(g["comptes"])) + ")", "tenus": g["dits"] or g["tous"],
+                         "court": g["nom"]})
         # Les fiches manager sans role (pas encore de MANAGER OF / MYM) : leurs
         # comptes x plages ; une fiche qui ressemble a un nom deja vu (« Esras »
         # pour Esdras) n'est pas comptee deux fois.
@@ -74537,6 +74538,9 @@ def create_app():
             if any(_dl.SequenceMatcher(None, n.lower(), k).ratio() >= 0.75 for k in par_nom):
                 continue
             gens.append({"nom": n, "fiche": p})
+        # La grille de notation de chaque manager (proprietaire, 27/12/2026),
+        # une par jour, sous le titre de son bilan.
+        _notes_mgr = _rp.charger_managers(jour)
         for g in gens:
             nom = g["nom"]
             tenus, inconnus = set(g.get("tenus") or ()), 0
@@ -74613,6 +74617,14 @@ def create_app():
                           f"<span class='{'vert' if pct == 100 else 'orange'}' style='font-size:20px;font-weight:800'>{pct} %</span></div>"
                           f"<p class='faible' style='margin:4px 0 6px'>{faites_m} fiches complètes sur {total_m}"
                           + (f" · {inconnus} compte(s) de sa fiche non reconnu(s)" if inconnus else "") + "</p>"
+                          + "<details class='rm-grille-mgr'" + (" open" if _notes_mgr.get(g.get("court") or nom) else "") + ">"
+                          + f"<summary>⭐ Notation de {_h.escape(g.get('court') or nom)}" + "".join(
+                              f" <span class='rm-mini'>{_h.escape(_rp.NOTES_MANAGERS_COURT.get(_k, _lib))} <b>{_v}</b>/5</span>"
+                              for _k, _lib in _rp.NOTES_MANAGERS
+                              for _v in [(_notes_mgr.get(g.get("court") or nom) or {}).get(_k)] if _v)
+                          + "</summary>"
+                          + _rp.grille_manager_html(jour, g.get("court") or nom, _notes_mgr.get(g.get("court") or nom))
+                          + "</details>"
                           + "".join(lignes) + "</div>")
         if sans_shift:
             cartes.append("<div class='mypuls-section'><p class='faible' style='margin:0'>Sans shift sur leur fiche manager : "
@@ -74638,7 +74650,7 @@ def create_app():
                          + _bouton("", "Tous") + _bouton("MYM", "MYM") + _bouton("OF", "OnlyFans") + _vers_report + "</div>")
         corps = ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
                  "<meta name='robots' content='noindex'><title>Bilan des managers</title>"
-                 f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style>"
+                 f"<style>{_mr_css_paie()}</style><style>{_mr._CSS}</style><style>{_rp.css_grille()}</style>"
                  + ("<style>html,body{background:transparent!important;padding:0!important;margin:0!important}.mr{max-width:none!important;margin:0!important;padding:0 4px!important}</style>" if _dans_site else "")
                  + "</head><body><div class='mr mp-revenue-section'>"
                  + ("<div class='mr-titre'><div>" + ("" if _dans_site else "<h1>📊 Bilan des managers</h1>")
@@ -74647,7 +74659,8 @@ def create_app():
                     + ("<input type='hidden' name='dans_site' value='1'>" if _dans_site else "")
                     + (f"<input type='hidden' name='marche' value='{_filtre}'>" if _filtre else "") + "</form></div>")
                  + _filtres_html
-                 + ("" if _dans_site else _rm_onglets("bilan", jour)) + "".join(cartes) + "</div></body></html>")
+                 + ("" if _dans_site else _rm_onglets("bilan", jour)) + "<div id='rm'>" + "".join(cartes) + "</div></div>"
+                 + f"<script>{_rp._JS}</script></body></html>")
         resp = _outlook_entetes(_R(corps, mimetype="text/html"))
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -74729,6 +74742,37 @@ def create_app():
             return jsonify({"ok": False, "error": str(e)}) if ajax else _rm_retour(jour, marche, shift, str(e), False)
         print(f"[rapport] {qui} : {f.get('chatteur')} {v.get('etat') or '-'} / {v.get('partage') or '-'} ({jour} {marche} {shift})", flush=True)
         return jsonify({"ok": True, "statut": v}) if ajax else _rm_retour(jour, marche, shift, "Enregistré ✓")
+
+    @app.route("/rapport-managers/manager", methods=["POST"])
+    def rapport_managers_manager():
+        """La grille d'un manager pour la journee (Bilan par manager). Meme
+        acces que le bilan : jamais un manager, qui se noterait lui-meme."""
+        from flask import jsonify
+        import rapport_managers as _rp
+        from urllib.parse import quote
+        ajax = request.form.get("ajax") == "1"
+        qui = _rm_qui()
+        refus = (not qui or not _origine_ok() or _rm_moi_manager())
+        if not refus and is_auth() and not session.get("mr_staff"):
+            _ok = _role_allowed_tabs(_live_role())
+            refus = _ok is not None and "bilanchat" not in _ok
+        if refus:
+            return (jsonify({"ok": False, "error": "Réservé à la direction."}), 403) if ajax else redirect("/rapport-managers")
+        f = request.form
+        jour = f.get("jour") or ""
+        try:
+            v = _rp.enregistrer_manager(jour, f.get("manager"), f.get("etat"), f.get("partage"), f.get("pourquoi"), qui,
+                                        commentaire=f.get("commentaire"),
+                                        panne=(f.get("panne") == "1") if f.get("panne_vu") else None,
+                                        notes={k: f.get(k) for k, _ in _rp.NOTES_MANAGERS} if f.get("notes_vu") else None)
+        except ValueError as e:
+            if ajax:
+                return jsonify({"ok": False, "error": str(e)})
+            return redirect(f"/rapport-managers/bilan?jour={quote(jour if _rp.jour_valide(jour) else '')}")
+        print(f"[rapport] {qui} note le manager {f.get('manager')} ({jour})", flush=True)
+        if ajax:
+            return jsonify({"ok": True, "statut": v})
+        return redirect(f"/rapport-managers/bilan?jour={quote(jour)}")
 
     @app.route("/rapport-managers/general", methods=["POST"])
     def rapport_managers_general():
@@ -75052,7 +75096,7 @@ def create_app():
             peut_regler=_tabs is None, message=_msg, message_ko=_ko,
             liens=_liens_sp, subs=_lus, avatar_de=_pp_discord,
             subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"],
-            css_va=_css_sp, js_va=_js_sp, comptes_html=_comptes_sp),
+            css_va=_css_sp, js_va=_js_sp, comptes_html=_comptes_sp, photo_modele=_identity_avatar_url),
             mimetype="text/html"))
 
     @app.route("/suivi-posting/reglage", methods=["POST"])

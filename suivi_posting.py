@@ -589,6 +589,7 @@ _TEXTES = {
         "subs_source": ("Subs = nouveaux abonnés des trackings MYM et OF du lien JB de chaque VA "
                         "(MyPuls, par jour, heure de Paris). Un VA sans lien tracké n'a pas de chiffre : ce n'est pas 0."),
         "sans_photo": "{n} VA sans photo Discord (initiales)",
+        "toutes": "Toutes",
         "modele_resume": "{v} VA · {c} comptes qui tournent · hier {k} postés · subs semaine {s}", "d_ouvrir": "Voir ses comptes",
         "d_tournent": "🎯 {n}/{obj} tournent", "d_warmup": "🌱 {n} en warm-up",
         "d_dort": "💤 {n} ne tournent pas", "d_bannis": "{n} banni(s)", "d_comptes": "{n} compte(s)", "aucun_compte": "aucun compte",
@@ -636,6 +637,7 @@ _TEXTES = {
         "subs_source": ("Subs = new subscribers of the MYM and OF trackings of each VA's JB link "
                         "(MyPuls, per day, Paris time). A VA without a tracked link has no figure: it is not 0."),
         "sans_photo": "{n} VA without a Discord photo (initials)",
+        "toutes": "All",
         "modele_resume": "{v} VA · {c} running accounts · yesterday {k} posted · week subs {s}", "d_ouvrir": "See accounts",
         "d_tournent": "🎯 {n}/{obj} running", "d_warmup": "🌱 {n} in warm-up",
         "d_dort": "💤 {n} not running", "d_bannis": "{n} banned", "d_comptes": "{n} account(s)", "aucun_compte": "no account",
@@ -728,6 +730,16 @@ tr.modele td{background:#0d0d0f;padding:14px 10px 8px;border-bottom:1px solid #2
 tr.modele .mnom{font-size:15px;font-weight:800;margin-right:10px}
 tr.modele .mres{font-size:12px;opacity:.6}
 tr.modele:hover td{background:#0d0d0f}
+tr.modele .mpp{width:26px;height:26px;margin-right:9px;vertical-align:-8px}
+.mpp{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;overflow:hidden;flex:none;background:linear-gradient(135deg,#3b82f6,#06b6d4);color:#fff;font-weight:800;font-size:13px}
+.mpp img{width:100%;height:100%;object-fit:cover;display:block}
+.mpp.tous{background:#232326;color:#f5c542}
+.mbar{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px;margin:4px 0 6px;scrollbar-width:thin}
+.mb{display:inline-flex;align-items:center;gap:8px;flex:none;background:#151517;border:1px solid #2a2a2e;color:inherit;font:inherit;font-size:13px;font-weight:700;padding:5px 14px 5px 5px;border-radius:999px;cursor:pointer}
+.mb small{font-size:11px;opacity:.55;font-weight:600}
+.mb:hover{border-color:#4a4a52}
+.mb.on{background:#1f2a44;border-color:#3b82f6}
+tr.cache{display:none}
 .qui{display:flex;align-items:center;gap:9px}
 .pp{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none;background:#232326}
 .ini{width:28px;height:28px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:#2a2a35;color:#c7c7d9}
@@ -815,13 +827,40 @@ def _initiales(nom: str) -> str:
     return ("".join(m[0] for m in morceaux[:2]) or "?").upper()
 
 
+_JS_MODELES = r"""
+function spModele(b) {
+  var m = b.getAttribute('data-m');
+  document.querySelectorAll('.mbar .mb').forEach(function (x) { x.classList.toggle('on', x === b); });
+  document.querySelectorAll('tr[data-m]').forEach(function (r) {
+    r.classList.toggle('cache', !!m && r.getAttribute('data-m') !== m);
+  });
+  try { sessionStorage.setItem('sp-modele', m); } catch (e) {}
+}
+(function () {
+  var g = '';
+  try { g = sessionStorage.getItem('sp-modele') || ''; } catch (e) {}
+  var t = [].slice.call(document.querySelectorAll('.mbar .mb'));
+  t.forEach(function (b) { if (g && b.getAttribute('data-m') === g) { spModele(b); } });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.closest && e.target.closest('input,select,textarea')) { return; }
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !t.length) { return; }
+    var i = t.findIndex(function (x) { return x.classList.contains('on'); });
+    i = (i + (e.key === 'ArrowRight' ? 1 : t.length - 1)) % t.length;
+    spModele(t[i]);
+    t[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+})();
+"""
+
+
 def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
               langue: str = "fr", maintenant: Optional[float] = None,
               peut_regler: bool = False, message: str = "",
               message_ko: bool = False, liens: Optional[Dict[tuple, List[str]]] = None,
               subs: Optional[dict] = None, avatar_de: Optional[Callable[[str], str]] = None,
               subs_en_cours: bool = False, css_va: str = "", js_va: str = "",
-              comptes_html: Optional[Callable[[list, str], str]] = None) -> str:
+              comptes_html: Optional[Callable[[list, str], str]] = None,
+              photo_modele: Optional[Callable[[str], str]] = None) -> str:
     """La page entière, rendue côté serveur. Les boutons ne font que
     basculer des classes (vue, semaine, période) : rien n'est recalculé côté
     client. `peut_regler` : le choix du minimum de posts (admins).
@@ -830,7 +869,12 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
     (propriétaire, 27/12 : « l'icône à leur gauche, leur PP Discord »). La
     bascule Comptes / Subs garde les mêmes lignes et les mêmes colonnes.
     `liens` : trackings_par_fiche() ; `subs` : subs_lus()[0] ;
-    `avatar_de(pseudo Discord)` : l'adresse de sa photo, "" si inconnue."""
+    `avatar_de(pseudo Discord)` : l'adresse de sa photo, "" si inconnue.
+
+    En haut, une barre « Toutes · Alicia · Amelia… » avec la photo de chaque
+    model (proprietaire, 27/12 : « pouvoir swipe rapidement [...] voir
+    uniquement Alicia », sans descendre). `photo_modele(identite)` : l'adresse
+    de sa photo, "" si aucune."""
     t = _TEXTES.get(langue, _TEXTES["fr"])
     maintenant = time.time() if maintenant is None else maintenant
     d = fiches(all_accounts, stats, est_fr, maintenant)
@@ -858,6 +902,21 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
 
     lignes, sans_photo = [], 0
     tot_subs_hier, tot_subs_sem, sem_connue = 0, 0, True
+
+    def pp_modele(il: str, cl: str) -> str:
+        url = ""
+        if photo_modele:
+            try:
+                url = photo_modele(il) or ""
+            except Exception:                       # noqa: BLE001
+                url = ""
+        ini = _e(il[:1].upper())
+        if not url:
+            return f"<span class='{cl} mini'>{ini}</span>"
+        # l'image qui ne charge pas laisse l'initiale, pas une icone cassee
+        return (f"<span class='{cl}'><img src='{_e(url)}' alt='' loading='lazy' referrerpolicy='no-referrer' "
+                f"onerror=\"this.parentNode.textContent='{ini}'\"></span>")
+
     for il, fs in par_model.items():
         k_h = sum(f["hier"]["k"] for f in fs)
         sm = 0
@@ -868,7 +927,7 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                     if r and r["n"] is not None:
                         sm += r["n"]
         lignes.append(
-            f"<tr class='modele'><td colspan='{ncol}'><span class='mnom'>{_e(il.capitalize())}</span>"
+            f"<tr class='modele' data-m='{_e(il)}'><td colspan='{ncol}'>{pp_modele(il, 'mpp')}<span class='mnom'>{_e(il.capitalize())}</span>"
             f"<span class='mres'>{_e(t['modele_resume'].format(v=len(fs), c=sum(f['n'] for f in fs), k=k_h, s=sm))}</span></td></tr>")
         for f in fs:
             n, h = f["n"], f["hier"]
@@ -972,12 +1031,12 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                             f"title='{_e(_infobulle(b, j, t))}'></span></span>{s_jours[k]}</td>")
                     k += 1
             lignes.append(
-                f"<tr class='va{' vide' if f.get('vide') else ''}' onclick='spOuvre(this)'>{qui}<td class='r'>{c_comptes}{s_lien}</td>"
+                f"<tr class='va{' vide' if f.get('vide') else ''}' data-m='{_e(il)}' onclick='spOuvre(this)'>{qui}<td class='r'>{c_comptes}{s_lien}</td>"
                 f"<td class='r'>{c_hier}{s_hier}</td>{pts}"
                 f"<td class='r'><span class='vc'>{notes}</span>{s_sem}</td>"
                 f"<td class='r sep'><span class='vc'>{mj}</span>{s_moy}</td>"
                 f"<td class='r'><span class='vc'>{mc}</span>{s_tot}</td></tr>"
-                f"<tr class='det'><td colspan='{ncol}'>{_detail_html(f, t, obj, comptes_html)}</td></tr>")
+                f"<tr class='det' data-m='{_e(il)}'><td colspan='{ncol}'>{_detail_html(f, t, obj, comptes_html)}</td></tr>")
 
     juges = [f["hier"] for f in d["fiches"] if f["hier"]["pct"] is not None]
     resume = t["resume"].format(
@@ -998,7 +1057,15 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
     def th(vc: str, vs: str, cl: str = "r") -> str:
         return f"<th class='{cl}'><span class='vc'>{_e(vc)}</span><span class='vs'>{_e(vs)}</span></th>"
 
-    corps = (
+    barre = ""
+    if len(par_model) > 1:
+        barre = ("<div class='mbar' role='tablist'>"
+                 f"<button type='button' class='mb on' data-m='' onclick='spModele(this)'><span class='mpp tous'>★</span>{_e(t['toutes'])}</button>"
+                 + "".join(f"<button type='button' class='mb' data-m='{_e(il)}' onclick='spModele(this)'>"
+                           f"{pp_modele(il, 'mpp')}{_e(il.capitalize())}<small>{len(fs)}</small></button>"
+                           for il, fs in par_model.items())
+                 + "</div>")
+    corps = barre + (
         # #jb-main-pane : la grille des lignes de comptes de Virtual Assistants
         # n'est déclarée que sous ce bloc (accounts_ui.css). Sans lui, la
         # même ligne sortait avec d'autres colonnes.
@@ -1052,6 +1119,10 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         f"<span class='vs'>{_e(t['subs_source'])}</span></div>"
         + js_va +
         # le dépli : une classe à basculer, le contenu est déjà rendu
+        # Une model a la fois : les lignes des autres sont cachees, rien n'est
+        # recalcule. Le choix tient au rechargement (sessionStorage) ; les
+        # fleches gauche / droite passent a la suivante.
+        "<script>" + _JS_MODELES + "</script>"
         "<script>function spOuvre(tr){tr.classList.toggle('ouvert');"
         "var d=tr.nextElementSibling;if(d&&d.classList.contains('det'))d.classList.toggle('vu');}</script>"
         "</body></html>"

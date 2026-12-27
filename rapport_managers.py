@@ -68,6 +68,18 @@ ETATS_CHOIX: Tuple[Tuple[str, str], ...] = tuple(x for x in ETATS if x[0] != "pa
 #: chatteur suit-il la remarque qu'on lui a faite.
 NOTES: Tuple[Tuple[str, str], ...] = (("comportement", "Comportement"), ("chatting", "Qualité du chatting"),
                                       ("reponse", "Temps de réponse"), ("consignes", "Application des consignes"))
+#: La grille des MANAGERS (proprietaire, 27/12/2026, en appel : « une grille
+#: de notation aussi pour les managers [...] le temps de reprise des
+#: reponses, la qualite de chatting de ses chatteurs, son comportement, pour
+#: le partage d'ecran c'est pareil, pour la presence c'est pareil, et
+#: l'application des consignes »). Pas de grille pour les mini-boss : « peut-
+#: etre pas pour les mini-boss ». Une note par manager et par jour.
+NOTES_MANAGERS: Tuple[Tuple[str, str], ...] = (("reprise", "Temps de reprise des réponses"),
+                                               ("chatting", "Qualité de chatting de ses chatteurs"),
+                                               ("comportement", "Comportement"),
+                                               ("consignes", "Application des consignes"))
+NOTES_MANAGERS_COURT = {"reprise": "Reprise", "chatting": "Chatting", "comportement": "Comportement", "consignes": "Consignes"}
+FICHIER_MANAGERS = "managers.json"
 NOTE_LIBS = {1: "Très mauvais", 2: "Mauvais", 3: "Moyen", 4: "Bien", 5: "Excellent"}
 GENERAL_MAX = 3000
 #: Le commentaire du manager sur le chatteur pendant le shift (proprietaire,
@@ -403,6 +415,144 @@ def enregistrer_general(jour, marche, shift, texte, auteur,
         d["general"] = {"texte": t, "auteur": str(auteur or "")[:NOM_MAX], "maj": _horodatage(maintenant)}
         _ecrire(p, d, maintenant)
         return dict(d["general"])
+
+
+def chemin_managers(jour, racine=None) -> Path:
+    if not jour_valide(jour):
+        raise ValueError("Jour invalide.")
+    return _dossier_jour(jour, racine) / FICHIER_MANAGERS
+
+
+def _normaliser_managers(d: Any) -> Dict[str, Dict[str, Any]]:
+    brut = (d or {}).get("managers") if isinstance(d, dict) else None
+    out: Dict[str, Dict[str, Any]] = {}
+    for nom, c in (brut if isinstance(brut, dict) else {}).items():
+        if not isinstance(c, dict):
+            continue
+        e: Dict[str, Any] = {}
+        if c.get("etat") in dict(ETATS_CHOIX):
+            e["etat"] = c["etat"]
+        if c.get("partage") in dict(PARTAGES):
+            e["partage"] = c["partage"]
+        if c.get("panne") is True:
+            e["panne"] = True
+        for k, _ in NOTES_MANAGERS:
+            if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and 1 <= c[k] <= 5:
+                e[k] = c[k]
+        for k in ("pourquoi", "commentaire", "statut_auteur", "statut_maj"):
+            if c.get(k):
+                e[k] = str(c[k])
+        out[str(nom)] = e
+    return out
+
+
+def charger_managers(jour, *, racine=None) -> Dict[str, Dict[str, Any]]:
+    """Les notes des managers d'un jour : {nom: {etat, partage, panne,
+    reprise, chatting, comportement, consignes, pourquoi, commentaire,
+    statut_auteur, statut_maj}}. Vide si rien n'est ecrit."""
+    return _normaliser_managers(safe_json.load(chemin_managers(jour, racine), {}))
+
+
+def enregistrer_manager(jour, manager, etat, partage, pourquoi, auteur, *, commentaire=None,
+                        panne=None, notes=None, racine=None,
+                        maintenant: Optional[datetime] = None) -> Dict[str, Any]:
+    """La grille d'un manager pour la journee : memes regles que celle d'un
+    chatteur (absent = motif obligatoire, notes de 1 a 5, vide = efface ;
+    `panne`, `notes`, `commentaire` a None : on n'y touche pas)."""
+    nom = nettoyer_nom(manager)
+    p = chemin_managers(jour, racine)
+    etat = str(etat or "").strip()
+    partage = str(partage or "").strip()
+    if etat and etat not in dict(ETATS_CHOIX):
+        raise ValueError("État inconnu.")
+    if partage and partage not in dict(PARTAGES):
+        raise ValueError("Partage d’écran inconnu.")
+    if etat == "absent" and not _texte(pourquoi):
+        raise ValueError("Écris le motif de l’absence.")
+    notes_lues: Dict[str, int] = {}
+    for k, _ in NOTES_MANAGERS:
+        v = (notes or {}).get(k)
+        if v in (None, ""):
+            continue
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise ValueError("Une note va de 1 à 5.")
+        if not 1 <= n <= 5:
+            raise ValueError("Une note va de 1 à 5.")
+        notes_lues[k] = n
+    with _VERROU:
+        tous = _normaliser_managers(safe_json.load(p, {}))
+        cle = _cle_chatteur(tous, nom)
+        c = tous.setdefault(cle, {})
+        champs = [("etat", etat), ("partage", partage), ("pourquoi", _texte(pourquoi))]
+        if commentaire is not None:
+            champs.append(("commentaire", re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", str(commentaire).replace("\r\n", "\n").replace("\r", "\n")).strip()[:COMMENTAIRE_MAX]))
+        if panne is not None:
+            champs.append(("panne", True if panne else ""))
+        if notes is not None:
+            champs += [(k, notes_lues.get(k, "")) for k, _ in NOTES_MANAGERS]
+        for k, v in champs:
+            if v:
+                c[k] = v
+            else:
+                c.pop(k, None)
+        c["statut_auteur"] = str(auteur or "")[:NOM_MAX]
+        c["statut_maj"] = _horodatage(maintenant)
+        _ecrire(p, {"jour": jour, "managers": tous}, maintenant)
+        return {k: c.get(k, "") for k in ("etat", "partage", "pourquoi", "commentaire", "panne", "statut_auteur",
+                                          "statut_maj") + tuple(k for k, _ in NOTES_MANAGERS)}
+
+
+def grille_manager_html(jour: str, nom: str, st: Optional[Dict[str, Any]]) -> str:
+    """La grille d'un manager, dans le Bilan par manager. Meme dessin et meme
+    script (_JS, envoi a chaque clic) que la carte d'un chatteur : la page
+    doit porter `id='rm'`, _CSS et _JS."""
+    st = st or {}
+
+    def groupe(champ, choix, actuel):
+        return "".join(
+            f"<label class='rm-choix c-{k}'><input type='radio' name='{champ}' value='{k}'"
+            + (" checked" if actuel == k else "") + f"><span>{_e(lib)}</span></label>" for k, lib in choix)
+
+    def notes(k, lib):
+        actuel = st.get(k) if isinstance(st.get(k), int) else 0
+        return (f"<div class='rm-ligne-choix'><span class='lib'>{_e(lib)}</span>"
+                + "".join(f"<label class='rm-choix rm-note n{i}' title='{i} · {_e(NOTE_LIBS[i])}'>"
+                          f"<input type='radio' name='{k}' value='{i}' data-lib='{_e(NOTE_LIBS[i])}'" + (" checked" if actuel == i else "")
+                          + f"><span>{i}</span></label>" for i in range(1, 6))
+                + f"<span class='rm-note-lib' data-note-lib='{k}'>{_e(NOTE_LIBS.get(actuel, ''))}</span></div>")
+    return ("<form class='rm-statuts rm-simple rm-manager' method='POST' action='/rapport-managers/manager'>"
+            f"<input type='hidden' name='jour' value='{_e(jour)}'><input type='hidden' name='manager' value='{_e(nom)}'>"
+            "<input type='hidden' name='panne_vu' value='1'><input type='hidden' name='notes_vu' value='1'>"
+            "<div class='rm-ligne-choix'><span class='lib'>Présence</span>" + groupe("etat", ETATS_CHOIX, st.get("etat")) + "</div>"
+            "<div class='rm-ligne-choix'><span class='lib'>En plus</span><label class='rm-choix c-panne' title='Se coche en plus de la présence'>"
+            "<input type='checkbox' name='panne' value='1'" + (" checked" if st.get("panne") else "") + "><span>🔌 Panne de courant</span></label></div>"
+            "<div class='rm-ligne-choix'><span class='lib'>Partage d’écran</span>" + groupe("partage", PARTAGES, st.get("partage")) + "</div>"
+            + "".join(notes(k, lib) for k, lib in NOTES_MANAGERS)
+            + "<div class='rm-ligne-choix'><span class='lib'>Motif / pourquoi</span>"
+            f"<input class='rm-pourquoi' name='pourquoi' maxlength='{TEXTE_MAX}' value='{_e(st.get('pourquoi') or '')}' placeholder='Obligatoire pour une absence · retard, panne, pas de partage…'>"
+            "</div><div class='rm-ligne-choix' style='align-items:flex-start'><span class='lib' style='padding-top:7px'>Commentaire</span>"
+            f"<textarea class='rm-pourquoi' name='commentaire' maxlength='{COMMENTAIRE_MAX}' rows='2' placeholder='Comment il a tenu sa journée : réactivité, suivi de ses chatteurs, consignes…'>"
+            f"{_e(st.get('commentaire') or '')}</textarea></div>"
+            "<div class='rm-pied'><span class='faible'>" + (f"Par {_e(st.get('statut_auteur'))}" if st.get("statut_auteur") else "")
+            + "</span><span><noscript><button class='btn' type='submit'>Enregistrer</button></noscript>"
+            "<span class='rm-msg faible'></span></span></div></form>")
+
+
+def css_grille() -> str:
+    """Les seules regles de la carte de notation (.rm-*), pour une page qui
+    a deja son propre habillage (le Bilan par manager) : _CSS entier y
+    changeait le fond et la largeur de la page."""
+    lignes = _CSS.splitlines()
+    # les variables de couleur de .mr{...}, posees sur #rm seulement
+    bloc = _CSS[_CSS.index("\n.mr{"):]
+    vars_ = "#rm{" + "".join(re.findall(r"--[\w-]+:[^;}]+;?", bloc[:bloc.index("}")])) + "}"
+    return (vars_ + "\n" + "\n".join(l for l in lignes if l.startswith(".mr .rm"))
+            + "\n.mr .rm-grille-mgr{margin:8px 0 4px}"
+            "\n.mr .rm-grille-mgr>summary{cursor:pointer;font-weight:700;font-size:13px;padding:6px 0;color:#f5c542}"
+            "\n.mr .rm-mini{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#0e0e10;border:1px solid #2a2a2f;color:#d4d4d8;font-weight:600;font-size:11.5px}"
+            "\n.mr .rm-grille-mgr .rm-statuts{margin:6px 0 10px}")
 
 
 def etat_effectif(entree: Optional[Dict[str, Any]]) -> str:

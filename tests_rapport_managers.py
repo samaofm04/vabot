@@ -228,6 +228,30 @@ def main() -> int:
         verifier("≈ 16 %" in rc.page(per=per, donnees=don, proprio=True), "le % essai montré au propriétaire")
         f = rc.page(per=per, donnees=don, chatteur="OF|8-14|Ismael", proprio=False)
         verifier("Jour par jour" in f and "Gedonos" not in f, "fiche d'un chatteur : lui seul")
+
+        # --- grille des managers (27/12/2026) : une par manager et par jour
+        try:
+            rm.enregistrer_manager(J2, "Enzo", "absent", "", "", "moi", racine=R2)
+            verifier(False, "manager absent sans motif refusé")
+        except ValueError:
+            verifier(True, "manager absent sans motif refusé")
+        try:
+            rm.enregistrer_manager(J2, "Enzo", "present", "", "", "moi", racine=R2, notes={"reprise": "6"})
+            verifier(False, "note de manager hors 1-5 refusée")
+        except ValueError:
+            verifier(True, "note de manager hors 1-5 refusée")
+        rm.enregistrer_manager(J2, "Ghost", "retard", "partiel", "réveil", "moi", racine=R2, panne=True,
+                               notes={"reprise": "2", "chatting": "4", "comportement": "", "consignes": "5"})
+        rm.enregistrer_manager(J2, "ghost", "retard", "partiel", "réveil", "moi", racine=R2)
+        g = rm.charger_managers(J2, racine=R2)
+        verifier(list(g) == ["Ghost"] and g["Ghost"]["reprise"] == 2 and g["Ghost"]["panne"] is True
+                 and "comportement" not in g["Ghost"], "manager : notes, panne, casse ignorée, ancien formulaire gardé")
+        verifier(rm.charger(J2, "OF", "8-14", racine=R2)["chatteurs"].get("Ghost") is None,
+                 "les notes d'un manager ne vont pas dans le rapport d'un shift")
+        hg = rm.grille_manager_html(J2, "Ghost", g["Ghost"])
+        verifier("Temps de reprise des réponses" in hg and "value='2' data-lib='Mauvais' checked" in hg,
+                 "grille du manager : critères et note cochée")
+        verifier("#rm{--mpt-" in rm.css_grille() and "body{" not in rm.css_grille(), "CSS de la grille sans habillage de page")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         rm.RACINE = None
