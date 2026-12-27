@@ -74934,10 +74934,37 @@ def create_app():
                                        status=403, mimetype="text/plain"))
         import suivi_posting as _sp
         import jailbreak as _jbsp
+        _lg = _langue_courante()
+        _tx = _sp._TEXTES.get(_lg, _sp._TEXTES["fr"])
+        _msg, _ko = "", False
+        if request.args.get("regle"):
+            _msg = _tx["enregistre"].format(m=request.args.get("regle"))
+        elif request.args.get("refus"):
+            _msg, _ko = _tx["refuse"].format(m=request.args.get("refus")), True
         return _outlook_entetes(_R(_sp.page_html(
             _jbsp.list_all(), _sp.stats_reduites(VA_INSTA_3_STATS_FILE),
-            lambda _i: identity_market(_i) == "fr", langue=_langue_courante()),
+            lambda _i: identity_market(_i) == "fr", langue=_lg,
+            peut_regler=_tabs is None, message=_msg, message_ko=_ko),
             mimetype="text/html"))
+
+    @app.route("/suivi-posting/reglage", methods=["POST"])
+    def suivi_posting_reglage():
+        """Le minimum de posts par compte et par jour (propriétaire, 27/12 :
+        « bientôt 3, 4 posts par jour »). Admins seulement : il change la
+        couleur de chaque VA."""
+        from urllib.parse import quote as _q
+        if not is_auth():
+            return redirect("/")
+        if _role_allowed_tabs(_live_role()) is not None:
+            return ("Réservé aux admins.", 403)
+        import suivi_posting as _sp
+        try:
+            _v = _sp.regler_posts_min(request.form.get("posts_min", ""))
+        except Exception as _e:
+            print(f"[suivi-posting] réglage refusé : {type(_e).__name__}: {_e}", flush=True)
+            return redirect("/suivi-posting?refus=" + _q(str(request.form.get("posts_min", ""))[:20]))
+        print(f"[suivi-posting] minimum de posts réglé à {_v} par {session.get('username')}", flush=True)
+        return redirect(f"/suivi-posting?regle={_v}")
 
     def _recrutement_carte(_uid):
         # la carte Discord suit tout de suite, sans attendre le relevé

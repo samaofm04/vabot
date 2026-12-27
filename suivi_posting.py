@@ -46,6 +46,16 @@ CE QU'ON NE SAIT PAS, ET QU'ON DIT
     n'est pas un oubli : il est « non relevé », et une fiche dont la moitié
     des comptes l'est reste grise ce jour-là — jamais rouge.
 
+COMBIEN DE POSTS (propriétaire, 27/12)
+    « Pour l'instant c'est un seul post minimum. Bientôt […] 3, 4 posts par
+    jour. » Le minimum par compte et par jour se règle sur la page (admins) :
+    data/suivi_posting.json, clé posts_min, 1 par défaut. Un compte n'est
+    « posté » un jour que s'il atteint ce minimum ; à 1, c'est exactement le
+    « a publié » de jb_objectifs. Le nombre vient de reel_days (reels par jour
+    de publication, ~12 visibles par relevé, l'historique fusionné garde
+    30 jours). La page donne aussi la moyenne sur 7, 14 ou 30 jours : posts
+    par jour de la fiche, et posts par compte qui tourne et par jour.
+
 Hors périmètre (27/12) : pénalités, Discord, l'objectif de vingt de
 jb_objectifs (report, paie) et la paie. Rien ici n'écrit quoi que ce soit.
 """
@@ -64,7 +74,9 @@ import jb_objectifs as _ob
 import safe_json
 
 REGLAGES_FILE = Path("data") / "suivi_posting.json"
-REGLAGES_DEFAUT = {"objectif": 30, "vert": 0.80, "orange": 0.50}
+REGLAGES_DEFAUT = {"objectif": 30, "vert": 0.80, "orange": 0.50, "posts_min": 1}
+POSTS_MIN_MAX = 10
+PERIODES = (7, 14, 30)
 
 try:
     from zoneinfo import ZoneInfo
@@ -93,6 +105,11 @@ def reglages() -> dict:
                 r["objectif"] = int(lu["objectif"])
         except (TypeError, ValueError):
             pass
+        try:
+            if 1 <= int(lu.get("posts_min") or 0) <= POSTS_MIN_MAX:
+                r["posts_min"] = int(lu["posts_min"])
+        except (TypeError, ValueError):
+            pass
         for k in ("vert", "orange"):
             try:
                 v = float(lu.get(k))
@@ -103,6 +120,23 @@ def reglages() -> dict:
     if r["orange"] > r["vert"]:
         r["orange"] = r["vert"]
     return r
+
+
+def regler_posts_min(valeur) -> int:
+    """Enregistre le minimum de posts par compte et par jour (1 à
+    POSTS_MIN_MAX). Les autres clés du fichier sont gardées telles quelles."""
+    v = int(valeur)
+    if not 1 <= v <= POSTS_MIN_MAX:
+        raise ValueError(f"minimum hors de 1..{POSTS_MIN_MAX} : {v}")
+    try:
+        lu = safe_json.load(REGLAGES_FILE, default={}) or {}
+    except Exception:                               # noqa: BLE001
+        lu = {}
+    lu = dict(lu) if isinstance(lu, dict) else {}
+    lu["posts_min"] = v
+    if not safe_json.write(REGLAGES_FILE, lu):
+        raise OSError("réglage non écrit")
+    return v
 
 
 def _date(ts: float) -> _dt.date:
@@ -142,12 +176,27 @@ def stats_reduites(chemin) -> dict:
 
 # --- Un compte, un jour ------------------------------------------------------
 
+def nb_posts(s: dict, jour_iso: str) -> int:
+    """Posts publiés ce jour-là d'après le relevé. reel_days compte les
+    reels ; post_days (des vues) dit seulement « au moins un »."""
+    try:
+        n = int((s.get("reel_days") or {}).get(jour_iso) or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        try:
+            n = 1 if int((s.get("post_days") or {}).get(jour_iso) or 0) > 0 else 0
+        except (TypeError, ValueError):
+            n = 0
+    return n
+
+
 def jour_compte(compte: dict, stats: dict, jour: _dt.date, maintenant: float,
-                silence: int, warmup: int) -> str:
+                silence: int, warmup: int, posts_min: int = 1) -> str:
     """L'état d'UN compte pour UN jour de Paris.
 
     Tourne et compte : « ok » (a posté), « warmup » (compté posté), « non »
-    (tourne, n'a pas posté, jour relevé), « attente » (jour pas encore
+    (tourne, n'a pas posté — ou moins que `posts_min` —, jour relevé), « attente » (jour pas encore
     relevé). Hors du compte : « dort » (ne tourne pas : rien dans la
     fenêtre de silence), « absent » (pas encore sur le site), « banni ».
     Entre les deux : « ? » (relevé raté : on ne sait pas).
@@ -165,18 +214,19 @@ def jour_compte(compte: dict, stats: dict, jour: _dt.date, maintenant: float,
     e = _ob.etat_compte(compte, stats, t, jour.isoformat(), silence, warmup)
     if e["banni"]:
         return "banni"
-    if e["publie_aujourdhui"]:
+    s = (stats or {}).get(e["handle"]) or {}
+    if e["publie_aujourdhui"] and (posts_min <= 1
+                                   or nb_posts(s, jour.isoformat()) >= posts_min):
         return "ok"
     if e["warmup"]:
         return "warmup"
-    s = (stats or {}).get(e["handle"]) or {}
     douteux = (not s) or bool(s.get("error") or s.get("stale") or s.get("a_verifier"))
     # La fenêtre de silence (48 h) en jours de publication : ce jour et la
     # veille. Les jours d'avant ne disent pas « il tourne ».
-    tourne = False
+    tourne = bool(e["publie_aujourdhui"])          # a posté, sous le minimum
     for i in range(1, max(1, -(-silence // 86400))):
         veille = (jour - _dt.timedelta(days=i)).isoformat()
-        if _ob.etat_compte(compte, stats, t, veille, silence, warmup)["publie_aujourdhui"]:
+        if tourne or _ob.etat_compte(compte, stats, t, veille, silence, warmup)["publie_aujourdhui"]:
             tourne = True
             break
     if fin > maintenant:
@@ -225,6 +275,19 @@ def bilan_jour(etats: List[str], jour: _dt.date, aujourdhui: _dt.date,
     return out
 
 
+def _moyenne(periode: List[_dt.date], posts: Dict[_dt.date, int],
+             par_jour: Dict[_dt.date, List[str]]) -> dict:
+    """Moyenne sur des jours finis : posts par jour de la fiche, et posts par
+    compte qui tournait et par jour. Un compte non relevé, banni, qui dort ou
+    pas encore ajouté ce jour-là n'entre pas au dénominateur."""
+    total = sum(posts[d] for d in periode)
+    comptes_jours = sum(1 for d in periode for e in par_jour[d]
+                        if e in ("ok", "warmup", "non"))
+    return {"jour": round(total / len(periode), 1) if periode else None,
+            "compte": round(total / comptes_jours, 2) if comptes_jours else None,
+            "total": total, "comptes_jours": comptes_jours}
+
+
 def note_semaine(jours: List[dict]) -> Optional[float]:
     """Moyenne des notes des jours jugés ; un jour gris ne compte pas."""
     notes = [j["note"] for j in jours if j.get("note") is not None]
@@ -253,7 +316,8 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
     aujourdhui = _date(maintenant)
     hier = aujourdhui - _dt.timedelta(days=1)
     semaines = _semaines(aujourdhui)
-    jours = sorted({hier} | {d for s in semaines for d in s})
+    passe = [hier - _dt.timedelta(days=i) for i in range(max(PERIODES))]
+    jours = sorted({d for s in semaines for d in s} | set(passe))
 
     out, vides, dernier_releve = [], 0, 0.0
     for ident, entree in (all_accounts or {}).items():
@@ -279,6 +343,7 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 vides += 1
                 continue
             par_jour = {d: [] for d in jours}
+            posts = {d: 0 for d in passe}
             n_actifs = n_dort = 0
             for a in siens:
                 e = _ob.etat_compte(a, stats, maintenant, aujourdhui.isoformat(),
@@ -293,7 +358,13 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 except (TypeError, ValueError):
                     pass
                 for d in jours:
-                    par_jour[d].append(jour_compte(a, stats, d, maintenant, silence, warmup))
+                    etat = jour_compte(a, stats, d, maintenant, silence,
+                                       warmup, reg["posts_min"])
+                    par_jour[d].append(etat)
+                    # mêmes jours au numérateur qu'au dénominateur de la
+                    # moyenne : un banni ou un compte qui dort n'y entre pas
+                    if d in posts and etat in ("ok", "warmup", "non"):
+                        posts[d] += nb_posts(s, d.isoformat())
             bj = {d: bilan_jour(par_jour[d], d, aujourdhui, reg) for d in jours}
             out.append({
                 "identite": il,
@@ -304,6 +375,7 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 "hier": bj[hier],
                 "semaines": [[bj[d] for d in s] for s in semaines],
                 "notes": [note_semaine([bj[d] for d in s]) for s in semaines],
+                "moyennes": {p: _moyenne(passe[:p], posts, par_jour) for p in PERIODES},
             })
     out.sort(key=lambda f: (f["va"].lower(), f["identite"]))
     return {"reglages": reg, "warmup": warmup, "aujourdhui": aujourdhui,
@@ -332,13 +404,22 @@ _TEXTES = {
         "vides": "{n} VA sans compte ne sont pas montrés",
         "bannis": "comptes bannis, hors du compte",
         "legende": ("Un compte tourne s'il a posté dans les 2 derniers jours ou s'il est en warm-up ({w} premiers jours) ; "
-                    "les autres ne comptent pas. Pourcentage = comptes postés ÷ {obj} (ou plus si le VA a plus de {obj} "
+                    "les autres ne comptent pas. Un compte est posté un jour s'il a publié au moins {m} post(s) ce jour-là. "
+                    "Pourcentage = comptes postés ÷ {obj} (ou plus si le VA a plus de {obj} "
                     "comptes qui tournent). Note = pourcentage × 20. Un compte en warm-up compte comme posté. "
                     "Un seul relevé par jour, vers 5 h : un jour n'est jugé que le lendemain matin."),
         "raison": {"futur": "à venir", "attente": "en attente du relevé",
                    "manquant": "relevé manquant"},
         "nr": "non relevé(s)", "gris": "en attente ou relevé manquant",
         "rien": "Aucune fiche VA sur les models du POLE IG FR.",
+        "moy_sur": "Moyenne sur", "j": "{p} j",
+        "posts_jour": "Posts / jour", "posts_compte": "Posts / compte / jour",
+        "moy_bulle": "{t} posts en {p} jours · {cj} journées de comptes qui tournent",
+        "minimum": "Posté = au moins {m} post(s) par compte et par jour",
+        "min_label": "Posts minimum par compte et par jour",
+        "enregistrer": "Enregistrer",
+        "enregistre": "Réglage enregistré : {m} post(s) minimum par compte et par jour.",
+        "refuse": "Réglage refusé : {m}",
     },
     "en": {
         "titre": "Posting tracking", "sous": "POLE IG FR",
@@ -355,13 +436,22 @@ _TEXTES = {
         "vides": "{n} VA without accounts are not shown",
         "bannis": "banned accounts, not counted",
         "legende": ("An account is running if it posted in the last 2 days or is in warm-up (first {w} days); "
-                    "the others do not count. Percentage = accounts posted ÷ {obj} (or more if the VA has more than "
+                    "the others do not count. An account is posted on a day if it published at least {m} post(s) that day. "
+                    "Percentage = accounts posted ÷ {obj} (or more if the VA has more than "
                     "{obj} running accounts). Score = percentage × 20. An account in warm-up counts as posted. "
                     "Only one scan a day, around 5 am: a day is only judged the next morning."),
         "raison": {"futur": "upcoming", "attente": "waiting for the scan",
                    "manquant": "missing scan"},
         "nr": "not scanned", "gris": "waiting or missing scan",
         "rien": "No VA on the POLE IG FR models.",
+        "moy_sur": "Average over", "j": "{p} d",
+        "posts_jour": "Posts / day", "posts_compte": "Posts / account / day",
+        "moy_bulle": "{t} posts in {p} days · {cj} running account-days",
+        "minimum": "Posted = at least {m} post(s) per account and per day",
+        "min_label": "Minimum posts per account and per day",
+        "enregistrer": "Save",
+        "enregistre": "Setting saved: {m} post(s) minimum per account and per day.",
+        "refuse": "Setting refused: {m}",
     },
 }
 
@@ -400,6 +490,18 @@ tbody tr:hover td{background:#151518}
 body.prec .s0{display:none}
 body.prec td.s1,body.prec th.s1{display:table-cell}
 body.prec span.s1{display:inline}
+.outils{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.outils .sem{margin-bottom:0}
+.outils .lab{font-size:12px;opacity:.6}
+.pm7,.pm14,.pm30{display:none}
+body.p7 .pm7,body.p14 .pm14,body.p30 .pm30{display:inline}
+body.p7 .per .b7,body.p14 .per .b14,body.p30 .per .b30{background:#232326;opacity:1}
+th.sep,td.sep{border-left:1px solid #232326}
+form.regle{display:flex;gap:8px;align-items:center;font-size:12px;margin-left:auto}
+form.regle select,form.regle button{background:#141416;color:inherit;border:1px solid #2a2a2e;border-radius:7px;padding:4px 8px;font:inherit;font-size:12px}
+form.regle button{cursor:pointer;font-weight:700}
+.msg{background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.3);border-radius:9px;padding:7px 12px;font-size:13px;margin-bottom:12px;display:inline-block}
+.msg.ko{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.3)}
 .legende{margin-top:12px;font-size:12px;opacity:.65;line-height:1.6}
 .legende .pt{margin:0 3px 0 8px}
 """
@@ -430,9 +532,12 @@ def _note(note: Optional[float], reg: dict) -> str:
 
 
 def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
-              langue: str = "fr", maintenant: Optional[float] = None) -> str:
-    """La page entière, rendue côté serveur. Le seul script bascule
-    « cette semaine / semaine dernière » : rien n'est recalculé côté client."""
+              langue: str = "fr", maintenant: Optional[float] = None,
+              peut_regler: bool = False, message: str = "",
+              message_ko: bool = False) -> str:
+    """La page entière, rendue côté serveur. Les boutons ne font que
+    basculer des classes (semaine, période) : rien n'est recalculé côté
+    client. `peut_regler` : le choix du minimum de posts (admins)."""
     t = _TEXTES.get(langue, _TEXTES["fr"])
     d = fiches(all_accounts, stats, est_fr, maintenant)
     reg, obj, auj = d["reglages"], d["reglages"]["objectif"], d["aujourdhui"]
@@ -455,12 +560,23 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
             f"<td class='c s{i}'><span class='pt {b['couleur']}' title='{_e(_infobulle(b, j, t))}'></span></td>"
             for i, sem in enumerate(f["semaines"]) for j, b in zip(d["semaines"][i], sem))
         notes = "".join(f"<span class='s{i}'>{_note(nt, reg)}</span>" for i, nt in enumerate(f["notes"]))
+        mj = mc = ""
+        for p in PERIODES:
+            m = f["moyennes"][p]
+            bulle = _e(t["moy_bulle"].format(t=m["total"], p=p, cj=m["comptes_jours"]))
+            mj += (f"<span class='pm{p}' title='{bulle}'>"
+                   + ("<span class='nul'>—</span>" if m["jour"] is None else f"{m['jour']:g}") + "</span>")
+            mc += (f"<span class='pm{p}' title='{bulle}'>"
+                   + ("<span class='nul'>—</span>" if m["compte"] is None else
+                      f"<span class='{'ok' if m['compte'] >= reg['posts_min'] else 'bas'}'>{m['compte']:g}</span>")
+                   + "</span>")
         lignes.append(
             f"<tr><td><b>{_e(f['va'])}</b></td><td>{_e(f['identite'].capitalize())}</td>"
             f"<td class='r'><span class='{'ok' if n >= obj else 'bas'}'>{n}</span>"
             f"<span class='sur'>/{obj}</span>{bannis}</td>"
             f"<td class='r' title='{_e(_infobulle(h, d['hier'], t))}'><span class='{cl_h}'>{h['k']}</span>"
-            f"<span class='sur'>/{h['den']}</span></td>{pts}<td class='r'>{notes}</td></tr>")
+            f"<span class='sur'>/{h['den']}</span></td>{pts}<td class='r'>{notes}</td>"
+            f"<td class='r sep'>{mj}</td><td class='r'>{mc}</td></tr>")
 
     juges = [f["hier"] for f in d["fiches"] if f["hier"]["pct"] is not None]
     resume = t["resume"].format(
@@ -480,6 +596,7 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         "<div class='cadre'><table><thead><tr>"
         f"<th>{t['va']}</th><th>{t['model']}</th><th class='r'>{t['comptes']}</th>"
         f"<th class='r'>{t['hier']}</th>{tete}<th class='r'>{t['note']}</th>"
+        f"<th class='r sep'>{t['posts_jour']}</th><th class='r'>{t['posts_compte']}</th>"
         "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div>"
     ) if lignes else f"<p class='sous'>{_e(t['rien'])}</p>"
 
@@ -487,20 +604,31 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         f"<!doctype html><html lang='{_e(langue)}'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='robots' content='noindex'><meta name='color-scheme' content='dark'>"
-        f"<title>{_e(t['titre'])} · {_e(t['sous'])}</title><style>{_CSS}</style></head><body>"
+        f"<title>{_e(t['titre'])} · {_e(t['sous'])}</title><style>{_CSS}</style></head><body class='p{PERIODES[0]}'>"
         f"<div class='haut'><h1>{_e(t['titre'])}</h1><span class='tag'>{_e(t['sous'])}</span>"
         f"<a class='retour' href='/'>{_e(t['retour'])}</a></div>"
         f"<p class='sous'>{_e(t['obj'].format(obj=obj))}</p>"
         f"<div class='resume'><span>{_e(resume)}</span><span>{_e(releve)}</span>"
         + (f"<span>{_e(t['vides'].format(n=d['vides']))}</span>" if d["vides"] else "")
         + "</div>"
-        "<div class='sem'>"
+        + (f"<div class='msg{' ko' if message_ko else ''}'>{_e(message)}</div>" if message else "")
+        + "<div class='outils'><div class='sem'>"
         f"<button type='button' class='b0' onclick=\"document.body.classList.remove('prec')\">{_e(t['cette'])}</button>"
         f"<button type='button' class='b1' onclick=\"document.body.classList.add('prec')\">{_e(t['derniere'])}</button>"
-        "</div>" + corps +
+        f"</div><span class='lab'>{_e(t['moy_sur'])}</span><div class='sem per'>"
+        + "".join(f"<button type='button' class='b{p}' onclick=\"document.body.classList.remove("
+                  + ",".join(f"'p{q}'" for q in PERIODES) + f");document.body.classList.add('p{p}')\">"
+                  f"{_e(t['j'].format(p=p))}</button>" for p in PERIODES)
+        + f"</div><span class='lab'>{_e(t['minimum'].format(m=reg['posts_min']))}</span>"
+        + (f"<form class='regle' method='post' action='/suivi-posting/reglage'>"
+           f"<label for='pm'>{_e(t['min_label'])}</label><select id='pm' name='posts_min'>"
+           + "".join(f"<option value='{i}'{' selected' if i == reg['posts_min'] else ''}>{i}</option>"
+                     for i in range(1, POSTS_MIN_MAX + 1))
+           + f"</select><button>{_e(t['enregistrer'])}</button></form>" if peut_regler else "")
+        + "</div>" + corps +
         "<div class='legende'>"
         f"<span class='pt vert'></span>≥ {v} %<span class='pt orange'></span>≥ {o} %"
         f"<span class='pt rouge'></span>&lt; {o} %<span class='pt gris'></span>{_e(t['gris'])}"
-        f"<br>{_e(t['legende'].format(obj=obj, w=d['warmup']))}</div>"
+        f"<br>{_e(t['legende'].format(obj=obj, w=d['warmup'], m=reg['posts_min']))}</div>"
         "</body></html>"
     )
