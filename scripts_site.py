@@ -230,14 +230,15 @@ def _greffer(s: Dict[str, Any], r: Dict[str, Any], par_place: bool = False) -> N
     for i, e in enumerate(copy.deepcopy(r["etapes"])):
         v = par_id.get(e["id"]) or (vieux[i] if par_place and i < len(vieux) else None)
         if v is not None and v["cle"] not in repris:
-            e["cle"], e["entre"] = v["cle"], v.get("entre") or []
+            e["cle"], e["nego"], e["entre"] = v["cle"], v.get("nego") or [], v.get("entre") or []
             repris.add(v["cle"])
         else:
-            e["cle"], e["entre"] = uuid.uuid4().hex[:8], []
+            e["cle"], e["nego"], e["entre"] = uuid.uuid4().hex[:8], [], []
         neuves.append(e)
     for v in vieux:
-        if v["cle"] not in repris and [t for t in v.get("entre") or [] if t.strip()]:
-            s["orphelins"] = (s.get("orphelins") or []) + [t for t in v["entre"] if t.strip()]
+        perdus = [t for t in (v.get("nego") or []) + (v.get("entre") or []) if t.strip()]
+        if v["cle"] not in repris and perdus:
+            s["orphelins"] = (s.get("orphelins") or []) + perdus
     s["etapes"] = neuves
     for k in ("nom", "description", "strict", "heures", "depensiers"):
         s[k] = r[k]
@@ -406,7 +407,9 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
                 "message": _texte(e.get("message"), 3000), "avant": _texte(e.get("avant"), 1000), "prix": prix, "promo": promo,
                 "prix_promo": round(_nombre(e.get("prix_promo"), 0, 100000, 0), 2),
                 "medias": _medias_propres(e.get("medias")), "rythme": e.get("rythme") if e.get("rythme") in oc.RYTHMES else "normal",
-                "suite": bool(e.get("suite")), "attendre": bool(e.get("attendre")), "entre": _lignes(e.get("entre")),
+                "suite": bool(e.get("suite")), "attendre": bool(e.get("attendre")), 
+                # pour les chatteurs seulement : négocier l'étape, puis amener la suivante
+                "nego": _lignes(e.get("nego")), "entre": _lignes(e.get("entre")),
                 "apres": [{"id": p.get("id") if p.get("id") in va else "", "texte": _texte(p.get("texte"), 1000),
                            "delai": int(_nombre(p.get("delai"), 0, 86400, 30)), "medias": _medias_propres(p.get("medias"))}
                           for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]]})
@@ -476,7 +479,7 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                 l = [n for n in (e["numeros"].get(i) for i in ids) if n in la and not (n in pris or pris.add(n))]
                 if l:
                     etapes.append({"cle": uuid.uuid4().hex[:8], "id": "", "message": "", "avant": "", "prix": 0, "promo": False, "prix_promo": 0,
-                                   "medias": [{"src": "mym", "id": n} for n in l], "rythme": "normal", "suite": False, "attendre": True, "entre": [], "apres": []})
+                                   "medias": [{"src": "mym", "id": n} for n in l], "rythme": "normal", "suite": False, "attendre": True, "nego": [], "entre": [], "apres": []})
             places = len(pris) - len(deja)
             if s is None and etapes:
                 s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")

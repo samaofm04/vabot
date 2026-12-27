@@ -174,7 +174,7 @@ ok("model inconnue : refusée", post("ajouter", m="../x", nom="a")[0] == 400)
 sid = r["cle"]
 s = le("SCRIPT BED VERT")
 s["etapes"] = [
-    {"cle": "", "message": "coucou", "avant": "", "prix": 0, "promo": False, "prix_promo": 0, "medias": [], "rythme": "few", "suite": False, "attendre": True, "entre": ["SECRET ENTRE"], "apres": []},
+    {"cle": "", "message": "coucou", "avant": "", "prix": 0, "promo": False, "prix_promo": 0, "medias": [], "rythme": "few", "suite": False, "attendre": True, "nego": ["SECRET NEGO", "SECRET PRIX"], "entre": ["SECRET ENTRE"], "apres": []},
     {"cle": "", "message": "la suite", "avant": "attends", "prix": "9,86", "promo": True, "prix_promo": 5, "medias": [{"src": "mym", "id": "77000003"}, {"src": "mym", "id": "77000001"}], "rythme": "zzz", "suite": True, "attendre": True, "entre": [],
      "apres": [{"texte": "alors", "delai": 15, "medias": []}]}]
 s["debut"], s["fin"] = ["SECRET DEBUT"], ["SECRET FIN", "  "]
@@ -213,6 +213,7 @@ ok("les messages des chatteurs ne partent pas", "SECRET" not in json.dumps([a fo
 x = le("SCRIPT BED VERT")
 ok("pareil des deux côtés", x["etat"] == "pareil" and x["oc_id"])
 ok("les messages des chatteurs restent", x["debut"] == ["SECRET DEBUT"] and x["etapes"][0]["entre"] == ["SECRET ENTRE"])
+ok("négociation et transition séparées", x["etapes"][0]["nego"] == ["SECRET NEGO", "SECRET PRIX"] and x["etapes"][1]["nego"] == [])
 F.appels.clear()
 ok("rien à envoyer : rien d'écrit", post("envoyer", m="emma", cle=sid, v=x["v"], essai=False)[1].get("rien") and not [1 for n, _ in F.appels if n == "update_script"])
 
@@ -222,7 +223,7 @@ o["steps"][0]["message"], o["updatedAt"] = "coucou toi", "2026-12-27T11:00:00Z"
 o["steps"].insert(0, {**copy.deepcopy(o["steps"][1]), "id": "stZ", "message": "neuve", "order": -1})
 x = le("SCRIPT BED VERT", relire())
 ok("le site suit OnlyChat", x["etat"] == "pareil" and [e["message"] for e in x["etapes"]] == ["neuve", "coucou toi", "la suite"])
-ok("le message bleu suit son étape", [e["entre"] for e in x["etapes"]] == [[], ["SECRET ENTRE"], []])
+ok("les messages bleus suivent leur étape", [(e["nego"], e["entre"]) for e in x["etapes"]] == [([], []), (["SECRET NEGO", "SECRET PRIX"], ["SECRET ENTRE"]), ([], [])])
 
 ok("les médias des scripts sont reconnus", etat()["medias"].get("oc:oc3") == {"type": "video", "duree": 27, "description": ""})
 # --- seulement des messages bleus changés : rien à envoyer
@@ -269,12 +270,12 @@ ok("garder OnlyChat", x["etat"] == "pareil" and x["etapes"][0]["message"] == "en
 ok("la version remplacée est à la corbeille", any(z["script"]["etapes"] and z["script"]["etapes"][0]["message"] == "encore site" for z in sc.lire("emma")["corbeille"]))
 
 # --- étape effacée là-bas : ses messages bleus ne se perdent pas
-x["etapes"][1]["entre"] = ["A SAUVER"]
+x["etapes"][1]["nego"], x["etapes"][1]["entre"] = ["NEGO A SAUVER"], ["A SAUVER"]
 post("enregistrer", m="emma", cle=sid, script=x)
 del o["steps"][1]
 o["updatedAt"] = "2026-12-27T14:00:00Z"
 x = le("SCRIPT BED VERT", relire())
-ok("messages d'une étape effacée gardés", x["orphelins"] == ["A SAUVER"] and len(x["etapes"]) == 2)
+ok("messages d'une étape effacée gardés", x["orphelins"] == ["NEGO A SAUVER", "A SAUVER"] and len(x["etapes"]) == 2)
 
 # --- réponse perdue pendant la création : un seul script, relié par son nom
 post("ajouter", m="emma", nom="Perdu")
