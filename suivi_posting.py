@@ -87,9 +87,7 @@ except Exception:                                   # noqa: BLE001
 # Seuls champs du relevé qui servent ici. Le fichier fait ~18 Mo : on le
 # relit quand il change, pas à chaque affichage, et on n'en garde que ça.
 _CHAMPS = ("reel_days", "post_days", "last_post_at", "last_reel_at",
-           "scraped_at", "banned", "error", "stale", "a_verifier",
-           # pour le détail d'une ligne, comme sur Virtual Assistants
-           "followers", "daily", "weekly", "biweekly", "profile_pic_url")
+           "scraped_at", "banned", "error", "stale", "a_verifier")
 _MEMO: Dict[str, object] = {"sig": None, "stats": {}}
 _VERROU = threading.Lock()
 
@@ -264,6 +262,9 @@ def bilan_jour(etats: List[str], jour: _dt.date, aujourdhui: _dt.date,
         out["couleur"], out["raison"] = "futur", "futur"
     elif jour == aujourdhui or "attente" in etats:
         out["raison"] = "attente"
+    elif not etats:
+        # fiche sans aucun compte : rien à juger, gris (pas un rouge à 0 %)
+        out["raison"] = "aucun"
     # La moitié de TOUT ce qu'on regarde, dormants compris : sinon une fiche
     # à zéro compte qui tourne virait au gris sur un seul relevé raté.
     elif inc and inc * 2 >= n + inc + out["dort"]:
@@ -308,9 +309,8 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
     """Tout le suivi, calculé une fois.
 
     Les VA d'une model se lisent comme sur la page des VA : ceux de la liste
-    `vas` puis ceux que portent les comptes. Une fiche sans compte est
-    masquée là-bas (« Fiches vides masquées ») : elle ne vient pas ici non
-    plus ; on compte celles qu'on écarte au lieu de les taire.
+    `vas` puis ceux que portent les comptes. Une fiche sans compte, masquée
+    là-bas, vient ici quand même, grise (propriétaire, 27/12, pour Enzo).
     """
     maintenant = time.time() if maintenant is None else maintenant
     reg = reglages()
@@ -346,8 +346,9 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
             siens = [a for a in accts
                      if str(a.get("va") or "").strip().lower() == nm.lower()]
             if not siens:
+                # Propriétaire, 27/12 (« oui » à « Enzo même sans compte, à 0
+                # sur 30 ? ») : la fiche reste visible, grise, « aucun compte ».
                 vides += 1
-                continue
             par_jour = {d: [] for d in jours}
             posts = {d: 0 for d in passe}
             n_actifs = n_dort = 0
@@ -362,21 +363,13 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 s = (stats or {}).get(_ob._handle(a.get("username"))) or {}
                 # le détail de la ligne (au clic) : ce que montre Virtual
                 # Assistants, plus ce qui compte ici — tourne ou non, posté hier
+                # le dépli rend la ligne de Virtual Assistants à partir du
+                # compte lui-même (comptes_html) ; on ne garde ici que l'état
                 comptes.append({
-                    "handle": _ob._handle(a.get("username")),
                     "etat": ("banni" if e["banni"] else "inconnu" if e["non_mesure"]
                              else "warmup" if e.get("warmup") else
                              "tourne" if e["actif"] else "dort"),
-                    "hier": jour_compte(a, stats, hier, maintenant, silence,
-                                        warmup, reg["posts_min"]),
-                    "posts_hier": nb_posts(s, hier.isoformat()),
-                    "posts_7": sum(nb_posts(s, d.isoformat()) for d in passe[:7]),
-                    "followers": s.get("followers"), "daily": s.get("daily"),
-                    "weekly": s.get("weekly"), "biweekly": s.get("biweekly"),
-                    "pp": str(s.get("profile_pic_url") or ""),
-                    "dernier": str(s.get("last_reel_at") or s.get("last_post_at") or ""),
-                    "releve": s.get("scraped_at"),
-                    "cree": a.get("created_at"),
+                    "_a": a,
                 })
                 try:
                     dernier_releve = max(dernier_releve, float(s.get("scraped_at") or 0))
@@ -395,18 +388,21 @@ def fiches(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                 "identite": il,
                 "va": nm,
                 "discord": discord.get(nm.lower(), ""),
-                "comptes": sorted(comptes, key=lambda c: (
-                    ("tourne", "warmup", "dort", "inconnu", "banni").index(c["etat"]),
-                    -c["posts_7"], c["handle"])),
+                "comptes": comptes,
+                "vide": not siens,
                 "n": n_actifs,
                 "dort": n_dort,
                 "bannis": par_jour[aujourdhui].count("banni"),
                 "hier": bj[hier],
                 "semaines": [[bj[d] for d in s] for s in semaines],
                 "notes": [note_semaine([bj[d] for d in s]) for s in semaines],
-                "moyennes": {p: _moyenne(passe[:p], posts, par_jour) for p in PERIODES},
+                # sans compte : pas de moyenne (« — »), pas un 0 qui juge
+                "moyennes": {p: (_moyenne(passe[:p], posts, par_jour) if siens else
+                                 {"jour": None, "compte": None, "total": 0, "comptes_jours": 0})
+                             for p in PERIODES},
             })
-    out.sort(key=lambda f: (f["identite"], f["va"].lower()))
+    # les fiches sans compte en bas de leur model
+    out.sort(key=lambda f: (f["identite"], f["vide"], f["va"].lower()))
     return {"reglages": reg, "warmup": warmup, "aujourdhui": aujourdhui,
             "hier": hier, "semaines": semaines, "fiches": out,
             "vides": vides, "dernier_releve": dernier_releve}
@@ -569,7 +565,7 @@ _TEXTES = {
         "dort": "ne tournent pas (rien depuis 2 jours), hors du compte",
         "releve": "Dernier relevé Instagram : {q} (heure de Paris)",
         "aucun_releve": "Aucun relevé Instagram lisible",
-        "vides": "{n} VA sans compte ne sont pas montrés",
+        "vides": "{n} fiches VA sans aucun compte, en gris en bas de leur model",
         "bannis": "comptes bannis, hors du compte",
         "legende": ("Un compte tourne s'il a posté dans les 2 derniers jours ou s'il est en warm-up ({w} premiers jours) ; "
                     "les autres ne comptent pas. Un compte est posté un jour s'il a publié au moins {m} post(s) ce jour-là. "
@@ -577,7 +573,7 @@ _TEXTES = {
                     "comptes qui tournent). Note = pourcentage × 20. Un compte en warm-up compte comme posté. "
                     "Un seul relevé par jour, vers 5 h : un jour n'est jugé que le lendemain matin."),
         "raison": {"futur": "à venir", "attente": "en attente du relevé",
-                   "manquant": "relevé manquant"},
+                   "manquant": "relevé manquant", "aucun": "aucun compte"},
         "nr": "non relevé(s)", "gris": "en attente ou relevé manquant",
         "rien": "Aucune fiche VA sur les models du POLE IG FR.",
         "moy_sur": "Moyenne sur", "j": "{p} j",
@@ -593,18 +589,10 @@ _TEXTES = {
         "subs_source": ("Subs = nouveaux abonnés des trackings MYM et OF du lien JB de chaque VA "
                         "(MyPuls, par jour, heure de Paris). Un VA sans lien tracké n'a pas de chiffre : ce n'est pas 0."),
         "sans_photo": "{n} VA sans photo Discord (initiales)",
-        "modele_resume": "{v} VA · {c} comptes qui tournent · hier {k} postés · subs semaine {s}",
-        "d_compte": "Compte", "d_abonnes": "abonnés", "d_hier": "posts hier", "d_7": "posts 7 j",
-        "d_vues": "vues sem", "d_dernier": "Dernier post", "d_ouvrir": "Voir ses comptes",
-        "d_24": "vues 24 h", "d_2s": "vues 2 sem", "d_hier7": "posts hier · 7 j", "d_gain": "gain 24 h", "d_pct": "%",
+        "modele_resume": "{v} VA · {c} comptes qui tournent · hier {k} postés · subs semaine {s}", "d_ouvrir": "Voir ses comptes",
         "d_tournent": "🎯 {n}/{obj} tournent", "d_warmup": "🌱 {n} en warm-up",
-        "d_dort": "💤 {n} ne tournent pas", "d_bannis": "{n} banni(s)", "d_comptes": "{n} compte(s)",
-        "b_tourne": "Actif", "b_warmup": "Warm-up", "b_dort": "Délai de publication dépassé",
-        "b_inconnu": "Inconnu", "b_banni": "Banni",
-        "h_ok": "posté hier", "h_non": "rien hier", "h_warmup": "warm-up hier",
-        "h_autre": "hier non jugé", "h_dort": "ne tournait plus hier",
-        "h_absent": "pas encore ajouté hier", "il_y_a_h": "il y a {n} h", "il_y_a_j": "il y a {n} j",
-        "cree": "créé le {d}",
+        "d_dort": "💤 {n} ne tournent pas", "d_bannis": "{n} banni(s)", "d_comptes": "{n} compte(s)", "aucun_compte": "aucun compte",
+        "comptes_ko": "Les comptes n'ont pas pu être affichés (voir le journal).",
         "moy_bulle": "{t} posts en {p} jours · {cj} journées de comptes qui tournent",
         "minimum": "Posté = au moins {m} post(s) par compte et par jour",
         "min_label": "Posts minimum par compte et par jour",
@@ -624,7 +612,7 @@ _TEXTES = {
         "dort": "not running (nothing for 2 days), not counted",
         "releve": "Last Instagram scan: {q} (Paris time)",
         "aucun_releve": "No readable Instagram scan",
-        "vides": "{n} VA without accounts are not shown",
+        "vides": "{n} VA records without any account, greyed at the bottom of their model",
         "bannis": "banned accounts, not counted",
         "legende": ("An account is running if it posted in the last 2 days or is in warm-up (first {w} days); "
                     "the others do not count. An account is posted on a day if it published at least {m} post(s) that day. "
@@ -632,7 +620,7 @@ _TEXTES = {
                     "{obj} running accounts). Score = percentage × 20. An account in warm-up counts as posted. "
                     "Only one scan a day, around 5 am: a day is only judged the next morning."),
         "raison": {"futur": "upcoming", "attente": "waiting for the scan",
-                   "manquant": "missing scan"},
+                   "manquant": "missing scan", "aucun": "no account"},
         "nr": "not scanned", "gris": "waiting or missing scan",
         "rien": "No VA on the POLE IG FR models.",
         "moy_sur": "Average over", "j": "{p} d",
@@ -648,18 +636,10 @@ _TEXTES = {
         "subs_source": ("Subs = new subscribers of the MYM and OF trackings of each VA's JB link "
                         "(MyPuls, per day, Paris time). A VA without a tracked link has no figure: it is not 0."),
         "sans_photo": "{n} VA without a Discord photo (initials)",
-        "modele_resume": "{v} VA · {c} running accounts · yesterday {k} posted · week subs {s}",
-        "d_compte": "Account", "d_abonnes": "followers", "d_hier": "posts yesterday", "d_7": "posts 7 d",
-        "d_vues": "week views", "d_dernier": "Last post", "d_ouvrir": "See accounts",
-        "d_24": "24 h views", "d_2s": "2 wk views", "d_hier7": "posts yday · 7 d", "d_gain": "24 h gain", "d_pct": "%",
+        "modele_resume": "{v} VA · {c} running accounts · yesterday {k} posted · week subs {s}", "d_ouvrir": "See accounts",
         "d_tournent": "🎯 {n}/{obj} running", "d_warmup": "🌱 {n} in warm-up",
-        "d_dort": "💤 {n} not running", "d_bannis": "{n} banned", "d_comptes": "{n} account(s)",
-        "b_tourne": "Active", "b_warmup": "Warm-up", "b_dort": "Posting delay exceeded",
-        "b_inconnu": "Unknown", "b_banni": "Banned",
-        "h_ok": "posted yesterday", "h_non": "nothing yesterday", "h_warmup": "warm-up yesterday",
-        "h_autre": "yesterday not judged", "h_dort": "not running yesterday",
-        "h_absent": "not added yet yesterday", "il_y_a_h": "{n} h ago", "il_y_a_j": "{n} d ago",
-        "cree": "created {d}",
+        "d_dort": "💤 {n} not running", "d_bannis": "{n} banned", "d_comptes": "{n} account(s)", "aucun_compte": "no account",
+        "comptes_ko": "The accounts could not be shown (see the log).",
         "moy_bulle": "{t} posts in {p} days · {cj} running account-days",
         "minimum": "Posted = at least {m} post(s) per account and per day",
         "min_label": "Minimum posts per account and per day",
@@ -728,6 +708,7 @@ tr.va.ouvert td{background:rgba(var(--ui-accent-rgb),.06)}
 .pt-etat{position:absolute;bottom:-1px;right:-1px;width:11px;height:11px;border-radius:50%;border:2px solid #0f0f0f;background:#6b7280}
 .pt-etat.on{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.5)}
 .pt-etat.banned{background:#ef4444}
+tr.va.vide td{opacity:.5}
 tr.det{display:none}
 tr.det.vu{display:table-row}
 tr.det>td{white-space:normal;background:#0a0a0a;padding:12px 14px 16px;border-bottom:1px solid #1a1a1a}
@@ -739,15 +720,6 @@ tr.det:hover>td{background:#0a0a0a}
 .jb-acc-pill.warn{background:rgba(251,146,60,.14);color:#fb923c}
 .jb-acc-pill.quiet{background:rgba(107,114,128,.15);color:#9ca3af}
 .jb-acc-pill.discord{background:rgba(114,137,218,.16);color:#7289da}
-.det-liste{display:flex;flex-direction:column;gap:6px;max-width:1250px}
-.det-liste .va-ig3-row{grid-template-columns:36px minmax(0,1fr) repeat(8,auto) 22px}
-.det-liste .va-ig3-thead{border-radius:10px;font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.04em}
-.va-ig3-row-handle{display:inline}
-.ppc{position:relative;display:flex;align-items:center;justify-content:center;color:#9aa0a6;font-weight:800;overflow:hidden}
-.ppc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
-.h-ok{color:#4ade80}.h-non{color:#f87171}.h-wu{color:#9ca3af}
-.jb-dort-badge{display:inline-flex;align-items:center;gap:5px;margin-left:8px;background:rgba(251,146,60,.12);color:#fb923c;border:1px solid rgba(251,146,60,.28);font-size:10px;font-weight:700;padding:2px 9px;border-radius:20px}
-.jb-wu-badge{display:inline-flex;align-items:center;gap:5px;margin-left:8px;background:rgba(107,114,128,.15);color:#9ca3af;border:1px solid rgba(107,114,128,.3);font-size:10px;font-weight:700;padding:2px 9px;border-radius:20px}
 .vs{display:none}
 body.vsubs .vs{display:inline}
 body.vsubs .vc{display:none}
@@ -803,31 +775,20 @@ def _sub_html(r: dict, t: dict, titre: str = "", attente: bool = False) -> str:
     return f"<span class='{cl}'" + (f" title='{_e(titre)}'" if titre else "") + f">{r['n']}</span>"
 
 
-def _nombre(n) -> str:
-    try:
-        n = int(n)
-    except (TypeError, ValueError):
-        return "—"
-    if n >= 1_000_000:
-        return f"{n / 1_000_000:.1f}M"
-    if n >= 1000:
-        return f"{n / 1000:.1f}k"
-    return str(n)
+_ETATS = ("tourne", "warmup", "dort", "inconnu", "banni")
 
 
-_BADGES = {"tourne": "jb-ok-badge", "warmup": "jb-wu-badge", "dort": "jb-dort-badge",
-           "inconnu": "jb-not-scraped-badge", "banni": "va-ig3-ban-badge"}
-
-
-def _detail_html(f: dict, t: dict, obj: int, maintenant: float,
-                 gains: Optional[dict] = None) -> str:
-    """Le dépli d'une ligne : ses comptes, avec le markup des lignes de la
-    page Virtual Assistants (va-ig3-row, même CSS) — propriétaire, 27/12 :
-    « quand je clique dessus, je peux voir tous ses comptes, comme sur
-    Virtual Assistant ». Lecture seule : ni mot de passe, ni e-mail, ni
-    bouton de modification ici."""
+def _detail_html(f: dict, t: dict, obj: int,
+                 comptes_html: Optional[Callable[[list, str], str]] = None) -> str:
+    """Le dépli d'une ligne. Propriétaire, 27/12 : « c'est exactement la même
+    chose que les comptes sur Virtual Assistant ». Les lignes de comptes ne
+    sont donc PAS refaites ici : `comptes_html(comptes, model)` est le rendu de
+    Virtual Assistants lui-même (web_upload._jb_comptes_lecture), en lecture
+    seule. Ici, seulement les pastilles du haut."""
     cs = f.get("comptes") or []
-    nb = {k: sum(1 for c in cs if c["etat"] == k) for k in _BADGES}
+    if f.get("vide"):
+        return f"<div class='det-meta'><span class='jb-acc-pill quiet'>{_e(t['aucun_compte'])}</span></div>"
+    nb = {k: sum(1 for c in cs if c["etat"] == k) for k in _ETATS}
     pills = [f"<span class='jb-acc-pill {'ok' if f['n'] >= obj else 'warn'}'>"
              f"{_e(t['d_tournent'].format(n=f['n'], obj=obj))}</span>"]
     if nb["warmup"]:
@@ -839,73 +800,14 @@ def _detail_html(f: dict, t: dict, obj: int, maintenant: float,
     pills.append(f"<span class='jb-acc-pill quiet'>{_e(t['d_comptes'].format(n=len(cs)))}</span>")
     if f.get("discord"):
         pills.append(f"<span class='jb-acc-pill discord'>@{_e(f['discord'])}</span>")
-    lignes = []
-    for c in cs:
-        h = _e(c["handle"])
-        # l'initiale dessous, la photo par-dessus : une adresse Instagram
-        # expirée (elles expirent) laisse l'initiale au lieu d'une image cassée
-        pp = (f"<div class='va-ig3-row-pp ppc'>{_e(c['handle'][:1].upper() or '?')}"
-              + (f"<img src='{_e(c['pp'])}' loading='lazy' referrerpolicy='no-referrer' alt='' "
-                 f"onerror=\"this.remove()\">" if c["pp"] else "") + "</div>")
-        badge = f"<span class='{_BADGES[c['etat']]}'>{_e(t['b_' + c['etat']])}</span>"
-        if c["etat"] == "inconnu" and c.get("releve"):
-            try:
-                badge += (" <span class='va-ig3-row-platform'>"
-                          + _dt.datetime.fromtimestamp(float(c["releve"]), _PARIS).strftime("%d/%m · %H:%M")
-                          + "</span>")
-            except (TypeError, ValueError, OSError):
-                pass
-        # gain d'abonnés des 24 h (abonnes_histo, comme Virtual Assistants) :
-        # absent = historique trop court, « — », jamais « 0 »
-        g = (gains or {}).get(c["handle"])
-        if isinstance(g, int):
-            gain = f"<span class='{'h-ok' if g > 0 else 'h-non' if g < 0 else ''}'>{g:+d}</span>" if g else "0"
-            base = (c["followers"] or 0) - g if isinstance(c["followers"], int) else 0
-            pct = f"{(100.0 * g / base):+.2f}%" if base > 0 and g else ("0.00%" if base > 0 else "—")
-        else:
-            gain, pct = "—", "—"
-        cl_h, txt_h = {"ok": ("h-ok", t["h_ok"]), "non": ("h-non", t["h_non"]),
-                       "warmup": ("h-wu", t["h_warmup"]), "dort": ("h-non", t["h_dort"]),
-                       "banni": ("h-non", t["b_banni"]), "absent": ("h-wu", t["h_absent"]),
-                       }.get(c["hier"], ("h-wu", t["h_autre"]))
-        sous = f"Instagram · <span class='{cl_h}'>{_e(txt_h)}</span>"
-        # created_at : un horodatage (secondes), parfois une date ISO
+    liste = ""
+    if comptes_html:
         try:
-            cr = c["cree"]
-            dc = (_dt.datetime.fromtimestamp(float(cr), _PARIS) if isinstance(cr, (int, float))
-                  else _dt.datetime.fromisoformat(str(cr)[:10]))
-            sous += " · " + _e(t["cree"].format(d=dc.strftime("%d/%m")))
-        except (TypeError, ValueError, OSError):
-            pass
-        der_v, der_d = "—", ""
-        try:
-            dp = _dt.datetime.fromisoformat(c["dernier"].replace("Z", "+00:00"))
-            if dp.tzinfo is None:
-                dp = dp.replace(tzinfo=_dt.timezone.utc)
-            age = int((maintenant - dp.timestamp()) // 3600)
-            der_v = t["il_y_a_h"].format(n=max(age, 0)) if age < 24 else t["il_y_a_j"].format(n=age // 24)
-            der_d = dp.astimezone(_PARIS).strftime("%d/%m %Hh%M")
-        except (ValueError, TypeError):
-            pass
-        banni = " va-ig3-row-banned" if c["etat"] == "banni" else ""
-        lignes.append(
-            f"<div class='va-ig3-row{banni}'>{pp}"
-            f"<div class='va-ig3-row-name'><div><a class='va-ig3-row-handle' target='_blank' "
-            f"rel='noopener noreferrer' href='https://instagram.com/{h}/'>@{h}</a>{badge}</div>"
-            f"<div class='va-ig3-row-platform'>{sous}</div></div>"
-            + "".join(f"<div class='va-ig3-row-metric'><div class='va-ig3-row-num{vert}'>{v}</div>"
-                      f"<div class='va-ig3-row-lab'>{_e(t[lab])}</div></div>" for v, lab, vert in (
-                          (_nombre(c["followers"]), "d_abonnes", ""), (gain, "d_gain", ""),
-                          (pct, "d_pct", ""), (_nombre(c["daily"]), "d_24", " va-ig3-green"),
-                          (_nombre(c["weekly"]), "d_vues", " va-ig3-green"),
-                          (_nombre(c["biweekly"]), "d_2s", " va-ig3-green"),
-                          (f"{c['posts_hier']} · {c['posts_7']}", "d_hier7", "")))
-            + f"<div class='va-ig3-row-last'><div class='va-ig3-row-last-lab'>{_e(t['d_dernier'])}</div>"
-            f"<div class='va-ig3-row-last-val'>{_e(der_v)}</div><div class='va-ig3-row-last-date'>{_e(der_d)}</div></div>"
-            f"<a class='va-ig3-row-open' target='_blank' rel='noopener noreferrer' href='https://instagram.com/{h}/'>→</a>"
-            "</div>")
-    return ("<div class='det-meta'>" + "".join(pills) + "</div><div class='det-liste'>"
-            + "".join(lignes) + "</div>")
+            liste = comptes_html([c["_a"] for c in cs], f["identite"])
+        except Exception as e:                      # noqa: BLE001
+            print(f"[suivi-posting] comptes de {f['va']} non rendus : {type(e).__name__}: {e}", flush=True)
+            liste = f"<div class='msg ko'>{_e(t['comptes_ko'])}</div>"
+    return "<div class='det-meta'>" + "".join(pills) + "</div>" + liste
 
 
 def _initiales(nom: str) -> str:
@@ -918,8 +820,8 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
               peut_regler: bool = False, message: str = "",
               message_ko: bool = False, liens: Optional[Dict[tuple, List[str]]] = None,
               subs: Optional[dict] = None, avatar_de: Optional[Callable[[str], str]] = None,
-              subs_en_cours: bool = False, css_va: str = "",
-              gains: Optional[dict] = None) -> str:
+              subs_en_cours: bool = False, css_va: str = "", js_va: str = "",
+              comptes_html: Optional[Callable[[list, str], str]] = None) -> str:
     """La page entière, rendue côté serveur. Les boutons ne font que
     basculer des classes (vue, semaine, période) : rien n'est recalculé côté
     client. `peut_regler` : le choix du minimum de posts (admins).
@@ -996,8 +898,10 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
             if f["dort"]:
                 bannis += f" <span class='dort' title='{_e(t['dort'])}'>+{f['dort']} 💤</span>"
             cl_h = _CL.get(h["couleur"], "nul")
-            c_comptes = (f"<span class='vc'><span class='{'ok' if n >= obj else 'bas'}'>{n}</span>"
-                         f"<span class='sur'>/{obj}</span>{bannis}</span>")
+            c_comptes = (f"<span class='vc'><span class='{'nul' if f.get('vide') else 'ok' if n >= obj else 'bas'}'>{n}</span>"
+                         f"<span class='sur'>/{obj}</span>{bannis}"
+                         + (f" <span class='sur'>· {_e(t['aucun_compte'])}</span>" if f.get("vide") else "")
+                         + "</span>")
             c_hier = (f"<span class='vc' title='{_e(_infobulle(h, hier, t))}'><span class='{cl_h}'>{h['k']}</span>"
                       f"<span class='sur'>/{h['den']}</span></span>")
             notes = "".join(f"<span class='s{i}'>{_note(nt, reg)}</span>" for i, nt in enumerate(f["notes"]))
@@ -1068,12 +972,12 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
                             f"title='{_e(_infobulle(b, j, t))}'></span></span>{s_jours[k]}</td>")
                     k += 1
             lignes.append(
-                f"<tr class='va' onclick='spOuvre(this)'>{qui}<td class='r'>{c_comptes}{s_lien}</td>"
+                f"<tr class='va{' vide' if f.get('vide') else ''}' onclick='spOuvre(this)'>{qui}<td class='r'>{c_comptes}{s_lien}</td>"
                 f"<td class='r'>{c_hier}{s_hier}</td>{pts}"
                 f"<td class='r'><span class='vc'>{notes}</span>{s_sem}</td>"
                 f"<td class='r sep'><span class='vc'>{mj}</span>{s_moy}</td>"
                 f"<td class='r'><span class='vc'>{mc}</span>{s_tot}</td></tr>"
-                f"<tr class='det'><td colspan='{ncol}'>{_detail_html(f, t, obj, maintenant, gains)}</td></tr>")
+                f"<tr class='det'><td colspan='{ncol}'>{_detail_html(f, t, obj, comptes_html)}</td></tr>")
 
     juges = [f["hier"] for f in d["fiches"] if f["hier"]["pct"] is not None]
     resume = t["resume"].format(
@@ -1095,11 +999,14 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         return f"<th class='{cl}'><span class='vc'>{_e(vc)}</span><span class='vs'>{_e(vs)}</span></th>"
 
     corps = (
-        "<div class='cadre'><table><thead><tr>"
+        # #jb-main-pane : la grille des lignes de comptes de Virtual Assistants
+        # n'est déclarée que sous ce bloc (accounts_ui.css). Sans lui, la
+        # même ligne sortait avec d'autres colonnes.
+        "<div id='jb-main-pane'><div class='cadre'><table><thead><tr>"
         f"<th>{t['va']}</th>" + th(t["comptes"], t["lien"]) + th(t["hier"], t["hier"])
         + tete + th(t["note"], t["subs_semaine"]) + th(t["posts_jour"], t["subs_jour"], "r sep")
         + th(t["posts_compte"], t["subs_periode"])
-        + "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div>"
+        + "</tr></thead><tbody>" + "".join(lignes) + "</tbody></table></div></div>"
     ) if lignes else f"<p class='sous'>{_e(t['rien'])}</p>"
 
     puces = [f"<span class='vc'>{_e(resume)}</span><span class='vs'>{_e(resume_subs)}</span>", _e(releve)]
@@ -1143,6 +1050,7 @@ def page_html(all_accounts: dict, stats: dict, est_fr: Callable[[str], bool],
         f"<span class='pt rouge'></span>&lt; {o} %<span class='pt gris'></span>{_e(t['gris'])}"
         f"<br>{_e(t['legende'].format(obj=obj, w=d['warmup'], m=reg['posts_min']))}</span>"
         f"<span class='vs'>{_e(t['subs_source'])}</span></div>"
+        + js_va +
         # le dépli : une classe à basculer, le contenu est déjà rendu
         "<script>function spOuvre(tr){tr.classList.toggle('ouvert');"
         "var d=tr.nextElementSibling;if(d&&d.classList.contains('det'))d.classList.toggle('vu');}</script>"

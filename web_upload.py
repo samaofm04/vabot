@@ -74954,11 +74954,46 @@ def create_app():
         except Exception as _e:
             print(f"[suivi-posting] relevé des subs non lancé : {type(_e).__name__}: {_e}", flush=True)
 
+        # LE DÉPLI D'UNE LIGNE = LES COMPTES DE VIRTUAL ASSISTANTS. Propriétaire,
+        # 27/12 : « c'est exactement la même chose que les comptes sur Virtual
+        # Assistant ». Ces lignes sont dessinées par accounts_ui.render_row (le
+        # module que posent les patchs du VPS, et que le portail des VA appelle
+        # aussi) : on l'appelle, avec les mêmes données et le même ordre, sans
+        # menu d'actions. Pas de module (poste de dev) : pastilles seules.
+        _css_sp = _js_sp = ""
+        _comptes_sp = None
         try:
+            import accounts_ui as _aui_sp
             import abonnes_histo as _ab_sp
             _gains_sp = _ab_sp.gains_par_compte(1)
-        except Exception:
-            _gains_sp = {}
+            _histo_sp = _ab_sp._charger()
+            try:
+                _cache_sp = _load_insta_3_stats_cache()
+            except Exception:
+                _cache_sp = {}
+            try:
+                import insta_scraper as _igh_sp
+                _pause_sp = bool(_igh_sp.rapidapi_pause())
+            except Exception:
+                _pause_sp = False
+            _css_sp = _aui_sp.styles()[len("<style>"):-len("</style>")]
+            _js_sp = _aui_sp.scripts()
+
+            def _comptes_sp(_accts, _ident):
+                _now = time.time()
+
+                def _rang(_a):
+                    _h = _normalize_insta_handle(str(_a.get("username", "")))
+                    return _jb_rang_compte(_cache_sp.get(_h) or {}, _gains_sp.get(_h), _now)
+                return ("<div class='jb-detail-accounts'>" + _aui_sp.TABLE_HEAD + "".join(
+                    _aui_sp.render_row(_a, _ident, stats_cache=_cache_sp,
+                                       normalizer=_normalize_insta_handle, history=_histo_sp,
+                                       paused=_pause_sp, actions_html="<span></span>")
+                    for _a in sorted(_accts, key=_rang)) + "</div>")
+        except ImportError:
+            pass
+        except Exception as _e:
+            print(f"[suivi-posting] lignes de comptes indisponibles : {type(_e).__name__}: {_e}", flush=True)
 
         def _pp_discord(_pseudo):
             # la photo Discord du VA, lue dans les serveurs du bot (même
@@ -74971,8 +75006,7 @@ def create_app():
             peut_regler=_tabs is None, message=_msg, message_ko=_ko,
             liens=_liens_sp, subs=_lus, avatar_de=_pp_discord,
             subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"],
-            # les lignes de comptes de Virtual Assistants : la MÊME feuille, pas une copie
-            css_va=_CSS_VA_IG3, gains=_gains_sp),
+            css_va=_css_sp, js_va=_js_sp, comptes_html=_comptes_sp),
             mimetype="text/html"))
 
     @app.route("/suivi-posting/reglage", methods=["POST"])
