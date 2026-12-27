@@ -74954,6 +74954,12 @@ def create_app():
         except Exception as _e:
             print(f"[suivi-posting] relevé des subs non lancé : {type(_e).__name__}: {_e}", flush=True)
 
+        try:
+            import abonnes_histo as _ab_sp
+            _gains_sp = _ab_sp.gains_par_compte(1)
+        except Exception:
+            _gains_sp = {}
+
         def _pp_discord(_pseudo):
             # la photo Discord du VA, lue dans les serveurs du bot (même
             # processus, rien n'est appelé) ; "" : initiales sur la page
@@ -74964,7 +74970,9 @@ def create_app():
             lambda _i: identity_market(_i) == "fr", langue=_lg,
             peut_regler=_tabs is None, message=_msg, message_ko=_ko,
             liens=_liens_sp, subs=_lus, avatar_de=_pp_discord,
-            subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"]),
+            subs_en_cours=any(_v is None for _v in _lus.values()) and _sp._SUBS_TACHE["active"],
+            # les lignes de comptes de Virtual Assistants : la MÊME feuille, pas une copie
+            css_va=_CSS_VA_IG3, gains=_gains_sp),
             mimetype="text/html"))
 
     @app.route("/suivi-posting/reglage", methods=["POST"])
