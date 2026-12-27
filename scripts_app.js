@@ -39,7 +39,7 @@
     allumer: 'Allumer ce script ?', allumerTexte: 'L’IA l’utilisera tout de suite avec les vrais fans.', eteindre: 'Éteindre ce script ?', eteindreTexte: 'L’IA ne le proposera plus.', effacerTitre: 'Retirer ce script du site ?', effacerTexte: 'Il part dans la corbeille du site. OnlyChat n’est pas touché.',
     effacerOC: 'Ce script vit sur OnlyChat. Efface-le là-bas : il sera marqué effacé ici.', gardeIci: 'Garder seulement sur YouLab', gardePlus: 'Autoriser sur OnlyChat', nomDossier: 'Nom du dossier', renommer: 'Renommer', nomScript: 'Nom du script', creer: 'Créer', dossierToggle: 'Tout le dossier',
     choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'OnlyChat', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
-    descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', aveug: 'NSFW', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
+    descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', montrer: 'Voir les images', cacher: 'Flouter', toucheVoir: 'Touche l’image pour la voir nette', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
     drive: 'Drive', drUn: 'média', drTitre: 'Scripts du Drive', drVides: '{n} dossiers de script sans média', drCopies: '{n} copies cachées', drAutres: '{n} fichiers ni photo ni vidéo', drRien: 'Aucun média dans ses dossiers de script.', drAbsent: 'Aucun dossier à son nom dans le Drive.', drRelire: 'Relire le Drive', drOuvrir: 'Ouvrir',
     drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drRemplir: 'Remplir le script', drOuvrirScript: 'Ouvrir le script', drManquent: '{n} médias arrivés dans le vault, à mettre dans le script à la main', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias',
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: 'MYM le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
@@ -75,7 +75,7 @@
     allumer: 'Turn this script on?', allumerTexte: 'The AI will use it right away with real fans.', eteindre: 'Turn this script off?', eteindreTexte: 'The AI will stop offering it.', effacerTitre: 'Remove this script from the site?', effacerTexte: 'It goes to the site trash. OnlyChat is not touched.',
     effacerOC: 'This script lives on OnlyChat. Delete it there: it will be marked as deleted here.', gardeIci: 'Keep on YouLab only', gardePlus: 'Allow on OnlyChat', nomDossier: 'Folder name', renommer: 'Rename', nomScript: 'Script name', creer: 'Create', dossierToggle: 'Whole folder',
     choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
-    descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', aveug: 'NSFW', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
+    descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', montrer: 'Show images', cacher: 'Blur', toucheVoir: 'Tap the image to see it clearly', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
     drive: 'Drive', drUn: 'media', drTitre: 'Drive scripts', drVides: '{n} script folders without media', drCopies: '{n} copies hidden', drAutres: '{n} files that are not photo or video', drRien: 'No media in her script folders.', drAbsent: 'No folder with her name on the Drive.', drRelire: 'Read the Drive again', drOuvrir: 'Open',
     drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drRemplir: 'Fill the script', drOuvrirScript: 'Open the script', drManquent: '{n} medias arrived in the vault, to add to the script by hand', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias',
     drEnCours: 'Sending to {d}', drFini: 'Done sending to {d}', drArretE: 'Sending stopped', drSur: '{a} of {b}', drLaisse: '{n} not sent', drRange: 'MYM is storing it…', drStop: 'Stop', drStopE: 'Stopping after this file', drReprendre: 'Try again', drSauter: 'Skip this one', drScript: 'Create the script'
@@ -185,7 +185,7 @@
         t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
           '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>');
       }
-      t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + T.aveug + '</button></div>');
+      t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>');
       if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
       if (D.admin && !D.cle) { t.push('<div class="carte relier"><div><b>' + T.cleTitre + '</b><p>' + T.cleTexte + '</p></div><button class="bt p" data-a="cle">' + ic('cle') + T.cleBouton + '</button></div>'); }
       else if (D.admin && !m.relie) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
@@ -277,7 +277,7 @@
   }
   function edition() {
     var n = E.etapes.length, neuf = !E.oc_id;
-    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + T.aveug + '</button></div>' +
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
       (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
       '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
       [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.bleuPour, T.bleuVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
@@ -299,7 +299,7 @@
     function b(t, cl, pied) { return t ? '<div class="bu ' + (cl || '') + '"><button data-a="copie-texte" title="' + T.copier + '">' + h(t) + '</button>' + (pied ? '<small>' + pied + '</small>' : '') + '</div>' : ''; }
     function bl(l, nom) { var t = (l || []).filter(function (x) { return x.trim(); }).map(function (x) { return b(x, 'ble'); }).join(''); return t && nom ? '<div class="bn">' + nom + '</div>' + t : t; }
     function ph(l) { return l.length ? '<div class="phs">' + l.map(function (m) { return '<button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.medias + '">' + vign(m) + '</button>'; }).join('') + '</div>' : ''; }
-    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><div><h1>' + h(E.nom) + '</h1></div><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + T.aveug + '</button>' + (D.admin ? '<button class="bt" data-a="ouvrir" data-k="' + E.cle + '">' + ic('crayon') + T.modifier + '</button>' : '') + '</div>' +
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><div><h1>' + h(E.nom) + '</h1></div><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button>' + (D.admin ? '<button class="bt" data-a="ouvrir" data-k="' + E.cle + '">' + ic('crayon') + T.modifier + '</button>' : '') + '</div>' +
       (E.description ? '<details class="carte gd"><summary><b>' + T.description + '</b><i>' + ic('fleche') + '</i></summary><p class="long">' + h(E.description) + '</p></details>' : '') + '<div class="fil">' + bl(E.debut) + E.etapes.map(function (e, i) {
         return '<div class="se"><b>' + T.etape + ' ' + (i + 1) + '</b><span class="pc' + (e.prix ? '' : ' gra') + '">' + (e.prix ? sous(e.prix) : T.gratuit) + '</span>' + (e.promo ? '<span class="pc promo">↘ ' + (e.prix_promo ? sous(e.prix_promo) : T.gratuit) + '</span>' : '') + '</div>' + b(e.avant) + ph(e.medias) + b(e.message) +
           e.apres.map(function (a) { return ph(a.medias) + b(a.texte, '', dit(T.apresS, { n: a.delai })); }).join('') + bl(e.nego, T.nego) + bl(e.entre, T.passage);
@@ -454,17 +454,19 @@
   }
   function grand(src, id) {
     var x = D.medias[src + ':' + id] || {}, f = fenetre('<div class="gm">' + vign({ src: src, id: id }) + '</div>' + (D.admin ? '<label><span>' + T.descMedia + '</span><textarea class="ch" rows="4" maxlength="5000" placeholder="' + h(T.descMediaAide) + '">' + h(x.description || '') + '</textarea></label><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button><button class="bt p" data-ok>' + T.garder + '</button></div>' : x.description ? '<p>' + h(x.description) + '</p>' : ''), true);
-    if (!D.admin) { return; }
-    f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
-    if (clair && src === 'mym') {
+    function net() {
+      var g = f.querySelector('.gm'), v = g.querySelector('.v'); g.onclick = null; if (v) { v.classList.remove('flou'); v.style.cursor = ''; }
+      if (src !== 'mym') { return; }
       api('grand?' + q({ m: D.model, src: src, id: id })).then(function (r) {
         if (!r.url || !f.open) { return; }
         var n = document.createElement(x.type === 'video' ? 'video' : x.type === 'audio' ? 'audio' : 'img');
         n.referrerPolicy = 'no-referrer'; if (x.type === 'video' || x.type === 'audio') { n.controls = true; }
-        n.src = r.url;
-        f.querySelector('.gm').replaceChildren(n);
+        n.src = r.url; g.replaceChildren(n);
       }).catch(function () {});
     }
+    if (clair) { net(); } else { f.querySelector('.gm').insertAdjacentHTML('beforeend', '<small>' + T.toucheVoir + '</small>'); f.querySelector('.gm .v').style.cursor = 'pointer'; f.querySelector('.gm').onclick = net; }
+    if (!D.admin) { return; }
+    f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
   }
   function choisir(chemin) {
     var m = plat(), o = { src: m.plateforme === 'mym' ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];

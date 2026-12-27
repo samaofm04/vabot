@@ -345,6 +345,14 @@ ok("description, posée sur OnlyChat aussi", r[1]["onlychat"] and F.descriptions
 ok("description relue des deux côtés", next(m for m in c.get("/scripts/medias?m=emma&src=oc&dossier=dA").get_json()["medias"] if m["id"] == "oc1")["description"] == "robe verte")
 r = c.get("/scripts/vignette/emma/mym/77000001")
 ok("vignette réduite", r.status_code == 200 and Image.open(io.BytesIO(r.data)).size == (480, 640) and "private" in r.headers["Cache-Control"])
+_t, vus = sc._telecharger, []
+sc._telecharger = lambda u: (vus.append(u), _t(u))[1]
+c.get("/scripts/vignette/emma/mym/77000002")
+ok("la grande photo, pas la miniature de 150 px", vus == ["https://img.exemple/grand.jpg"])
+sc._telecharger = lambda u: (vus.append(u), _t("" if "grand" in u else u))[1]
+r = c.get("/scripts/vignette/emma/mym/77000003")
+ok("grande photo refusée : la petite, sans rester pour toujours", r.status_code == 200 and vus[-1].endswith("y.jpg") and not (sc.VUES / "emma-mym-77000003.jpg").exists())
+sc._telecharger = _t
 ok("vignette : numéro bizarre refusé", c.get("/scripts/vignette/emma/mym/..%2f..%2fcle").status_code == 404 and c.get("/scripts/vignette/emma/zz/1").status_code == 404)
 
 # --- droits

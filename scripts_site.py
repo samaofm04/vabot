@@ -823,6 +823,12 @@ def _telecharger(url: str) -> bytes:
     return b
 
 
+def _entier(m: Dict[str, Any], i: str) -> str:
+    """L'adresse signée (48 h) du média entier du vault, vide sinon."""
+    u = str((_mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}).get("url") or "")
+    return u if u.startswith("https://") else ""
+
+
 def vignette(cle: str, src: str, i: str) -> Path:
     if src not in ("oc", "mym") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i):
         raise Refus("média inconnu")
@@ -835,10 +841,21 @@ def vignette(cle: str, src: str, i: str) -> Path:
     with _PLACES:
         if f.exists():
             return f
-        try:
-            b = _telecharger(_connaitre(m, src, i).get("vignette") or "")
-        except Exception:                                          # noqa: BLE001
-            b = _telecharger(_connaitre(m, src, i, frais=True).get("vignette") or "")
+        x, b = _connaitre(m, src, i), b""
+        if src == "mym" and x.get("type") == "photo":
+            # la miniature de MyPuls fait 150 px (28/12/2026) : on n'y voit rien
+            try:
+                b = _telecharger(_entier(m, i))
+            except Exception as e:                                 # noqa: BLE001
+                print(f"[scripts] grande photo {i} : {type(e).__name__} {e}", flush=True)
+                f = f.with_name(f.stem + "-p.jpg")   # la petite, sans prendre la place de la grande
+                if f.exists():
+                    return f
+        if not b:
+            try:
+                b = _telecharger(x.get("vignette") or "")
+            except Exception:                                      # noqa: BLE001
+                b = _telecharger(_connaitre(m, src, i, frais=True).get("vignette") or "")
         with Image.open(io.BytesIO(b)) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
             im.thumbnail((640, 640))
@@ -1078,9 +1095,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             m, i = model(_m()), str(request.args.get("id") or "")
             if request.args.get("src") != "mym":
                 return {"url": ""}
-            g = _mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}
-            u = str(g.get("url") or "")
-            return {"url": u if u.startswith("https://") else ""}
+            return {"url": _entier(m, i)}
         return _repondre(faire)
 
     # Settings › Intégrations › Clés OnlyChat : des formulaires, comme les
