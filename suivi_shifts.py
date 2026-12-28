@@ -88,7 +88,8 @@ def faits(evenements: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 
 def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenements: List[Dict[str, Any]],
-             vus_mypuls: Dict[str, float], maintenant: datetime) -> Dict[str, Any]:
+             vus_mypuls: Dict[str, float], maintenant: datetime,
+             demandes: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     import connexions_discord as cnx
     import pointage_discord as pt
     debut, fin = pt.bornes(jour, shift)
@@ -116,31 +117,49 @@ def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenemen
             return 3, "⏸️", txt + f" · en pause depuis {hm(f['ts'])}"
         return 2, "🟢", txt
 
-    lignes, reste, absents, arrives, repos = [], dict(pointes), 0, 0, 0
+    def raison(uid):
+        """Ce qu'il a annonce, et la decision (absences_chatteurs, 28/12/2026)."""
+        x = (demandes or {}).get(uid)
+        if not x:
+            return ""
+        mot = "absence" if x["type"] == "absent" else "retard"
+        return {"ok": f" · 📝 **{mot} validé{'e' if mot == 'absence' else ''}** : {x['motif']}",
+                "non": f" · {mot} refusé{'e' if mot == 'absence' else ''} : {x.get('refus') or x['motif']}"}.get(
+                    x["statut"], f" · a prévenu ({mot}), à valider : {x['motif']}")
+
+    lignes, reste, absents, justifies, arrives, repos = [], dict(pointes), 0, 0, 0, 0
     for c in fiche.get("attendus") or []:
         uid = c["did"] if c["did"] in reste else ""
         if not c["did"] and len(_plat(c["nom"])) >= 4:
             uid = next((u for u, f in reste.items() if _plat(c["nom"]) in _plat(f["nom"])), "")
         f = reste.pop(uid, None) if uid else None
         qui = f"**{cnx._propre(c['nom'])}**" + (f" · <@{c['did'] or uid}>" if c["did"] or uid else "")
+        dem = (demandes or {}).get(c["did"] or uid) or {}
+        dit = raison(c["did"] or uid)
+        # un retard annonce couvre celui qui arrive tard, pas celui qui n'est jamais venu
+        couvert = dem.get("statut") == "ok" and (dem["type"] == "absent" or not fini)
         if f:
             rang, icone, txt = pointe(f)
             arrives += 1
+            txt += dit if f["arrivee"] - debut.timestamp() > pt.TOLERANCE_MIN * 60 else ""
         elif c.get("repos"):
             repos += 1
             rang, icone, txt = 6, "💤", "jour de repos"
         elif not c["did"]:
             rang, icone, txt = 5, "❔", "Discord pas relié à cette ligne du planning"
         elif vus_mypuls.get(c["did"]):
-            rang, icone, txt = 1, "🟡", f"pas pointé, mais vu sur MyPuls dès {hm(vus_mypuls[c['did']])}"
+            rang, icone, txt = 1, "🟡", f"pas pointé, mais vu sur MyPuls dès {hm(vus_mypuls[c['did']])}" + dit
+        elif couvert:
+            justifies += 1
+            rang, icone, txt = 1, "📝", dit[len(" · 📝 "):]
         elif maintenant < debut + timedelta(minutes=pt.TOLERANCE_MIN):
-            rang, icone, txt = 5, "⚪", f"attendu à {hm(debut.timestamp())}"
+            rang, icone, txt = 5, "⚪", f"attendu à {hm(debut.timestamp())}" + dit
         elif fiche.get("cree", 0) >= fin.timestamp():
             # tableau pose apres coup : personne n'a pu le voir manquer
-            rang, icone, txt = 5, "➖", "pas pointé"
+            rang, icone, txt = 5, "➖", "pas pointé" + dit
         else:
             absents += 1
-            rang, icone, txt = 0, "🔴", "absent" if fini else "absent pour l’instant"
+            rang, icone, txt = 0, "🔴", ("absent" if fini else "absent pour l’instant") + dit
         lignes.append((rang, c["nom"].lower(), f"{icone} {qui}\n-# {txt}"))
     for uid, f in reste.items():
         rang, icone, txt = pointe(f)
@@ -162,7 +181,8 @@ def composer(marche: str, jour: str, shift: str, fiche: Dict[str, Any], evenemen
         "title": f"{marche} · {a:02d}h-{b:02d}h · {JOURS[j.weekday()]} {j:%d/%m}",
         "description": texte or "Personne au planning sur ce shift.",
         "color": 0x6B7280 if fini or maintenant < debut else 0xE5484D if absents else 0x30A46C,
-        "footer": {"text": f"{etat_} · {arrives}/{n} pointé(s)" + (f" · {absents} absent(s)" if absents else "")}}],
+        "footer": {"text": f"{etat_} · {arrives}/{n} pointé(s)" + (f" · {absents} absent(s)" if absents else "")
+                   + (f" · {justifies} justifié(s)" if justifies else "")}}],
         "allowed_mentions": {"parse": []}}
 
 
@@ -181,7 +201,9 @@ def _poser(d: Dict[str, Any], marche: str, jour: str, shift: str, maintenant: da
     import pointage_discord as pt
     fiche = d["shifts"][f"{jour}|{marche}|{shift}"]
     evts = [e for e in pt.journal(jour) if e.get("marche") == marche and e.get("shift") == shift]
-    corps = composer(marche, jour, shift, fiche, evts, _vus_mypuls(jour, marche, shift), maintenant)
+    import absences_chatteurs
+    corps = composer(marche, jour, shift, fiche, evts, _vus_mypuls(jour, marche, shift), maintenant,
+                     absences_chatteurs.du_shift(jour, marche, shift))
     empreinte = repr(corps)
     if fiche.get("id") and fiche.get("empreinte") == empreinte:
         return "inchangé"

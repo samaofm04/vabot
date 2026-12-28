@@ -65130,6 +65130,18 @@ def create_app():
                 print(f"[demandes-custom] route : {type(_e_cst).__name__}: {_e_cst}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Prevenir une absence ou un retard, puis valider ou refuser
+        # (absences_chatteurs, 28/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("abs:"):
+            try:
+                import absences_chatteurs as _abs
+                _rep_abs = _abs.traiter(charge)
+                if _rep_abs is not None:
+                    return jsonify(_rep_abs)
+            except Exception as _e_abs:
+                print(f"[absences] route : {type(_e_abs).__name__}: {_e_abs}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Les fiches des models : bouton « Modifier » (fiches_modeles, 26/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("fmd:"):
             try:
@@ -74247,6 +74259,12 @@ def create_app():
                    "discord_id": _id_de.get(str(c.get("discord") or "").lower().lstrip("@"), "")}
                   for c in _rm_chatteurs(jour, marche, shift)]
         v = _pm.verdicts(jour, shift, lignes, deja=deja)
+        # une absence ou un retard que le boss a valide devient « justifie », avec sa raison
+        try:
+            import absences_chatteurs as _abs
+            v = _abs.justifier(jour, marche, shift, v)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[absences] justifier : {type(e).__name__}: {e}", flush=True)
         n = _rp.poser_auto(jour, marche, shift, v)
         # Et l'heure de leur dernier message. A part : une lecture ratee ici ne
         # doit pas faire perdre le pointage.
@@ -74324,6 +74342,11 @@ def create_app():
                     _cst.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[demandes-custom] passage : {type(e).__name__}: {e}", flush=True)
+                try:
+                    import absences_chatteurs as _abs
+                    _abs.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[absences] passage : {type(e).__name__}: {e}", flush=True)
                 try:
                     import fiches_modeles as _fmd
                     _fmd.un_tour()
