@@ -31,6 +31,8 @@ import tenues_drive as td
 import tenues_envoi as te
 
 SOURCE = "scripts"
+#: Le dossier du Drive des models lu ici ; 01 et 02 ne le sont pas.
+RAYON = "03"
 TMP = td.BOT_DIR / "data" / "scripts_site" / "envoi_tmp"
 FRAIS_S = 600
 #: Dossiers demandés d'un coup au Drive ; un par un, une model prenait 30 s.
@@ -80,10 +82,12 @@ def _parcourir(cle: str) -> Dict[str, Any]:
     racine = str((safe_json.load(td.SEMAINES, default={}) or {}).get("root_id") or "")
     if not racine:
         raise te.Refus("Le dossier Drive des models n'est pas connu du site.")
-    rayons = {f["id"]: f["name"] for f in _enfants([racine])}
-    # ses originaux (« 01 — Dossiers des modèles ») avant les copies classées :
-    # d'un média présent deux fois, c'est l'original qui est montré
-    ordre = sorted(rayons, key=lambda i: (not rayons[i].startswith("01"), rayons[i]))
+    # Propriétaire, 28/12/2026 : « faut que ça soit à partir du dossier numéro 3 »
+    # (« 03 — ALL — Contenus classés »), où les HEIC, que MYM refuse, sont presque
+    # tous déjà convertis. Avant, les originaux du 01 passaient devant.
+    ordre = [f["id"] for f in _enfants([racine]) if f["name"].startswith(RAYON)]
+    if not ordre:
+        raise te.Refus("Le dossier « 03 — ALL — Contenus classés » n'est plus dans le Drive des models.")
     ou: Dict[str, List[tuple]] = {}
     niveau: List[str] = []
     tetes = [f for f in _enfants(ordre) if re.sub(r"\bcontent\b", "", td._cle(f["name"])).strip() == cle]

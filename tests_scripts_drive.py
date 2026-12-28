@@ -44,7 +44,7 @@ def pose(i, nom, parent, genre="", contenu=None):
 
 for i, n in (("r1", "01 — Dossiers des modèles"), ("r3", "03 — ALL — Contenus classés")):
     pose(i, n, "racine")
-pose("emma", "Emma", "r1"); pose("emma3", "Emma content", "r3"); pose("lola", "Lola", "r1")
+pose("emma", "Emma content", "r3"); pose("emma1", "Emma", "r1"); pose("lola", "Lola content", "r3")
 pose("plat", "Plataforma", "emma"); pose("sA", "☀️ SCRIPT DUCHA 🚿", "plat"); pose("sV", "SCRIPT TAROT", "plat")
 pose("e10", "Etapa 10 - final", "sA"); pose("e2", "Etapa 02 - videos", "sA"); pose("e0", "Etapa 00 - fotos", "sA")
 pose("p2", "img 2.jpg", "e0", "image/jpeg"); pose("p10", "img 10.jpg", "e0", "image/jpeg"); pose("v1", "clip.mov", "e2", "video/quicktime")
@@ -54,7 +54,8 @@ pose("feed", "Feed", "emma"); pose("f1", "feed 1.jpg", "feed", "image/jpeg")
 for i, s in (("w1", "2026-12-14 au 2026-12-20"), ("w2", "2026-12-21 au 2026-12-27")):
     pose(i, s, "emma"); pose(i + "R", "Reels", i); pose(i + "a", "Reel-1", i + "R"); pose(i + "b", "Reel-2", i + "R")
     pose(i + "x", "x.mp4", i + "a", "video/mp4"); pose(i + "y", "y.mp4", i + "b", "video/mp4")
-pose("cl", "Classé", "emma3"); pose("copie", "copie.jpg", "cl", "image/jpeg", ("f1" * 50).encode())
+pose("vs", "SCRIPT DU 01", "emma1"); pose("v01", "que dans le 01.heic", "vs", "image/heic")
+pose("cl", "Classé", "emma"); pose("copie", "z copie.jpg", "cl", "image/jpeg", ("f1" * 50).encode())
 pose("l1", "lola.jpg", "lola", "image/jpeg")
 
 
@@ -148,6 +149,7 @@ ok("étapes et fichiers dans l'ordre des numéros", [(p["nom"][:8], [m["id"] for
 ok("« Scripts / Script 3 » : le script est Script 3", "Script 3" in g and "Scripts" not in g and g["Script 3"]["ou"].endswith("Scripts"))
 ok("script vide compté, pas montré", d["vides"] >= 1 and "SCRIPT TAROT" not in g)
 ok("copie cachée et comptée, l'original gardé", d["copies"] == 1 and "Feed" in g and "Classé" not in g)
+ok("le dossier 03 seul : rien du 01", "v01" not in str(d) and "SCRIPT DU 01" not in g)
 ok("fichier ni photo ni vidéo compté", d["autres"] == 1)
 reels = [x for x in d["groupes"] if x["nom"] == "Reels"]
 ok("reels ensemble par semaine, la plus récente en haut", [(x["ou"][:10], x["videos"], len(x["parts"])) for x in reels] == [("2026-12-21", 2, 2), ("2026-12-14", 2, 2)])
@@ -157,6 +159,12 @@ c.get("/scripts/drive?m=emma")
 ok("pas relu à chaque ouverture", Drive.lus == n)
 c.get("/scripts/drive?m=emma&force=1")
 ok("relu sur demande", Drive.lus > n)
+
+FICHIERS["r3"]["name"] = "Contenus"
+r = c.get("/scripts/drive?m=emma&force=1")
+ok("dossier 03 disparu : dit, jamais une liste vide", r.status_code == 400 and "03 —" in r.get_json()["erreur"])
+FICHIERS["r3"]["name"] = "03 — ALL — Contenus classés"
+c.get("/scripts/drive?m=emma&force=1")
 
 # --- envoyer
 ok("média d'une autre model refusé, sans créer de dossier", post("drive/envoyer", m="emma", medias=["l1"], nouveau="X")[0] == 400 and list(MP.d) == ["10"])
