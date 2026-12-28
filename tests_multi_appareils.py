@@ -272,6 +272,22 @@ ok(cs.un_tour(lire, datetime(2026, 12, 23, 9, 5, tzinfo=Z), relier) == {}, "page
 b, e = tableau(15, 0, g)
 ok("☑️ **Gedonos**" in e["description"] and "➖ **Lent**" in e["description"] and "08h06" in e["description"],
    "apres le shift : le bilan ; lu en partie seulement, « pas vu » n'accuse personne")
+# la regle du site elle-meme (sans `relier`) : memes indices que le pointage
+import mypuls as _mp, presence_mypuls as _pm
+_vieux = _pm.ids_par_nom, _mp._load_chatters, PLAN[("MYM", "2026-12-23", "8-14")]
+_pm.ids_par_nom = lambda force=False: {"ids": {"baadooo": 9}, "pseudos": {"mickael": 6}}
+_mp._load_chatters = lambda: {"itokiana mickael": {"discord": "itokianamickael"}, "baadooo": {"discord": "77"}}
+PLAN[("MYM", "2026-12-23", "8-14")] = [{"nom": "Itokiana Mickael", "discord": "itokianamickael", "did": "66"},
+                                       {"nom": "Angelio", "discord": "ba_doo", "did": "77"}, {"nom": "Inconnu", "discord": ""}]
+_e = cs.ETAT; cs.ETAT = tmp / "shifts_regle.json"; cs._equipes.clear()
+DIRECT.clear(); DIRECT.update({"ok": True, "membres": [membre(6, "Mickael", A())]})
+cs.un_tour(lire, datetime(2026, 12, 23, 9, 0, tzinfo=Z))
+_f = cs.safe_json.load(cs.ETAT)["shifts"]["2026-12-23|MYM|8-14"]
+ok([c["uid"] for c in _f["equipe"]] == ["6", "9", ""] and "6" in _f["vus"],
+   "Itokiana relie par son pseudo d'equipe, Angelio par son identifiant Discord, l'inconnu a personne")
+_pm.ids_par_nom, _mp._load_chatters, PLAN[("MYM", "2026-12-23", "8-14")] = _vieux
+cs.ETAT = _e; cs._equipes.clear()
+
 _d = cs.safe_json.load(cs.ETAT); _d["shifts"]["2026-12-23|MYM|8-14"]["lu_s"] = 6 * 3600; cs.safe_json.write(cs.ETAT, _d)
 b, e = tableau(15, 1)
 ok("❌ **Lent**" in e["description"], "shift lu en entier : pas vu")

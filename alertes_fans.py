@@ -450,11 +450,13 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
         _dire("prises", f"qui a pris quel fan : illisible ({type(e).__name__}: {e})")
     else:
         _dire("prises", "")
-    ids = (pm.ids_par_nom() or {}).get("ids") or {}
+    lus = pm.ids_par_nom() or {}
+    ids, pseudos = lus.get("ids") or {}, lus.get("pseudos") or {}
     chatters = mypuls._load_chatters()
     equipes = {}
     for m in MARCHES.values():
-        equipes[m] = [{**c, "uid": str(pm._uid_de(c["nom"], c.get("discord") or "", chatters, ids) or "")}
+        equipes[m] = [{**c, "uid": str(pm._uid_de(c["nom"], c.get("discord") or "", chatters, ids,
+                                                       pseudos, str(c.get("did") or "")) or "")}
                       for c in equipe_en_shift(m)]
     comptes = [c for c in mypuls.api_creators_cached() if c.get("active") and c.get("platform") in MARCHES
                and int(c["id"]) in SUIVIES]

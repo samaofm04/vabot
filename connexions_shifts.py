@@ -200,9 +200,15 @@ def un_tour(lire_equipe: Callable[[str, str, str], List[Dict[str, Any]]],
                 except Exception as e:                  # noqa: BLE001
                     table["ids"] = {}
                     dire("equipe", f"liste de l'équipe illisible : {type(e).__name__}: {e}")
-                table["ids"].update((pm.ids_par_nom() or {}).get("ids") or {})
+                lus = pm.ids_par_nom() or {}
+                table["ids"].update(lus.get("ids") or {})
+                table["pseudos"] = lus.get("pseudos") or {}
                 table["chatters"] = mypuls._load_chatters()
-            return str(pm._uid_de(c["nom"], c.get("discord") or "", table["chatters"], table["ids"]) or "")
+            # Les memes indices que le pointage : sans les pseudos d'equipe ni
+            # l'identifiant Discord, Itokiana (« Mickael ») et Angelio
+            # (« Baadooo ») restaient « pas relie » ici seulement (28/12/2026).
+            return str(pm._uid_de(c["nom"], c.get("discord") or "", table["chatters"], table["ids"],
+                                  table["pseudos"], str(c.get("did") or "")) or "")
     maintenant = pt._maintenant(maintenant)
     d = safe_json.load(ETAT, None)
     d = d if isinstance(d, dict) else {}
