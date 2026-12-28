@@ -301,6 +301,107 @@ class PseudoModel(commands.Cog):
         except Exception:
             traceback.print_exc()
 
+    # ─── POLE IG FR : 📊 ACTIVITÉ, un salon par model (activite_pole, 29/12/2026) ─
+
+    async def _salon_activite(self, guild, model: str, d: dict):
+        """📊 ACTIVITÉ / 📊・activité-<model>, créés une fois, retrouvés par
+        leur id puis par leur nom : jamais un second. Lus par les VA de la
+        model et les TEAM LEADER ; personne n'y écrit, le bot si."""
+        import discord
+        import activite_pole as ap
+        import noms_equipe as ne
+        import pseudo_model as pm
+        nom = ap.PREFIXE_SALON + model
+        salon = guild.get_channel(int(d["salons"].get(model) or 0)) or discord.utils.get(guild.text_channels, name=nom)
+        if salon is None:
+            moi = discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True,
+                                              attach_files=True, read_message_history=True)
+            lire = discord.PermissionOverwrite(view_channel=True, read_message_history=True, send_messages=False,
+                                               add_reactions=False, create_public_threads=False)
+            base = {guild.default_role: discord.PermissionOverwrite(view_channel=False), guild.me: moi}
+            chef = discord.utils.find(lambda r: r.name.strip().upper() == ne.POLE_TEAM_LEADER, guild.roles)
+            if chef is not None:
+                base[chef] = lire
+            categorie = discord.utils.get(guild.categories, name=ap.CATEGORIE) or await guild.create_category(
+                ap.CATEGORIE, overwrites=base, reason="Posting de la quinzaine par model (POLE IG FR)")
+            droits = dict(base)
+            role = pm.role_de(guild, model)
+            if role is not None:
+                droits[role] = lire
+            salon = await guild.create_text_channel(nom, category=categorie, overwrites=droits,
+                                                    reason="Posting de la quinzaine par model (POLE IG FR)")
+        d["salons"][model] = str(salon.id)
+        return salon
+
+    async def activite_pole(self, guild) -> None:
+        """Les salons 📊・activité-<model> : l'image de la date, puis les VA et
+        leurs carrés de la quinzaine, lus comme la page Posting tracking. Un
+        message par salon, modifié seulement quand il change."""
+        try:
+            import json as _json
+            import noms_equipe as ne
+            if str(getattr(guild, "id", "")) != ne.POLE_IG or os.environ.get("VA_MACHINE_PROD") != "1":
+                return
+            if len(guild.members) < 0.9 * int(guild.member_count or 0):
+                print(f"[activite] POLE IG : {len(guild.members)} membres lus sur {guild.member_count}, rien n'est posé",
+                      flush=True)
+                return
+            import activite_pole as ap
+            import pseudo_model as pm
+            from discord.http import Route
+            membres = [{"id": str(m.id), "pseudo": str(m.name or ""), "photo": "",
+                        "nom": ne.nom_affiche_pole(m.id) or "", "roles": {pm.cle(r.name) for r in m.roles}}
+                       for m in guild.members if not m.bot and m.id != guild.owner_id]
+
+            def calcul():
+                from pathlib import Path
+                import jailbreak as jb
+                import marche
+                import suivi_posting as sp
+                d = sp.fiches(sp.avec_les_roles(jb.list_all(), membres),
+                              sp.stats_reduites(Path("data") / "va_insta_3_stats_cache.json"),
+                              lambda i: marche.de(i) == "fr", periode="quinzaine")
+                return d, ap.par_model(d, membres)
+            async with self._liste_pole_verrou:
+                d, groupes = await asyncio.to_thread(calcul)
+                auj, jours = d["aujourdhui"], d["jours"]
+                titre = ap.titre_date(auj, jours[0])
+                e = ap.etat()
+                for model in ne.POLE_MODELS:
+                    fiches_m = groupes.get(model) or []
+                    if not fiches_m and model not in e["salons"]:
+                        continue                # pas de VA : pas de salon (il viendra avec le premier)
+                    role = pm.role_de(guild, model)
+                    couleur = role.colour.value if role else 0
+                    corps = ap.corps(model, fiches_m, jours, auj, couleur)
+                    empreinte = repr((titre, couleur, corps))
+                    avant = e["messages"].get(model) or {}
+                    if avant.get("id") and avant.get("empreinte") == empreinte:
+                        continue
+                    salon = await self._salon_activite(guild, model, e)
+                    ap.ecrire(e)
+                    png = await asyncio.to_thread(ap.image, titre, couleur)
+                    form = [{"name": "payload_json", "value": _json.dumps(corps)},
+                            {"name": "files[0]", "value": png, "filename": ap.IMAGE, "content_type": "image/png"}]
+                    mid = None
+                    if avant.get("id"):
+                        try:
+                            await self.bot.http.request(Route("PATCH", "/channels/{channel_id}/messages/{message_id}",
+                                                              channel_id=salon.id, message_id=avant["id"]), form=form)
+                            mid = avant["id"]
+                        except Exception as x:          # noqa: BLE001 — effacé à la main : on le repose
+                            print(f"[activite] {model} : message {avant['id']} non modifié ({type(x).__name__}) : reposé",
+                                  flush=True)
+                    if mid is None:
+                        r = await self.bot.http.request(Route("POST", "/channels/{channel_id}/messages",
+                                                              channel_id=salon.id), form=form)
+                        mid = str(r["id"])
+                    e["messages"][model] = {"id": mid, "empreinte": empreinte}
+                    ap.ecrire(e)
+                    await asyncio.sleep(1)
+        except Exception:
+            traceback.print_exc()
+
     @commands.Cog.listener()
     async def on_interaction(self, interaction):
         """Le crayon ✏️ de 📋・liste-va-fr et sa fenêtre : noms_equipe.traiter,
@@ -411,6 +512,7 @@ class PseudoModel(commands.Cog):
                 self._lancer_proxy_plein(guild)
                 self._lancer_creer_lien(guild)
                 await self.liste_pole(guild)
+                await self.activite_pole(guild)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
             traceback.print_exc()
