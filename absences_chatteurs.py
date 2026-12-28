@@ -12,6 +12,9 @@ ca. »
 - 📝・absences-à-valider : la demande et sa preuve, avec Valider / Refuser.
   « La preuve, c'est uniquement pour les managers et moi [...] eux ils font la
   demande, et nous, de l'autre cote, on valide. » Refuser demande pourquoi.
+- Une fois decide, les deux boutons laissent la place a « Modifier la décision »,
+  pour les BOSS seulement (28/12/2026) : a son premier essai la demande a ete
+  validee, refusee puis revalidee, et il n'a pas compris qui avait fait quoi.
 - La reponse part en message prive ; un refus « dit pourquoi ca a ete refuse ».
 - Valide : 📡・suivi-of / -mym ecrit la raison a cote du nom, et le rapport des
   managers passe de « non justifie » a « justifie » (appliquer). Le choix d'un
@@ -172,6 +175,23 @@ def formulaire(qui: Dict[str, Any], maintenant: Optional[datetime] = None) -> Di
         case("Preuve", {"type": 19, "custom_id": "preuve", "min_values": 1, "max_values": PREUVES_MAX}, "Photo, capture ou document.")]}}
 
 
+def heure(t: str) -> str:
+    """« 21h15 », « 21:15 », « vers 21h » -> « 21h15 » ; "" si ce n'est pas une
+    heure : « 25h » est passe au premier essai (28/12/2026)."""
+    m = re.search(r"(?<!\d)(\d{1,2})\s*[h:]\s*(\d{2})?(?!\d)", t, re.I) or re.fullmatch(r"\s*(\d{1,2})()\s*", t)
+    if not m or int(m[1]) > 23 or int(m[2] or 0) > 59:
+        return ""
+    return f"{int(m[1]):02d}h{m[2] or '00'}"
+
+
+def modifier(x: Dict[str, Any], cle: str) -> Dict[str, Any]:
+    return {"type": 9, "data": {"custom_id": f"{PREFIXE}change:{cle}", "title": "Modifier la décision", "components": [
+        {"type": 18, "label": "Ta décision", "component": {"type": 3, "custom_id": "decision", "required": True, "options": [
+            {"label": lib, "value": v, "emoji": {"name": e}, "default": x["statut"] == v} for v, lib, e in (("ok", "Valider", "✅"), ("non", "Refuser", "❌"))]}},
+        {"type": 18, "label": "Pourquoi, si c’est refusé", "description": "Le chatteur le reçoit en message privé.",
+         "component": {"type": 4, "custom_id": "pourquoi", "style": 2, "max_length": 300, "required": False, **({"value": x["refus"]} if x.get("refus") else {})}}]}}
+
+
 def _message(x: Dict[str, Any], cle: str) -> Dict[str, Any]:
     titre = {"attente": "🟠 À valider", "ok": "✅ Validé", "non": "❌ Refusé"}[x["statut"]]
     champs = [("Chatteur", f"<@{x['uid']}>"), ("Shift", f"{_quand(x['jour'], x['shift'])} · {x['marche']}")]
@@ -181,8 +201,10 @@ def _message(x: Dict[str, Any], cle: str) -> Dict[str, Any]:
         champs.append(("Pourquoi", x["refus"]))
     if x.get("par"):
         champs.append(("Décidé par", f"<@{x['par']}>"))
-    boutons = [{"type": 2, "style": s, "label": lib, "custom_id": f"{PREFIXE}{a}:{cle}"}
-               for a, s, lib in (("ok", 3, "Valider"), ("non", 4, "Refuser")) if a != x["statut"]]
+    if x.get("modif"):
+        champs.append(("Modifié par", f"<@{x['modif']}>"))
+    boutons = [{"type": 2, "style": s, "label": lib, "custom_id": f"{PREFIXE}{a}:{cle}"} for a, s, lib in (
+        (("ok", 3, "Valider"), ("non", 4, "Refuser")) if x["statut"] == "attente" else (("modif", 2, "Modifier la décision"),))]
     return {"embeds": [{"title": f"{titre} · {TYPES[x['type']]} · {_propre(x['nom'], 60)}", "description": x["motif"],
                         "color": {"attente": AMBRE, "ok": VERT, "non": ROUGE}[x["statut"]],
                         "fields": [{"name": n, "value": v, "inline": True} for n, v in champs],
@@ -239,6 +261,8 @@ def _prevenir(x: Dict[str, Any], cle: str) -> None:
     e = "e" if x["type"] == "absent" else ""
     texte = (f"✅ Ton {mot} du {_quand(x['jour'], x['shift'])} est validé{e}." if x["statut"] == "ok" else
              f"❌ Ton {mot} du {_quand(x['jour'], x['shift'])} est refusé{e}.\nPourquoi : {x['refus']}")
+    if x.get("modif"):
+        texte = f"✏️ La décision a changé.\n{texte}"
     code, canal = pt._api("POST", "/users/@me/channels", json={"recipient_id": x["uid"]})
     if code in (200, 201) and isinstance(canal, dict):
         code, _ = pt._api("POST", f"/channels/{canal['id']}/messages", json={"content": texte})
@@ -268,15 +292,20 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     qui = _membre(charge)
     action, _, cle = cid[len(PREFIXE):].partition(":")
-    if (action, charge["type"]) in (("ok", 3), ("non", 3), ("refus", 5)):
+    if (action, charge["type"]) in (("ok", 3), ("non", 3), ("refus", 5), ("modif", 3), ("change", 5)):
         if not qui["decide"]:
             return rep("Réservé aux managers.")
-        refus = ""
-        if action == "refus":
-            refus = _propre(next((c["component"].get("value") for c in data.get("components") or []
-                                  if (c.get("component") or {}).get("custom_id") == "pourquoi"), ""), 300)
-            if not refus:
-                return rep("❌ Écris pourquoi c’est refusé.")
+        change = action in ("modif", "change")
+        if change and not qui["boss"]:
+            return rep("Seul un BOSS peut modifier une décision.")
+        recu = {}
+        for c in data.get("components") or []:
+            y = c.get("component") or {}
+            recu[y.get("custom_id")] = (y.get("values") or [""])[0] if "values" in y else y.get("value")
+        statut = {"ok": "ok", "refus": "non", "change": recu.get("decision")}.get(action)
+        refus = _propre(recu.get("pourquoi"), 300) if statut == "non" else ""
+        if action in ("refus", "change") and (statut not in ("ok", "non") or (statut == "non" and not refus)):
+            return rep("❌ Écris pourquoi c’est refusé.")
         with _VERROU:
             d = etat()
             x = d["demandes"].get(cle)
@@ -284,18 +313,24 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 return rep("Demande introuvable.")
             if x["uid"] == qui["uid"] and not qui["boss"]:
                 return rep("Tu ne peux pas décider de ta propre demande.")
+            if not change and x["statut"] != "attente":
+                # deux managers en meme temps, ou un message d'avant le bouton
+                # « Modifier » : la demande se remet a jour, rien ne change
+                if action == "refus":
+                    return rep("Déjà décidé entre-temps : ton refus n’est pas pris. Seul un BOSS peut modifier.")
+                return {"type": 7, "data": _message(x, cle)}
+            if action == "modif":
+                return modifier(x, cle)
             if action == "non":                         # pourquoi, avant de refuser
                 return {"type": 9, "data": {"custom_id": f"{PREFIXE}refus:{cle}", "title": "Refuser la demande", "components": [
                     {"type": 18, "label": "Pourquoi c’est refusé ?", "description": "Le chatteur le reçoit en message privé.",
                      "component": {"type": 4, "custom_id": "pourquoi", "style": 2, "min_length": 3, "max_length": 300, "required": True}}]}}
-            nouveau = {"statut": "ok" if action == "ok" else "non", "refus": refus}
-            # deux clics de suite (ou deux managers) : un seul message prive
-            deja = (x["statut"], x.get("refus") or "") == (nouveau["statut"], refus)
-            if not deja:
-                x.update(nouveau, par=qui["uid"])
+            pareil = (x["statut"], x.get("refus") or "") == (statut, refus)
+            if not pareil:
+                x.update({"statut": statut, "refus": refus, "modif" if change else "par": qui["uid"]})
                 x.pop("note", None)
                 _ecrire(d)
-        if not deja:
+        if not pareil:
             vd._EN_FOND(lambda: (_repercuter(x), _prevenir(x, cle)))
         return {"type": 7, "data": _message(x, cle)}
     if not qui["uid"] or not qui["marches"]:
@@ -313,9 +348,12 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     motif = _propre(champs.get("motif"), 300)
     if type_ not in TYPES or len(choix) != 3 or choix[0] not in qui["marches"] or choix[2] not in pt.SHIFTS or not motif:
         return rep("❌ Formulaire incomplet, recommence.")
+    arrivee = _propre(champs.get("arrivee"), 20)
+    if type_ == "retard" and arrivee and not heure(arrivee):
+        return rep(f"❌ « {arrivee} » n’est pas une heure. Écris-la comme 21h15, puis recommence.")
     now = pt._maintenant()
     x = {"uid": qui["uid"], "nom": qui["nom"], "type": type_, "marche": choix[0], "jour": choix[1], "shift": choix[2],
-         "arrivee": _propre(champs.get("arrivee"), 20), "motif": motif, "statut": "attente", "ts": now.timestamp(),
+         "arrivee": heure(arrivee), "motif": motif, "statut": "attente", "ts": now.timestamp(),
          "le": f"{now:%d/%m} à {pt._hm(now)}"}
     pieces = (data.get("resolved") or {}).get("attachments") or {}
     preuves = [pieces[str(i)] for i in champs.get("preuve") or [] if isinstance(pieces.get(str(i)), dict)]

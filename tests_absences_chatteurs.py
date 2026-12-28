@@ -90,9 +90,9 @@ verifier("un autre module : None", clic(3, "cst:nouveau") is None)
 JOUR, SH = ab.shifts_possibles(["OF"], ["20-2"])[0]["value"].split("|")[1:]
 
 
-def envoi(type_="retard", ident="900", motif="Panne de courant @everyone", preuve=("1",), taille=10, uid="7", shift=None):
+def envoi(type_="retard", ident="900", motif="Panne de courant @everyone", preuve=("1",), taille=10, uid="7", shift=None, arrivee="21h15"):
     APPELS.clear(); REPONSES.clear()
-    v = {"type": [type_], "shift": [shift or f"OF|{JOUR}|{SH}"], "arrivee": "21h15", "motif": motif, "preuve": list(preuve)}
+    v = {"type": [type_], "shift": [shift or f"OF|{JOUR}|{SH}"], "arrivee": arrivee, "motif": motif, "preuve": list(preuve)}
     return clic(5, "abs:envoi", ident=ident, uid=uid, components=[{"type": 18, "component": {"custom_id": k, ("values" if isinstance(x, list) else "value"): x}} for k, x in v.items()],
                 resolved={"attachments": {"1": {"url": "u", "filename": "p.png", "size": taille, "content_type": "image/png"}}})
 
@@ -116,22 +116,45 @@ APPELS.clear(); r = clic(3, "abs:ok:900", ("4",), "50")
 mps = lambda: [k["json"]["content"] for m, c, k in APPELS if c == "/channels/MP/messages"]      # noqa: E731
 verifier("valide par un manager, avec un MP", r["type"] == 7 and "Validé" in r["data"]["embeds"][0]["title"] and "validé" in mps()[0])
 APPELS.clear(); clic(3, "abs:ok:900", ("5",), "51"); verifier("deuxieme clic : pas de deuxieme MP", not mps())
+bts = lambda r: [b["custom_id"] for b in r["data"]["components"][0]["components"]]      # noqa: E731
+champ = lambda r: {x["name"]: x["value"] for x in r["data"]["embeds"][0]["fields"]}      # noqa: E731
+verifier("decide : plus qu'un bouton, et qui a decide", bts(r) == ["abs:modif:900"] and champ(r)["Décidé par"] == "<@50>")
 r = clic(3, "abs:non:900", ("4",), "50")
-verifier("refuser demande pourquoi, sans rien changer", r["type"] == 9 and r["data"]["custom_id"] == "abs:refus:900" and ab.etat()["demandes"]["900"]["statut"] == "ok")
+verifier("un vieux bouton Refuser : le message se remet a jour, rien ne change", r["type"] == 7 and bts(r) == ["abs:modif:900"] and ab.etat()["demandes"]["900"]["statut"] == "ok")
 
 
-def refuser(texte):
+def pourquoi(cid, texte, roles=("4",), uid="50", **choix):
     APPELS.clear()
-    return clic(5, "abs:refus:900", ("4",), "50", components=[{"type": 18, "component": {"custom_id": "pourquoi", "value": texte}}])
+    return clic(5, cid, roles, uid, components=[{"type": 18, "component": {"custom_id": k, "values": [v]}} for k, v in choix.items()]
+                + [{"type": 18, "component": {"custom_id": "pourquoi", "value": texte}}])
 
 
-verifier("refus sans raison : rien", refuser("  ")["type"] == 4 and ab.etat()["demandes"]["900"]["statut"] == "ok")
-r = refuser("Prévenu trop tard")
-verifier("refuse : la raison sur la demande et dans le MP", {"Pourquoi": "Prévenu trop tard"}.items() <= {x["name"]: x["value"] for x in r["data"]["embeds"][0]["fields"]}.items()
-         and "refusé" in mps()[0] and "Prévenu trop tard" in mps()[0])
-MP[0] = 403; APPELS.clear(); clic(3, "abs:ok:900", ("1",), "1")
+verifier("refus arrive trop tard : dit, rien ne change", "Déjà décidé" in pourquoi("abs:refus:900", "x")["data"]["content"] and ab.etat()["demandes"]["900"]["statut"] == "ok" and not mps())
+verifier("modifier : les BOSS seulement", "BOSS" in clic(3, "abs:modif:900", ("4",), "50")["data"]["content"] and "BOSS" in pourquoi("abs:change:900", "Non", decision="non")["data"]["content"] and ab.etat()["demandes"]["900"]["statut"] == "ok")
+r = clic(3, "abs:modif:900", ("1",), "1")
+verifier("modifier ouvre un formulaire, la decision actuelle cochee", r["type"] == 9 and r["data"]["custom_id"] == "abs:change:900"
+         and [o["value"] for o in r["data"]["components"][0]["component"]["options"] if o["default"]] == ["ok"] and all(len(c["label"]) <= 45 for c in r["data"]["components"]))
+change = lambda texte, d: pourquoi("abs:change:900", texte, ("1",), "1", decision=d)      # noqa: E731
+verifier("refus sans raison : rien", change("  ", "non")["type"] == 4 and ab.etat()["demandes"]["900"]["statut"] == "ok")
+r = change("Prévenu trop tard", "non")
+verifier("change en refus : la raison, qui avait decide, qui a modifie", champ(r).items() >= {"Pourquoi": "Prévenu trop tard", "Décidé par": "<@50>", "Modifié par": "<@1>"}.items()
+         and "a changé" in mps()[0] and "refusé" in mps()[0] and "Prévenu trop tard" in mps()[0] and bts(r) == ["abs:modif:900"])
+change("Prévenu trop tard", "non"); verifier("rien change : pas de MP", not mps())
+MP[0] = 403; r = change("Prévenu trop tard", "ok")
 verifier("MP fermes : ecrit sur la demande", any("fermés" in k["json"]["embeds"][0]["footer"]["text"] for m, c, k in APPELS if m == "PATCH" and "embeds" in k.get("json", {}) and "/messages/" in c and c.startswith(f"/channels/{ab.etat()['salons']['demandes']}/")))
+verifier("revalide : l'ancienne raison s'efface", "Pourquoi" not in champ(r) and ab.etat()["demandes"]["900"]["refus"] == "")
 MP[0] = 200
+envoi(ident="904"); r = clic(3, "abs:non:904", ("4",), "50")
+verifier("premier refus d'un manager : pourquoi, puis envoye", r["data"]["custom_id"] == "abs:refus:904" and pourquoi("abs:refus:904", " ")["type"] == 4
+         and champ(pourquoi("abs:refus:904", "Trop tard"))["Pourquoi"] == "Trop tard" and "refusé" in mps()[0] and "changé" not in mps()[0])
+
+# ─── l'heure d'arrivee ───
+verifier("les heures ecrites comme ils les ecrivent", [ab.heure(t) for t in ("21h15", "21:15", "vers 21h", "9 h 05", "21", "0h30")] == ["21h15", "21h15", "21h00", "09h05", "21h00", "00h30"])
+verifier("pas une heure", not any(ab.heure(t) for t in ("25h", "21h75", "30 min", "bientôt", "99", "2115")))
+r = envoi(ident="905", arrivee="25h"); verifier("25h : refuse, rien n'est envoye", "25h" in r["data"]["content"] and "905" not in ab.etat()["demandes"])
+envoi("absent", ident="906", arrivee="jamais"); verifier("absence : l'heure n'est pas demandee", ab.etat()["demandes"]["906"]["arrivee"] == "")
+with ab._VERROU:
+    d = ab.etat(); [d["demandes"].pop(k) for k in ("904", "906")]; ab._ecrire(d)
 
 # ─── la raison dans le rapport des managers ───
 X = {"type": "retard", "statut": "ok", "motif": "Panne"}
@@ -148,7 +171,7 @@ poser(JOUR, "OF", SH, {"Yelian": {"etat": "retard", "motif": "1er message à 21h
 ab.appliquer(JOUR, "OF", SH)
 c = rp.charger(JOUR, "OF", SH)["chatteurs"]
 verifier("le rapport deja ecrit devient justifie, lui seul", c["Yelian"]["etat_auto"] == "retard_j" and "Panne de courant" in c["Yelian"]["auto_motif"] and c["Lamar"]["etat_auto"] == "retard")
-clic(5, "abs:refus:900", ("4",), "50", components=[{"component": {"custom_id": "pourquoi", "value": "Non"}}])
+change("Non", "non")
 verifier("validation retiree : redevient non justifie", rp.charger(JOUR, "OF", SH)["chatteurs"]["Yelian"]["etat_auto"] == "retard")
 
 # ─── la raison dans le suivi ───
