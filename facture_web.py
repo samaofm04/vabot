@@ -715,6 +715,46 @@ def _va_clicks_month(month: str) -> int:
     return clicks
 
 
+# HikerAPI, le relevé des comptes Instagram et la veille (propriétaire,
+# 29/12/2026 : « ajoute-moi ça dans les factures, combien ça me coûte tous les
+# mois »). Le registre data/hiker_monthly_budget.sqlite3 (posé hors git par le
+# compteur de budget) note chaque jour les appels réservés, poste par poste :
+# « suivi » (comptes des VA) et « veille » (Trends). Prix du registre :
+# 0,001 $ l'appel ; HikerAPI prend en plus environ 15 % de frais au
+# rechargement (observé le 06/10). Le registre ne commence que le 20/10/2026 :
+# un mois d'avant rend ce qu'il a, et la ligne le dit.
+HIKER_DB = DATA_DIR / "hiker_monthly_budget.sqlite3"
+HIKER_PRIX = 0.001
+HIKER_FRAIS = 0.15
+
+
+def _hiker_month(month: str) -> dict:
+    """{"usd", "appels", "suivi", "veille", "depuis"} d'un mois civil, frais
+    compris. Registre absent ou illisible : {"usd": 0, "erreur": ...}, jamais
+    un faux 0 silencieux."""
+    out = {"usd": 0.0, "appels": 0, "suivi": 0, "veille": 0, "depuis": ""}
+    try:
+        import sqlite3
+        if not HIKER_DB.exists():
+            return dict(out, erreur="registre HikerAPI absent")
+        c = sqlite3.connect(f"file:{HIKER_DB}?mode=ro", uri=True, timeout=5)
+        try:
+            for poste, n in c.execute(
+                    "SELECT bucket, SUM(reserved + extra) FROM daily_reservations "
+                    "WHERE substr(day, 1, 7) = ? GROUP BY bucket", (month,)):
+                n = int(n or 0)
+                out["appels"] += n
+                if poste in ("suivi", "veille"):
+                    out[poste] += n
+            out["depuis"] = (c.execute("SELECT MIN(day) FROM daily_reservations").fetchone() or [""])[0] or ""
+        finally:
+            c.close()
+    except Exception as e:                              # noqa: BLE001
+        return dict(out, erreur=f"registre HikerAPI illisible ({type(e).__name__})")
+    out["usd"] = round(out["appels"] * HIKER_PRIX * (1 + HIKER_FRAIS), 2)
+    return out
+
+
 # Paie au sub des VA TRUST (propriétaire, 19/12/2026, en faisant les comptes :
 # « c'est possible que le paiement des VA je puisse le mettre ici, c'est un
 # paiement au sub », puis devant la liste « Forme » : « ici tu rajoutes un
@@ -1205,6 +1245,11 @@ def compute_state(month: str) -> dict:
             clicks = _va_clicks_month(month)
             usd = round(clicks * VA_CLICK_RATE, 2)
             extra["va_clicks"] = clicks
+        elif (l.get("form") or "") == "hiker":
+            # dépense AUTO : les appels HikerAPI du mois, frais compris (USD)
+            _hk = _hiker_month(month)
+            usd = _hk["usd"]
+            extra["hiker"] = _hk
         elif (l.get("form") or "") in TRUST_SUBS:
             # dépense AUTO : la paie au sub des VA d'un serveur TRUST (déjà en USD)
             _ts = _trust_subs_month(l["form"], month)
@@ -1427,7 +1472,7 @@ def _sanitize_line(raw: dict) -> dict:
         # un vieux formulaire resté ouvert peut encore envoyer « manager »
         "cat": ("va" if raw.get("cat") == "manager"
                 else raw.get("cat") if raw.get("cat") in CATS else "other"),
-        "form": (raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks")
+        "form": (raw.get("form") if raw.get("form") in ("fixed", "pct", "mypuls", "mypuls_crm", "va_clicks", "hiker")
                  or raw.get("form") in TRUST_SUBS else "fixed"),
         "mypuls_model": s("mypuls_model", 80),
         # le compte MyPuls d'une ligne de frais CRM (posé par _eclater_frais_crm)
@@ -1476,7 +1521,7 @@ def _sanitize_line(raw: dict) -> dict:
     ) else "rev_total"
     if line["form"] == "mypuls":
         line["type"] = "rev"  # un CA MyPuls est forcément un revenu
-    elif line["form"] in ("mypuls_crm", "va_clicks") or line["form"] in TRUST_SUBS:
+    elif line["form"] in ("mypuls_crm", "va_clicks", "hiker") or line["form"] in TRUST_SUBS:
         line["type"] = "exp"  # factures CRM et paie VA = forcément des dépenses
     phases = []
     for p in (raw.get("phases") or [])[:8]:
