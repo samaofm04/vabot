@@ -66,6 +66,33 @@
     // autre onglet ou autre model : rien ne reste coché hors de sa vue
     else if (ev.target.type === 'radio') { vider(); erreur = ''; dessiner(); }
   });
+  /* le drapeau du haut du site (marketSet : localStorage vault_market, le même
+     choix que le cookie lu par le serveur) : seules les models de ce marché.
+     Celle qui était ouverte et n'en est pas laisse la place à la première qui a
+     des photos, comme au chargement. */
+  function filtrerMarche() {
+    var voulu = '';
+    try { voulu = localStorage.getItem('vault_market') || ''; } catch (e) {}
+    var labels = [].filter.call(root.children, function (n) { return n.tagName === 'LABEL' && n.hasAttribute('data-marche'); });
+    var blocs = [].filter.call(root.children, function (n) { return n.tagName === 'DIV'; });
+    var vus = labels.filter(function (l) { return !voulu || l.getAttribute('data-marche') === voulu; });
+    if (!vus.length) { vus = labels; }
+    labels.forEach(function (l) { l.style.display = vus.indexOf(l) >= 0 ? '' : 'none'; });
+    var ouvert = root.querySelector('input[name="tns-model"]:checked');
+    if (ouvert && vus.some(function (l) { return l.getAttribute('for') === ouvert.id; })) { return; }
+    var pleine = vus.filter(function (l) { var b = blocs[labels.indexOf(l)]; return b && b.querySelector('[data-id]'); })[0] || vus[0];
+    var r = pleine && document.getElementById(pleine.getAttribute('for'));
+    if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+  filtrerMarche();
+  window.__tnsMarche = filtrerMarche;
+  if (!window.__tnsMarcheEcoute) {
+    window.__tnsMarcheEcoute = 1;
+    // marketSet() a déjà écrit le choix quand le clic arrive au document
+    document.addEventListener('click', function (ev) {
+      if (ev.target.closest && ev.target.closest('#market-floating [data-mkopt]') && window.__tnsMarche) { window.__tnsMarche(); }
+    });
+  }
   root.addEventListener('click', function (ev) {
     var t = ev.target.closest('.tns-t');
     if (t) { tout(t.closest('section'), t.getAttribute('data-cat')); return; }

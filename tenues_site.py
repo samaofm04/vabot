@@ -45,7 +45,7 @@ _MYPULS = None
 #: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
 #: La clé est celle des livraisons Telegram (drive_queue, dossiers de la
 #: semaine) : le tri ne trouverait rien sous un autre nom.
-MODELS = ("alicia", "amelia", "emma", "julia", "lola", "paloma", "sarah")
+MODELS = ("alicia", "amelia", "emma", "julia", "lia", "lola", "paloma", "sarah")
 #: Le prénom montré quand ce n'est pas la clé. Paloma sur Telegram et sur le
 #: Drive est « Lexie » sur OnlyFans et MyPuls (30/12/2026).
 NOMS = {"paloma": "Lexie"}
@@ -53,6 +53,12 @@ NOMS = {"paloma": "Lexie"}
 
 def prenom(model: str) -> str:
     return NOMS.get(model, model.capitalize())
+
+
+def marche_de(model: str) -> str:
+    """Par le prénom : Paloma des livraisons est Lexie, US, dans marche.py."""
+    import marche
+    return marche.de(prenom(model).lower())
 
 #: L'onglet « Personnalisé » : une tenue entière d'un coup d'œil. Propriétaire,
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
@@ -300,15 +306,22 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     22/12/2026 : « c'est pas bon les cœurs », « jamais avoir un all »)."""
     t, ouvert = T["en" if langue == "en" else "fr"], html.escape
     models = sorted(set(MODELS) | set(td._lire_registre()), key=prenom)
-    pleines = [m for m in models if any(photos(m).values())]
-    ouverte = (pleines or models)[0]
+    # Propriétaire, 30/12/2026 : « quand je fais français, il y a uniquement
+    # français qui apparaît », pour ne pas confondre les deux marchés. Le
+    # drapeau est celui du haut du site ; tenues_app.js suit ses clics.
+    import marche
+    choisi, cote = marche.choisi(), {m: marche_de(m) for m in models}
+    montrees = [m for m in models if not choisi or cote[m] == choisi] or models
+    pleines = [m for m in montrees if any(photos(m).values())]
+    ouverte = (pleines or montrees)[0]
     # la règle « le n-ième bouton ouvre le n-ième bloc » sert aux deux rangées
     regles = "".join(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}"
                      for k in range(max(len(models), len(td.CATEGORIES) + 1)))
     h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
     for m in models:
+        cache = "" if m in montrees else ' style="display:none"'
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
-                 f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
+                 f'<label for="tns-m-{ouvert(m)}" data-marche="{cote[m]}"{cache}><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
                  f'{ouvert(prenom(m))}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]

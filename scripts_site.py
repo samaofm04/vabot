@@ -46,7 +46,8 @@ SUR_OF = ("Lola", "Amelia", "Julia")
 #: Les models qui n'ont QUE OnlyFans, donc pas de fiche MYM (fiches_modeles).
 #: Lexie, branchée sur MyPuls le 30/12/2026 : son compte s'y écrit « 𝓁𝑒𝓍𝒾𝑒 »,
 #: que _norme lit « lexie ». Propriétaire : « voir directement sur elle ».
-SEULEMENT_OF = ("Lexie",)
+#: Lia (« Lia ᢉ𐭩 », lu « lia ») : le marché US, avec elle (30/12/2026).
+SEULEMENT_OF = ("Lexie", "Lia")
 
 _VERROU = threading.RLock()
 _SYNCHRO: Dict[str, Dict[str, Any]] = {}
@@ -97,24 +98,27 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     prénom ; deux comptes OnlyFans du même prénom : aucun n'est choisi à sa
     place, ils sont montrés à part."""
     import fiches_modeles
+    import marche
     cs = list(createurs if createurs is not None else [])
     out, pris = [], set()
 
     def sur_of(nom: str) -> Dict[str, Any]:
         eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
         pris.update([eux[0]["id"]] if len(eux) == 1 else [])
-        return {"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else ""}
+        return {"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else "",
+                "marche": marche.de(nom.lower())}
     for nom, pseudo in fiches_modeles.MODELES.items():
         lui = next((c for c in cs if c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))), None)
         if lui:
             pris.add(lui["id"])
-        out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else ""})
+        out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else "",
+                    "marche": marche.de(nom.lower())})
         if nom in SUR_OF:
             out.append(sur_of(nom))
     out += [sur_of(nom) for nom in SEULEMENT_OF]
     for c in cs:
         if c["id"] not in pris:
-            out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"],
+            out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"], "marche": marche.de(_norme(c["nom"])),
                         "plateforme": c["plateforme"], "oc": c["id"]})
     return out
 
@@ -1093,15 +1097,17 @@ def importer_dossier(cle: str, dossier: str) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ l'écran ----
 
-def etat(cle: str, admin: bool) -> Dict[str, Any]:
-    """Tout ce qu'il faut pour dessiner la page d'une model."""
+def etat(cle: str, admin: bool, choisi: str = "") -> Dict[str, Any]:
+    """Tout ce qu'il faut pour dessiner la page d'une model. `choisi` : le
+    drapeau du haut du site ; sans model demandée (ou une inconnue), la page
+    s'ouvre sur la première de ce marché, pas sur Emma sous le drapeau US."""
     souci = ""
     try:
         cs = _createurs()
     except oc.Erreur as e:
         cs, souci = [], str(e)
     ms = models(cs)
-    m = next((x for x in ms if x["cle"] == cle), ms[0])
+    m = next((x for x in ms if x["cle"] == cle), None) or next((x for x in ms if x["marche"] == choisi), ms[0])
     if admin and m["oc"]:
         synchroniser(m["cle"])
     if admin:
@@ -1126,7 +1132,7 @@ def etat(cle: str, admin: bool) -> Dict[str, Any]:
     for x in ms:
         z = safe_json.load_cached(_fichier(x["cle"]), {})
         comptes[x["cle"]] = len(z.get("scripts") or {}) if isinstance(z, dict) else 0
-    return {"model": m["cle"], "models": [{"cle": x["cle"], "nom": x["nom"], "plateforme": x["plateforme"], "relie": bool(x["oc"]),
+    return {"model": m["cle"], "models": [{"cle": x["cle"], "nom": x["nom"], "plateforme": x["plateforme"], "relie": bool(x["oc"]), "marche": x["marche"],
                                            "n": comptes[x["cle"]], "photo": photo(x["cle"]) is not None} for x in ms],
             "scripts": scripts, "dossiers": d["dossiers"], "lu": d["lu"], "admin": admin,
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
@@ -1252,7 +1258,8 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/etat")
     def scripts_etat():
-        return _repondre(lambda: etat(_m(), bool(deps["is_admin"]())), admin=False)
+        import marche
+        return _repondre(lambda: etat(_m(), bool(deps["is_admin"]()), marche.choisi()), admin=False)
 
     @app.route("/scripts/vault")
     def scripts_vault():

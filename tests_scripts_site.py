@@ -172,15 +172,26 @@ def le(nom, d=None):
 
 # --- sans clé : le site marche déjà avec le vault
 d = etat()
-ok("sans clé : MYM et OnlyFans séparés", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of", "lexie-of"])
+ok("sans clé : MYM et OnlyFans séparés", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of", "lexie-of", "lia-of"])
 ok("Lexie : OnlyFans seul, sans fiche MYM", [(m["nom"], m["plateforme"]) for m in d["models"] if m["cle"] == "lexie-of"] == [("Lexie", "onlyfans")])
 # les pseudos tels que MyPuls les rendait le 30/12/2026 (acces_mypuls.comptes)
 _avant = sc._COMPTES
 sc._COMPTES = lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 3673: {"nom": "Lola ღ", "plateforme": "OF"},
                        3992: {"nom": "Lia ᢉ𐭩", "plateforme": "OF"}, 4729: {"nom": "𝓁𝑒𝓍𝒾𝑒", "plateforme": "OF"}}
-ok("Lexie reliée au compte MyPuls « 𝓁𝑒𝓍𝒾𝑒 » (4729), Lola OF au sien",
-   sc._mypuls_id(sc.model("lexie-of")) == 4729 and sc._mypuls_id(sc.model("lola-of")) == 3673)
+ok("Lexie reliée au compte MyPuls « 𝓁𝑒𝓍𝒾𝑒 » (4729), Lia au sien (3992), Lola OF au sien",
+   sc._mypuls_id(sc.model("lexie-of")) == 4729 and sc._mypuls_id(sc.model("lia-of")) == 3992 and sc._mypuls_id(sc.model("lola-of")) == 3673)
 sc._COMPTES = _avant
+ok("chaque model porte son marché : Lexie et Lia US, le reste FR (MYM et OnlyFans)",
+   {m["cle"]: m["marche"] for m in d["models"]} == {**{k: "fr" for k in ("emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of")},
+                                                    "lexie-of": "us", "lia-of": "us"})
+# set_cookie, pas un en-tête Cookie : celui-là remplaçait aussi la session
+c.set_cookie("va_market", "us")
+eu, eu_emma = c.get("/scripts/etat").get_json(), c.get("/scripts/etat?m=emma").get_json()
+c.set_cookie("va_market", "fr")
+ef = c.get("/scripts/etat").get_json()
+c.delete_cookie("va_market")
+ok("drapeau US sans model demandée : la page s'ouvre sur Lexie ; FR : sur Emma ; une model demandée reste la sienne",
+   eu.get("model") == "lexie-of" and ef.get("model") == "emma" and eu_emma.get("model") == "emma")
 ok("pas de clé, pas d'appel", d["cle"] is False and not F.appels)
 v = c.get("/scripts/vault?m=emma").get_json()["dossiers"]
 ok("dossiers de script reconnus", [x["script"] for x in v] == [True, False, True, False])

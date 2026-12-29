@@ -176,7 +176,7 @@
   function dessiner() {
     if (!D) { return; }
     var y = window.scrollY, m = plat(), t = [];
-    t.push('<div class="mods">' + D.models.map(function (x) {
+    t.push('<div class="mods">' + montrees().map(function (x) {
       return '<button class="mb' + (x.cle === D.model ? ' on' : '') + '" data-a="model" data-k="' + h(x.cle) + '">' + (x.photo ? '<img src="/scripts/photo/' + h(x.cle) + '" alt="">' : '<b class="ini">' + h(x.nom.slice(0, 1)) + '</b>') + '<span>' + h(x.nom) + '<small>' + (x.plateforme === 'mym' ? 'MYM' : 'OnlyFans') + (x.n ? ' · ' + x.n : '') + '</small></span></button>';
     }).join('') + '</div>');
     if (vue === 'liste' || vue === 'medias' || vue === 'drive') {
@@ -557,6 +557,20 @@
     }, D && D.synchro.en_cours ? 3000 : 60000);
   }
   function memoire() { try { return localStorage.getItem('sco-model') || ''; } catch (e) { return ''; } }
+  /* le drapeau du haut du site (marketSet : localStorage vault_market, le même
+     choix que le cookie lu par le serveur). Propriétaire, 30/12/2026 : « si je
+     clique sur le drapeau US […] je vois que le US ». Aucun marché choisi, ou
+     aucune model dans celui-ci : toutes. */
+  function marche() { try { return localStorage.getItem('vault_market') || ''; } catch (e) { return ''; } }
+  function montrees() {
+    var v = marche(), l = D.models.filter(function (m) { return !v || m.marche === v; });
+    return l.length ? l : D.models;
+  }
+  // la model ouverte n'est pas du marché choisi : la première qui en est
+  function suivreMarche() {
+    if (!D || occupe || montrees().some(function (m) { return m.cle === D.model; })) { return; }
+    A.model({ dataset: { k: montrees()[0].cle } });
+  }
   function chercherVault() {
     var m = D.model;
     V = null;
@@ -771,5 +785,13 @@
 
   var dessin = dessiner;
   dessiner = function () { var b = root.querySelector('.drl'), x = b ? b.scrollLeft : 0; dessin(); b = root.querySelector('.drl'); if (b) { b.scrollLeft = x; } if (filtre && vue === 'liste') { filtrer(); } };
-  etat().then(chercherVault).catch(function (e) { root.innerHTML = '<div class="info mal">' + h(e.message) + '</div>'; });
+  etat().then(chercherVault).then(suivreMarche).catch(function (e) { root.innerHTML = '<div class="info mal">' + h(e.message) + '</div>'; });
+  window.__scoMarche = function () { if (D && document.contains(root)) { dessiner(); suivreMarche(); } };
+  if (!window.__scoMarcheEcoute) {
+    window.__scoMarcheEcoute = 1;
+    // marketSet() a déjà écrit le choix quand le clic arrive au document
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('#market-floating [data-mkopt]') && window.__scoMarche) { window.__scoMarche(); }
+    });
+  }
 })();

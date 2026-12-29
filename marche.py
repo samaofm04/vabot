@@ -49,7 +49,12 @@ FR_DEFAUT = {"julia", "emma", "lola", "sarah", "amelia", "alicia"}
 #: « celles qui, si elles existent, sont americaines ».
 #:
 #: Un choix pose dans « Modifier » l'emporte toujours sur cette liste.
-US_DEFAUT = {"jessye", "khloe"}
+#:
+#: Lia et Lexie (OnlyFans US, 30/12/2026) : les écrans Tenues et Scripts
+#: rangent leurs models sous le drapeau choisi. Lia a une identité, réglée US
+#: dans le fichier du VPS ; Lexie n'en a pas, et sans cette ligne elle
+#: tombait sous le drapeau français, au milieu des models FR.
+US_DEFAUT = {"jessye", "khloe", "lia", "lexie"}
 
 _CACHE: dict = {"sig": None, "data": {}}
 
@@ -89,6 +94,21 @@ def de(identity: str) -> str:
     if v in ("fr", "us"):
         return v
     return "us" if idl in US_DEFAUT else "fr"
+
+
+def choisi() -> str:
+    """Le drapeau choisi en haut du site : « fr », « us », ou « » (Tout).
+
+    C'est le cookie va_market que pose marketSet() (web_upload) a chaque clic,
+    celui que lit deja la Bibliotheque : un ecran qui lirait un autre choix
+    montrerait FR pendant que le drapeau dit US. Hors requete : « ».
+    """
+    try:
+        from flask import request
+        v = (request.cookies.get("va_market") or "").strip().lower()
+    except Exception:
+        return ""
+    return v if v in ("fr", "us") else ""
 
 
 #: Marqueur pose dans le fichier lui-meme : aucune identite ne peut porter ce
