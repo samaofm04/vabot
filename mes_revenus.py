@@ -651,7 +651,14 @@ def texte_mp_proprietaire(pseudo: str, nom: str, lien: str, recu: bool) -> str:
             f"Te connecter à sa place (15 min, une seule fois) : <{lien}>")
 
 
-def texte_mp(lien: str) -> str:
+def texte_mp(lien: str, rapport: bool = False) -> str:
+    # Manager ou direction : le lien ouvre le rapport journalier (29/12/2026 :
+    # « je fais la demande pour le rapport et ça me dit voir tes revenus »).
+    if rapport:
+        return ("📝 **Connexion au rapport journalier**\n"
+                f"Clique ici pour ouvrir le rapport : <{lien}>\n"
+                "Le lien marche une seule fois, pendant 15 minutes. "
+                "Si tu n'as rien demandé, ignore ce message.")
     return ("🔐 **Connexion à tes revenus**\n"
             f"Clique ici pour voir tes revenus : <{lien}>\n"
             "Le lien marche une seule fois, pendant 15 minutes. "

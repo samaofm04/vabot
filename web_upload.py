@@ -73923,7 +73923,7 @@ def create_app():
             if not uid_staff:
                 return _rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY.", False, 404)
             jeton = _mr.creer_lien({}, pseudo, uid_staff, staff=niveau)
-            echec = _mr_mp(uid_staff, _mr.texte_mp(base + jeton))
+            echec = _mr_mp(uid_staff, _mr.texte_mp(base + jeton, rapport=True))
             if echec:
                 _mr.utiliser_lien(jeton)
                 return _rendu(f"Le bot n'a pas pu t'écrire ({echec}).", False, 502)
