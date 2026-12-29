@@ -48,6 +48,12 @@ SUR_OF = ("Lola", "Amelia", "Julia")
 #: que _norme lit « lexie ». Propriétaire : « voir directement sur elle ».
 #: Lia (« Lia ᢉ𐭩 », lu « lia ») : le marché US, avec elle (30/12/2026).
 SEULEMENT_OF = ("Lexie", "Lia")
+#: OnlyChat ne sert QUE le marché français. Propriétaire, 30/12/2026 : « le
+#: truc marché US, c'est pas branché […] Lexie, Lia, Luna ne sera pas
+#: branché », « le marché français où je fais ça pour l'instant ». Une model
+#: US prend ses dossiers, ses médias et ses scripts sur MyPuls, jamais sur
+#: OnlyChat, même si une clé y montre une créatrice du même nom.
+MARCHE_ONLYCHAT = "fr"
 
 _VERROU = threading.RLock()
 _SYNCHRO: Dict[str, Dict[str, Any]] = {}
@@ -103,22 +109,27 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     out, pris = [], set()
 
     def sur_of(nom: str) -> Dict[str, Any]:
-        eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
+        mk = marche.de(nom.lower())
+        eux = [c for c in cs if mk == MARCHE_ONLYCHAT and c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
         pris.update([eux[0]["id"]] if len(eux) == 1 else [])
         return {"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else "",
-                "marche": marche.de(nom.lower())}
+                "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT}
     for nom, pseudo in fiches_modeles.MODELES.items():
-        lui = next((c for c in cs if c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))), None)
+        mk = marche.de(nom.lower())
+        lui = next((c for c in cs if mk == MARCHE_ONLYCHAT and c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))), None)
         if lui:
             pris.add(lui["id"])
         out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else "",
-                    "marche": marche.de(nom.lower())})
+                    "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT})
         if nom in SUR_OF:
             out.append(sur_of(nom))
     out += [sur_of(nom) for nom in SEULEMENT_OF]
     for c in cs:
         if c["id"] not in pris:
-            out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"], "marche": marche.de(_norme(c["nom"])),
+            # une créatrice d'OnlyChat est du marché d'OnlyChat, même si son
+            # nom est celui d'une model US (l'ancienne « 𝓁𝑒𝓍𝒾𝑒 » d'OnlyChat)
+            out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"],
+                        "marche": MARCHE_ONLYCHAT, "onlychat": True,
                         "plateforme": c["plateforme"], "oc": c["id"]})
     return out
 
@@ -677,8 +688,14 @@ def controler(m: Dict[str, Any], s: Dict[str, Any]) -> List[str]:
     return out
 
 
+def _sur_onlychat(m: Dict[str, Any]) -> None:
+    if not m.get("onlychat", True):
+        raise Refus(f"{m['nom']} est du marché US : il n'est pas branché sur OnlyChat, tout vient de MyPuls.")
+
+
 def _relier(cle: str) -> Dict[str, Any]:
     m = model(cle)
+    _sur_onlychat(m)
     if not oc.cles():
         raise Refus("La clé OnlyChat n'est pas encore posée (bouton 🔑).")
     if not m["oc"]:
@@ -928,6 +945,7 @@ def _connaitre(m: Dict[str, Any], src: str, i: str, frais: bool = False) -> Dict
         l = [{"id": i, "type": str(g.get("type") or "photo"), "duree": str(g.get("duration") or ""), "vignette": g.get("thumb_url") or "",
               "description": (g.get("meta") or {}).get("description") or ""}]
     else:
+        _sur_onlychat(m)
         l = [oc.media(y) for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": [i]}), "medias", "media")]
         l = [y for y in l if y["id"] == i]
     if not l:
@@ -1132,7 +1150,12 @@ def etat(cle: str, admin: bool, choisi: str = "") -> Dict[str, Any]:
     for x in ms:
         z = safe_json.load_cached(_fichier(x["cle"]), {})
         comptes[x["cle"]] = len(z.get("scripts") or {}) if isinstance(z, dict) else 0
+    if not m["onlychat"]:
+        # « Pas encore sur OnlyChat » laisserait croire qu'il reste à l'envoyer
+        for x in scripts:
+            x["etat"] = "prive" if x["etat"] == "site" else x["etat"]
     return {"model": m["cle"], "models": [{"cle": x["cle"], "nom": x["nom"], "plateforme": x["plateforme"], "relie": bool(x["oc"]), "marche": x["marche"],
+                                           "onlychat": x["onlychat"],
                                            "n": comptes[x["cle"]], "photo": photo(x["cle"]) is not None} for x in ms],
             "scripts": scripts, "dossiers": d["dossiers"], "lu": d["lu"], "admin": admin,
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}

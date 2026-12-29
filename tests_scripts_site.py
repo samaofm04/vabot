@@ -41,7 +41,7 @@ class Faux:
         self.medias = {"dA": [{"id": f"oc{i}", "type": "video" if i == 3 else "photo", "mymMediaId": str(77000000 + i), "description": None,
                                "thumbnailUrl": "https://img.exemple/x.jpg", "duration": 27} for i in range(4)]}
         self.descriptions, self.par, self.mortes = {}, [], set()
-        self.chez = {CLE: ["cr1", "cr2"], CLE2: ["of1", "of2", "cr2"]}
+        self.chez = {CLE: ["cr1", "cr2"], CLE2: ["of1", "of2", "cr2", "of9"]}
 
     def neuf(self, p):
         self.n += 1
@@ -85,7 +85,8 @@ class Faux:
         return 200, "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": r}, ensure_ascii=False) + "\n\n"
 
     def f_list_creators(self, a):
-        tous = {"cr1": ("Emmabrn", "mym"), "cr2": ("Autre", "onlyfans"), "of1": ("Lola ღ", "onlyfans"), "of2": ("Kiara", "onlyfans")}
+        tous = {"cr1": ("Emmabrn", "mym"), "cr2": ("Autre", "onlyfans"), "of1": ("Lola ღ", "onlyfans"), "of2": ("Kiara", "onlyfans"),
+                "of9": ("𝓁𝑒𝓍𝒾𝑒", "onlyfans")}
         return {"data": [{"id": i, "name": tous[i][0], "platform": tous[i][1]} for i in self.chez[self.cle]]}
 
     def f_list_scripts(self, a):
@@ -180,6 +181,13 @@ sc._COMPTES = lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 3673: {"no
                        3992: {"nom": "Lia ᢉ𐭩", "plateforme": "OF"}, 4729: {"nom": "𝓁𝑒𝓍𝒾𝑒", "plateforme": "OF"}}
 ok("Lexie reliée au compte MyPuls « 𝓁𝑒𝓍𝒾𝑒 » (4729), Lia au sien (3992), Lola OF au sien",
    sc._mypuls_id(sc.model("lexie-of")) == 4729 and sc._mypuls_id(sc.model("lia-of")) == 3992 and sc._mypuls_id(sc.model("lola-of")) == 3673)
+# le marché US n'est pas branché sur OnlyChat : tout vient de MyPuls
+v_us = c.get("/scripts/vault?m=lexie-of").get_json()
+s_, r = post("ajouter", m="lexie-of", nom="Essai US")
+d_us = etat("lexie-of")
+ok("Lexie : ses dossiers du vault MyPuls, et un script du site dit « seulement sur YouLab », pas « à envoyer sur OnlyChat »",
+   [x["nom"] for x in v_us.get("dossiers") or []][:1] == ["SCRIPT BED VERT"] and s_ == 200
+   and [x["etat"] for x in d_us["scripts"]] == ["prive"] and next(m for m in d_us["models"] if m["cle"] == "lexie-of")["onlychat"] is False)
 sc._COMPTES = _avant
 ok("chaque model porte son marché : Lexie et Lia US, le reste FR (MYM et OnlyFans)",
    {m["cle"]: m["marche"] for m in d["models"]} == {**{k: "fr" for k in ("emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of")},
@@ -408,10 +416,15 @@ QUI.update(auth=True, admin=True, onglets=None)
 regle("ajouter", cle=CLE2, nom="<b>Nel</b>")
 ms = {m["cle"]: m for m in etat()["models"]}
 ok("Lola : MYM et OnlyFans à part", ms["lola-of"]["relie"] and ms["lola-of"]["plateforme"] == "onlyfans" and not ms["lola"]["relie"] and not ms["amelia-of"]["relie"])
-ok("les autres models, chacune une fois", sorted(m["nom"] for k, m in ms.items() if k.startswith("oc-")) == ["Autre", "Kiara"])
+ok("les autres models, chacune une fois", sorted(m["nom"] for k, m in ms.items() if k.startswith("oc-")) == ["Autre", "Kiara", "𝓁𝑒𝓍𝒾𝑒"])
+ok("Lexie, marché US : jamais reliée à la « 𝓁𝑒𝓍𝒾𝑒 » d'OnlyChat, qui reste à part, sous le drapeau FR",
+   not ms["lexie-of"]["relie"] and ms["lexie-of"]["onlychat"] is False and ms["oc-of9"]["marche"] == "fr" and ms["lola-of"]["onlychat"] is True)
+r = c.get("/scripts/dossiers-onlychat?m=lexie-of")
+ok("Lexie : la route d'OnlyChat refuse et dit pourquoi", r.status_code == 400 and "MyPuls" in r.get_json()["erreur"])
 F.par.clear()
 sc.synchroniser("lola-of", attendre=True, force=True)
 sc.synchroniser("emma", attendre=True, force=True)
+sc.synchroniser("lexie-of", attendre=True, force=True)          # US : aucun appel
 ok("chaque model lue avec sa clé", {(k, x) for k, n, x in F.par if x} == {("b", "of1"), ("a", "cr1")})
 ok("prix en dollars chez OnlyFans", oc.facteur(ms["lola-of"]["plateforme"]) == 1)
 ok("nom du compte échappé", "<b>Nel" not in sc.panneau_html() and "Kiara OF" in sc.panneau_html())

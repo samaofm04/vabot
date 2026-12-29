@@ -17,7 +17,7 @@
     vault: 'Dans le vault, pas encore en script', ajouter: '+ Ajouter', photos: 'photos', videos: 'vidéos', autres: 'Voir les autres dossiers', moins: 'Seulement les scripts',
     cleTitre: 'Relier OnlyChat', cleTexte: 'La clé se crée dans OnlyChat, avec le compte du propriétaire : Account › API Keys. Elle commence par oc_live_.', cleBouton: 'Relier',
     cles: 'Clés OnlyChat', lu: 'OnlyChat relu', jamais: 'jamais', relire: 'Relire OnlyChat', relit: 'Lecture d’OnlyChat…',
-    pasRelie: 'Cette model n’est pas dans l’organisation OnlyChat de la clé.', retour: 'Retour', editer: 'Modifier le script', guide: 'Guide des champs', guideSous: 'Chaque champ de cette page, expliqué.', lire: 'Lire le guide',
+    pasRelie: 'Cette model n’est pas dans l’organisation OnlyChat de la clé.', horsOC: 'Marché US : pas branché sur OnlyChat. Les dossiers, les médias et les scripts viennent de MyPuls.', retour: 'Retour', editer: 'Modifier le script', guide: 'Guide des champs', guideSous: 'Chaque champ de cette page, expliqué.', lire: 'Lire le guide',
     description: 'Description', generer: 'Écrire avec l’IA', descAide: 'Quand l’envoyer, l’ambiance, ce que raconte le script, pour quel fan. C’est ce que l’IA d’OnlyChat lit pour choisir ce script.',
     qui: 'Qui peut recevoir ce script', tous: 'Tout le monde', depensiers: 'Dépensiers seulement', quiAide: 'Crée d’abord un palier de dépensiers dans OnlyChat, sinon personne ne le reçoit.',
     strict: 'Garder la pause même quand tout le script est acheté', strictAide: 'Si activé, la pause s’applique aussi quand le fan a tout acheté.',
@@ -53,7 +53,7 @@
     vault: 'In the vault, not a script yet', ajouter: '+ Add', photos: 'photos', videos: 'videos', autres: 'Show the other folders', moins: 'Scripts only',
     cleTitre: 'Connect OnlyChat', cleTexte: 'Create the key in OnlyChat with the owner’s account: Account › API Keys. It starts with oc_live_.', cleBouton: 'Connect',
     cles: 'OnlyChat keys', lu: 'OnlyChat read', jamais: 'never', relire: 'Read OnlyChat again', relit: 'Reading OnlyChat…',
-    pasRelie: 'This model is not in the OnlyChat organization of the key.', retour: 'Back', editer: 'Edit Script', guide: 'Field guide', guideSous: 'Every field on this page, explained: what it does, and what to put in it.', lire: 'Read the guide',
+    pasRelie: 'This model is not in the OnlyChat organization of the key.', horsOC: 'US market: not connected to OnlyChat. Folders, media and scripts come from MyPuls.', retour: 'Back', editer: 'Edit Script', guide: 'Field guide', guideSous: 'Every field on this page, explained: what it does, and what to put in it.', lire: 'Read the guide',
     description: 'Description', generer: 'Generate with AI', descAide: 'When to send it, the mood, what the script tells, for which fan. This is what the OnlyChat AI reads to pick this script.',
     qui: 'Who can get this script', tous: 'Everyone', depensiers: 'Spenders only', quiAide: 'Create a spender tier first in OnlyChat, otherwise no one gets it.',
     strict: 'Apply strict cooldown even after full script purchase', strictAide: 'If enabled, the script will enter strict cooldown even when fully purchased.',
@@ -99,6 +99,10 @@
   function h(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dit(s, o) { return s.replace(/\{(\w+)\}/g, function (_, k) { return o[k]; }); }
   function plat() { return (D.models.filter(function (m) { return m.cle === D.model; })[0] || {}); }
+  /* le marché US n'est pas branché sur OnlyChat (scripts_site.MARCHE_ONLYCHAT) :
+     ses dossiers et ses médias viennent du vault MyPuls, comme ceux de MYM */
+  function horsOC() { return plat().onlychat === false; }
+  function surMp() { return plat().plateforme === 'mym' || horsOC(); }
   function sous(n) {
     var euro = plat().plateforme === 'mym', t = (Math.round(n * 100) / 100).toLocaleString(EN ? 'en-US' : 'fr-FR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
     return euro ? (EN ? '€' + t : t + ' €') : '$' + t;
@@ -181,13 +185,14 @@
     }).join('') + '</div>');
     if (vue === 'liste' || vue === 'medias' || vue === 'drive') {
       t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button>' + (plat().plateforme === 'mym' ? '<button data-a="vue" data-k="drive" class="' + (vue === 'drive' ? 'on' : '') + '">' + T.drive + '</button>' : '') + '</div>' : '') + '<span class="sp"></span>');
-      if (D.admin && D.cle) {
+      if (D.admin && D.cle && !horsOC()) {
         t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
           '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>');
       }
       t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>');
       if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
-      if (D.admin && !D.cle) { t.push('<div class="carte relier"><div><b>' + T.cleTitre + '</b><p>' + T.cleTexte + '</p></div><button class="bt p" data-a="cle">' + ic('cle') + T.cleBouton + '</button></div>'); }
+      if (D.admin && horsOC()) { t.push('<div class="info">' + T.horsOC + '</div>'); }
+      else if (D.admin && !D.cle) { t.push('<div class="carte relier"><div><b>' + T.cleTitre + '</b><p>' + T.cleTexte + '</p></div><button class="bt p" data-a="cle">' + ic('cle') + T.cleBouton + '</button></div>'); }
       else if (D.admin && !m.relie) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
       t.push(vue === 'liste' ? liste() : vue === 'drive' ? drive() : biblio());
     } else { t.push(vue === 'edition' ? edition() : lecture()); }
@@ -226,7 +231,7 @@
       }
       t.push('</div>');
     });
-    if (D.admin && plat().plateforme === 'mym') { t.push(vault()); }
+    if (D.admin && surMp()) { t.push(vault()); }
     return t.join('');
   }
   function vault() {
@@ -439,7 +444,7 @@
       }).join('') + '</div>' + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-a="plus">' + T.plus + '</button>' : o.l.length || o.erreur ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
   }
   function ouvrirBiblio() {
-    B.dossiers = null; B.dossier = ''; B.src = plat().plateforme === 'mym' ? 'mym' : 'oc';
+    B.dossiers = null; B.dossier = ''; B.src = surMp() ? 'mym' : 'oc';
     if (B.src === 'mym' && V && V.dossiers) { B.dossiers = V.dossiers; var s = V.dossiers.filter(function (d) { return d.script; })[0]; if (s) { B.dossier = s.id; } }
     if (B.src === 'oc' && !(D.cle && plat().relie)) { B.l = []; B.erreur = T.pasRelie; return; }
     charger(B).then(redis);
@@ -471,7 +476,7 @@
     f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
   }
   function choisir(chemin) {
-    var m = plat(), o = { src: m.plateforme === 'mym' ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];
+    var m = plat(), o = { src: surMp() ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];
     var f = fenetre('<h2>' + T.choisirMedias + '</h2><div class="barre"></div><div class="gri"></div><div class="fp"><span class="nm"></span><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok></button></div>', true);
     if (o.src === 'mym' && !o.dossier && V && V.dossiers) { var c = V.dossiers.filter(function (d) { return norme(d.nom) === norme(E.nom); })[0]; if (c) { o.dossier = c.id; } }
     function refais() {
@@ -574,7 +579,7 @@
   function chercherVault() {
     var m = D.model;
     V = null;
-    if (!D.admin || plat().plateforme !== 'mym') { return; }
+    if (!D.admin || !surMp()) { return; }
     api('vault?' + q({ m: m })).then(function (d) { if (D.model === m) { V = d; if (vue === 'liste') { dessiner(); } } }).catch(function (e) { if (D.model === m) { V = { erreur: e.message, dossiers: [] }; if (vue === 'liste') { dessiner(); } } });
   }
   function agir(action, k, val) { return api('agir', { m: D.model, action: action, cle: k, val: val }); }
@@ -631,7 +636,8 @@
     lire: function (b) { ouvrir(b.dataset.k, 'lecture'); },
     retour: function () { sortir(function () { E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
     tout: function () {
-      var l = D.models.filter(function (m) { return m.plateforme === 'mym'; });
+      // ceux que MyPuls sert, du drapeau choisi : sous 🇺🇸, Lexie et Lia
+      var l = montrees().filter(function (m) { return m.plateforme === 'mym' || m.onlychat === false; });
       demander(T.tout, dit(T.toutTexte, { n: l.map(function (m) { return m.nom; }).join(', ') }), T.toutOui).then(function () { seul(function () {
         var t = { scripts: 0, messages: 0, dossiers: 0, vides: 0, doubles: 0, deja: 0 }, rates = [], suite = Promise.resolve();
         l.forEach(function (m, i) { suite = suite.then(function () {
