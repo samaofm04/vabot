@@ -85,8 +85,10 @@ bloc = h[h.rindex("<h3>Rouge 1"):]
 check("une tenue y montre son Feed puis son Push, puis « Autre »",
       [bloc.index(f"emma/{i}?") for i in ("idC", "idB", "idD", "idA")] == sorted(bloc.index(f"emma/{i}?") for i in "idC idB idD idA".split())
       and "<h3>Rouge 1<span>3</span>" in bloc[:40])
-noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah")]
-check("un bouton par model, dans l'ordre", noms == sorted(noms) and h.count('name="tns-model"') == 6)
+noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "paloma", "lola", "sarah")]
+check("un bouton par model, dans l'ordre des prénoms", noms == sorted(noms) and h.count('name="tns-model"') == 7)
+check("Paloma des livraisons montrée Lexie, son nom OnlyFans",
+      'onerror="this.remove()">Lexie</label>' in h and ">Paloma</label>" not in h)
 check("la tête et le prénom, sans cœur", 'onerror="this.remove()">Emma</label>' in h and not any(c in h for c in "💜💛💙🩵🧡🩷"))
 check("la date de livraison sur chaque photo, comme dans la Bibliothèque",
       h.count('<span class="card-date-badge">1 oct.</span>') == 4 + 4 and "1 oct. 2026" in h)
@@ -94,8 +96,8 @@ check("sans date connue : rien d'inventé", [ts._date(x) for x in (None, "", "20
 check("avec la tête de chaque model", all(f'src="/identity/avatar/{m}"' in h for m in ts.MODELS))
 check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
 check("Emma ouverte d'office, les autres prêtes et vides",
-      h.count('name="tns-model"') == 6 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
-      and h.count(ts.T["en"]["vide"]) + h.count(ts.T["fr"]["vide"]) == 5 + 2)
+      h.count('name="tns-model"') == 7 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
+      and h.count(ts.T["en"]["vide"]) + h.count(ts.T["fr"]["vide"]) == 6 + 2)
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",

@@ -43,7 +43,16 @@ _PLACES = threading.BoundedSemaphore(4)
 _MYPULS = None
 
 #: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
-MODELS = ("alicia", "amelia", "emma", "julia", "lola", "sarah")
+#: La clé est celle des livraisons Telegram (drive_queue, dossiers de la
+#: semaine) : le tri ne trouverait rien sous un autre nom.
+MODELS = ("alicia", "amelia", "emma", "julia", "lola", "paloma", "sarah")
+#: Le prénom montré quand ce n'est pas la clé. Paloma sur Telegram et sur le
+#: Drive est « Lexie » sur OnlyFans et MyPuls (30/12/2026).
+NOMS = {"paloma": "Lexie"}
+
+
+def prenom(model: str) -> str:
+    return NOMS.get(model, model.capitalize())
 
 #: L'onglet « Personnalisé » : une tenue entière d'un coup d'œil. Propriétaire,
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
@@ -290,7 +299,7 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     son prénom, sans le cœur de Discord, et jamais de « All » (propriétaire,
     22/12/2026 : « c'est pas bon les cœurs », « jamais avoir un all »)."""
     t, ouvert = T["en" if langue == "en" else "fr"], html.escape
-    models = sorted(set(MODELS) | set(td._lire_registre()))
+    models = sorted(set(MODELS) | set(td._lire_registre()), key=prenom)
     pleines = [m for m in models if any(photos(m).values())]
     ouverte = (pleines or models)[0]
     # la règle « le n-ième bouton ouvre le n-ième bloc » sert aux deux rangées
@@ -300,7 +309,7 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     for m in models:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
                  f'<label for="tns-m-{ouvert(m)}"><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
-                 f'{ouvert(m.capitalize())}</label>')
+                 f'{ouvert(prenom(m))}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")

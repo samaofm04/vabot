@@ -43,6 +43,10 @@ VAULT_S = 600
 
 #: Les models qui ont aussi un compte OnlyFans.
 SUR_OF = ("Lola", "Amelia", "Julia")
+#: Les models qui n'ont QUE OnlyFans, donc pas de fiche MYM (fiches_modeles).
+#: Lexie, branchée sur MyPuls le 30/12/2026 : son compte s'y écrit « 𝓁𝑒𝓍𝒾𝑒 »,
+#: que _norme lit « lexie ». Propriétaire : « voir directement sur elle ».
+SEULEMENT_OF = ("Lexie",)
 
 _VERROU = threading.RLock()
 _SYNCHRO: Dict[str, Dict[str, Any]] = {}
@@ -95,15 +99,19 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     import fiches_modeles
     cs = list(createurs if createurs is not None else [])
     out, pris = [], set()
+
+    def sur_of(nom: str) -> Dict[str, Any]:
+        eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
+        pris.update([eux[0]["id"]] if len(eux) == 1 else [])
+        return {"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else ""}
     for nom, pseudo in fiches_modeles.MODELES.items():
         lui = next((c for c in cs if c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))), None)
         if lui:
             pris.add(lui["id"])
         out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else ""})
         if nom in SUR_OF:
-            eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
-            pris.update([eux[0]["id"]] if len(eux) == 1 else [])
-            out.append({"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else ""})
+            out.append(sur_of(nom))
+    out += [sur_of(nom) for nom in SEULEMENT_OF]
     for c in cs:
         if c["id"] not in pris:
             out.append({"cle": "oc-" + re.sub(r"[^A-Za-z0-9_-]", "", c["id"]), "nom": c["nom"], "compte": c["nom"],

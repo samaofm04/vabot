@@ -172,7 +172,15 @@ def le(nom, d=None):
 
 # --- sans clé : le site marche déjà avec le vault
 d = etat()
-ok("sans clé : MYM et OnlyFans séparés", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of"])
+ok("sans clé : MYM et OnlyFans séparés", [m["cle"] for m in d["models"]] == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of", "lexie-of"])
+ok("Lexie : OnlyFans seul, sans fiche MYM", [(m["nom"], m["plateforme"]) for m in d["models"] if m["cle"] == "lexie-of"] == [("Lexie", "onlyfans")])
+# les pseudos tels que MyPuls les rendait le 30/12/2026 (acces_mypuls.comptes)
+_avant = sc._COMPTES
+sc._COMPTES = lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 3673: {"nom": "Lola ღ", "plateforme": "OF"},
+                       3992: {"nom": "Lia ᢉ𐭩", "plateforme": "OF"}, 4729: {"nom": "𝓁𝑒𝓍𝒾𝑒", "plateforme": "OF"}}
+ok("Lexie reliée au compte MyPuls « 𝓁𝑒𝓍𝒾𝑒 » (4729), Lola OF au sien",
+   sc._mypuls_id(sc.model("lexie-of")) == 4729 and sc._mypuls_id(sc.model("lola-of")) == 3673)
+sc._COMPTES = _avant
 ok("pas de clé, pas d'appel", d["cle"] is False and not F.appels)
 v = c.get("/scripts/vault?m=emma").get_json()["dossiers"]
 ok("dossiers de script reconnus", [x["script"] for x in v] == [True, False, True, False])
