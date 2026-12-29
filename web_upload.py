@@ -73892,15 +73892,17 @@ def create_app():
         import mypuls as _mp
         import mes_revenus as _mr
         import verif_discord as _vd
+        # Demande partie de la page du rapport : la reponse s'y affiche aussi.
+        _rendu = _rm_connexion_rendu if request.form.get("suite") == "rapport" else _mr_rendu
         if not _origine_ok():
-            return _mr_rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
+            return _rendu("Demande refusée : elle ne vient pas de la page.", False, 403)
         pseudo = _mr.norm(request.form.get("discord"))
         if not pseudo:
-            return _mr_rendu("Écris ton pseudo Discord.", False, 400)
+            return _rendu("Écris ton pseudo Discord.", False, 400)
         ip, _g = _vd.ip_du_visiteur(request.headers, request.remote_addr or "")
         refus = _mr.limite_atteinte(pseudo, ip or "?")
         if refus:
-            return _mr_rendu(refus, False, 429)
+            return _rendu(refus, False, 429)
         import studio_ia as _si
         base = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/"
         membres = _membres_chatting_par_rest()
@@ -73919,20 +73921,20 @@ def create_app():
                 print(f"[mes-revenus] roles des managers illisibles : {type(e).__name__}: {e}", flush=True)
         if niveau:
             if not uid_staff:
-                return _mr_rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY.", False, 404)
+                return _rendu("Le bot ne te trouve pas sur le serveur YouLab AGENCY.", False, 404)
             jeton = _mr.creer_lien({}, pseudo, uid_staff, staff=niveau)
             echec = _mr_mp(uid_staff, _mr.texte_mp(base + jeton))
             if echec:
                 _mr.utiliser_lien(jeton)
-                return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}).", False, 502)
+                return _rendu(f"Le bot n'a pas pu t'écrire ({echec}).", False, 502)
             _mr.noter_envoi(pseudo)
             print(f"[mes-revenus] lien direction ({niveau}) envoye a @{pseudo}", flush=True)
-            return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+            return _rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
         _fiches_paie = _mp._load_chatters()
         cles, uid = _mr.fiches_du_discord(pseudo, _fiches_paie, membres)
         if not cles:
             print(f"[mes-revenus] demande pour @{pseudo} : aucune fiche de paie reliee", flush=True)
-            return _mr_rendu("Ce Discord n'est relié à aucun chatteur dans la paie. Vérifie ton pseudo, "
+            return _rendu("Ce Discord n'est relié à aucun chatteur dans la paie. Vérifie ton pseudo, "
                              "ou demande à ton manager de le relier.", False, 404)
         portes = {c: _mr.norm((_fiches_paie.get(c) or {}).get("discord")) for c in cles}
         recu, echec = False, "introuvable sur le serveur YouLab AGENCY"
@@ -73958,12 +73960,12 @@ def create_app():
         _mr.noter_envoi(pseudo)
         if recu:
             print(f"[mes-revenus] lien envoye en MP a @{pseudo}", flush=True)
-            return _mr_rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
+            return _rendu("C'est envoyé ✓ Ouvre tes messages privés Discord et clique sur le lien du bot.")
         print(f"[mes-revenus] MP a @{pseudo} impossible : {echec}", flush=True)
         if not copie:
-            return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ta demande est transmise à l'agence : "
+            return _rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ta demande est transmise à l'agence : "
                              "elle peut t'ouvrir l'accès.", False, 502)
-        return _mr_rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ouvre tes messages privés sur le serveur "
+        return _rendu(f"Le bot n'a pas pu t'écrire ({echec}). Ouvre tes messages privés sur le serveur "
                          "YouLab AGENCY, puis réessaie.", False, 502)
 
     @app.route("/mes-revenus/entrer/<jeton>")
@@ -73988,6 +73990,11 @@ def create_app():
         print(f"[mes-revenus] @{v['discord']} connecte"
               + (f" (direction : {v.get('staff')})" if v.get("staff") else "")
               + (" (le proprietaire, a sa place)" if v.get("par_proprio") else ""), flush=True)
+        # Proprietaire, 29/12/2026 : « mon truc, c'est juste le rapport
+        # journalier » : un manager ou la direction arrive sur le rapport, pas
+        # sur Mes revenus (le chatteur, lui, reste sur sa page).
+        if v.get("staff") and not v.get("par_proprio"):
+            return redirect("/rapport-managers")
         return redirect("/mes-revenus")
 
     @app.route("/mes-revenus/deconnexion", methods=["POST"])
@@ -74519,6 +74526,29 @@ def create_app():
                 shift = shift_def if shift_def in moi["shifts"] else moi["shifts"][0]
         return jour, marche, shift
 
+    def _rm_connexion_rendu(message="", ok=True, code=200):
+        """La connexion au rapport journalier, sur SA page : proprietaire,
+        29/12/2026 : « Mes revenus, c'est pour les revenus ; rapport manager,
+        c'est pour le rapport manager ». Meme demande de lien Discord que Mes
+        revenus, sans l'apercu flou des ventes."""
+        from flask import Response as _R
+        import re as _re
+        import mes_revenus as _mr
+        corps = _mr.page(connecte=False, message=message, message_ok=ok, css_paie=_mr_css_paie())
+        corps = corps.replace("Mes revenus</title>", "Rapport journalier</title>", 1)
+        corps = corps.replace("<h1>💬 Mes revenus</h1>", "<h1>📝 Rapport journalier</h1>", 1)
+        corps = corps.replace("Tes ventes, ta commission et ton adresse de paiement.",
+                              "Le rapport des managers, shift par shift.", 1)
+        corps = corps.replace("Connecte ton Discord pour afficher", "Connecte ton Discord pour ouvrir le rapport", 1)
+        corps = corps.replace(" Tu ne verras que TA ligne.", "", 1)
+        corps = corps.replace("<form method='POST' action='/mes-revenus/connexion'>",
+                              "<form method='POST' action='/mes-revenus/connexion'><input type='hidden' name='suite' value='rapport'>", 1)
+        corps, n = _re.subn(r"<div class='voile'><div class='mypuls-section'>.*?(<div class='dessus'>)",
+                            r"<div class='voile' style='min-height:300px'>\1", corps, count=1, flags=_re.S)
+        if not n:
+            print("[rapport] page de connexion : apercu non retire (gabarit de Mes revenus change ?)", flush=True)
+        return _outlook_entetes(_R(corps, status=code, mimetype="text/html"))
+
     @app.route("/rapport-managers")
     def rapport_managers_page():
         from flask import Response as _R
@@ -74526,10 +74556,7 @@ def create_app():
         import mes_revenus as _mr
         qui = _rm_qui()
         if not qui:
-            corps = _mr.page(connecte=False, message="Connecte ton Discord sur Mes revenus (accès direction), puis reviens ici.",
-                             message_ok=False, css_paie=_mr_css_paie())
-            corps = corps.replace("Mes revenus</title>", "Rapport journalier</title>", 1)
-            return _outlook_entetes(_R(corps, status=401, mimetype="text/html"))
+            return _rm_connexion_rendu("", True, 401)
         jour, marche, shift = _rm_cles()
         _moi = _rm_moi_manager()
         try:
