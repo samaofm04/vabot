@@ -68,10 +68,13 @@ PLATEFORMES = (("mym", "MYM"), ("of", "OnlyFans"))
 DIRECTION = (
     {"nom": "Andy", "titre": "Site, présence et comptabilité", "isole": True,
      "pseudos": ("and", "andy", "andeye7", "andy assistant du boss"),
-     "missions": ("Présence des chatteurs, managers et mini-boss",
-                  "Développement et optimisation du site",
-                  "Comptabilité : on gagne ou on perd",
-                  "Vidéos et outils IA")},
+     # détaillées par lui le 29/12/2026 (voir FICHES["andy"])
+     "missions": ("Présence et travail des équipes",
+                  "Site et développement",
+                  "IA : ce qui peut nous aider",
+                  "Nouvelles sources d'acquisition",
+                  "Régler les problèmes",
+                  "Comptabilité : on gagne ou on perd")},
     {"nom": "Enzo", "titre": "Models, trafic et chatting", "isole": False,
      "pseudos": ("enzo",),
      "missions": ("Communication avec les models",
@@ -112,6 +115,22 @@ FICHES = {
          "du lundi au jeudi. Enzo les retravaille ensuite."),
     )},
 }
+FICHES["andy"] = {"nom": "Andy", "poste": "Responsable : site, IA, acquisition", "missions": (
+    ("Présence et travail des équipes",
+     "Vérifie derrière que tout le monde est présent, chatteurs, managers et "
+     "mini-boss, et que les managers font leur travail."),
+    ("Site et développement",
+     "Développe et optimise le site et les outils de l'agence."),
+    ("IA : ce qui peut nous aider",
+     "Cherche et met en place tout ce que l'IA peut faire pour l'agence, "
+     "vidéos et outils compris."),
+    ("Nouvelles sources d'acquisition",
+     "En propose de nouvelles et les teste, lui-même ou avec un type de VA. "
+     "Ensuite, les équipes prennent le relais et font les vérifications."),
+    ("Régler les problèmes",
+     "Les problèmes qui remontent, c'est à lui de les régler."),
+    ("Comptabilité", "Savoir si on gagne ou si on perd."),
+)}
 for _p in DIRECTION:
     # Andy et Enzo : leurs missions du 03/12, sans détail de plus pour l'instant
     FICHES.setdefault(_p["nom"].casefold(), {
