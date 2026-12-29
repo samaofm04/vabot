@@ -76,9 +76,47 @@ DIRECTION = (
      "pseudos": ("enzo",),
      "missions": ("Communication avec les models",
                   "Scripts et demandes de contenu de la semaine",
+                  # dit par lui le 29/12/2026 : « Enzo est censé retravailler sur les scripts que Boya fait »
+                  "Retravailler les scripts que fait Boya : les relire et les améliorer",
                   "Suivi des VA et des managers",
-                  "Stratégies à mettre en place")},
+                  "Stratégies à mettre en place",
+                  # dit par lui le 29/12/2026 (« vas-y ») : déjà rangé ainsi dans l'arbre
+                  "Manager du chatting OnlyFans, avec Esdras, sous Boya")},
 )
+
+#: Le rôle de chacun en détail, ce qu'il doit faire (propriétaire, 29/12/2026 :
+#: « savoir le rôle de Boya, le rôle de Andy et de tout le monde, ce qu'ils
+#: sont censés faire » ; « détaille le rôle, comme ça je sais exactement tout
+#: ce qu'ils ont à faire »). Clé : le nom en minuscules, tel que l'arbre
+#: l'affiche. Chaque mission : (titre court montré dans l'arbre, détail montré
+#: dans « Rôle de chacun »). Une personne sans fiche n'a rien de plus.
+FICHES = {
+    "boya": {"nom": "Boya", "poste": "Gérant du chatting, OnlyFans et MYM", "missions": (
+        ("Formation",
+         "Forme lui-même les chatteurs, nouveaux comme anciens : regarde leurs "
+         "réactions et leur fait apprendre."),
+        ("Suivi après la formation",
+         "Suit chaque chatteur formé : qui reste, qui part, comment il avance."),
+        ("Tournée des shifts",
+         "Passe au début, au milieu et à la fin du shift, sur au moins 3 shifts "
+         "sur 4, en MYM comme en OF. Montre qu'il est le boss : quand il passe, "
+         "tout le monde doit être nickel."),
+        ("Présence",
+         "À chaque tournée, note qui est là et qui ne l'est pas, chatteurs et managers."),
+        ("Pointage, absences et remplacements",
+         "Vérifie que chacun pointe son début, ses pauses, ses reprises et sa fin, "
+         "suit les absences et s'assure que les remplacements sont faits. "
+         "Un trou dans un shift ou un problème non réglé, c'est sa responsabilité."),
+        ("Scripts",
+         "Un script KYC pour toutes les models, et les nouveaux scripts, "
+         "du lundi au jeudi. Enzo les retravaille ensuite."),
+    )},
+}
+for _p in DIRECTION:
+    # Andy et Enzo : leurs missions du 03/12, sans détail de plus pour l'instant
+    FICHES.setdefault(_p["nom"].casefold(), {
+        "nom": _p["nom"], "poste": _p["titre"],
+        "missions": tuple((m, "") for m in _p["missions"])})
 
 
 def _cle(t: Any) -> str:
@@ -362,6 +400,13 @@ min-width:150px;text-align:center;white-space:normal}
 .noeud.boss{border-color:#3b82f6;border-width:2px;min-width:190px}
 .noeud.chef,.noeud.range{min-width:214px}
 .noeud.chef{border-color:#60a5fa}
+.noeud.chef.fiche{max-width:270px;text-align:left}
+.noeud.chef.fiche b,.noeud.chef.fiche .role{text-align:center;display:block}
+.fiches{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.fiches .carte>b{font-size:15px;font-weight:650}
+.fiches ol{margin:10px 0 0;padding-left:20px}
+.fiches li{font-size:13px;color:#d6d6d8;margin-top:8px;line-height:1.45}
+.fiches li strong{color:#f2f2f3;font-weight:600}
 .noeud.range{border-style:dashed;border-color:#fbbf24}
 .noeud.va{min-width:170px;text-align:left;padding:8px 12px}
 .tag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600;margin:4px 4px 0 0;color:#111}
@@ -580,16 +625,24 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
                      f'team leader</span></div>{par_model(orphelins)}</li>')
         return "".join(b) + '</ul></li>'
 
+    def noeud_miniboss(noms: List[str], titre: str) -> str:
+        """Le mini-boss, avec les titres de sa fiche quand il est seul et en a une."""
+        fiche = FICHES.get(noms[0].casefold()) if len(noms) == 1 else None
+        if not fiche:
+            mb = " · ".join(noms) or "aucun mini-boss"
+            return f'<div class="noeud chef"><b>{e(mb)}</b><span class="role">Mini-boss {e(titre)}</span></div>'
+        return (f'<div class="noeud chef fiche"><b>{e(noms[0])}</b><span class="role">Mini-boss {e(titre)}</span>'
+                + "".join(f'<span class="mission">{e(t)}</span>' for t, _d in fiche["missions"]) + '</div>')
+
     def branche_chatting(pf: str, titre: str) -> str:
         if pf not in pfs:
             return (f'<li><div class="noeud groupe"><b>Chatting {e(titre)}</b><span class="role">serveur des '
                     'chatteurs illisible pour l’instant</span></div></li>')
         p = pfs[pf]
-        mb = " · ".join(p["miniboss"]) or "aucun mini-boss"
         b = [f'<li><div class="noeud groupe"><b>Chatting {e(titre)}</b><span class="role">{p["total"]} chatteurs · '
              f'{p["nb_managers"]} managers</span></div><ul class="rangee"><li>'
-             f'<div class="noeud chef"><b>{e(mb)}</b><span class="role">Mini-boss {e(titre)}</span></div>'
-             '<ul class="rangee">']
+             + noeud_miniboss(p["miniboss"], titre)
+             + '<ul class="rangee">']
         def shift(cr: str) -> str:
             noms = p["shifts"][cr]
             return (f'<li><div class="noeud shift"><b>{e(cr)}</b><span class="role">{len(noms)} chatteurs</span>'
@@ -639,6 +692,15 @@ def page_html(r: Optional[Mapping[str, Any]], d: Mapping[str, Any],
     out.append('</ul></li></ul></div></div><div id="bas">')
     out.append('<p class="note">Glisse pour te déplacer, molette pour zoomer. '
                'Les équipes de VA se rangent dans le tableau « Équipes » plus bas.</p>')
+
+    # le rôle de chacun en détail, juste sous l'arbre
+    out.append('<h2>Rôle de chacun</h2><div class="fiches">')
+    for f in FICHES.values():
+        items = "".join(f'<li><strong>{e(t)}</strong>' + (f' : {e(dt)}' if dt else '') + '</li>'
+                        for t, dt in f["missions"])
+        out.append(f'<div class="carte"><b>{e(f["nom"])}</b> <span class="role">· {e(f["poste"])}</span>'
+                   f'<ol>{items}</ol></div>')
+    out.append('</div>')
 
     if c:
         out.append('<h2>Chatteurs par shift</h2><div class="carte"><table><tr><th>Plateforme</th>'
