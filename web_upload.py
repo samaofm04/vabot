@@ -86230,6 +86230,16 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         except Exception as _ap_e:
             log.error(f"adspower_web register échoué: {_ap_e}")
 
+        # Page à part d'UN profil AdsPower (106 « MYM fan », OnlyChat de Maddy) :
+        # youl4b.com/oc/<lien>, un lien par personne, gérés sur /oc-acces (admins).
+        try:
+            import adspower_portee
+            import studio_ia as _si_oc
+            adspower_portee.register(app, {"is_auth": is_auth, "is_admin": _is_admin,
+                                           "site_public": _si_oc.site_public})
+        except Exception as _oc_e:
+            log.error(f"adspower_portee register échoué: {_oc_e}")
+
         va_portal.register(app, {
             "pseudo_instagram": _pseudo_instagram,
             "normalize_handle": _normalize_insta_handle,
