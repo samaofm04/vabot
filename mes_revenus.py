@@ -36,7 +36,48 @@ ATTENTE_PSEUDO_S = 90           # un MP au plus toutes les 90 s pour un meme pse
 MAX_PAR_IP_HEURE = 12           # demandes de lien par adresse IP et par heure
 
 _VERROU = threading.Lock()
-_LIENS: Dict[str, Dict[str, Any]] = {}       # jeton -> {fiches, discord, uid, exp}
+_LIENS: Dict[str, Dict[str, Any]] = {}       # empreinte du jeton -> {fiches, discord, uid, exp}
+_LIENS_LUS = False
+
+
+# Les liens survivent a un redemarrage du bot (29/12/2026 : le proprietaire
+# demande son lien a 21:51:22, le bot redemarre a 21:51:40 pour un autre
+# commit, le lien recu est « deja servi »). Sur disque, l'empreinte du jeton,
+# jamais le jeton lui-meme.
+def _empreinte(jeton: str) -> str:
+    import hashlib
+    return hashlib.sha256(str(jeton or "").encode()).hexdigest()
+
+
+def _fichier_liens():
+    from mypuls import DATA_DIR
+    return DATA_DIR / "mes_revenus_liens.json"
+
+
+def _liens_lire() -> None:
+    """Sous _VERROU."""
+    global _LIENS_LUS
+    if _LIENS_LUS:
+        return
+    _LIENS_LUS = True
+    try:
+        import safe_json
+        d = safe_json.load(_fichier_liens(), {}) or {}
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if isinstance(v, dict) and "exp" in v:
+                    _LIENS.setdefault(k, v)
+    except Exception as e:                          # noqa: BLE001
+        print(f"[mes-revenus] liens en cours illisibles : {type(e).__name__}: {e}", flush=True)
+
+
+def _liens_ecrire() -> None:
+    """Sous _VERROU."""
+    try:
+        import safe_json
+        safe_json.write(_fichier_liens(), _LIENS)
+    except Exception as e:                          # noqa: BLE001
+        print(f"[mes-revenus] liens en cours non enregistres : {type(e).__name__}: {e}", flush=True)
 _DERNIER_MP: Dict[str, float] = {}           # pseudo -> horodatage
 _PAR_IP: Dict[str, List[float]] = {}         # ip -> horodatages
 
@@ -137,10 +178,12 @@ def creer_lien(fiches: Dict[str, str], discord: str, uid: str, maintenant: Optio
     t = time.time() if maintenant is None else maintenant
     jeton = secrets.token_urlsafe(24)
     with _VERROU:
+        _liens_lire()
         for j in [j for j, v in _LIENS.items() if v["exp"] < t]:
             _LIENS.pop(j, None)
-        _LIENS[jeton] = {"fiches": dict(fiches), "discord": norm(discord), "uid": str(uid), "exp": t + DUREE_LIEN_S,
-                         "staff": staff, "par_proprio": bool(par_proprio)}
+        _LIENS[_empreinte(jeton)] = {"fiches": dict(fiches), "discord": norm(discord), "uid": str(uid),
+                                     "exp": t + DUREE_LIEN_S, "staff": staff, "par_proprio": bool(par_proprio)}
+        _liens_ecrire()
     return jeton
 
 
@@ -196,7 +239,10 @@ def utiliser_lien(jeton: str, maintenant: Optional[float] = None) -> Optional[Di
     """Le contenu du lien, une seule fois ; None s'il est inconnu, deja servi ou perime."""
     t = time.time() if maintenant is None else maintenant
     with _VERROU:
-        v = _LIENS.pop(str(jeton or ""), None)
+        _liens_lire()
+        v = _LIENS.pop(_empreinte(jeton), None)
+        if v is not None:
+            _liens_ecrire()
     if not v or v["exp"] < t:
         return None
     return v
