@@ -602,12 +602,12 @@ def page(*, connecte: bool, nom: str = "", donnees: Optional[Dict[str, Any]] = N
 def texte_mp_proprietaire(pseudo: str, nom: str, lien: str, recu: bool) -> str:
     return ("📩 Demande de connexion à **Mes revenus**\n"
             f"Chatteur : **{nom}** (@{pseudo})" + ("" if recu else " — **il n'a PAS reçu son lien** (pas de MP possible)") + "\n\n"
-            f"Te connecter à sa place (15 min, une seule fois) : {lien}")
+            f"Te connecter à sa place (15 min, une seule fois) : <{lien}>")
 
 
 def texte_mp(lien: str) -> str:
     return ("🔐 **Connexion à tes revenus**\n"
-            f"Clique ici pour voir tes revenus : {lien}\n"
+            f"Clique ici pour voir tes revenus : <{lien}>\n"
             "Le lien marche une seule fois, pendant 15 minutes. "
             "Si tu n'as rien demandé, ignore ce message.")
 

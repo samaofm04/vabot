@@ -73969,6 +73969,15 @@ def create_app():
     @app.route("/mes-revenus/entrer/<jeton>")
     def mes_revenus_entrer(jeton):
         import mes_revenus as _mr
+        # Discord ouvre le lien avant le chatteur pour en faire l'apercu
+        # (« Discordbot » au journal nginx, 29/12/2026) : le lien, a usage
+        # unique, etait use quand le proprietaire cliquait. Un robot d'apercu
+        # ne consomme rien.
+        ua = str(request.headers.get("User-Agent") or "").lower()
+        if any(b in ua for b in ("discordbot", "bot/", "crawler", "preview", "facebookexternalhit", "telegrambot", "slackbot", "whatsapp")):
+            from flask import Response as _R
+            return _R("<!doctype html><title>Mes revenus</title>Lien de connexion : ouvre-le dans ton navigateur.",
+                      mimetype="text/html")
         v = _mr.utiliser_lien(jeton)
         if not v:
             return _mr_rendu("Ce lien a déjà servi ou a expiré : redemande-en un.", False, 410)
