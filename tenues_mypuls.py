@@ -41,6 +41,8 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
     Les vidéos partent telles quelles."""
     import io
     import random
+    if str(mimetypes.guess_type(nom)[0] or "").startswith("video/"):
+        return _zoom_video(nom, octets)
     if not str(mimetypes.guess_type(nom)[0] or "").startswith("image/"):
         return octets
     try:
@@ -74,6 +76,56 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
     except Exception as x:                                        # noqa: BLE001
         print(f"[tenues] micro-zoom de {nom} impossible, envoi tel quel : {type(x).__name__} {x}", flush=True)
         return octets
+
+
+def _zoom_video(nom: str, octets: bytes) -> bytes:
+    """Même micro-zoom pour une vidéo, réencodée par ffmpeg. Le codec, la
+    profondeur et les repères de couleur de l'original sont gardés : une vidéo
+    HDR d'iPhone réencodée en simple H.264 ressortait délavée. Un échec arrête
+    l'envoi : l'original partirait comme un doublon, rangé tout en bas."""
+    import json
+    import os
+    import random
+    import subprocess
+    import tempfile
+    ext = os.path.splitext(nom)[1].lower() or ".mp4"
+    with tempfile.TemporaryDirectory(prefix="zoom-") as d:
+        src, dst = os.path.join(d, "src" + ext), os.path.join(d, "dst" + ext)
+        with open(src, "wb") as f:
+            f.write(octets)
+        try:
+            v = json.loads(subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                 "stream=codec_name,width,height,pix_fmt,color_primaries,color_transfer,color_space",
+                 "-of", "json", src], capture_output=True, timeout=60, check=True).stdout)["streams"][0]
+            l, h = int(v["width"]), int(v["height"])
+            z = random.uniform(0.004, 0.009)
+            # un grain d'une nuance, tiré au hasard : deux envois ne font jamais
+            # le même fichier, même quand le zoom tombe sur les mêmes pixels
+            filtre = (f"crop=iw*{1 - z:.5f}:ih*{1 - z:.5f},scale={l - l % 2}:{h - h % 2}:flags=lanczos,"
+                      f"noise=alls=1:allf=t:all_seed={random.randrange(1, 2**31)}")
+            hevc = v.get("codec_name") == "hevc"
+            cmd = ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a?",
+                   "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filtre,
+                   "-c:v", "libx265" if hevc else "libx264", "-preset", "fast" if hevc else "veryfast",
+                   "-crf", "20" if hevc else "18", "-threads", "2", "-c:a", "copy", "-movflags", "+faststart"]
+            if hevc:
+                cmd += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+            if v.get("pix_fmt"):
+                cmd += ["-pix_fmt", v["pix_fmt"]]
+            for cle, opt in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"), ("color_space", "-colorspace")):
+                if v.get(cle) and v[cle] != "unknown":
+                    cmd += [opt, v[cle]]
+            subprocess.run(cmd + [dst], capture_output=True, timeout=1800, check=True)
+            with open(dst, "rb") as f:
+                sortie = f.read()
+        except subprocess.CalledProcessError as x:
+            raise Refus(f"Micro-zoom de la vidéo « {nom} » impossible ({(x.stderr or b'').decode(errors='replace')[-200:].strip()}) : rien n'est parti.")
+        except Exception as x:                                    # noqa: BLE001
+            raise Refus(f"Micro-zoom de la vidéo « {nom} » impossible ({type(x).__name__}) : rien n'est parti.")
+    if not sortie:
+        raise Refus(f"Micro-zoom de la vidéo « {nom} » vide : rien n'est parti.")
+    return sortie
 
 
 class MyPuls:

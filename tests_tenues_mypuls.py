@@ -199,7 +199,23 @@ check("micro-zoom : PNG à palette lisible, même taille", _r.size == (300, 300)
 _b = _io.BytesIO(); _Im.radial_gradient("L").resize((300, 300)).convert("RGBA").save(_b, "PNG")
 _r = _Im.open(_io.BytesIO(tm.micro_zoom("t.png", _b.getvalue())))
 check("micro-zoom : transparence intacte", _r.mode == "RGBA" and _r.getextrema()[3] == (255, 255))
-check("micro-zoom : une vidéo part telle quelle", tm.micro_zoom("a.mov", b"\x00\x00\x00 ftypqt  ") == b"\x00\x00\x00 ftypqt  ")
+import subprocess as _sp, tempfile as _tf, os as _os
+with _tf.TemporaryDirectory() as _d:
+    _v = _os.path.join(_d, "v.mov")
+    _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=1", "-f", "lavfi", "-i",
+             "sine=duration=1", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-metadata", "title=secret", _v], check=True)
+    _src = open(_v, "rb").read()
+    _z1, _z2 = tm.micro_zoom("a.MOV", _src), tm.micro_zoom("a.MOV", _src)
+    open(_v, "wb").write(_z1)
+    _pr = _sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format_tags=title", "-of", "csv=p=0", _v],
+                  capture_output=True, text=True).stdout
+check("micro-zoom vidéo : autre fichier, deux envois deux fichiers", _z1 != _src and _z2 != _z1)
+check("micro-zoom vidéo : même taille, son gardé, métadonnées retirées", "320,240" in _pr and "audio" in _pr and "secret" not in _pr)
+try:
+    tm.micro_zoom("b.mov", b"pas une video")
+    check("micro-zoom vidéo illisible : l'envoi s'arrête", False)
+except tm.Refus:
+    check("micro-zoom vidéo illisible : l'envoi s'arrête", True)
 _vu = []
 ofz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: True)
 f.phase = "ready"
