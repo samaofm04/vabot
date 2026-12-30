@@ -263,6 +263,70 @@ www.__dict__.update(mac.__dict__, origine="https://www.youl4b.com")
 r = c.post("/scripts/cle/ouvrir", json=www.signer(r), base_url="https://www.youl4b.com")
 ok("www.youl4b.com : la même clé ouvre", r.status_code == 200)
 
+# --- 9 bis. audit : aucune route /scripts/* ne sert sans le doigt
+rendu()                                     # referme
+with c.session_transaction(**H) as s_:
+    s_.pop(sk.Verrou.CLE_SESSION, None)
+fuites = []
+for r_ in app.url_map.iter_rules():
+    ch = r_.rule
+    if not ch.startswith("/scripts/") or ch in ("/scripts/app.js", "/scripts/cle.js") or ch.startswith("/scripts/cle/"):
+        continue
+    url = ch
+    for a_ in r_.arguments:
+        url = url.replace(f"<{a_}>", "emma" if a_ == "cle" else "mym" if a_ == "src" else "1")
+    for meth in sorted(r_.methods - {"HEAD", "OPTIONS"}):
+        st_ = (c.post(url, json={"m": "emma"}, **H) if meth == "POST" else c.get(url + "?m=emma", **H)).status_code
+        if st_ not in (401, 403, 404):
+            fuites.append((meth, url, st_))
+ok("aucune route /scripts/* sans le doigt (%d routes)" % sum(1 for r_ in app.url_map.iter_rules() if r_.rule.startswith("/scripts/")), not fuites)
+if fuites:
+    print("   ", fuites)
+for proprio in (True, False):
+    QUI["proprio"] = proprio
+    fuites = [r_.rule for r_ in app.url_map.iter_rules() if r_.rule in ("/scripts/etat", "/scripts/medias", "/scripts/drive")
+              and get(r_.rule + "?m=emma")[0] != 403]
+    ok("compte %s : fermé" % ("propriétaire" if proprio else "autre"), not fuites)
+QUI["proprio"] = True
+
+st, o = defi("ouvrir")
+post("/scripts/cle/ouvrir", **mac.signer(o))
+r_ = c.get("/scripts/etat?m=emma", **H)
+ok("rien en cache : no-store", "no-store" in r_.headers.get("Cache-Control", "") and "public" not in r_.headers.get("Cache-Control", ""))
+r_ = c.get("/scripts/photo/emma", **H)
+ok("photo, même refusée : no-store", "no-store" in r_.headers.get("Cache-Control", ""))
+ok("le code (app.js) reste en cache normal", "no-store" not in c.get("/scripts/app.js", **H).headers.get("Cache-Control", ""))
+
+with c.session_transaction(**H) as s_:
+    s_["sid"] = "session-A"
+st, o = defi("ouvrir")
+post("/scripts/cle/ouvrir", **mac.signer(o))
+ok("ouvert dans la session A", get("/scripts/etat?m=emma")[0] != 403)
+with c.session_transaction(**H) as s_:
+    s_["sid"] = "session-B"                 # le même jeton, recopié ailleurs
+ok("jeton recopié dans une autre session : refusé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+with c.session_transaction(**H) as s_:
+    s_.pop("sid", None)
+
+st, o = defi("ouvrir")
+cd = json.dumps({"type": "webauthn.get", "challenge": o["publicKey"]["challenge"], "origin": "https://youl4b.com", "crossOrigin": True}).encode()
+ok("ouvert depuis un cadre posé sur une autre page : refusé", post("/scripts/cle/ouvrir", **mac.signer(o, cd=cd))[0] == 400)
+
+ok("hôte inventé (Host: localhost) : aucune clé, rien ne s'ouvre",
+   c.post("/scripts/cle/defi", json={"quoi": "ouvrir"}, base_url="http://localhost").status_code == 400
+   and c.post("/scripts/cle/defi", json={"quoi": "creer"}, base_url="http://localhost").status_code == 400)
+
+bon = sk.FICHIER.read_bytes()
+sk.FICHIER.write_text("{tronqu")
+sk.FICHIER.with_suffix(".json.prev").unlink(missing_ok=True)
+ok("fichier illisible : verrou mis", sk.lire()["actif"] and get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+ok("fichier illisible : aucune clé ne s'enregistre", defi("creer")[0] == 400 and post("/scripts/cle/interrupteur", actif=False)[0] == 400)
+sk.FICHIER.write_bytes(bon)
+
+for _ in range(60):
+    defi("ouvrir")
+ok("les défis en attente restent bornés", len(sk._DEFIS) <= sk.DEFIS_MAX)
+
 # --- 10. sans `proprietaire` (copie, autres tests) : pas de verrou
 app2 = flask.Flask("sans")
 _cle = sc._CLE

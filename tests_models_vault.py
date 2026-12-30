@@ -220,5 +220,24 @@ check("admin : retirée, elle quitte Outfits et Scripts", r.get_json()["ok"] and
       and not any(m["cle"] == "essai-of" for m in adm.get("/scripts/etat").get_json()["models"]))
 check("le tri automatique n'a jamais été allumé pour elle", "valeria" not in json.loads(td.CONFIG.read_text())["models"])
 
+# ---- 5. le verrou de l'empreinte, sur le vrai site ----------------------------
+print("LE VERROU DE SCRIPTS")
+safe_json.write(sk.FICHIER, {"actif": True, "cles": []})
+w._load_web_users = lambda: {"admin": {"role": "admin", "password": "x"}, "va1": {"role": "va", "password": "x"},
+                             "samaali": {"role": "admin", "password": "x"}}
+moi = client("samaali", "admin")
+for qui, cl in (("propriétaire", moi), ("autre admin", adm), ("rôle restreint qui a la case", va)):
+    check(f"{qui} : /scripts/etat fermé", cl.get("/scripts/etat").status_code == 403)
+h = lazy(moi, "scripts")
+etat = json.loads(__import__("html").unescape(h.split('data-etat="', 1)[1].split('"', 1)[0]))
+check("propriétaire : l'onglet sert le verrou, pas l'écran", 'id="sco-cle"' in h and '<script src="/scripts/cle.js' in h
+      and '<script src="/scripts/app.js' not in h and etat["proprio"] and etat["actif"] and not etat["ouvert"])
+h = lazy(adm, "scripts")
+check("autre admin : l'onglet dit fermé", 'id="sco-cle"' in h and not json.loads(__import__("html").unescape(h.split('data-etat="', 1)[1].split('"', 1)[0]))["proprio"])
+check("autre admin : ne pose pas sa clé", adm.post("/scripts/cle/defi", json={"quoi": "creer"}).status_code == 400)
+check("rôle restreint : le garde du site refuse le défi", va.post("/scripts/cle/defi", json={"quoi": "creer"}).status_code == 403)
+check("propriétaire : défi d'enregistrement servi", moi.post("/scripts/cle/defi", json={"quoi": "creer"}).get_json()["publicKey"]["authenticatorSelection"]["userVerification"] == "required")
+safe_json.write(sk.FICHIER, {"actif": False, "cles": []})
+
 print(f"\n{OK} OK, {KO} échec(s)")
 sys.exit(1 if KO else 0)

@@ -1255,6 +1255,19 @@ def register(app, deps: Dict[str, Any]) -> None:
         _CLE = scripts_cle.Verrou(lambda: scripts_cle.PROPRIETAIRE if deps["is_auth"]() and deps["proprietaire"]() else "",
                                   lambda: session, lambda: request.host)
 
+    @app.after_request
+    def _scripts_sans_cache(r):
+        # Verrou mis : rien de Scripts ne reste dans un cache, ni celui du
+        # navigateur (24 h pour les vignettes), ni un cache entre le site et
+        # lui (send_file(max_age) écrit « public »). Sinon une vignette vue
+        # une fois se rouvrait sans le doigt, depuis le cache.
+        if _CLE is not None and request.path.startswith("/scripts/") and not request.path.endswith(".js"):
+            r.headers["Cache-Control"] = "private, no-store, max-age=0"
+            r.headers["Vary"] = "Cookie"
+            r.headers.pop("ETag", None)
+            r.headers.pop("Last-Modified", None)
+        return r
+
     def _onglet() -> bool:
         if not deps["is_auth"]():
             return False

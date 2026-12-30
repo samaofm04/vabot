@@ -52,6 +52,9 @@ INACTIF_S = 30 * 60
 MAX_S = 4 * 3600
 #: Un défi non utilisé expire : il ne sert qu'à la fenêtre Touch ID ouverte.
 DEFI_S = 180
+#: Au-delà, les plus vieux défis en attente tombent (un onglet qui boucle ne
+#: remplit pas la mémoire).
+DEFIS_MAX = 20
 
 ES256, RS256 = -7, -257
 
@@ -128,12 +131,19 @@ def _cbor(b: bytes, i: int = 0, prof: int = 0) -> Tuple[Any, int]:
 
 # --- le fichier
 
+_ABSENT = object()
+
+
 def lire() -> Dict[str, Any]:
-    d = safe_json.load(FICHIER, {}) or {}
-    if not isinstance(d, dict):
-        d = {}
+    d = safe_json.load(FICHIER, _ABSENT)
+    if d is _ABSENT or not isinstance(d, dict):
+        # Fichier présent mais illisible (tronqué, écrit par root en 0600) :
+        # le lire comme « aucune clé » laissait un mot de passe volé
+        # enregistrer SA clé sans le doigt. Illisible = fermé, rien ne s'ajoute.
+        illisible = d is not _ABSENT or FICHIER.exists() or FICHIER.with_suffix(FICHIER.suffix + ".prev").exists()
+        d = {"illisible": True} if illisible else {}
     # absent = verrou mis : c'est l'état voulu dès la mise en ligne
-    d["actif"] = d.get("actif") is not False
+    d["actif"] = d.get("actif") is not False or bool(d.get("illisible"))
     d["cles"] = [c for c in (d.get("cles") or []) if isinstance(c, dict) and c.get("id") and c.get("cle")]
     return d
 
@@ -164,13 +174,15 @@ def _origine_ok(origine: str, rp: str) -> bool:
     return h == rp or h == "www." + rp
 
 
-def _jeton_valide(jeton: Any, compte: str, toucher: bool = True) -> bool:
+def _jeton_valide(jeton: Any, compte: str, sid: str, toucher: bool = True) -> bool:
     if not isinstance(jeton, str) or not jeton:
         return False
     now = time.time()
     with _VERROU:
         j = _JETONS.get(jeton)
-        if not j or j["u"] != compte or now - j["vu"] > INACTIF_S or now - j["t0"] > MAX_S:
+        # lié au compte ET à la session de connexion : recopié dans une autre
+        # session du même compte, il ne vaut rien
+        if not j or j["u"] != compte or j["sid"] != sid or now - j["vu"] > INACTIF_S or now - j["t0"] > MAX_S:
             _JETONS.pop(jeton, None)
             return False
         if toucher:
@@ -182,6 +194,8 @@ def _nettoyer() -> None:
     now = time.time()
     with _VERROU:
         for k in [k for k, v in _DEFIS.items() if v[2] < now]:
+            _DEFIS.pop(k, None)
+        for k in sorted(_DEFIS, key=lambda k: _DEFIS[k][2])[:max(0, len(_DEFIS) - DEFIS_MAX + 1)]:
             _DEFIS.pop(k, None)
         for k in [k for k, v in _JETONS.items() if now - v["vu"] > INACTIF_S or now - v["t0"] > MAX_S]:
             _JETONS.pop(k, None)
@@ -207,12 +221,16 @@ class Verrou:
     def actif(self) -> bool:
         return lire()["actif"]
 
+    def _sid(self) -> str:
+        s = self._session()
+        return str(s.get("sid") or s.get("session_id") or "")
+
     def ouvert(self, toucher: bool = True) -> bool:
         """Vrai si les routes /scripts/* peuvent répondre à cette session."""
         if not self.actif():
             return True
         u = self.proprio()
-        return bool(u) and _jeton_valide(self._session().get(self.CLE_SESSION), u, toucher)
+        return bool(u) and _jeton_valide(self._session().get(self.CLE_SESSION), u, self._sid(), toucher)
 
     def etat(self) -> Dict[str, Any]:
         d, u = lire(), self.proprio()
@@ -230,13 +248,15 @@ class Verrou:
         j = secrets.token_urlsafe(32)
         now = time.time()
         with _VERROU:
-            _JETONS[j] = {"u": u, "t0": now, "vu": now}
+            _JETONS[j] = {"u": u, "sid": self._sid(), "t0": now, "vu": now}
         self._session()[self.CLE_SESSION] = j
 
     def _exiger(self) -> str:
         u = self.proprio()
         if not u:
             raise Refus("Scripts est réservé au propriétaire.")
+        if lire().get("illisible"):
+            raise Refus("Le fichier du verrou est illisible sur le serveur : Scripts reste fermé.")
         return u
 
     # -- le défi : ce que navigator.credentials reçoit
@@ -282,7 +302,9 @@ class Verrou:
             x = _DEFIS.pop(c, None)            # un défi ne sert qu'une fois
         if not x or x[0] != u or x[1] != quoi or x[2] < time.time():
             raise Refus("Demande expirée. Recommence.")
-        if not _origine_ok(str(cd.get("origin") or ""), _rp(self._hote())):
+        if not _origine_ok(str(cd.get("origin") or ""), _rp(self._hote())) or cd.get("crossOrigin") is True:
+            # crossOrigin : la fenêtre Touch ID ouverte depuis un cadre posé
+            # sur une autre page
             raise Refus("Cette empreinte vient d'un autre site.")
 
     @staticmethod
