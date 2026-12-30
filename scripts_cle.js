@@ -126,7 +126,7 @@
     document.body.appendChild(s);
   }
 
-  /* l'écran est ouvert et le jeton expire (30 min sans geste) : scripts_app.js
+  /* l'écran est ouvert et le jeton expire (7 jours) : scripts_app.js
      appelle ceci sur une réponse « verrou », puis rejoue sa demande. Une seule
      fenêtre à la fois, même si dix demandes tombent ensemble. */
   var enCours = null;

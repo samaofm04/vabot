@@ -34,6 +34,7 @@ def ok(nom, vrai):
 TMP = Path(tempfile.mkdtemp())
 sc.DOSSIER, sc.VUES, oc.FICHIER_CLE = TMP, TMP / "vues", TMP / "cle.json"
 sk.FICHIER = TMP / "scripts_cle.json"
+sk.FICHIER_JETONS = TMP / "scripts_jetons.json"
 import models_vault as mv
 mv.FICHIER, mv.PHOTOS = TMP / "models_vault.json", TMP / "models_vault"
 
@@ -218,18 +219,27 @@ st, o = defi("ouvrir")
 post("/scripts/cle/ouvrir", **mac.signer(o))
 for j in sk._JETONS.values():
     j["vu"] -= sk.INACTIF_S + 1
-ok("30 min sans geste : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+ok("7 jours sans geste : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 st, o = defi("ouvrir")
 post("/scripts/cle/ouvrir", **mac.signer(o))
 for j in sk._JETONS.values():
     j["t0"] -= sk.MAX_S + 1
-ok("4 h au plus, même en travaillant : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+ok("7 jours au plus, même en travaillant : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 st, o = defi("ouvrir")
 post("/scripts/cle/ouvrir", **mac.signer(o))
 with c.session_transaction(**H) as s:
     jeton = s[sk.Verrou.CLE_SESSION]
 sk._JETONS.clear()
-ok("site redémarré : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+sk._CHARGES = False
+ok("site redémarré : reste ouvert (7 jours voulus, 30/12)", get("/scripts/etat?m=emma")[0] == 200
+   and get("/scripts/etat?m=emma")[1].get("erreur") != "verrou")
+ok("sur disque : l'empreinte du jeton, jamais le jeton", jeton not in sk.FICHIER_JETONS.read_text()
+   and sk._h(jeton) in sk.FICHIER_JETONS.read_text())
+ok("7 jours, pas 30 min", sk.INACTIF_S == sk.MAX_S == 7 * 86400)
+sk.FICHIER_JETONS.write_text("{}")
+sk._JETONS.clear()
+sk._CHARGES = False
+ok("fichier des jetons vidé puis redémarrage : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 with c.session_transaction(**H) as s:
     s[sk.Verrou.CLE_SESSION] = "un-jeton-invente"
 ok("jeton inventé dans la session : refusé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")

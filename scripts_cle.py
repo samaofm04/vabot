@@ -12,9 +12,14 @@ mis, elles exigent ici :
   1. la session du compte propriétaire (`samaali`), et
   2. un jeton court, remis après une signature WebAuthn valide de SA clé.
 
-Le jeton vit en mémoire du processus (le site tourne dans un seul processus,
-avec le bot) : un redémarrage le perd, il faut reposer le doigt. C'est voulu,
-une liste de jetons sur disque serait une chose de plus à voler.
+Propriétaire, 30/12/2026 (vocal) : « Je veux que mon empreinte dure pendant
+7 jours ». Le jeton vit donc 7 jours, et il survit aux redémarrages du bot :
+avant, chaque mise en ligne refermait Scripts. Sur disque
+(data/scripts_jetons.json), on ne garde que l'empreinte SHA-256 du jeton,
+pas le jeton : une copie de ce fichier ne rouvre rien. Le jeton reste lié au
+compte ET à la session de connexion (son « sid ») : recopié ailleurs, il ne
+vaut rien. Pour tout refermer d'un coup : supprimer ce fichier sur le VPS
+puis redémarrer, ou basculer l'interrupteur.
 
 Gardé dans data/scripts_cle.json : l'interrupteur et la clé PUBLIQUE de
 chaque passkey enregistrée. Rien de secret : la clé privée ne quitte jamais
@@ -43,13 +48,16 @@ import safe_json
 
 BOT_DIR = Path(__file__).resolve().parent
 FICHIER = BOT_DIR / "data" / "scripts_cle.json"
+#: Les jetons ouverts, par empreinte SHA-256 (jamais le jeton lui-même).
+FICHIER_JETONS = BOT_DIR / "data" / "scripts_jetons.json"
 
 #: Le compte propriétaire (web_upload._NOMS_RESERVES, _est_proprietaire).
 PROPRIETAIRE = "samaali"
-#: Sans un geste pendant ce temps, l'empreinte est redemandée.
-INACTIF_S = 30 * 60
-#: Et au plus tard après ce temps, même s'il travaille sans arrêt.
-MAX_S = 4 * 3600
+#: Sans un geste pendant ce temps, l'empreinte est redemandée. Il l'a voulue
+#: valable 7 jours (30/12) : avant, 30 min.
+INACTIF_S = 7 * 86400
+#: Et au plus tard après ce temps, même s'il travaille sans arrêt (avant, 4 h).
+MAX_S = 7 * 86400
 #: Un défi non utilisé expire : il ne sert qu'à la fenêtre Touch ID ouverte.
 DEFI_S = 180
 #: Au-delà, les plus vieux défis en attente tombent (un onglet qui boucle ne
@@ -66,8 +74,44 @@ class Refus(Exception):
 _VERROU = threading.RLock()
 #: défi (b64url) -> (compte, "creer" | "ouvrir", expiration)
 _DEFIS: Dict[str, Tuple[str, str, float]] = {}
-#: jeton -> {"u": compte, "t0": début, "vu": dernier geste}
+#: sha256(jeton) -> {"u": compte, "sid": session, "t0": début, "vu": dernier geste}
 _JETONS: Dict[str, Dict[str, Any]] = {}
+_CHARGES = False
+
+
+def _h(jeton: str) -> str:
+    return hashlib.sha256(jeton.encode("utf-8")).hexdigest()
+
+
+def _charger() -> None:
+    """Relit les jetons du disque au premier usage après un démarrage. Le
+    dernier geste n'est pas écrit à chaque requête : relu, il vaut le début
+    (INACTIF_S = MAX_S, rien n'est perdu)."""
+    global _CHARGES
+    with _VERROU:
+        if _CHARGES:
+            return
+        _CHARGES = True
+        d = safe_json.load(FICHIER_JETONS, {})
+        now = time.time()
+        for k, v in (d.items() if isinstance(d, dict) else []):
+            try:
+                t0 = float(v["t0"])
+                j = {"u": str(v["u"]), "sid": str(v["sid"]), "t0": t0, "vu": max(t0, float(v.get("vu") or t0))}
+            except Exception:
+                continue
+            if isinstance(k, str) and len(k) == 64 and now - j["t0"] <= MAX_S and now - j["vu"] <= INACTIF_S:
+                _JETONS.setdefault(k, j)
+
+
+def _sauver() -> None:
+    with _VERROU:
+        d = {k: dict(v) for k, v in _JETONS.items()}
+    try:
+        safe_json.write(FICHIER_JETONS, d)
+    except Exception as e:
+        # sans le fichier, le jeton marche encore jusqu'au prochain redémarrage
+        print(f"[scripts-cle] jetons non écrits : {e!r}", flush=True)
 
 
 # --- base64url, comme WebAuthn les écrit (sans « = »)
@@ -177,13 +221,15 @@ def _origine_ok(origine: str, rp: str) -> bool:
 def _jeton_valide(jeton: Any, compte: str, sid: str, toucher: bool = True) -> bool:
     if not isinstance(jeton, str) or not jeton:
         return False
-    now = time.time()
+    _charger()
+    now, k = time.time(), _h(jeton)
     with _VERROU:
-        j = _JETONS.get(jeton)
+        j = _JETONS.get(k)
         # lié au compte ET à la session de connexion : recopié dans une autre
         # session du même compte, il ne vaut rien
         if not j or j["u"] != compte or j["sid"] != sid or now - j["vu"] > INACTIF_S or now - j["t0"] > MAX_S:
-            _JETONS.pop(jeton, None)
+            if _JETONS.pop(k, None) is not None:
+                _sauver()
             return False
         if toucher:
             j["vu"] = now
@@ -197,8 +243,11 @@ def _nettoyer() -> None:
             _DEFIS.pop(k, None)
         for k in sorted(_DEFIS, key=lambda k: _DEFIS[k][2])[:max(0, len(_DEFIS) - DEFIS_MAX + 1)]:
             _DEFIS.pop(k, None)
-        for k in [k for k, v in _JETONS.items() if now - v["vu"] > INACTIF_S or now - v["t0"] > MAX_S]:
+        vieux = [k for k, v in _JETONS.items() if now - v["vu"] > INACTIF_S or now - v["t0"] > MAX_S]
+        for k in vieux:
             _JETONS.pop(k, None)
+    if vieux:
+        _sauver()
 
 
 class Verrou:
@@ -239,16 +288,21 @@ class Verrou:
 
     def fermer(self) -> None:
         j = self._session().pop(self.CLE_SESSION, None)
-        if j:
+        if isinstance(j, str) and j:
+            _charger()
             with _VERROU:
-                _JETONS.pop(j, None)
+                parti = _JETONS.pop(_h(j), None) is not None
+            if parti:
+                _sauver()
 
     def _ouvrir(self, u: str) -> None:
         self.fermer()
         j = secrets.token_urlsafe(32)
         now = time.time()
+        _charger()
         with _VERROU:
-            _JETONS[j] = {"u": u, "sid": self._sid(), "t0": now, "vu": now}
+            _JETONS[_h(j)] = {"u": u, "sid": self._sid(), "t0": now, "vu": now}
+        _sauver()
         self._session()[self.CLE_SESSION] = j
 
     def _exiger(self) -> str:
