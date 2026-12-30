@@ -171,7 +171,13 @@ def _refuser(d: Dict[str, Any], model: str, photos: List[str], connues: Dict[str
         raise Refus("Aucune photo cochée.")
     if len(set(photos)) > PHOTOS_MAX:
         raise Refus(f"{PHOTOS_MAX} photos au plus par envoi.")
-    if any(e["etat"] != "fini" and e["model"] == model for e in d["envois"]):
+    bloque = next((e for e in d["envois"] if e["etat"] != "fini" and e["model"] == model), None)
+    if bloque and bloque["etat"] == "arrete":
+        # 30/12/2026 : « déjà en cours » s'affichait pour un envoi ARRÊTÉ (refusé
+        # par la limite du jour d'OnlyFans) : il ne comprenait pas ce qui bloquait
+        raise Refus(f"L'envoi vers « {bloque['dossier'].get('nom', '')} » est arrêté ({bloque.get('raison') or 'sans raison'}) : "
+                    "reprends-le ou arrête-le avant d'en lancer un autre.")
+    if bloque:
         raise Refus("Un envoi est déjà en cours pour cette model.")
 
 

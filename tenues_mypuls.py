@@ -157,6 +157,19 @@ def _zoom_video(nom: str, octets: bytes) -> bytes:
     return sortie
 
 
+def raison_plateforme(err: str) -> str:
+    """Le refus dit tel quel. Avant le 30/12/2026, l'écran coupait la réponse
+    d'OnlyFans à 120 signes, juste avant son message : « Daily limit exceeded »
+    (la limite du jour, atteinte après ~300 fichiers de Lexie) passait pour un
+    fichier trop lourd, et 012 puis 013 de DEPORTE ont été refaits pour rien."""
+    import re as _re
+    if "daily limit" in err.lower():
+        return ("Limite du jour d'OnlyFans atteinte (« Daily limit exceeded ») : ce fichier n'est pas parti, "
+                "et plus rien ne passera aujourd'hui pour cette model. Reprends demain : la suite partira dans l'ordre.")
+    m = _re.search(r'message(?:\\u0022|\\?")\s*:\s*(?:\\u0022|\\?")(.+?)(?:\\u0022|\\?")', err)
+    return f"La plateforme a refusé le fichier : « {m.group(1)[:160]} »." if m else f"La plateforme a refusé le fichier ({err[:200]})."
+
+
 class MyPuls:
     def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None,
                  collections: Optional[Callable[[int], List[Dict[str, Any]]]] = None,
@@ -356,7 +369,7 @@ class MyPuls:
         e = self._etape(suivi)
         if e and e.get("phase") in ("error", "aborted"):
             self._suivis.pop(suivi, None)
-            raise Perdu(f"La plateforme a refusé le fichier ({str(e.get('error') or e.get('phase'))[:120]}).")
+            raise Perdu(raison_plateforme(str(e.get('error') or e.get('phase'))))
         if e and e.get("phase") != "ready":
             return False
         # OnlyFans : la photo est dans la liste du vault dès « ready » (vue dans

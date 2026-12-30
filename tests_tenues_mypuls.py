@@ -243,5 +243,15 @@ mymz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀�
 tm.micro_zoom = _avant
 check("micro-zoom appliqué sur OnlyFans seulement", _vu == ["003.png"])
 
+_lim = 'mypuls_of_post_group_http_422: {"ok":false,"error":"post_refused","detail":"HTTP 400 sur \\/api2\\/v2\\/posts : {\\u0022error\\u0022:{\\u0022code\\u0022:0,\\u0022message\\u0022:\\u0022Daily limit exceeded. Please try again later.\\u0022}}","s'
+check("limite du jour d'OnlyFans : dite en clair", "Limite du jour" in tm.raison_plateforme(_lim))
+check("autre refus d'OnlyFans : son message, pas coupé", "« Media is too long »" in tm.raison_plateforme(_lim.replace("Daily limit exceeded. Please try again later.", "Media is too long")))
+_d = {"envois": [{"id": "x", "model": "m", "etat": "arrete", "raison": "Arrêt à « 013.mov » : Limite du jour", "dossier": {"id": "1", "nom": "DEPORTE"}, "photos": []}]}
+try:
+    __import__("tenues_envoi")._refuser(_d, "m", ["a"], {"a": "a.png"})
+    check("envoi arrêté : le blocage le dit", False)
+except Exception as _x:
+    check("envoi arrêté : le blocage le dit, pas « déjà en cours »", "est arrêté" in str(_x) and "Limite du jour" in str(_x))
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
