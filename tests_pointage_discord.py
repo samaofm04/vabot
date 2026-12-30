@@ -26,6 +26,7 @@ def verifier(nom, cond):
 tmp = Path(tempfile.mkdtemp())
 pd.FICHIER_ETAT = tmp / "etat.json"
 pd.DOSSIER_JOURNAL = tmp / "pointage"
+pd.FICHIER_ROLES = tmp / "roles.json"
 APPELS = []
 SALONS = {"n": 100}
 
@@ -158,6 +159,69 @@ for a, attendu in (("pause", "pause"), ("reprise", "en_poste"), ("depart", "part
 r = clic("depart", "AUTO", uid="23", roles=("11", "12"))
 verifier("AUTO : depart sans etre pointe", "pas pointé" in r["data"]["content"])
 verifier("pas le sien : None", pd.traiter({"type": 3, "data": {"custom_id": "cpt:x"}}) is None)
+
+# ── un clic ne depend plus de la vitesse de Discord (« n'a pas répondu à temps », 30/12/2026)
+import threading
+import time
+
+
+def en_vrai_fond(f):
+    t = threading.Thread(target=f, daemon=True)
+    FILS.append(t)
+    t.start()
+
+
+def finir():
+    while FILS:
+        FILS.pop().join(10)
+
+
+FILS, LECTURES, CONFIRMES = [], [], []
+verif_discord._EN_FOND = en_vrai_fond
+verif_discord.app_de_reponse = lambda p=None, gid=None: "42"
+
+
+def discord_lent(m, c, **k):
+    if m == "GET" and c.endswith("/roles"):
+        LECTURES.append(c)
+        time.sleep(1.5)
+    return faux_api(m, c, **k)
+
+
+pd._api = discord_lent
+verif_discord.api = lambda m, c, **k: (CONFIRMES.append((m, c, k["json"])) or (200, {}))
+pd._CACHE["roles_ts"] = 0.0
+t0 = time.time()
+for u in range(40, 46):
+    r = clic("arrivee", "AUTO", uid=str(u), roles=("11",))
+    verifier(f"roles perimes, Discord lent : {u} est confirme tout de suite", r["type"] == 4 and "Arrivée notée" in r["data"]["content"])
+verifier("six clics sans attendre Discord", time.time() - t0 < 1.0)
+finir()
+verifier("les roles relus une seule fois, en fond", len(LECTURES) == 1 and time.time() - pd._CACHE["roles_ts"] < 10)
+pd._CACHE.update(roles=None, roles_ts=0.0)
+r = clic("depart", "AUTO", uid="40", roles=("11",))
+verifier("apres un redemarrage : les roles viennent du disque", r["type"] == 4 and "Départ noté" in r["data"]["content"])
+finir()
+pd.FICHIER_ROLES.unlink()
+pd._CACHE.update(roles=None, roles_ts=0.0)
+t0 = time.time()
+r = clic("arrivee", "AUTO", uid="40", roles=("11",))
+verifier("rien en memoire et Discord lent : accuse de reception avant 3 s", r == {"type": 5, "data": {"flags": 64}} and time.time() - t0 < 1.4)
+finir()
+verifier("... puis la confirmation, et l'arrivee est notee", len(CONFIRMES) == 1 and CONFIRMES[0][0] == "PATCH"
+         and "Arrivée notée" in CONFIRMES[0][2]["content"] and dans("OF", "40") == "en_poste")
+pd.FICHIER_ROLES.unlink()
+pd._CACHE.update(roles=None, roles_ts=0.0)
+r = clic("arrivee", "MYM", uid="50", roles=("12",), flags=64)
+finir()
+verifier("choix de l'equipe, Discord lent : le message est remplace, ses boutons retires",
+         r == {"type": 6} and CONFIRMES[-1][2]["components"] == [] and "Pointage MYM" in CONFIRMES[-1][2]["content"])
+pd._api = faux_api
+pd._CACHE["roles"] = {"12": "CHETTER MYM"}
+pd._CACHE["roles_ts"] = time.time()
+r = clic("arrivee", "AUTO", uid="51", roles=("11",))
+verifier("un role cree depuis la derniere lecture est relu", "Arrivée notée" in r["data"]["content"])
+finir()
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
