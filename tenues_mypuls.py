@@ -105,10 +105,13 @@ def _zoom_video(nom: str, octets: bytes) -> bytes:
             filtre = (f"crop=iw*{1 - z:.5f}:ih*{1 - z:.5f},scale={l - l % 2}:{h - h % 2}:flags=lanczos,"
                       f"noise=alls=1:allf=t:all_seed={random.randrange(1, 2**31)}")
             hevc = v.get("codec_name") == "hevc"
-            cmd = ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a?",
+            # « zoom rapide » (propriétaire, 30/12/2026) : en « fast » sur 2 cœurs,
+            # 22 s de vidéo 4K HDR à 60 i/s prenaient plus de 13 minutes ;
+            # « ultrafast » sur tous les cœurs, un peu plus gros, même rendu à l'œil
+            cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a?",
                    "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filtre,
-                   "-c:v", "libx265" if hevc else "libx264", "-preset", "fast" if hevc else "veryfast",
-                   "-crf", "20" if hevc else "18", "-threads", "2", "-c:a", "copy", "-movflags", "+faststart"]
+                   "-c:v", "libx265" if hevc else "libx264", "-preset", "ultrafast",
+                   "-crf", "20" if hevc else "18", "-c:a", "copy", "-movflags", "+faststart"]
             if hevc:
                 cmd += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
             if v.get("pix_fmt"):
