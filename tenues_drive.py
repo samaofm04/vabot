@@ -322,7 +322,7 @@ def _image(b: bytes) -> Dict[str, Any]:
 
 
 def demander(contenu: List[Dict[str, Any]], cle: str = "", consigne: str = CONSIGNE,
-             schema: Dict[str, Any] = SCHEMA) -> Dict[str, Any]:
+             schema: Dict[str, Any] = SCHEMA, modele: str = "", jetons: int = 2000) -> Dict[str, Any]:
     """Un appel au modèle. Panne = tout le tri attend ; toute autre erreur ne
     concerne que cette photo."""
     try:
@@ -333,7 +333,7 @@ def demander(contenu: List[Dict[str, Any]], cle: str = "", consigne: str = CONSI
         raise Panne("clé IA absente")
     try:
         r = anthropic.Anthropic(api_key=cle, timeout=60, max_retries=2).messages.create(
-            model=MODELE, max_tokens=2000, system=consigne,
+            model=modele or MODELE, max_tokens=jetons, system=consigne,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
             messages=[{"role": "user", "content": contenu}])
     except anthropic.BadRequestError as e:
@@ -553,6 +553,9 @@ def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
             bilan[quoi] = bilan.get(quoi, 0) + n
         # une tenue coupée en deux pendant la livraison est recollée tout de suite
         for quoi, n in (_fusion(lambda: tenues_fusion.revoir(sess, m, cle), f"fusion {m}") or {}).items():
+            bilan[quoi] = bilan.get(quoi, 0) + n
+        # et une livraison finie est relue par vêtement : le même jour, deux tenues
+        for quoi, n in (_fusion(lambda: tenues_fusion.suite_vetements(sess, m, cle), f"relecture {m}") or {}).items():
             bilan[quoi] = bilan.get(quoi, 0) + n
         completer(m)
     return bilan

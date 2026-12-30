@@ -285,5 +285,105 @@ ph = tenues_envoi._photos("paloma")
 check("l'envoi suit chaque photo par son id, avec le nouveau nom",
       ph["p2"] == "Blanc 4 - Push 03.jpg" and set(ph) == set(td._lire_registre()["paloma"]["sources"]))
 
+print("7) Relire une livraison par vêtement")
+check("accord : un passage qui réunit deux groupes les garde ensemble",
+      sorted(sorted(g["photos"]) for g in tf.accord(
+          [{"groupes": [{"haut": "a", "photos": [1, 2]}, {"haut": "b", "photos": [3, 4]}], "incertaines": [5]},
+           {"groupes": [{"haut": "a", "photos": [1, 2, 3, 4]}, {"haut": "c", "photos": [5]}], "incertaines": []}], 5))
+      == [[0, 1, 2, 3]])
+check("accord : une photo incertaine ou oubliée dans un passage reste hors groupe",
+      tf.accord([{"groupes": [{"haut": "a", "photos": [1, 2]}], "incertaines": []},
+                 {"groupes": [{"haut": "a", "photos": [1]}], "incertaines": [2]}], 3) == [{"photos": [0], "haut": "a"}])
+r = td._lire_registre()
+reg = r["paloma"]
+T1 = T0 + 200000
+# Lexie 13/12 en petit : Rose 4 = monokini, Rose 5 (haut smocké) absorbée à tort dans Rose 4
+reg["tenues"].update({"Rose 4": {"couleur": "rose", "nom": "monokini"},
+                      "Rose 5": {"couleur": "rose", "nom": "haut smocké", "dans": "Rose 4"},
+                      "Rose 7": {"couleur": "rose", "nom": "top"}})
+LIV = [("m1", "Rose 4", "Feed", "mono", None), ("m2", "Rose 4", "Feed", "mono", None), ("a2", "Autre", "Feed", None, None),
+       ("m3", "Rose 4", "Feed", "mono", None), ("m4", "Rose 4", "Push", "mono", None),
+       ("s1", "Rose 4", "Stories", "smock", "Rose 5 - Stories 01.jpg"), ("s2", "Rose 4", "Stories", "smock", "Rose 5 - Stories 02.jpg"),
+       ("s3", "Rose 4", "Stories", "smock", "Rose 5 - Stories 03.jpg"), ("s4", "Rose 4", "Stories", None, "Rose 5 - Stories 04.jpg"),
+       ("a1", "Autre", "Stories", "smock", None), ("x1", "Autre", "Día a día", "strass", None),
+       ("x2", "Autre", "Día a día", "strass", None), ("k1", "Rose 7", "Feed", "top", None), ("k2", "Rose 7", "Feed", "top2", None),
+       ("k3", "Rose 7", "Feed", "top2", None), ("h1", "Rose 4", "Push", "mono", None)]
+for k, (i, tn, cat, _g, av) in enumerate(LIV):
+    nom = f"{tn} - {cat} {td._suivant(reg, [], tn, cat):02d}.jpg"
+    reg["sources"][i] = {"cat": cat, "recu": "2026-12-31", "quand": [T1 + 60 * k, k], "tenue": tn, "nom": nom, "copie": f"c-{i}"}
+    if av:
+        reg["sources"][i]["avant"] = [av]
+    D.f[f"c-{i}"] = {"id": f"c-{i}", "name": nom, "parents": [dossiers[cat]], "trashed": False,
+                     "mimeType": "image/jpeg", "appProperties": {td.MARQUE: i}}
+reg["sources"]["h1"]["main"] = True           # déplacée par lui : jamais reprise
+HAUTS = {"mono": "Monokini rose dos nu", "smock": "Haut rose smocké", "strass": "Haut noir à strass",
+         "top": "top rose", "top2": "top rose noué"}
+
+
+def fausse_ia(ordre, passages):
+    """Deux passages : groupes donnés par LIV (None = incertaine)."""
+    def appel(contenu, cle):
+        groupes = {}
+        g = passages[len(questions) % len(passages)]
+        questions.append(1)
+        for n, i in enumerate(ordre, 1):
+            x = g.get(i, dict((a, b) for a, _t, _c, b, _v in LIV).get(i))
+            if x:
+                groupes.setdefault(x, []).append(n)
+        inc = [n for n, i in enumerate(ordre, 1) if not g.get(i, dict((a, b) for a, _t, _c, b, _v in LIV).get(i))]
+        return {"groupes": [{"haut": HAUTS.get(x, x), "photos": l} for x, l in groupes.items()], "incertaines": inc}
+    return appel
+
+
+ordre = [x[0] for x in LIV]
+questions = []
+tf.APPEL = fausse_ia(ordre, [{}, {"s1": "mono", "s2": "mono", "s3": "mono"}])
+prevu = tf.par_vetement(D, "", copy.deepcopy(reg), T1 - 1, compter=False)
+check("deux passages qui ne séparent pas pareil : rien n'est coupé", prevu["separees"] == []
+      and len(questions) == 2)
+questions = []
+tf.APPEL = fausse_ia(ordre, [{}])
+prevu = tf.par_vetement(D, "", copy.deepcopy(reg), T1 - 1, compter=False)
+ph = prevu["photos"]
+check("le haut smocké sort de Rose 4 : c'est Rose 5 qui revient", prevu["reprises"] == ["Rose 5"]
+      and all(ph[i]["vers"] == "Rose 5" for i in ("s1", "s2", "s3")) and prevu["separees"] == [["Rose 4", "Rose 5"]])
+check("ses anciens noms lui sont rendus", ph["s1"].get("ancien") == "Rose 5 - Stories 01.jpg")
+check("une photo incertaine suit les autres de son dossier", ph["s4"]["vers"] == "Rose 5")
+check("un « Autre » mis dans un groupe rejoint sa tenue", ph["a1"]["vers"] == "Rose 5")
+check("un « Autre » incertain entre deux photos d'une tenue la rejoint", ph["a2"]["vers"] == "Rose 4")
+check("des « Autre » seuls dans un groupe : une tenue neuve de leur couleur",
+      ph["x1"]["vers"] == ph["x2"]["vers"] == "Noir 1" and prevu["nouvelles"]["Noir 1"]["couleur"] == "noir")
+check("moins de COUPE_MIN photos d'un autre haut : la tenue n'est pas coupée",
+      not any(i in ph for i in ("k1", "k2", "k3")))
+check("le monokini reste où il est, et une photo déplacée à la main ne bouge pas",
+      not any(i in ph for i in ("m1", "m2", "m3", "m4", "h1")))
+check("aucune fusion ici", prevu["fusions"] == [])
+# la suite toute seule, après le tri
+cfg = safe_json.load(td.CONFIG)
+safe_json.write(td.CONFIG, {**cfg, "fusion_models": []})
+check("model sans plan validé : pas de relecture", tf.suite_vetements(D, "paloma", "") == {})
+safe_json.write(td.CONFIG, {**cfg, "fusion_models": ["paloma"], "fusion_depuis": T1 - 1})
+td._ecrire_registre(r)
+questions = []
+bil = tf.suite_vetements(D, "paloma", "")
+r2 = td._lire_registre()["paloma"]
+s2 = r2["sources"]
+check("relue toute seule, Drive renommé", bil.get("renommées") == 8 and D.f["c-s1"]["name"] == "Rose 5 - Stories 01.jpg"
+      and s2["s1"]["nom"] == "Rose 5 - Stories 01.jpg" and s2["s4"]["nom"] == "Rose 5 - Stories 04.jpg")
+check("le haut smocké ne prend pas un numéro rendu", s2["a1"]["nom"] == "Rose 5 - Stories 05.jpg")
+check("Rose 5 revient dans la liste ; Noir 1 est créée", not r2["tenues"]["Rose 5"].get("dans")
+      and r2["tenues"]["Noir 1"]["nom"] == "Haut noir à strass" and "Rose 5" in tf.cibles(r2))
+check("deux appels, et la livraison est notée relue", len(questions) == 2 and len(r2["verifiees"]) >= 1)
+check("rien de jeté", all(set(x) == {"name"} for x in D.patchs))
+check("la fusion ne recolle jamais ce qui a été séparé",
+      "s1" not in tf.prevoir(r2, ia({("Rose 4", "Rose 5"): "oui"}))["photos"]
+      and not tf.prevoir(r2, ia({("Rose 4", "Rose 5"): "oui"}))["fusions"])
+tf.suite_vetements(D, "paloma", "")
+check("au tour suivant : la livraison n'est pas relue", len(questions) == 2)
+plan = {"models": {"paloma": {**prevu, "comparaisons": {}}}}
+check("le résumé dit la coupe et les « Autre »", "Rose 4 coupée : 4 photos → Rose 5 (revient)" in tf.resume(plan)
+      and "Autre → Noir 1 : 2" in tf.resume(plan))
+tf.APPEL = None
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

@@ -112,6 +112,8 @@ def prevoir(reg: Dict[str, Any], comparer: Callable[[str, str, List[str], List[s
     livraisons dont une photo est arrivée après `depuis` sont relues."""
     src = reg.get("sources") or {}
     dans: Dict[str, str] = {}
+    # séparées par vêtement (verifier) : jamais recollées
+    separees = {frozenset(x) for x in reg.get("separees") or [] if len(x) == 2}
 
     def fin(t: str) -> str:
         vues = set()
@@ -144,7 +146,8 @@ def prevoir(reg: Dict[str, Any], comparer: Callable[[str, str, List[str], List[s
             for b in sorted(ici, key=lambda t: naissance.get(t, debut)):
                 if naissance.get(b, debut) < debut or fin(b) != b:
                     continue
-                cands = [a for a in ici if fin(a) == a and a != b and naissance.get(a, debut) < naissance.get(b, debut)]
+                cands = [a for a in ici if fin(a) == a and a != b and naissance.get(a, debut) < naissance.get(b, debut)
+                         and frozenset((a, b)) not in separees]
                 preuves = {a: _preuves(src, p, fin, a, b) for a in cands}
                 cands.sort(key=lambda a: (-bool(preuves[a]["proches"]) - preuves[a]["melange"], -len(ici[a])))
                 for a in cands[:CANDIDATS_MAX]:
@@ -283,13 +286,39 @@ def appliquer(sess, reg: Dict[str, Any], prevu: Dict[str, Any], noms: List[str],
     coupure ne perd rien, _relire reprend un nom déjà changé dans le Drive."""
     src = reg["sources"]
     bilan: Counter = Counter()
+    # les tenues coupées par vêtement (par_vetement) : créées ou rendues
+    # AVANT d'y mettre des photos ; un nom pris entre-temps → ces photos restent
+    refus = set()
+    for nom, fiche in (prevu.get("nouvelles") or {}).items():
+        if td._cle(nom) in {td._cle(x) for x in reg["tenues"]}:
+            refus.add(nom)
+            bilan["tenue nouvelle déjà prise"] += 1
+        else:
+            reg["tenues"][nom] = dict(fiche)
+    for nom in prevu.get("reprises") or []:
+        if (reg["tenues"].get(nom) or {}).get("dans"):
+            reg["tenues"][nom].pop("dans")
+            print(f"[tenues] {nom} revient, séparée par vêtement", flush=True)
+        else:
+            refus.add(nom)
+    if prevu.get("separees"):
+        deja = reg.setdefault("separees", [])
+        deja += [x for x in prevu["separees"] if x not in deja and x[1] not in refus]
+    reg.setdefault("verifiees", {}).update(prevu.get("verifiees") or {})
+    pris = {s.get("nom") for s in src.values()} | set(noms)
+    # les anciens noms rendus sont réservés d'abord : une photo « Autre » qui
+    # rejoint Blanc 6 ne prend pas « Blanc 6 - Stories 01 » à sa vraie photo
+    anciens = [x["ancien"] for x in prevu["photos"].values() if x.get("ancien") and x["ancien"] not in pris]
     for i in sorted(prevu["photos"], key=lambda i: _moment(src.get(i) or {})):
         x, s = prevu["photos"][i], src.get(i)
-        if not s or s.get("tenue") != x["de"] or s.get("nom") != x["nom"]:
+        if not s or s.get("tenue") != x["de"] or s.get("nom") != x["nom"] or x["vers"] in refus:
             bilan["changée depuis"] += 1
             continue
         ext = s["nom"].rsplit(".", 1)[-1] if "." in s["nom"] else "jpg"
-        neuf = f"{x['vers']} - {s['cat']} {td._suivant(reg, noms, x['vers'], s['cat']):02d}.{ext}"
+        neuf = f"{x['vers']} - {s['cat']} {td._suivant(reg, noms + anciens, x['vers'], s['cat']):02d}.{ext}"
+        if x.get("ancien") and x["ancien"] not in pris:
+            neuf = x["ancien"]                  # « remise exactement comme avant »
+        pris.add(neuf)
         if s.get("copie"):
             r = sess.get(f"{td.API}/{s['copie']}", params={"fields": "id,name"}, timeout=60)
             if r.status_code == 404:
@@ -338,11 +367,12 @@ def plan_valide(sess) -> Optional[Dict[str, Any]]:
     fait: Dict[str, Any] = {"quand": int(time.time()), "models": {}}
     for model, prevu in (plan.get("models") or {}).items():
         reg = tout.get(model)
-        if not reg or not (prevu.get("photos") or prevu.get("fusions")):
+        if not reg or not any(prevu.get(k) for k in ("photos", "fusions", "nouvelles", "reprises", "verifiees")):
             continue
         reg.setdefault("comparaisons", {}).update(prevu.get("comparaisons") or {})
         bilan = _sur_le_drive(sess, model, reg, tout, prevu)
-        fait["models"][model] = {"fusions": [(f["de"], f["vers"], f["photos"]) for f in prevu["fusions"]], "fichiers": bilan}
+        fait["models"][model] = {"fusions": [(f["de"], f["vers"], f["photos"]) for f in prevu["fusions"]],
+                                 "separees": prevu.get("separees") or [], "fichiers": bilan}
         print(f"[tenues] plan de fusion {model} : {bilan}", flush=True)
     td._ecrire_registre(tout)
     safe_json.write(FAIT, fait)
@@ -373,6 +403,289 @@ def revoir(sess, model: str, cle: str, appel: Callable = None) -> Dict[str, Any]
     if not prevu["photos"] and not prevu["fusions"]:
         if len(reg["comparaisons"]) != deja:
             td._ecrire_registre(tout)      # les réponses de l'IA, pour ne pas reposer la question
+        return {}
+    return _sur_le_drive(sess, model, reg, tout, prevu)
+
+
+# ------------------------------------------------------ par vêtement --
+#
+# Propriétaire, 30/12/2026, sur Blanc 4 de Lexie (46 photos après la fusion) :
+# « pour le blanc, ça a tout pris … c'est clairement à deux. Les photos ont été
+# prises le même jour, mais c'est pas la même tenue. » Le même jour ne prouve
+# rien. Une livraison ENTIÈRE est montrée d'un coup à l'IA, qui la regroupe
+# par vêtement du haut, DEUX FOIS : seul ce que les deux passages séparent est
+# séparé. Sonnet, pas Haiku : sur les 46 photos de Blanc 4, Haiku coupait sa
+# réponse. Mesuré sur les cinq livraisons de Lexie le 30/12 : les deux
+# passages donnaient les mêmes groupes.
+#
+# Ce qu'on en fait, et rien d'autre :
+# - COUPER une tenue du tri : une partie d'au moins COUPE_MIN de ses photos,
+#   avec un autre haut, devient sa propre tenue. Si ce sont les photos d'une
+#   tenue qu'une fusion avait absorbée, c'est elle qui revient, avec ses
+#   anciens noms (Blanc 6 de Lexie : son haut smocké, pas le monokini).
+# - « AUTRE » : une photo que les deux passages mettent dans un groupe
+#   rejoint la tenue de ce groupe (celle de son dossier s'il y en a deux) ;
+#   AUTRES_MIN « Autre » seuls dans un groupe deviennent une tenue.
+# - AUCUNE fusion : elles restent à prevoir(). Le 22/12, l'IA mettait Noir 5
+#   et Noir 6 de Lexie dans un même groupe ; il les a validées telles quelles.
+
+VERIF_MODELE = "claude-sonnet-5-6"
+VERIF_COTE = 384
+#: Au-delà, la livraison n'est pas relue (dit au journal) : un appel de plus
+#: de 90 images devient lent et cher pour un gain incertain.
+VERIF_MAX = 90
+COUPE_MIN = 3
+AUTRES_MIN = 2
+
+VERIF_CONSIGNE = """Tu ranges les photos d'une créatrice livrées ensemble (souvent le même jour). Elle a pu porter plusieurs tenues, parfois de même couleur.
+Regroupe les photos par VÊTEMENT DU HAUT (ou robe) identique : même couleur, même coupe, même encolure, mêmes bretelles ou manches, même matière, mêmes détails (volants, smocks, anneau, lacets, nœuds, motif), et même façon de le porter. Le bas, la pose, le lieu et les bijoux ne comptent pas.
+Deux hauts de même couleur mais de coupe différente (dos nu / épaules dénudées, bandeau / bretelles, crop / long) sont deux groupes.
+Si le haut ne se voit pas assez pour le reconnaître (hors cadre, caché, flou, gros plan sur autre chose, pas de vêtement), mets la photo dans « incertaines ».
+Chaque photo apparaît une seule fois. Décris chaque groupe en 4 à 10 mots, couleur comprise."""
+
+VERIF_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["groupes", "incertaines"],
+    "properties": {
+        "groupes": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["haut", "photos"],
+            "properties": {"haut": {"type": "string"}, "photos": {"type": "array", "items": {"type": "integer"}}}}},
+        "incertaines": {"type": "array", "items": {"type": "integer"}}}}
+
+
+def accord(reps: List[Dict[str, Any]], n: int) -> List[Dict[str, Any]]:
+    """Les groupes sur lesquels les passages s'accordent : deux photos mises
+    ensemble par UN passage restent ensemble ; une photo incertaine (ou
+    oubliée) dans un passage reste hors groupe. [{"photos": [k…], "haut"}],
+    k comptés depuis 0."""
+    par = list(range(n))
+
+    def f(x: int) -> int:
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+    hors, haut = set(), {}
+    for r in reps:
+        vues = set()
+        for g in r.get("groupes") or []:
+            ks = [k - 1 for k in g.get("photos") or [] if isinstance(k, int) and 0 < k <= n]
+            vues |= set(ks)
+            for k in ks:
+                haut.setdefault(k, str(g.get("haut") or "")[:80])
+            for k in ks[1:]:
+                par[f(k)] = f(ks[0])
+        hors |= {k - 1 for k in r.get("incertaines") or [] if isinstance(k, int) and 0 < k <= n}
+        hors |= set(range(n)) - vues
+    groupes: Dict[int, List[int]] = {}
+    for k in range(n):
+        if k not in hors:
+            groupes.setdefault(f(k), []).append(k)
+    return [{"photos": g, "haut": haut.get(g[0], "")} for g in groupes.values()]
+
+
+def _couleur_dite(haut: str) -> str:
+    mots = set(re.findall(r"[a-z]+", td._cle(haut)))
+    return next((c for c in td.COULEURS if c != "aucune" and c in mots), "")
+
+
+def _libre(reg: Dict[str, Any], couleur: str, reserves: set) -> str:
+    k = 1
+    while td._cle(f"{couleur} {k}") in reserves | {td._cle(x) for x in reg["tenues"]}:
+        k += 1
+    return f"{couleur.capitalize()} {k}"
+
+
+def decider(reg: Dict[str, Any], ids: List[str], groupes: List[Dict[str, Any]],
+            reserves: Optional[set] = None) -> Dict[str, Any]:
+    """Pur : ce qu'il faut changer dans une livraison d'après ses groupes
+    (accord()). {"photos", "nouvelles", "reprises", "separees"}."""
+    src, fiches = reg["sources"], reg["tenues"]
+    reserves = set() if reserves is None else reserves
+    tenue = lambda i: td.tenue_finale(reg, src[i].get("tenue") or td.AUTRE)
+    libre = lambda i: src[i].get("nom") and not (src[i].get("garde") or src[i].get("main"))
+    vers: Dict[str, str] = {}
+    nouvelles: Dict[str, Dict[str, str]] = {}
+    reprises: List[str] = []
+    separees: List[List[str]] = []
+
+    def ancienne(T: str, ks: List[int]) -> str:
+        """La tenue absorbée par T dont ces photos sont la plupart des photos."""
+        mieux, n_mieux = "", 0
+        for x, fx in fiches.items():
+            if not fx.get("dans") or x == T or td.tenue_finale(reg, x) != T or x in reprises:
+                continue
+            a = lambda i: any(str(v).startswith(f"{x} - ") for v in src[i].get("avant") or [])
+            ici = sum(1 for k in ks if a(ids[k]))
+            tout = sum(1 for i in src if a(i))
+            if ici * 2 > tout and ici > n_mieux:
+                mieux, n_mieux = x, ici
+        return mieux
+
+    def nouvelle(couleur: str, haut: str) -> str:
+        nom = _libre(reg, couleur, reserves)
+        reserves.add(td._cle(nom))
+        nouvelles[nom] = {"couleur": couleur, "nom": haut or "séparée par vêtement"}
+        return nom
+
+    # 1. couper
+    for T in dict.fromkeys(tenue(ids[k]) for g in groupes for k in g["photos"]):
+        if not numerotee(reg, T):
+            continue
+        parts = [(g, [k for k in g["photos"] if tenue(ids[k]) == T]) for g in groupes]
+        parts = sorted((x for x in parts if x[1]), key=lambda x: -len(x[1]))
+        for g, ks in parts[1:]:
+            if len(ks) < COUPE_MIN:
+                continue
+            nom = ancienne(T, ks)
+            if nom:
+                reprises.append(nom)
+            else:
+                nom = nouvelle(fiches[T].get("couleur") or "multicolore", g["haut"])
+            separees.append([T, nom])
+            for k in ks:
+                if libre(ids[k]):
+                    vers[ids[k]] = nom
+    # 2. les « Autre »
+    apres = lambda i: vers.get(i) or tenue(i)
+    for g in groupes:
+        autres = [ids[k] for k in g["photos"] if tenue(ids[k]) == td.AUTRE and libre(ids[k])]
+        if not autres:
+            continue
+        connues = [ids[k] for k in g["photos"] if apres(ids[k]) not in (td.AUTRE, td.SANS_TENUE)]
+        if not connues:
+            c = _couleur_dite(g["haut"])
+            if len(autres) >= AUTRES_MIN and c:
+                nom = nouvelle(c, g["haut"])
+                for i in autres:
+                    vers[i] = nom
+            continue
+        tout = Counter(apres(i) for i in connues).most_common()
+        for i in autres:
+            meme = Counter(apres(j) for j in connues if src[j].get("cat") == src[i].get("cat")).most_common()
+            for l in (meme, tout):
+                if l and (len(l) == 1 or l[0][1] > l[1][1]):
+                    vers[i] = l[0][0]
+                    break
+    # 3. les photos hors groupe (incertaines) suivent leur dossier. Lexie, 13/12 :
+    # une Stories du haut smocké restait seule dans Blanc 4 quand toutes les
+    # autres Stories de Blanc 4 partaient dans Blanc 6 ; le 22/12, un « Autre »
+    # au milieu des Push de Noir 5 restait « Autre ».
+    groupees = {ids[k] for g in groupes for k in g["photos"]}
+    for cat in dict.fromkeys(src[i].get("cat") for i in ids):
+        suite = [i for i in ids if src[i].get("cat") == cat]
+        for i in suite:
+            if i in groupees or i in vers or not libre(i):
+                continue
+            T = tenue(i)
+            if numerotee(reg, T):
+                ou = {vers.get(j, T) for j in suite if j != i and tenue(j) == T}
+                if len(ou) == 1 and T not in ou:
+                    vers[i] = ou.pop()
+        k = 0
+        while k < len(suite):           # « Autre » entre deux photos de la même tenue, comme prevoir()
+            if apres(suite[k]) != td.AUTRE:
+                k += 1
+                continue
+            j = k
+            while j < len(suite) and apres(suite[j]) == td.AUTRE:
+                j += 1
+            a = apres(suite[k - 1]) if k else ""
+            b = apres(suite[j]) if j < len(suite) else ""
+            if a and a == b and a not in (td.AUTRE, td.SANS_TENUE) and j - k <= AUTRE_SUITE_MAX:
+                for i in suite[k:j]:
+                    if libre(i):
+                        vers[i] = a
+            k = j
+    photos = {i: {"de": src[i]["tenue"], "nom": src[i]["nom"], "vers": v} for i, v in vers.items()
+              if v != src[i].get("tenue")}
+    for i, x in photos.items():
+        if x["vers"] in reprises:            # son ancien nom, s'il était à elle
+            vieux = [v for v in src[i].get("avant") or [] if str(v).startswith(f"{x['vers']} - ")]
+            if vieux:
+                x["ancien"] = vieux[-1]
+    return {"fusions": [], "photos": photos, "nouvelles": nouvelles, "reprises": reprises, "separees": separees}
+
+
+def relire_livraison(sess, cle: str, reg: Dict[str, Any], ids: List[str], appel: Callable = None,
+                     compter: bool = True) -> List[Dict[str, Any]]:
+    """Les deux passages de l'IA sur une livraison ; [] si elle n'a pas pu être lue."""
+    appel = appel or APPEL or (lambda contenu, k: td.demander(contenu, k, VERIF_CONSIGNE, VERIF_SCHEMA,
+                                                               VERIF_MODELE, 4000))
+    contenu: List[Dict[str, Any]] = []
+    for n, i in enumerate(ids, 1):
+        try:
+            contenu += [{"type": "text", "text": f"Photo {n} :"},
+                        td._image(td._miniature(sess, td._infos(sess, i), VERIF_COTE))]
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[tenues] relecture : photo illisible, livraison laissée ({type(e).__name__})", flush=True)
+            return []
+    reps = []
+    for _ in range(2):
+        if compter:
+            td._compter_appel()
+        try:
+            reps.append(appel(contenu, cle))
+        except td.Panne:
+            raise
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[tenues] relecture : {type(e).__name__} {e}"[:200], flush=True)
+            return []
+    return reps
+
+
+def _a_relire(src: Dict[str, Dict[str, Any]], p: List[str]) -> List[str]:
+    return [i for i in p if src[i].get("tenue") != td.SANS_TENUE]
+
+
+def _cle_livraison(p: List[str]) -> str:
+    return f"{p[0]}:{len(p)}"
+
+
+def par_vetement(sess, cle: str, reg: Dict[str, Any], depuis: float = 0, appel: Callable = None,
+                 compter: bool = True, avant: float = 0) -> Dict[str, Any]:
+    """Toutes les livraisons pas encore relues (arrivées après `depuis`,
+    finies avant `avant`) : un seul prevu pour appliquer()."""
+    src = reg.get("sources") or {}
+    deja = reg.get("verifiees") or {}
+    out = {"fusions": [], "photos": {}, "nouvelles": {}, "reprises": [], "separees": [], "verifiees": {}}
+    reserves: set = set()
+    for p in livraisons(src):
+        fin_p = src[p[-1]]["quand"][0]
+        if fin_p < depuis or (avant and fin_p > avant) or _cle_livraison(p) in deja:
+            continue
+        ids = _a_relire(src, p)
+        if len(ids) < 3:
+            out["verifiees"][_cle_livraison(p)] = "trop petite"
+            continue
+        if len(ids) > VERIF_MAX:
+            print(f"[tenues] relecture : livraison de {len(ids)} photos, laissée (plus de {VERIF_MAX})", flush=True)
+            out["verifiees"][_cle_livraison(p)] = "trop grande"
+            continue
+        reps = relire_livraison(sess, cle, reg, ids, appel, compter)
+        if not reps:
+            continue                      # au prochain tour
+        d = decider(reg, ids, accord(reps, len(ids)), reserves)
+        out["photos"].update(d["photos"])
+        out["nouvelles"].update(d["nouvelles"])
+        out["reprises"] += d["reprises"]
+        out["separees"] += d["separees"]
+        out["verifiees"][_cle_livraison(p)] = int(time.time())
+    return out
+
+
+def suite_vetements(sess, model: str, cle: str, appel: Callable = None) -> Dict[str, Any]:
+    """Après un tour du tri, comme revoir() : les livraisons finies arrivées
+    depuis le plan validé, models de `fusion_models` seulement."""
+    cfg = safe_json.load(td.CONFIG, default={}) or {}
+    depuis = cfg.get("fusion_depuis")
+    if not depuis or not cfg.get("dossier") or model not in (cfg.get("fusion_models") or []):
+        return {}
+    tout = td._lire_registre()
+    reg = tout.get(model)
+    if not reg:
+        return {}
+    prevu = par_vetement(sess, cle, reg, depuis, appel, avant=time.time() - ECART_S)
+    if not prevu["verifiees"]:
         return {}
     return _sur_le_drive(sess, model, reg, tout, prevu)
 
@@ -500,19 +813,44 @@ def resume(plan: Dict[str, Any]) -> str:
     for model, p in plan["models"].items():
         fus, ph = p["fusions"], p["photos"]
         autres = sum(1 for x in ph.values() if x["de"] == td.AUTRE)
-        if not fus and not autres:
+        coupes = p.get("separees") or []
+        if not fus and not autres and not coupes:
             lignes.append(f"{model} : rien")
             continue
-        lignes.append(f"{model} : {len(fus)} fusions, {autres} « Autre » repris")
+        lignes.append(f"{model} : {len(fus)} fusions, {len(coupes)} tenues coupées, {autres} « Autre » repris")
+        for a, b in coupes:
+            n = sum(1 for x in ph.values() if x["vers"] == b and x["de"] == a)
+            quoi = "revient" if b in (p.get("reprises") or []) else "nouvelle : " + (p.get("nouvelles", {}).get(b, {}).get("nom") or "")
+            lignes.append(f"  {a} coupée : {n} photos → {b} ({quoi})")
+        for v, n in Counter(x["vers"] for x in ph.values() if x["de"] == td.AUTRE).most_common():
+            lignes.append(f"  Autre → {v} : {n}")
         for f in fus:
             pr = "photos presque pareilles" if f["proches"] else ("alternées" if f["melange"] else "")
             qui = "confirmé par lui" if "propriétaire" in f.get("raison", "") else f"IA {f['ia']}"
             lignes.append(f"  {f['de']} ({f['photos']}) → {f['vers']} · livraison {f['livraison']} · {qui}"
                           + (f" + {pr}" if pr else ""))
-        refus = [k for k, v in p["comparaisons"].items() if v["meme"] != "oui"]
+        refus = [k for k, v in (p.get("comparaisons") or {}).items() if v["meme"] != "oui"]
         if refus:
             lignes.append(f"  laissées séparées : {len(refus)} paires")
     return "\n".join(lignes)
+
+
+def essai_vetements(sortie: str, models: List[str]) -> Dict[str, Any]:
+    """Les livraisons passées relues par vêtement, SANS RIEN ÉCRIRE dans data/
+    ni le Drive : le plan va dans `sortie`, pour plan_valide() après son oui."""
+    import os
+    cle = os.environ.get("ANTHROPIC_API_KEY", "")
+    sess = td.gdrive_sync._session()
+    tout = td._lire_registre()
+    plan = {"cree": int(time.time()), "ok": False, "models": {}}
+    for model in models:
+        reg = tout.get(model) or {"sources": {}, "tenues": {}}
+        prevu = par_vetement(sess, cle, reg, compter=False)
+        plan["models"][model] = {**prevu, "comparaisons": {}}
+        print(f"[essai] {model} : {len(prevu['separees'])} tenues coupées, {len(prevu['photos'])} fichiers", flush=True)
+    with open(sortie, "w", encoding="utf-8") as f:
+        json.dump(plan, f, ensure_ascii=False, indent=1)
+    return plan
 
 
 def essai(sortie: str, models: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -536,7 +874,9 @@ def essai(sortie: str, models: Optional[List[str]] = None) -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 3 and sys.argv[1] == "--essai":
+    if len(sys.argv) >= 4 and sys.argv[1] == "--vetements":
+        print(resume(essai_vetements(sys.argv[2], sys.argv[3:])))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--essai":
         print(resume(essai(sys.argv[2], sys.argv[3:] or None)))
     else:
         print("usage : python tenues_fusion.py --essai <plan.json> [model…]")
