@@ -46331,19 +46331,9 @@ _MENU_VAULT = """
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5"/><path d="M8.5 10h7M8.5 14h4"/></svg>
       Scripts
     </button>
-{vault_models}
   </div>
 </div>
 """
-
-#: Vault › Models (models_vault.py) : le formulaire qui ajoute, modifie ou
-#: masque une model de Tenues et Scripts. Propriétaire, 30/12/2026 : « je
-#: veux plus que ce soit toi qui le fasses ». Accès complets seulement : pour
-#: les autres, l'entrée n'existe pas (et ses routes répondent 403).
-_MENU_VAULT_MODELS = """    <button class="item" id="tab-vaultmodels" onclick="showTab('vault','vaultmodels','Models','')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg>
-      Models
-    </button>"""
 
 
 def _render_scripts_html() -> str:
@@ -46357,21 +46347,7 @@ def _render_scripts_html() -> str:
                 f"Scripts indisponible : {type(e).__name__}: {e}</div>")
 
 
-def _render_vault_models_html() -> str:
-    """Onglet « Models » du Vault (models_vault.py). L'onglet n'est dans le
-    menu que pour un accès complet ; la garde est refaite ici, et dans chaque
-    route du module."""
-    try:
-        import models_vault
-        if not _jbequipe_acces_complet():
-            return "<div style='padding:40px;text-align:center;color:#6b7280'>Réservé aux administrateurs.</div>"
-        return models_vault.rendu_html()
-    except Exception as e:
-        return ("<div style='padding:40px 20px;text-align:center;color:#f99'>"
-                f"Models indisponible : {type(e).__name__}: {e}</div>")
-
-
-def _vault_dans_le_menu(page: str, admin: bool = False) -> str:
+def _vault_dans_le_menu(page: str) -> str:
     if 'id="grp-vault"' in page:
         return page
     fin = "\n  </div>\n</div>"
@@ -46382,8 +46358,7 @@ def _vault_dans_le_menu(page: str, admin: bool = False) -> str:
               "menu Vault non ajoute", flush=True)
         return page
     j += len(fin)
-    menu = _MENU_VAULT.replace("{vault_models}", _MENU_VAULT_MODELS if admin else "")
-    return page[:j] + "\n" + menu + page[j:]
+    return page[:j] + "\n" + _MENU_VAULT + page[j:]
 
 
 def _render_veille_feed_html() -> str:
@@ -62790,7 +62765,7 @@ def _render_upload_inner(msg=None, error=None):
                  "<div class='form-section' id='form-assistantmodels' style='display:none'>" + _lazy("assistantmodels") + "</div>"
                  if _est_proprietaire() else "")
     )
-    html = _vault_dans_le_menu(_studio_ia_dans_la_page(html), admin=allowed is None)
+    html = _vault_dans_le_menu(_studio_ia_dans_la_page(html))
     if allowed is not None:
         html += _role_gate_script(allowed)
     # Tampon de version dans la console (F12) : vérifie en 2s que le navigateur
@@ -65563,7 +65538,8 @@ def create_app():
     _ADMIN_ONLY_WRITE = (
         "/settings/", "/admin/", "/business/", "/facture/", "/mypuls/",
         "/paieequipe/pay/",
-        # Vault › Models : ajouter ou masquer une model de Tenues et Scripts.
+        # Le « + » d'Outfits et de Scripts : ajouter ou retirer une créatrice,
+        # son Drive, l'interrupteur du tri automatique.
         # Refusé par défaut (hors allow-list) ; listé ici pour qu'un ajout
         # futur à l'allow-list ne l'ouvre pas par mégarde.
         "/vault/models/",
@@ -66185,7 +66161,6 @@ def create_app():
                 "studioia": lambda: _render_studio_ia_html(_is_admin()),
                 "tenues": _render_tenues_html,
                 "scripts": _render_scripts_html,
-                "vaultmodels": _render_vault_models_html,
                 "cloudbios": lambda: _render_textvault_html("bios"),
                 "cloudctas": lambda: _render_textvault_html("ctas"),
                 "cloudcaptions": _render_cloud_captions_html,
@@ -86104,9 +86079,9 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _sc_e:
         log.error(f"scripts_site register échoué: {_sc_e}")
 
-    # Vault › Models (models_vault.py) : la table des models de Tenues et
-    # Scripts, que le propriétaire remplit lui-même. La liste des comptes vient
-    # de MyPuls (acces_mypuls.comptes, la même que Scripts).
+    # Le « + » d'Outfits et de Scripts (models_vault.py) : la table des
+    # créatrices des deux écrans, que le propriétaire remplit lui-même. La
+    # liste des comptes vient de MyPuls (acces_mypuls.comptes, celle de Scripts).
     try:
         import acces_mypuls as _acm_mv
         import models_vault

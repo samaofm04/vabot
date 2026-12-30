@@ -90,7 +90,8 @@ def _parcourir(cle: str) -> Dict[str, Any]:
         raise te.Refus("Le dossier « 03 — ALL — Contenus classés » n'est plus dans le Drive des models.")
     ou: Dict[str, List[tuple]] = {}
     niveau: List[str] = []
-    tetes = [f for f in _enfants(ordre) if re.sub(r"\bcontent\b", "", td._cle(f["name"])).strip() == cle]
+    import models_vault                 # la même lecture que le « + » d'Outfits et Scripts
+    tetes = [f for f in _enfants(ordre) if models_vault.cle_drive(f["name"]) == cle]
     for f in sorted(tetes, key=lambda f: ordre.index(f["parents"][0])):
         ou[f["id"]] = []
         niveau.append(f["id"])
@@ -151,8 +152,8 @@ def _parcourir(cle: str) -> Dict[str, Any]:
 
 def index(cle: str, force: bool = False) -> Dict[str, Any]:
     """Les dossiers pleins de la model, scripts d'abord. Une lecture à la fois."""
-    if cle not in te.COMPTES:
-        raise te.Refus("L'envoi du Drive vers le vault est pour les comptes MYM.")
+    if cle not in te.comptes():
+        raise te.Refus("Pas de compte MyPuls relié à cette créatrice pour l'envoi du Drive.")
     demande = time.time()
     with _VERROUS.setdefault(cle, threading.Lock()):
         t, d = _CACHE.get(cle, (0, None))

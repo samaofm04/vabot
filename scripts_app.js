@@ -182,9 +182,9 @@
     var y = window.scrollY, m = plat(), t = [];
     t.push('<div class="mods">' + montrees().map(function (x) {
       return '<button class="mb' + (x.cle === D.model ? ' on' : '') + '" data-a="model" data-k="' + h(x.cle) + '">' + (x.photo ? '<img src="/scripts/photo/' + h(x.cle) + '" alt="">' : '<b class="ini">' + h(x.nom.slice(0, 1)) + '</b>') + '<span>' + h(x.nom) + '<small>' + (x.plateforme === 'mym' ? 'MYM' : 'OnlyFans') + (x.n ? ' · ' + x.n : '') + '</small></span></button>';
-    }).join('') + '</div>');
+    }).join('') + (D.plus || '') + '</div>');
     if (vue === 'liste' || vue === 'medias' || vue === 'drive') {
-      t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button>' + (plat().plateforme === 'mym' ? '<button data-a="vue" data-k="drive" class="' + (vue === 'drive' ? 'on' : '') + '">' + T.drive + '</button>' : '') + '</div>' : '') + '<span class="sp"></span>');
+      t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button>' + (plat().drive ? '<button data-a="vue" data-k="drive" class="' + (vue === 'drive' ? 'on' : '') + '">' + T.drive + '</button>' : '') + '</div>' : '') + '<span class="sp"></span>');
       if (D.admin && D.cle && !horsOC()) {
         t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
           '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>');
@@ -624,7 +624,7 @@
   }
 
   var A = {
-    model: function (b) { sortir(function () { try { localStorage.setItem('sco-model', b.dataset.k); } catch (e) {} E = null; V = null; var med = vue === 'medias', dr = vue === 'drive'; vue = med || dr ? vue : 'liste'; seul(function () { return etat(b.dataset.k).then(function () { chercherVault(); if (dr && plat().plateforme !== 'mym') { vue = 'liste'; dr = false; dessiner(); } if (med) { ouvrirBiblio(); dessiner(); } if (dr) { chargerDr(); dessiner(); } }); }); }); },
+    model: function (b) { sortir(function () { try { localStorage.setItem('sco-model', b.dataset.k); } catch (e) {} E = null; V = null; var med = vue === 'medias', dr = vue === 'drive'; vue = med || dr ? vue : 'liste'; seul(function () { return etat(b.dataset.k).then(function () { chercherVault(); if (dr && !plat().drive) { vue = 'liste'; dr = false; dessiner(); } if (med) { ouvrirBiblio(); dessiner(); } if (dr) { chargerDr(); dessiner(); } }); }); }); },
     vue: function (b) { vue = b.dataset.k; if (vue === 'medias') { ouvrirBiblio(); } if (vue === 'drive') { chargerDr(); } dessiner(); },
     nsfw: function () { clair = !clair; try { localStorage.setItem('sco-nsfw', clair ? '1' : ''); } catch (e) {} dessiner(); },
     relire: function () { seul(function () { return agir('synchroniser').then(function () { return etat(); }); }); },
@@ -636,7 +636,7 @@
     lire: function (b) { ouvrir(b.dataset.k, 'lecture'); },
     retour: function () { sortir(function () { E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
     tout: function () {
-      // ceux que MyPuls sert, du drapeau choisi : sous 🇺🇸, Lexie et Lia
+      // ceux que MyPuls sert, du drapeau choisi : sous 🇺🇸, les créatrices US
       var l = montrees().filter(function (m) { return m.plateforme === 'mym' || m.onlychat === false; });
       demander(T.tout, dit(T.toutTexte, { n: l.map(function (m) { return m.nom; }).join(', ') }), T.toutOui).then(function () { seul(function () {
         var t = { scripts: 0, messages: 0, dossiers: 0, vides: 0, doubles: 0, deja: 0 }, rates = [], suite = Promise.resolve();

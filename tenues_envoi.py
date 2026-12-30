@@ -32,17 +32,19 @@ FICHIER = td.BOT_DIR / "data" / "tenues_envois.json"
 
 
 def comptes() -> Dict[str, int]:
-    """Compte MYM de chaque model chez MyPuls, sous son nom de livraisons
-    Telegram. JAMAIS un compte OnlyFans : le propriétaire, 22/12/2026,
-    « uniquement MYM », « jamais de OF ». Une model sans compte MYM n'a pas
-    l'envoi (Sarah : il l'a laissée de côté). Lu dans models_vault.py, la
-    table de Vault › Models : jusqu'au 30/12/2026, une liste en dur ici."""
+    """Le compte MyPuls de chaque créatrice, sous son nom de livraisons
+    Telegram (models_vault.py, la table du « + » d'Outfits et de Scripts) :
+    son MYM, sinon son OnlyFans. Jusqu'au 30/12/2026 : une liste en dur ici,
+    MYM seulement (« uniquement MYM », 22/12/2026) ; le 30/12/2026, il veut
+    « pouvoir gérer les envois » des créatrices qu'il ajoute, qui sont souvent
+    sur OnlyFans seul. Une créatrice sans compte n'a pas l'envoi (Sarah). Rien
+    ne part jamais tout seul : chaque envoi vient de son clic."""
     import models_vault
     out = {}
-    for e in models_vault.visibles():
-        c = models_vault.compte(e, "mym")
-        if c and c["mypuls"]:
-            out[e["livraisons"]] = int(c["mypuls"])
+    for e in models_vault.toutes():
+        i = models_vault.compte_envoi(e)
+        if i:
+            out[e["livraisons"]] = i
     return out
 
 

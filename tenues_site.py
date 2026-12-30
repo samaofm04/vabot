@@ -42,19 +42,27 @@ _PLACES = threading.BoundedSemaphore(4)
 #: Ce qui parle à MyPuls, posé par register(). None : le bouton dit quoi faire.
 _MYPULS = None
 
-#: Les models viennent de models_vault.py (Vault › Models), la table que le
-#: propriétaire remplit lui-même : montrées même sans rien de rangé, il les
+#: Les models viennent de models_vault.py, la table que le propriétaire
+#: remplit lui-même par le « + » : montrées même sans rien de rangé, il les
 #: veut prêtes d'avance. La clé d'ici est le nom des LIVRAISONS Telegram
-#: (drive_queue, dossiers de la semaine) : le tri ne trouverait rien sous un
-#: autre nom. Lexie y est « paloma ».
+#: (drive_queue, dossiers de la semaine), celui de son dossier Drive : le tri
+#: ne trouverait rien sous un autre nom, et le prénom affiché peut différer.
 
 
 def models_montrees() -> List[str]:
-    """Celles de la table, plus celles que le registre connaît sans qu'elles
-    y soient — sauf une model masquée, même si ses photos sont rangées."""
+    """Celles de la table, par prénom. Le registre du tri peut connaître une
+    model qui n'y est plus (retirée par « + ») : elle n'est pas montrée, et le
+    journal le dit une fois."""
     import models_vault
-    caches = {e["livraisons"] for e in models_vault.toutes() if e["masquee"]}
-    return sorted(({e["livraisons"] for e in models_vault.visibles()} | set(td._lire_registre())) - caches, key=prenom)
+    l = [e["livraisons"] for e in models_vault.toutes()]
+    hors = sorted(set(td._lire_registre()) - set(l))
+    if hors and _DIT.get("hors") != hors:
+        _DIT["hors"] = hors
+        print(f"[tenues] rangées mais retirées d'Outfits : {', '.join(hors)}", flush=True)
+    return sorted(l, key=prenom)
+
+
+_DIT: Dict[str, Any] = {}
 
 
 def prenom(model: str) -> str:
@@ -64,8 +72,8 @@ def prenom(model: str) -> str:
 
 
 def marche_de(model: str) -> str:
-    """Le marché de la model (marche.py), par sa clé du Vault : Paloma des
-    livraisons est Lexie, US."""
+    """Le marché de la model (marche.py), par sa clé de la table : le nom des
+    livraisons n'est pas toujours son prénom."""
     import marche
     import models_vault
     e = models_vault.par_livraisons(model)
@@ -128,6 +136,8 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns>label span{font-weight:400}
 .tns-m>label{height:48px;padding:0 16px 0 8px;border-radius:10px}
 .tns-m>label img{width:34px;height:34px;border-radius:50%;object-fit:cover;display:block}
+.tns-m>.mvt-plus{display:inline-flex;align-items:center;justify-content:center;vertical-align:top;width:48px;height:48px;margin:0 6px 18px 0;padding:0;border:1px dashed var(--b);border-radius:10px;background:var(--c);color:var(--x);font:600 24px/1 inherit;cursor:pointer;box-shadow:none;min-width:0}
+.tns-m>.mvt-plus:hover{border-color:var(--ui-accent,#3b82f6)}
 .tns>input:checked+label{border-color:var(--ui-accent,#3b82f6);color:var(--x)}
 .tns>input:focus-visible+label{outline:2px solid var(--ui-accent,#3b82f6)}
 .tns>div{display:none}
@@ -342,6 +352,11 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
                  f'<label for="tns-m-{ouvert(m)}" data-marche="{cote[m]}"{cache}><img src="{ouvert(tete(m))}" alt="" onerror="this.remove()">'
                  f'{ouvert(prenom(m))}</label>')
+    if admin:
+        # le « + » (models_vault.py), le même que celui de Scripts : un bouton,
+        # ni input ni div, donc hors des règles nth-of-type des onglets
+        import models_vault
+        h.append(models_vault.BOUTON_PLUS)
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")

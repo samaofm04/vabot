@@ -1,39 +1,50 @@
 # -*- coding: utf-8 -*-
-"""models_vault.py — LA table des models du menu Vault (Tenues et Scripts).
+"""models_vault.py — LA table des créatrices d'Outfits (Tenues) et de Scripts.
 
 Propriétaire, 30/12/2026 (dicté) : « pour intégrer les prochaines… je veux
 plus que ce soit toi qui le fasses… je vais pouvoir faire ça
-personnellement ». Lexie avait été branchée à la main ce jour-là, dans quatre
-listes en dur : `tenues_site.MODELS` + `NOMS`, `scripts_site.SUR_OF` +
-`SEULEMENT_OF`, `tenues_envoi.COMPTES`. Un oubli dans l'une, et la model
-apparaissait dans Tenues mais pas dans Scripts, ou sous le mauvais compte
-MyPuls. Elles lisent toutes cette table désormais.
+personnellement », puis : « ça me les propose [les créatrices de mon
+MyPuls] et après ça me dit associer ça à quel drive […] quand j'associe au
+drive, c'est bon », « uniquement pour Outfit et pour Script », « pouvoir
+gérer les envois ».
+
+Jusqu'au 30/12/2026, quatre listes en dur décidaient la même chose :
+`tenues_site.MODELS` + `NOMS`, `scripts_site.SUR_OF` + `SEULEMENT_OF`,
+`tenues_envoi.COMPTES`. Un oubli dans l'une, et une model apparaissait dans
+Tenues mais pas dans Scripts, ou partait vers le mauvais compte MyPuls. Elles
+lisent toutes cette table désormais.
+
+LE PARCOURS (bouton « + » d'Outfits et de Scripts, accès complets) :
+  1. une créatrice de son MyPuls pas encore ajoutée (list_creators, en direct) ;
+  2. le dossier Drive à lui associer : un sous-dossier de « 03 — ALL —
+     Contenus classés », le dossier « bien rangé » du Drive des models (le 01
+     est celui où elles déposent, le 02 celui des copies) ;
+  3. le nom affiché et le drapeau 🇫🇷 / 🇺🇸, et c'est fini.
 
 Une entrée = une PERSONNE, avec ses comptes (MYM, OnlyFans, ou les deux) :
 
-    {"cle": "lexie", "nom": "Lexie", "livraisons": "paloma", "masquee": false,
-     "comptes": [{"plateforme": "onlyfans", "mypuls": 4729, "pseudo": "𝓁𝑒𝓍𝒾𝑒"}]}
+    {"cle": "valeria", "nom": "Valeria", "livraisons": "valeria",
+     "drive": {"id": "1Ab…", "nom": "Valeria content"},
+     "comptes": [{"plateforme": "onlyfans", "mypuls": 5001, "pseudo": "Valeria ✨"}]}
 
 - `cle` : le prénom en minuscules, jamais changé après coup. Les scripts du
-  site sont rangés sous `cle` (MYM) et `cle-of` (OnlyFans) : la renommer
-  perdrait ses scripts.
-- `livraisons` : le nom des livraisons Telegram et du Drive (drive_queue,
-  tenues_registre.json). Lexie y est « paloma ». Par défaut, la clé.
-- `mypuls` : l'id de la créatrice sur MyPuls, choisi dans la liste. Sans lui,
-  le compte se retrouve par son pseudo, comme avant.
-- `masquee` : retirée de Vault, Tenues et Scripts, sans rien effacer.
+  site sont rangés sous `cle` (MYM) et `cle-of` (OnlyFans).
+- `livraisons` : le nom du dossier Drive sans « content » — c'est aussi celui
+  des livraisons Telegram (drive_queue : paloma, valeria… relevé sur le VPS le
+  30/12/2026) et des dossiers du tri (TENUES/<Model>). Une créatrice ajoutée à
+  un dossier Drive déjà pris rejoint la personne qui l'a : c'est son deuxième
+  compte (Lola MYM + Lola OnlyFans).
 
 Le MARCHÉ 🇫🇷 / 🇺🇸 n'est PAS ici : il vit dans marche.py, la table de la
-Bibliothèque. Le formulaire l'écrit là-bas (marche.definir) ; un deuxième
-drapeau ici aurait fini par dire autre chose que le premier.
+Bibliothèque. Un deuxième drapeau ici aurait fini par dire autre chose.
 
-Ajouter une model n'allume JAMAIS le tri automatique de ses photos
-(data/tenues_drive.json, tenues_drive.py) : c'est une décision à part. Lexie
-en particulier ne doit pas être triée tant que son âge n'est pas prouvé.
+LE TRI AUTOMATIQUE (tenues_drive.py, data/tenues_drive.json) n'est JAMAIS
+allumé par un ajout : c'est un interrupteur à part, par créatrice, éteint au
+départ, qu'il manie lui-même.
 
-Tant que le fichier n'existe pas, la table vaut BASE, la liste du 30/12/2026 :
-le site montre exactement ce qu'il montrait. Le premier enregistrement écrit la
-liste entière.
+Tant que le fichier n'existe pas, la table vaut BASE : le marché français tel
+qu'il était. Le marché US part vide : les deux models US branchées à la main
+le 30/12/2026 en ont été retirées à sa demande, il ajoute lui-même qui il veut.
 """
 from __future__ import annotations
 
@@ -51,11 +62,13 @@ BOT_DIR = Path(__file__).resolve().parent
 FICHIER = BOT_DIR / "data" / "models_vault.json"
 PHOTOS = BOT_DIR / "data" / "models_vault"
 PLATEFORMES = ("mym", "onlyfans")
+#: Le dossier du Drive des models où sont proposés les dossiers à associer.
+RAYON = "03"
+DRIVE_S = 600
 
-#: La liste du 30/12/2026, telle que les listes en dur la donnaient. Les ids
-#: MyPuls sont ceux de list_creators ce jour-là (Emma 1733… : ceux de
-#: tenues_envoi.COMPTES pour MYM). Sarah n'a pas de compte : Tenues seulement,
-#: comme avant.
+#: Le marché français du 30/12/2026, tel que les listes en dur le donnaient.
+#: Ids MyPuls lus sur list_creators ce jour-là. Sarah n'a pas de compte :
+#: Outfits seulement, comme avant.
 BASE: List[Dict[str, Any]] = [
     {"cle": "emma", "nom": "Emma", "comptes": [{"plateforme": "mym", "pseudo": "Emmabrn", "mypuls": 1733}]},
     {"cle": "alicia", "nom": "Alicia", "comptes": [{"plateforme": "mym", "pseudo": "Alicia_valen", "mypuls": 2896}]},
@@ -65,22 +78,39 @@ BASE: List[Dict[str, Any]] = [
                                                    {"plateforme": "onlyfans", "pseudo": "Amelia", "mypuls": 3106}]},
     {"cle": "julia", "nom": "Julia", "comptes": [{"plateforme": "mym", "pseudo": "Julia_dv", "mypuls": 679},
                                                  {"plateforme": "onlyfans", "pseudo": "Julia", "mypuls": 3109}]},
-    {"cle": "lexie", "nom": "Lexie", "livraisons": "paloma", "comptes": [{"plateforme": "onlyfans", "pseudo": "Lexie", "mypuls": 4729}]},
-    {"cle": "lia", "nom": "Lia", "comptes": [{"plateforme": "onlyfans", "pseudo": "Lia", "mypuls": 3992}]},
     {"cle": "sarah", "nom": "Sarah", "comptes": []},
 ]
 
 _VERROU = threading.RLock()
 _DIT: Dict[str, bool] = {}
+_DRIVE: Dict[str, Any] = {}
+#: La lecture des sous-dossiers du « 03 » ; remplaçable dans les tests.
+LIRE_DRIVE: Optional[Callable[[], Dict[str, Any]]] = None
 
 
 class Refus(ValueError):
-    """Une demande du formulaire que la table ne peut pas suivre, dite en clair."""
+    """Une demande que la table ne peut pas suivre, dite en clair."""
 
 
 def slug(nom: Any) -> str:
     t = unicodedata.normalize("NFKD", str(nom or "")).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]", "", t.lower())
+
+
+def cle_drive(nom: str) -> str:
+    """« Valeria content » → « valeria ». La seule lecture d'un nom de dossier
+    du 03 : scripts_drive cherche les dossiers d'une créatrice par elle aussi
+    (deux lectures différentes faisaient de « María José » deux personnes)."""
+    return slug(re.sub(r"\bcontent\b", "", str(nom or ""), flags=re.I))
+
+
+def prenom_de(pseudo: str) -> str:
+    """Un nom lisible tiré du pseudo MyPuls : « Lia ᢉ𐭩 » → « Lia »,
+    « Julia_dv » → « Julia ». Il le corrige avant d'enregistrer."""
+    t = unicodedata.normalize("NFKD", str(pseudo or "")).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^A-Za-z0-9 _.-]", "", t).strip(" _.-")
+    t = re.split(r"[ _.]", t)[0] if t else ""
+    return t[:1].upper() + t[1:].lower() if t else ""
 
 
 def _propre(e: Dict[str, Any]) -> Dict[str, Any]:
@@ -97,32 +127,30 @@ def _propre(e: Dict[str, Any]) -> Dict[str, Any]:
             mp = None
         comptes.append({"plateforme": c["plateforme"], "pseudo": str(c.get("pseudo") or e.get("nom") or cle), "mypuls": mp})
     comptes.sort(key=lambda c: PLATEFORMES.index(c["plateforme"]))   # MYM d'abord, comme avant
+    d = e.get("drive") if isinstance(e.get("drive"), dict) and e["drive"].get("id") else None
     return {"cle": cle, "nom": str(e.get("nom") or cle.capitalize()).strip(),
-            "livraisons": slug(e.get("livraisons")) or cle, "masquee": bool(e.get("masquee")),
+            "livraisons": slug(e.get("livraisons")) or cle,
+            "drive": {"id": str(d["id"]), "nom": str(d.get("nom") or "")} if d else None,
             "comptes": comptes}
 
 
 def toutes() -> List[Dict[str, Any]]:
-    """Toute la table, masquées comprises, dans l'ordre d'ajout."""
+    """Toute la table, dans l'ordre d'ajout."""
     d = safe_json.load_cached(FICHIER, None)
     l = d.get("models") if isinstance(d, dict) else None
     if not isinstance(l, list):
         if d is not None and not _DIT.get("illisible"):
-            # un fichier illisible ne doit pas vider le Vault sans le dire
+            # un fichier illisible ne doit pas vider l'écran sans le dire
             _DIT["illisible"] = True
             print(f"[models-vault] {FICHIER.name} illisible : la liste de base sert", flush=True)
         l = BASE
     out, vues = [], set()
     for e in l:
-        if isinstance(e, dict) and slug(e.get("cle") or e.get("nom")) and slug(e.get("cle") or e.get("nom")) not in vues:
-            p = _propre(e)
-            vues.add(p["cle"])
-            out.append(p)
+        k = slug(e.get("cle") or e.get("nom")) if isinstance(e, dict) else ""
+        if k and k not in vues:
+            vues.add(k)
+            out.append(_propre(e))
     return out
-
-
-def visibles() -> List[Dict[str, Any]]:
-    return [e for e in toutes() if not e["masquee"]]
 
 
 def une(cle: str) -> Optional[Dict[str, Any]]:
@@ -130,13 +158,22 @@ def une(cle: str) -> Optional[Dict[str, Any]]:
 
 
 def par_livraisons(livraisons: str) -> Optional[Dict[str, Any]]:
-    """L'entrée d'un nom de livraisons Telegram (« paloma » → Lexie)."""
+    """L'entrée d'un nom de livraisons Telegram (« paloma » → sa créatrice)."""
     k = slug(livraisons)
     return next((e for e in toutes() if e["livraisons"] == k), None)
 
 
 def compte(e: Optional[Dict[str, Any]], plateforme: str) -> Optional[Dict[str, Any]]:
     return next((c for c in (e or {}).get("comptes") or [] if c["plateforme"] == plateforme), None)
+
+
+def compte_envoi(e: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Le compte MyPuls où partent ses envois (Outfits, Drive de Scripts) : MYM
+    s'il y en a un, comme depuis le 22/12/2026, sinon son OnlyFans.
+    Propriétaire, 30/12/2026 : « pouvoir gérer les envois », vers la créatrice
+    choisie à l'ajout. Jamais automatique : chaque envoi part de son clic."""
+    c = compte(e, "mym") or compte(e, "onlyfans")
+    return int(c["mypuls"]) if c and c["mypuls"] else None
 
 
 # ----------------------------------------------------------- l'écriture ----
@@ -147,90 +184,133 @@ def _ecrire(l: List[Dict[str, Any]]) -> None:
         raise Refus("Enregistrement impossible sur le disque.")
 
 
-def enregistrer(champs: Dict[str, Any], comptes_mypuls: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Ajoute ou modifie une model. `champs` : nom, cle (vide = nouvelle),
-    livraisons, marche, mym, onlyfans (ids MyPuls, vides = pas ce compte).
-    `comptes_mypuls` : la liste de MyPuls (id → nom, plateforme), pour
-    vérifier que l'id choisi est bien un compte de cette plateforme."""
-    nom = re.sub(r"\s+", " ", str(champs.get("nom") or "")).strip()
-    if not slug(nom):
-        raise Refus("Il faut un nom.")
-    if len(nom) > 40:
-        raise Refus("Nom trop long (40 caractères au plus).")
-    cle_demandee = slug(champs.get("cle"))
+def _dossier(drive: Dict[str, Any], drive_id: Any) -> Dict[str, Any]:
+    dos = next((x for x in drive.get("dossiers") or [] if x["id"] == str(drive_id or "")), None)
+    if not dos:
+        raise Refus("Choisis un dossier Drive (ou recharge la liste : il n'y est plus).")
+    if not cle_drive(dos["nom"]):
+        raise Refus(f"Le nom du dossier « {dos['nom']} » ne donne pas de prénom.")
+    return dos
+
+
+def ajouter(champs: Dict[str, Any], comptes_mypuls: Dict[int, Dict[str, Any]], drive: Dict[str, Any]) -> Dict[str, Any]:
+    """`champs` : mypuls (id de la créatrice), drive (id du dossier), nom,
+    marche. Un dossier déjà associé à une créatrice : le compte la rejoint."""
+    try:
+        i = int(str(champs.get("mypuls") or "").strip())
+    except ValueError:
+        raise Refus("Choisis une créatrice de MyPuls.")
+    c = comptes_mypuls.get(i)
+    if not c:
+        raise Refus(f"La créatrice {i} n'est pas (ou plus) sur ton MyPuls.")
+    pf = _plateforme(c)
+    if pf not in PLATEFORMES:
+        raise Refus(f"{c.get('nom')} est sur {pf or '?'} : seuls MYM et OnlyFans vont dans Outfits et Scripts.")
+    dos = _dossier(drive, champs.get("drive"))
     mk = str(champs.get("marche") or "").lower()
     if mk not in ("fr", "us"):
-        raise Refus("Choisis le marché : 🇫🇷 ou 🇺🇸.")
+        raise Refus("Choisis le drapeau : 🇫🇷 ou 🇺🇸.")
+    nom = re.sub(r"\s+", " ", str(champs.get("nom") or "")).strip()
     with _VERROU:
         l = toutes()
-        avant = next((e for e in l if e["cle"] == cle_demandee), None) if cle_demandee else None
-        if cle_demandee and not avant:
-            raise Refus("Cette model n'existe plus : recharge la page.")
-        cle = avant["cle"] if avant else slug(nom)
-        # par la clé ET par le nom : une model renommée (Luna → Luna B) garde
-        # sa clé, et une nouvelle « Luna B » aurait fait deux boutons pareils
-        x = next((e for e in l if e is not avant and (slug(e["nom"]) == slug(nom) or (not avant and e["cle"] == cle))), None)
-        if x:
-            raise Refus(f"« {x['nom']} » existe déjà" + (" (masquée : clique sur Afficher)." if x["masquee"] else "."))
-        comptes = []
-        for pf in PLATEFORMES:
-            v = str(champs.get(pf) or "").strip()
-            if not v:
-                continue
-            try:
-                i = int(v)
-            except ValueError:
-                raise Refus(f"Id MyPuls {pf} illisible : {v[:20]}")
-            pseudo = nom
-            if comptes_mypuls is not None:
-                c = comptes_mypuls.get(i)
-                if not c:
-                    raise Refus(f"Le compte MyPuls {i} n'existe pas (ou cette clé ne le voit pas).")
-                if _plateforme(c) != pf:
-                    raise Refus(f"Le compte MyPuls {i} ({c.get('nom')}) n'est pas un compte {'MYM' if pf == 'mym' else 'OnlyFans'}.")
-                pseudo = str(c.get("nom") or nom)
-            elif avant and compte(avant, pf):
-                pseudo = compte(avant, pf)["pseudo"]
-            autre = next((e for e in l if e["cle"] != cle and any(c["mypuls"] == i for c in e["comptes"])), None)
-            if autre:
-                raise Refus(f"Le compte MyPuls {i} est déjà celui de {autre['nom']}.")
-            comptes.append({"plateforme": pf, "pseudo": pseudo, "mypuls": i})
-        if not comptes and not (avant and not avant["comptes"]):
-            # Sarah (Tenues seulement) garde le droit de n'avoir aucun compte ;
-            # une nouvelle sans compte ne se verrait nulle part dans Scripts.
-            raise Refus("Choisis au moins un compte MyPuls (OnlyFans ou MYM).")
-        e = _propre({"cle": cle, "nom": nom, "livraisons": champs.get("livraisons") or (avant or {}).get("livraisons") or cle,
-                     "masquee": (avant or {}).get("masquee", False), "comptes": comptes})
-        if avant:
-            l = [e if x["cle"] == cle else x for x in l]
+        autre = next((e for e in l if any(x["mypuls"] == i for x in e["comptes"])), None)
+        if autre:
+            raise Refus(f"{c.get('nom')} est déjà ajoutée ({autre['nom']}).")
+        k = cle_drive(dos["nom"])
+        e = next((x for x in l if x["livraisons"] == k or (x["drive"] or {}).get("id") == dos["id"]), None)
+        neuf = {"plateforme": pf, "pseudo": str(c.get("nom") or i), "mypuls": i}
+        if e:
+            # même dossier Drive = même personne : son autre plateforme
+            if compte(e, pf):
+                raise Refus(f"{e['nom']} a déjà un compte {'MYM' if pf == 'mym' else 'OnlyFans'} "
+                            f"({compte(e, pf)['pseudo']}) sur ce dossier Drive.")
+            e = _propre({**e, "comptes": e["comptes"] + [neuf], "drive": {"id": dos["id"], "nom": dos["nom"]}})
+            l = [e if x["cle"] == e["cle"] else x for x in l]
         else:
+            if not slug(nom):
+                raise Refus("Il faut un nom.")
+            if len(nom) > 40:
+                raise Refus("Nom trop long (40 caractères au plus).")
+            x = next((y for y in l if y["cle"] == slug(nom) or slug(y["nom"]) == slug(nom)), None)
+            if x:
+                raise Refus(f"« {x['nom']} » existe déjà : prends son dossier Drive pour lui ajouter ce compte.")
+            e = _propre({"cle": slug(nom), "nom": nom, "livraisons": k, "drive": {"id": dos["id"], "nom": dos["nom"]},
+                         "comptes": [neuf]})
             l.append(e)
         _ecrire(l)
     import marche
-    if marche.de(cle) != mk:
-        marche.definir(cle, mk)
+    if marche.de(e["cle"]) != mk:
+        marche.definir(e["cle"], mk)
     return e
 
 
-def masquer(cle: str, masquee: bool) -> Dict[str, Any]:
+def changer_drive(cle: str, drive_id: str, drive: Dict[str, Any]) -> Dict[str, Any]:
+    """Un autre dossier Drive. Ses livraisons et son tri suivent le nouveau
+    nom ; ses scripts du site restent sous sa clé."""
+    dos = _dossier(drive, drive_id)
+    k = cle_drive(dos["nom"])
     with _VERROU:
         l = toutes()
         e = next((x for x in l if x["cle"] == slug(cle)), None)
         if not e:
-            raise Refus("Model inconnue.")
-        e["masquee"] = bool(masquee)
+            raise Refus("Créatrice inconnue.")
+        autre = next((x for x in l if x is not e and x["livraisons"] == k), None)
+        if autre:
+            raise Refus(f"Ce dossier est déjà celui de {autre['nom']}.")
+        if e["livraisons"] != k and tri_allume(e["livraisons"]):
+            raise Refus("Éteins d'abord son tri automatique : il trie sous l'ancien dossier.")
+        e["livraisons"], e["drive"] = k, {"id": dos["id"], "nom": dos["nom"]}
         _ecrire(l)
     return e
 
 
 def retirer(cle: str) -> None:
-    """Retire une entrée de la table, pour une model ajoutée par erreur. Ses
-    fichiers (scripts, photo) restent sur le disque : le site n'efface rien."""
+    """La retire d'Outfits et de Scripts. Ses fichiers (scripts du site, photo,
+    photos rangées) restent sur le disque et dans le Drive : le site n'efface
+    rien. La rajouter par « + » la ramène avec eux."""
     with _VERROU:
         l = toutes()
-        if not any(x["cle"] == slug(cle) for x in l):
-            raise Refus("Model inconnue.")
-        _ecrire([x for x in l if x["cle"] != slug(cle)])
+        e = next((x for x in l if x["cle"] == slug(cle)), None)
+        if not e:
+            raise Refus("Créatrice inconnue.")
+        if tri_allume(e["livraisons"]):
+            raise Refus("Éteins d'abord son tri automatique.")
+        _ecrire([x for x in l if x is not e])
+
+
+# ------------------------------------------------------- le tri automatique ----
+
+def _config() -> Optional[Dict[str, Any]]:
+    import tenues_drive as td
+    if not td.CONFIG.exists():
+        return None
+    d = safe_json.load(td.CONFIG, default=None)
+    return d if isinstance(d, dict) else None
+
+
+def tri_allume(livraisons: str) -> bool:
+    d = _config()
+    return bool(d) and slug(livraisons) in [slug(x) for x in d.get("models") or []]
+
+
+def trier(cle: str, allume: bool) -> bool:
+    """L'interrupteur du tri de ses photos (tenues_drive.py) : sa clé de
+    livraisons dans data/tenues_drive.json, rien d'autre de ce fichier."""
+    import tenues_drive as td
+    e = une(cle)
+    if not e:
+        raise Refus("Créatrice inconnue.")
+    with _VERROU:
+        d = _config()
+        if d is None:
+            raise Refus("Le tri automatique n'est pas installé sur cette machine (data/tenues_drive.json absent).")
+        l = [x for x in d.get("models") or [] if slug(x) != e["livraisons"]]
+        if allume:
+            l.append(e["livraisons"])
+        d["models"] = l
+        if not safe_json.write(td.CONFIG, d):
+            raise Refus("Enregistrement impossible sur le disque.")
+    return bool(allume)
 
 
 # --------------------------------------------------------------- la photo ----
@@ -244,7 +324,7 @@ def poser_photo(cle: str, octets: bytes) -> None:
     """Carré 900 px en JPEG, comme les fiches des models (fiches_modeles)."""
     from PIL import Image, ImageOps
     if not une(cle):
-        raise Refus("Model inconnue.")
+        raise Refus("Créatrice inconnue.")
     if len(octets) > 15 * 1024 * 1024:
         raise Refus("Photo trop lourde (15 Mo au plus).")
     try:
@@ -265,75 +345,121 @@ def photo_url(cle: str) -> str:
 
 
 def tete_url(cle: str) -> str:
-    """Pour la liste du formulaire : la photo posée ici, sinon celle de la
-    fiche Discord (MYM), la même que montre Scripts."""
+    """La photo posée ici, sinon celle de la fiche Discord (MYM), la même que
+    montre Scripts."""
     import fiches_modeles
     return photo_url(cle) or (f"/scripts/photo/{slug(cle)}" if (fiches_modeles.PHOTOS / f"{slug(cle)}.jpg").exists() else "")
+
+
+# ---------------------------------------------------------------- le Drive ----
+
+def lire_drive_par_defaut() -> Dict[str, Any]:
+    """Les sous-dossiers de « 03 — ALL — Contenus classés », dans le Drive des
+    models (data/telegram_content_drive.json, celui de scripts_drive)."""
+    import scripts_drive as sd
+    import tenues_drive as td
+    racine = str((safe_json.load(td.SEMAINES, default={}) or {}).get("root_id") or "")
+    if not racine:
+        raise Refus("le Drive des models n'est pas connu de cette machine (data/telegram_content_drive.json).")
+    rayon = [f for f in sd._enfants([racine]) if str(f["name"]).startswith(RAYON)]
+    if not rayon:
+        raise Refus(f"le dossier « {RAYON} — ALL — Contenus classés » n'est plus dans le Drive des models.")
+    return {"parent": rayon[0]["name"],
+            "dossiers": sorted(({"id": f["id"], "nom": f["name"]} for f in sd._enfants([rayon[0]["id"]])), key=lambda x: slug(x["nom"]))}
+
+
+def drive(force: bool = False) -> Dict[str, Any]:
+    if not force and _DRIVE.get("d") and time.time() - _DRIVE["t"] < DRIVE_S:
+        return _DRIVE["d"]
+    d = (LIRE_DRIVE or lire_drive_par_defaut)()
+    _DRIVE.update(t=time.time(), d=d)
+    return d
 
 
 # ---------------------------------------------------------------- l'écran ----
 
 def _plateforme(c: Dict[str, Any]) -> str:
-    """acces_mypuls dit « MYM » / « OF » ; le formulaire, mym / onlyfans."""
+    """acces_mypuls dit « MYM » / « OF » ; ici, mym / onlyfans."""
     p = str(c.get("plateforme") or "").upper()
     return "mym" if p.startswith("MYM") else "onlyfans" if p.startswith("OF") else p.lower()
 
 
-def etat(comptes: Callable[[], Dict[int, Dict[str, Any]]]) -> Dict[str, Any]:
+def etat(comptes: Callable[[], Dict[int, Dict[str, Any]]], force: bool = False) -> Dict[str, Any]:
+    """Ce qu'il faut au panneau « + » : la table, les créatrices de MyPuls pas
+    encore ajoutées, et les dossiers Drive. Une créatrice ajoutée qui n'est
+    plus sur MyPuls est montrée « plus sur MyPuls », jamais cachée."""
     import marche
-    souci, cs = "", {}
+    erreurs, cs, dr = [], None, {"parent": "", "dossiers": []}
     try:
         cs = comptes() or {}
     except Exception as e:                                     # noqa: BLE001
-        souci = f"MyPuls ne répond pas ({str(e)[:120]}) : la liste des comptes manque."
-    pris = {c["mypuls"]: e["nom"] for e in toutes() for c in e["comptes"] if c["mypuls"]}
-    return {"models": [{**e, "marche": marche.de(e["cle"]), "photo": tete_url(e["cle"])} for e in toutes()],
-            "comptes": sorted(({"id": i, "nom": str(c.get("nom") or i), "plateforme": _plateforme(c), "pris": pris.get(i, "")}
-                               for i, c in cs.items()), key=lambda c: (c["plateforme"], slug(c["nom"]))),
-            "erreur": souci}
+        erreurs.append(f"MyPuls ne répond pas ({str(e)[:120]}).")
+    try:
+        dr = drive(force)
+    except Exception as e:                                     # noqa: BLE001
+        erreurs.append(f"Drive : {str(e)[:160]}")
+    l = toutes()
+    pris = {c["mypuls"] for e in l for c in e["comptes"] if c["mypuls"]}
+    par_dossier = {e["livraisons"]: e["nom"] for e in l}
+    models = []
+    for e in l:
+        models.append({**e, "marche": marche.de(e["cle"]), "photo": tete_url(e["cle"]),
+                       "tri": tri_allume(e["livraisons"]), "envoi": compte_envoi(e),
+                       "comptes": [{**c, "absent": cs is not None and bool(c["mypuls"]) and c["mypuls"] not in cs} for c in e["comptes"]]})
+    return {"models": models,
+            "proposees": sorted(({"id": i, "nom": str(c.get("nom") or i), "plateforme": _plateforme(c), "prenom": prenom_de(c.get("nom"))}
+                                 for i, c in (cs or {}).items() if i not in pris and _plateforme(c) in PLATEFORMES),
+                                key=lambda c: (c["plateforme"], slug(c["nom"]))),
+            "drive": {"parent": dr.get("parent") or "",
+                      "dossiers": [{**x, "cle": cle_drive(x["nom"]), "de": par_dossier.get(cle_drive(x["nom"]), "")} for x in dr.get("dossiers") or []]},
+            "tri_installe": _config() is not None, "erreur": " ".join(erreurs)}
 
 
 _CSS = (
-    ".mvt{--f:#0b0b0d;--c:#151518;--c2:#1c1c20;--b:#2a2a2f;--t:#f4f4f5;--d:#a1a1aa;--o:#f97341;--ot:#160a05;--v:#4ade80;--r:#f87171;"
-    "color:var(--t);font-size:14px;line-height:1.45;max-width:980px;text-align:left;padding-bottom:40px}"
-    "body.light .mvt{--f:#fff;--c:#fff;--c2:#f5f5f6;--b:#dfdfe3;--t:#18181b;--d:#5f5f68;--v:#15803d;--r:#dc2626}"
+    ".mvt-fond{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:40px 14px;overflow:auto}"
+    ".mvt{--f:#0b0b0d;--c:#151518;--c2:#1c1c20;--b:#2a2a2f;--t:#f4f4f5;--d:#a1a1aa;--o:#f97341;--ot:#160a05;--v:#4ade80;--r:#f87171;--j:#fbbf24;"
+    "background:var(--c);border:1px solid var(--b);border-radius:14px;color:var(--t);font-size:14px;line-height:1.45;width:100%;max-width:760px;padding:20px;text-align:left}"
+    "body.light .mvt{--f:#fff;--c:#fff;--c2:#f5f5f6;--b:#dfdfe3;--t:#18181b;--d:#5f5f68;--v:#15803d;--r:#dc2626;--j:#a16207}"
     ".mvt *{box-sizing:border-box}.mvt.occ{cursor:progress;opacity:.7}.mvt .sp{flex:1}.mvt small{color:var(--d);font-weight:500}"
-    ".mvt .mvt-t{margin:0 0 4px;font-size:22px;color:var(--t)}.mvt h3{margin:0 0 12px;font-size:15px;color:var(--t)}"
-    ".mvt .mvt-n{color:var(--d);margin:0 0 14px;font-size:13px}"
-    ".mvt .mvt-bloc{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:16px;margin-bottom:16px}"
-    ".mvt .mvt-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 16px;margin-bottom:12px}"
+    ".mvt h2{margin:0;font-size:19px;color:var(--t)}.mvt h3{margin:18px 0 8px;font-size:14px;color:var(--t)}"
+    ".mvt .mvt-n{color:var(--d);margin:4px 0 12px;font-size:13px}.mvt .mvt-tete{display:flex;align-items:center;gap:10px;margin-bottom:6px}"
+    ".mvt .mvt-etapes{display:flex;gap:6px;margin:10px 0 14px;flex-wrap:wrap}.mvt .mvt-etapes span{font-size:12px;border:1px solid var(--b);border-radius:20px;padding:3px 10px;color:var(--d)}"
+    ".mvt .mvt-etapes span.on{border-color:var(--o);color:var(--t)}"
+    ".mvt .mvt-choix{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}"
+    ".mvt .mvt-choix button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:var(--f);border:1px solid var(--b);border-radius:10px;padding:10px 12px;"
+    "font:inherit;color:var(--t);cursor:pointer;width:auto;margin:0;box-shadow:none;text-transform:none}.mvt .mvt-choix button:hover{border-color:var(--o)}"
+    ".mvt .mvt-choix button b{font-size:14px}"
+    ".mvt .mvt-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 16px;margin:6px 0 12px}"
     ".mvt .mvt-g>label,.mvt .mvt-ch{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;font-weight:600;font-size:13px;color:var(--t)}"
-    ".mvt .ch{display:block;width:100%;margin:0;background:var(--f);border:1px solid var(--b);border-radius:8px;color:var(--t);font:inherit;padding:9px 11px;height:auto;box-shadow:none}"
+    ".mvt .ch{display:block;width:100%;margin:0;background:var(--f);border:1px solid var(--b);border-radius:8px;color:var(--t);font:inherit;padding:8px 10px;height:auto;box-shadow:none}"
     ".mvt select.ch{appearance:auto}"
-    ".mvt .mvt-mk{display:flex;gap:10px}.mvt .mvt-r{display:inline-flex;align-items:center;gap:7px;margin:0;border:1px solid var(--b);border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;background:var(--f)}"
-    ".mvt .mvt-r input{margin:0;width:auto}"
-    ".mvt .mvt-a{display:flex;gap:8px}"
-    ".mvt .bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--c);border:1px solid var(--b);border-radius:8px;padding:7px 12px;"
+    # sans ça, « Aucun fichier choisi » était coupé en « A…oisi »
+    ".mvt input[type=file].ch{font-size:12px;padding:6px;min-width:0;overflow:hidden}"
+    ".mvt .mvt-mk{display:flex;gap:10px}.mvt .mvt-r{display:inline-flex;align-items:center;gap:7px;margin:0;border:1px solid var(--b);border-radius:8px;padding:7px 14px;font-weight:600;cursor:pointer;background:var(--f)}"
+    ".mvt .mvt-r input{margin:0;width:auto}.mvt .mvt-a{display:flex;gap:8px;flex-wrap:wrap}"
+    ".mvt .bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--c);border:1px solid var(--b);border-radius:8px;padding:6px 11px;"
     "font:inherit;font-weight:600;color:var(--t);cursor:pointer;white-space:nowrap;width:auto;margin:0;box-shadow:none;text-transform:none}.mvt .bt:hover{background:var(--c2)}"
-    ".mvt .bt.p{background:var(--o);border-color:var(--o);color:var(--ot)}"
-    ".mvt .mvt-l{border-top:1px solid var(--b);padding:10px 0}.mvt .mvt-l:first-of-type{border-top:0}.mvt .mvt-l .mvt-f{margin-top:12px}"
-    ".mvt .mvt-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mvt .mvt-h b{font-size:15px}"
-    ".mvt .mvt-h img,.mvt .ini{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none}"
+    ".mvt .bt.p{background:var(--o);border-color:var(--o);color:var(--ot)}.mvt .bt.r{color:var(--r)}.mvt .bt[disabled]{opacity:.5;cursor:not-allowed}"
+    ".mvt .mvt-l{border-top:1px solid var(--b);padding:9px 0;display:flex;align-items:center;gap:9px;flex-wrap:wrap}"
+    ".mvt .mvt-l img,.mvt .ini{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}"
     ".mvt .ini{display:inline-flex;align-items:center;justify-content:center;background:var(--c2);border:1px solid var(--b);font-weight:700;color:var(--d)}"
-    ".mvt .mvt-c{font-size:12px;border:1px solid var(--b);border-radius:20px;padding:2px 9px;color:var(--d)}.mvt .mvt-vide{font-style:italic}"
-    ".mvt .mvt-cachee{opacity:.55}"
-    ".mvt .mvt-m{border-radius:8px;padding:10px 12px;margin-bottom:14px;border:1px solid var(--b)}"
+    ".mvt .mvt-c{font-size:12px;border:1px solid var(--b);border-radius:20px;padding:2px 9px;color:var(--d)}.mvt .mvt-c.abs{color:var(--j);border-color:var(--j)}"
+    ".mvt .mvt-l select.ch{width:auto;max-width:190px;padding:5px 8px}"
+    ".mvt .mvt-tri{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--d);cursor:pointer;margin:0}.mvt .mvt-tri input{margin:0;width:auto}"
+    ".mvt .mvt-m{border-radius:8px;padding:9px 12px;margin:10px 0;border:1px solid var(--b)}"
     ".mvt .mvt-m.bon{color:var(--v);border-color:var(--v)}.mvt .mvt-m.mal{color:var(--r);border-color:var(--r)}"
 )
 
-
-def rendu_html() -> str:
-    """La coquille : models_vault_app.js dessine tout depuis /vault/models/etat,
-    après chaque enregistrement aussi. Rien à rebrancher si l'onglet est
-    réinjecté."""
-    v = int((BOT_DIR / "models_vault_app.js").stat().st_mtime)
-    return (f'<style>{_CSS}</style><div id="mvt-root" class="mvt"><div style="padding:30px;color:#888">Un instant…</div></div>'
-            f'<script src="/vault/models/app.js?v={v}" defer></script>')
+#: Le bouton « + » des deux écrans (Outfits, Scripts) : il charge le panneau
+#: à la demande. Une seule chaîne pour les deux, sinon ils divergeraient.
+BOUTON_PLUS = ('<button type="button" class="mvt-plus" title="Ajouter une créatrice" '
+               "onclick=\"(function(){if(window.mvtOuvrir){return window.mvtOuvrir();}var s=document.createElement('script');"
+               "s.src='/vault/models/app.js?v='+Date.now();s.onload=function(){window.mvtOuvrir();};document.head.appendChild(s);})()\">+</button>")
 
 
 def register(app, deps: Dict[str, Any]) -> None:
-    """deps : is_admin, comptes (acces_mypuls.comptes). Toutes les routes sont
-    réservées aux accès complets ; leurs POST sont aussi dans
+    """deps : is_auth, is_admin, comptes (acces_mypuls.comptes). Les routes
+    d'écriture sont réservées aux accès complets ; leur préfixe est aussi dans
     _ADMIN_ONLY_WRITE de web_upload, pour qu'un ajout futur à l'allow-list ne
     les ouvre pas par mégarde."""
     from flask import abort, jsonify, request, send_file
@@ -361,15 +487,17 @@ def register(app, deps: Dict[str, Any]) -> None:
     def models_vault_app_js():
         if not deps["is_admin"]():
             return "", 403
-        return send_file(str(BOT_DIR / "models_vault_app.js"), mimetype="text/javascript", conditional=True)
+        r = send_file(str(BOT_DIR / "models_vault_app.js"), mimetype="text/javascript", conditional=True)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
 
     @app.route("/vault/models/etat")
     def models_vault_etat():
-        return _json(lambda: etat(_comptes))
+        return _json(lambda: {**etat(_comptes, request.args.get("force") == "1"), "css": _CSS})
 
     @app.route("/vault/models/photo/<cle>")
     def models_vault_photo(cle):
-        # vue de Tenues et de Scripts : pas réservée aux admins
+        # vue d'Outfits et de Scripts : pas réservée aux admins
         if not deps["is_auth"]():
             abort(404)
         f = photo(cle)
@@ -377,24 +505,31 @@ def register(app, deps: Dict[str, Any]) -> None:
             abort(404)
         return send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=3600)
 
-    @app.route("/vault/models/enregistrer", methods=["POST"])
-    def models_vault_enregistrer():
+    @app.route("/vault/models/ajouter", methods=["POST"])
+    def models_vault_ajouter():
         def faire():
             try:
                 cs = _comptes()
             except Exception as e:                             # noqa: BLE001
                 raise Refus(f"MyPuls ne répond pas ({str(e)[:120]}) : réessaie dans une minute.")
-            e = enregistrer(request.form.to_dict(), cs)
+            e = ajouter(request.form.to_dict(), cs, drive())
             f = request.files.get("photo")
             if f and f.filename:
                 poser_photo(e["cle"], f.read())
-            return {"model": e["cle"], **etat(lambda: cs)}
+            return {"model": e["cle"], "nom": e["nom"]}
         return _json(faire)
 
-    @app.route("/vault/models/masquer", methods=["POST"])
-    def models_vault_masquer():
+    @app.route("/vault/models/drive", methods=["POST"])
+    def models_vault_drive():
+        return _json(lambda: {"model": changer_drive(str(request.form.get("cle") or ""), str(request.form.get("drive") or ""), drive())["cle"]})
+
+    @app.route("/vault/models/tri", methods=["POST"])
+    def models_vault_tri():
+        return _json(lambda: {"tri": trier(str(request.form.get("cle") or ""), request.form.get("allume") == "1")})
+
+    @app.route("/vault/models/retirer", methods=["POST"])
+    def models_vault_retirer():
         def faire():
-            masquer(str(request.form.get("cle") or ""), request.form.get("masquee") == "1")
-            return etat(_comptes)
+            retirer(str(request.form.get("cle") or ""))
+            return {}
         return _json(faire)
-

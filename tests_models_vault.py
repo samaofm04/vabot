@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Vault › Models (models_vault.py) : la table unique de Tenues et Scripts,
-par le vrai create_app().
+"""Le « + » d'Outfits et de Scripts (models_vault.py) : la table unique des
+créatrices, par le vrai create_app().
 
     python tests_models_vault.py
 
-Tout s'écrit dans un dossier temporaire : la table, les photos, le marché.
+Tout s'écrit dans un dossier temporaire : la table, les photos, le marché, la
+configuration du tri. Le Drive et MyPuls sont simulés.
 """
 import io
 import json
@@ -16,6 +17,7 @@ from PIL import Image
 
 import marche
 import models_vault as mv
+import safe_json
 import scripts_site as sc
 import tenues_drive as td
 import tenues_envoi as envoi
@@ -35,111 +37,131 @@ mv.FICHIER, mv.PHOTOS = tmp / "models_vault.json", tmp / "models_vault"
 marche.FICHIER = tmp / "identity_market.json"
 marche._CACHE.update(sig=None, data={})
 td.REGISTRE, ts.CACHE = tmp / "registre.json", tmp / "vues"
+td.CONFIG = tmp / "tenues_drive.json"
 sc.DOSSIER = tmp / "scripts_site"
-TRI = td.BOT_DIR / "data" / "tenues_drive.json"
-tri_avant = TRI.read_bytes() if TRI.exists() else None
 
-# ---- 1. sans fichier : exactement les listes en dur du 30/12/2026 ----------
-print("SANS FICHIER : LA LISTE D'AVANT")
-cles = [m["cle"] for m in sc.models([])]
-check("Scripts : mêmes comptes, même ordre qu'avant",
-      cles == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of", "lexie-of", "lia-of"], cles)
-check("Scripts : Lexie et Lia US, hors OnlyChat ; les autres FR",
-      all((m["marche"], m["onlychat"]) == (("us", False) if m["cle"] in ("lexie-of", "lia-of") else ("fr", True)) for m in sc.models([])))
-check("Tenues : mêmes boutons qu'avant (Paloma = Lexie)",
-      ts.models_montrees() == ["alicia", "amelia", "emma", "julia", "paloma", "lia", "lola", "sarah"]
-      and ts.prenom("paloma") == "Lexie", ts.models_montrees())
-check("Envoi Tenues → MyPuls : les cinq comptes MYM d'avant, jamais OnlyFans",
-      envoi.comptes() == {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116}, envoi.comptes())
-check("rien n'est écrit tant qu'on n'enregistre pas", not mv.FICHIER.exists())
-
-# ---- 2. le formulaire, sans le site -----------------------------------------
-print("AJOUTER UNE MODEL")
-MYPULS = {4729: {"nom": "𝓁𝑒𝓍𝒾𝑒", "plateforme": "OF"}, 3992: {"nom": "Lia ᢉ𐭩", "plateforme": "OF"},
-          1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 5001: {"nom": "Luna ✨", "plateforme": "OF"},
-          5002: {"nom": "Lunamym", "plateforme": "MYM"}}
-for i, c in [(679, "Julia_dv"), (769, "Amelia_xoxo"), (1116, "Lolatacrush"), (2896, "Alicia_valen"), (3106, "Amelia"),
-             (3109, "Julia"), (3673, "Lola ღ")]:
-    MYPULS[i] = {"nom": c, "plateforme": "OF" if i > 3000 else "MYM"}
+MYPULS = {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 2896: {"nom": "Alicia_valen", "plateforme": "MYM"},
+          1116: {"nom": "Lolatacrush", "plateforme": "MYM"}, 3673: {"nom": "Lola ღ", "plateforme": "OF"},
+          769: {"nom": "Amelia_xoxo", "plateforme": "MYM"}, 3106: {"nom": "Amelia", "plateforme": "OF"},
+          679: {"nom": "Julia_dv", "plateforme": "MYM"}, 3109: {"nom": "Julia", "plateforme": "OF"},
+          3992: {"nom": "Lia ᢉ𐭩", "plateforme": "OF"}, 5001: {"nom": "Valeria ✨", "plateforme": "OF"},
+          5002: {"nom": "Valeriamym", "plateforme": "MYM"}, 6000: {"nom": "Tg", "plateforme": "TELEGRAM"}}
+DRIVE = {"parent": "03 — ALL — Contenus classés",
+         "dossiers": [{"id": "dAl", "nom": "Alicia content"}, {"id": "dEm", "nom": "Emma content"}, {"id": "dLo", "nom": "Lola content"},
+                      {"id": "dVa", "nom": "Valeria content"}, {"id": "dMa", "nom": "Macarena content"}, {"id": "dX", "nom": "content"}]}
+mv.LIRE_DRIVE = lambda: DRIVE
 
 
-def refus(champs):
+def refus(f, *a, **k):
     try:
-        mv.enregistrer(champs, MYPULS)
+        f(*a, **k)
     except mv.Refus as e:
         return str(e)
     return ""
 
 
-check("sans nom : refusé", "nom" in refus({"nom": " ", "marche": "us", "onlyfans": "5001"}))
-check("sans marché : refusé", "marché" in refus({"nom": "Luna", "onlyfans": "5001"}))
-check("sans aucun compte : refusé", "au moins un compte" in refus({"nom": "Luna", "marche": "us"}))
-check("un id MYM donné pour OnlyFans : refusé", "pas un compte OnlyFans" in refus({"nom": "Luna", "marche": "us", "onlyfans": "5002"}))
-check("un id inconnu de MyPuls : refusé", "n'existe pas" in refus({"nom": "Luna", "marche": "us", "onlyfans": "9999"}))
-check("le compte d'une autre : refusé", "Lexie" in refus({"nom": "Luna", "marche": "us", "onlyfans": "4729"}))
-check("un nom déjà pris : refusé", "existe déjà" in refus({"nom": "LEXIE", "marche": "us", "onlyfans": "5001"}))
+# ---- 1. sans fichier : le marché français d'avant, et rien d'US ------------
+print("SANS FICHIER : LE MARCHÉ FRANÇAIS D'AVANT")
+cles = [m["cle"] for m in sc.models([])]
+check("Scripts : les comptes FR d'avant, dans le même ordre, sans aucune model US",
+      cles == ["emma", "alicia", "lola", "lola-of", "amelia", "amelia-of", "julia", "julia-of"], cles)
+check("Outfits : les mêmes boutons FR qu'avant, rien d'US",
+      ts.models_montrees() == ["alicia", "amelia", "emma", "julia", "lola", "sarah"], ts.models_montrees())
+check("Envoi MyPuls : les cinq comptes MYM d'avant",
+      envoi.comptes() == {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116}, envoi.comptes())
+check("rien n'est écrit tant qu'on n'ajoute pas", not mv.FICHIER.exists())
+e = mv.etat(lambda: MYPULS)
+check("le « + » propose les créatrices MyPuls pas encore ajoutées, MYM et OnlyFans seulement",
+      sorted(c["id"] for c in e["proposees"]) == [3992, 5001, 5002], e["proposees"])
+check("un prénom lisible tiré du pseudo MyPuls", {c["id"]: c["prenom"] for c in e["proposees"]}[3992] == "Lia")
+check("les dossiers du « 03 », avec qui les a déjà",
+      e["drive"]["parent"] == "03 — ALL — Contenus classés"
+      and {x["nom"]: x["de"] for x in e["drive"]["dossiers"]}["Emma content"] == "Emma"
+      and {x["nom"]: x["de"] for x in e["drive"]["dossiers"]}["Valeria content"] == "")
+
+check("un nom de dossier se lit d'une seule façon, ici et dans l'onglet Drive",
+      mv.cle_drive("María José content") == "mariajose" and mv.cle_drive("Lola  Content") == "lola")
+
+# ---- 2. ajouter --------------------------------------------------------------
+print("AJOUTER")
+A = lambda **c: mv.ajouter(c, MYPULS, DRIVE)
+check("sans créatrice : refusé", "créatrice" in refus(A, drive="dVa", nom="Valeria", marche="us"))
+check("une créatrice absente de MyPuls : refusée", "pas (ou plus)" in refus(A, mypuls="9999", drive="dVa", nom="V", marche="us"))
+check("un compte Telegram : refusé, en le disant", "MYM et OnlyFans" in refus(A, mypuls="6000", drive="dVa", nom="V", marche="us"))
+check("sans dossier Drive : refusé", "dossier Drive" in refus(A, mypuls="5001", nom="Valeria", marche="us"))
+check("un dossier sans prénom : refusé", "prénom" in refus(A, mypuls="5001", drive="dX", nom="Valeria", marche="us"))
+check("sans drapeau : refusé", "drapeau" in refus(A, mypuls="5001", drive="dVa", nom="Valeria"))
+check("une créatrice déjà ajoutée : refusée", "déjà ajoutée" in refus(A, mypuls="1733", drive="dVa", nom="X", marche="fr"))
+check("le compte OnlyFans de Lola, déjà ajouté : refusé",
+      "déjà" in refus(A, mypuls="3673", drive="dLo", nom="", marche="fr"))
 check("rien d'écrit après ces refus", not mv.FICHIER.exists())
-
-e = mv.enregistrer({"nom": "Luna", "marche": "us", "onlyfans": "5001"}, MYPULS)
-check("Luna enregistrée : clé luna, compte OnlyFans 5001 au pseudo MyPuls",
-      e == {"cle": "luna", "nom": "Luna", "livraisons": "luna", "masquee": False,
-            "comptes": [{"plateforme": "onlyfans", "pseudo": "Luna ✨", "mypuls": 5001}]}, e)
-d = json.loads(mv.FICHIER.read_text())
-check("le fichier garde toute la liste, plus Luna à la fin",
-      [x["cle"] for x in d["models"]] == ["emma", "alicia", "lola", "amelia", "julia", "lexie", "lia", "sarah", "luna"])
-check("le marché est écrit dans la table de la Bibliothèque (marche.py)",
-      marche.de("luna") == "us" and json.loads(marche.FICHIER.read_text()).get("luna") == "us")
-luna = next((m for m in sc.models([]) if m["cle"] == "luna-of"), None)
-check("Scripts : Luna y est, US, jamais OnlyChat, son id MyPuls", luna and luna["marche"] == "us" and not luna["onlychat"]
-      and luna["mypuls"] == 5001, luna)
+e = A(mypuls="5001", drive="dVa", nom="Valeria", marche="us")
+check("Valeria ajoutée : son OnlyFans, son dossier Drive, ses livraisons « valeria »",
+      e["cle"] == "valeria" and e["livraisons"] == "valeria" and e["drive"] == {"id": "dVa", "nom": "Valeria content"}
+      and e["comptes"] == [{"plateforme": "onlyfans", "pseudo": "Valeria ✨", "mypuls": 5001}], e)
+check("son drapeau est écrit dans la table de la Bibliothèque (marche.py)", marche.de("valeria") == "us")
+check("le fichier garde toute la liste FR, plus Valeria",
+      [x["cle"] for x in json.loads(mv.FICHIER.read_text())["models"]] == ["emma", "alicia", "lola", "amelia", "julia", "sarah", "valeria"])
+va = next((m for m in sc.models([]) if m["cle"] == "valeria-of"), None)
+check("Scripts : elle y est, 🇺🇸, jamais OnlyChat, avec l'onglet Drive", va and va["marche"] == "us" and not va["onlychat"] and va["drive"], va)
 sc._COMPTES = lambda: MYPULS
-check("Scripts : son compte MyPuls est l'id choisi", sc._mypuls_id(luna) == 5001)
-check("Scripts : une créatrice OnlyChat « Luna » ne s'y relie pas (US)",
-      sc.models([{"id": "ocL", "nom": "Luna", "plateforme": "onlyfans"}])[-1]["cle"] == "oc-ocL"
-      and next(m for m in sc.models([{"id": "ocL", "nom": "Luna", "plateforme": "onlyfans"}]) if m["cle"] == "luna-of")["oc"] == "")
-check("Tenues : un bouton Luna, sous 🇺🇸", "luna" in ts.models_montrees() and ts.marche_de("luna") == "us")
-check("Envoi MyPuls : pas Luna (OnlyFans seulement)", "luna" not in envoi.comptes())
-check("le tri automatique de ses photos n'est PAS allumé (tenues_drive.json intact)",
-      (TRI.read_bytes() if TRI.exists() else None) == tri_avant)
+check("Scripts : son compte MyPuls est celui choisi", sc._mypuls_id(va) == 5001)
+check("Scripts : une créatrice OnlyChat « Valeria » ne s'y relie pas (US)",
+      next(m for m in sc.models([{"id": "ocV", "nom": "Valeria", "plateforme": "onlyfans"}]) if m["cle"] == "valeria-of")["oc"] == "")
+check("Outfits : un bouton Valeria, sous 🇺🇸", "valeria" in ts.models_montrees() and ts.marche_de("valeria") == "us")
+check("Envois (Outfits, Drive de Scripts) : vers son OnlyFans choisi", envoi.comptes().get("valeria") == 5001)
+check("Lola OnlyFans : pas d'onglet Drive (ses envois partent sur son MYM)",
+      not next(m for m in sc.models([]) if m["cle"] == "lola-of")["drive"] and next(m for m in sc.models([]) if m["cle"] == "lola")["drive"])
+check("le tri automatique n'est PAS allumé (aucune configuration écrite)", not td.CONFIG.exists())
+e = mv.etat(lambda: MYPULS)
+check("elle disparaît de la liste du « + »", 5001 not in [c["id"] for c in e["proposees"]])
+e = A(mypuls="5002", drive="dVa", nom="ignoré", marche="us")
+check("un compte MYM sur le même dossier Drive : il rejoint Valeria",
+      e["cle"] == "valeria" and [c["plateforme"] for c in e["comptes"]] == ["mym", "onlyfans"] and len(mv.toutes()) == 7, e)
+check("ses envois partent alors sur son MYM", envoi.comptes().get("valeria") == 5002)
+check("un deuxième OnlyFans sur ce dossier : refusé", "déjà un compte" in refus(A, mypuls="3992", drive="dVa", nom="", marche="us"))
+check("un nom déjà pris : refusé", "existe déjà" in refus(A, mypuls="3992", drive="dMa", nom="EMMA", marche="us"))
 
-print("MODIFIER, MASQUER")
-e = mv.enregistrer({"cle": "luna", "nom": "Luna B", "marche": "fr", "onlyfans": "5001", "mym": "5002", "livraisons": "lunab"}, MYPULS)
-check("modifier : la clé ne change pas, les deux comptes, MYM d'abord",
-      e["cle"] == "luna" and e["nom"] == "Luna B" and [c["plateforme"] for c in e["comptes"]] == ["mym", "onlyfans"]
-      and e["livraisons"] == "lunab", e)
-check("modifier : le marché suit", marche.de("luna") == "fr")
-check("Scripts : deux comptes, luna et luna-of, FR", [m["cle"] for m in sc.models([]) if m["nom"] == "Luna B"] == ["luna", "luna-of"])
-check("Envoi MyPuls : son compte MYM, sous son nom de livraisons", envoi.comptes().get("lunab") == 5002)
-mv.masquer("luna", True)
-check("masquée : ni Scripts, ni Tenues, ni envoi", not [m for m in sc.models([]) if m["nom"] == "Luna B"]
-      and "lunab" not in ts.models_montrees() and "lunab" not in envoi.comptes())
-check("masquée : sa créatrice OnlyChat ne revient pas sous son nom OnlyChat",
-      not [m for m in sc.models([{"id": "ocM", "nom": "Lunamym", "plateforme": "mym"}]) if m["oc"] == "ocM"])
-safe_json = __import__("safe_json")
-safe_json.write(td.REGISTRE, {"lunab": {"sources": {}}})
-check("masquée : même avec des photos rangées, pas de bouton Tenues", "lunab" not in ts.models_montrees())
-check("un nom pris par une masquée : refusé, en le disant", "masquée" in refus({"nom": "luna b", "marche": "fr", "onlyfans": "5001"}))
-mv.masquer("luna", False)
-check("de nouveau visible", "lunab" in ts.models_montrees())
-mv.retirer("luna")
-check("retirée de la table", mv.une("luna") is None and [x["cle"] for x in mv.toutes()][-1] == "sarah")
+print("LE TRI, LE DRIVE, RETIRER")
+check("tri : refusé tant que le tri n'est pas installé sur la machine", "pas installé" in refus(mv.trier, "valeria", True))
+safe_json.write(td.CONFIG, {"dossier": "TENUES", "models": ["emma", "amelia", "julia", "alicia", "lola"], "alerte": ""})
+mv.trier("valeria", True)
+cfg = json.loads(td.CONFIG.read_text())
+check("tri allumé : sa clé ajoutée, le reste du fichier intact",
+      cfg["models"] == ["emma", "amelia", "julia", "alicia", "lola", "valeria"] and cfg["dossier"] == "TENUES", cfg)
+check("allumé, l'écran le dit", next(m for m in mv.etat(lambda: MYPULS)["models"] if m["cle"] == "valeria")["tri"])
+check("changer de Drive avec le tri allumé : refusé", "Éteins" in refus(mv.changer_drive, "valeria", "dMa", DRIVE))
+check("retirer avec le tri allumé : refusé", "Éteins" in refus(mv.retirer, "valeria"))
+mv.trier("valeria", False)
+check("tri éteint : retiré du fichier, les autres gardés", json.loads(td.CONFIG.read_text())["models"] == ["emma", "amelia", "julia", "alicia", "lola"])
+check("le dossier d'une autre : refusé", "Emma" in refus(mv.changer_drive, "valeria", "dEm", DRIVE))
+e = mv.changer_drive("valeria", "dMa", DRIVE)
+check("changer de Drive : ses livraisons suivent, sa clé (ses scripts) reste", e["cle"] == "valeria" and e["livraisons"] == "macarena")
+check("Outfits suit le nouveau dossier", "macarena" in ts.models_montrees() and ts.prenom("macarena") == "Valeria")
+MYPULS.pop(5001)
+m = next(x for x in mv.etat(lambda: MYPULS)["models"] if x["cle"] == "valeria")
+check("un compte qui n'est plus sur MyPuls : montré « plus sur MyPuls », pas caché",
+      [c["absent"] for c in m["comptes"]] == [False, True], m["comptes"])
+mv.retirer("valeria")
+check("retirée : plus dans la table, ni Outfits, ni Scripts", mv.une("valeria") is None and "macarena" not in ts.models_montrees()
+      and not [x for x in sc.models([]) if x["nom"] == "Valeria"])
+safe_json.write(td.REGISTRE, {"macarena": {"sources": {}}})
+check("retirée : même avec des photos rangées, pas de bouton Outfits", "macarena" not in ts.models_montrees())
 
 # ---- 3. la photo -------------------------------------------------------------
 print("LA PHOTO")
 b = io.BytesIO()
 Image.new("RGB", (1200, 800), "blue").save(b, "PNG")
-mv.poser_photo("lexie", b.getvalue())
-check("posée en carré 900 px JPEG", Image.open(mv.photo("lexie")).size == (900, 900))
-check("Scripts la prend (lexie-of)", sc.photo("lexie-of") == mv.photo("lexie"))
-check("Tenues la prend (paloma)", ts.tete("paloma").startswith("/vault/models/photo/lexie?v="))
-try:
-    mv.poser_photo("lexie", b"pas une photo")
-    check("un fichier illisible : refusé", False)
-except mv.Refus:
-    check("un fichier illisible : refusé", True)
+mv.poser_photo("emma", b.getvalue())
+check("posée en carré 900 px JPEG", Image.open(mv.photo("emma")).size == (900, 900))
+check("Scripts la prend (emma)", sc.photo("emma") == mv.photo("emma"))
+check("Outfits la prend", ts.tete("emma").startswith("/vault/models/photo/emma?v="))
+check("un fichier illisible : refusé", "photo lisible" in refus(mv.poser_photo, "emma", b"pas une photo"))
+mv.photo("emma").unlink()
 
 # ---- 4. le site --------------------------------------------------------------
 print("LE SITE")
+MYPULS[5001] = {"nom": "Valeria ✨", "plateforme": "OF"}
 import web_upload as w
 
 w._load_web_users = lambda: {"admin": {"role": "admin", "password": "x"}, "va1": {"role": "va", "password": "x"}}
@@ -157,40 +179,38 @@ def client(nom, role):
 
 
 adm, va = client("admin", "admin"), client("va1", "va")
+lazy = lambda c, t: c.get(f"/?lazy={t}", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
 page = adm.get("/").get_data(as_text=True)
-check("menu Vault : « Models » pour un admin", 'id="tab-vaultmodels"' in page)
-check("menu Vault : pas de « Models » pour un rôle restreint", 'id="tab-vaultmodels"' not in va.get("/").get_data(as_text=True))
-frag = adm.get("/?lazy=vaultmodels", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
-check("l'onglet se charge seul (lazy), avec son script", 'id="mvt-root"' in frag and "/vault/models/app.js" in frag)
-check("onglet refusé à un rôle restreint", va.get("/?lazy=vaultmodels", headers={"X-Tab-Ajax": "1"}).status_code == 403)
+check("pas d'onglet « Models » dans le menu Vault", 'id="tab-vaultmodels"' not in page)
+ht = lazy(adm, "tenues")
+check("Outfits : le « + » pour un admin", 'class="mvt-plus"' in ht and "/vault/models/app.js" in ht)
+check("Outfits : pas de « + » pour un rôle restreint", 'class="mvt-plus"' not in lazy(va, "tenues"))
+check("Scripts : le « + » dans l'état d'un admin, pas d'un rôle restreint",
+      'class="mvt-plus"' in adm.get("/scripts/etat").get_json().get("plus", "") and not va.get("/scripts/etat").get_json().get("plus"))
 j = adm.get("/vault/models/etat").get_json()
-check("état : les models et la liste MyPuls, avec qui a quel compte",
-      j["ok"] and len(j["models"]) == 8 and any(c["id"] == 4729 and c["pris"] == "Lexie" for c in j["comptes"])
-      and any(c["id"] == 5001 and c["plateforme"] == "onlyfans" and not c["pris"] for c in j["comptes"]), j.get("erreur"))
-check("état : refusé à un rôle restreint", va.get("/vault/models/etat").status_code == 403)
-r = va.post("/vault/models/enregistrer", data={"nom": "Pirate", "marche": "fr", "onlyfans": "5001"})
-check("enregistrer : refusé à un rôle restreint (garde du site)", r.status_code == 403 and mv.une("pirate") is None)
-r = va.post("/vault/models/masquer", data={"cle": "emma", "masquee": "1"})
-check("masquer : refusé à un rôle restreint", r.status_code == 403 and not mv.une("emma")["masquee"])
+check("état : propositions, Drive, et le CSS du panneau", j["ok"] and sorted(c["id"] for c in j["proposees"]) == [3992, 5001, 5002] and ".mvt{" in j["css"], j.get("erreur"))
+check("état et JS refusés à un rôle restreint", va.get("/vault/models/etat").status_code == 403 and va.get("/vault/models/app.js").status_code == 403)
+for route, data in (("ajouter", {"mypuls": "5001", "drive": "dVa", "nom": "Pirate", "marche": "fr"}), ("retirer", {"cle": "emma"}),
+                    ("tri", {"cle": "emma", "allume": "0"}), ("drive", {"cle": "emma", "drive": "dVa"})):
+    r = va.post(f"/vault/models/{route}", data=data)
+    check(f"{route} : refusé à un rôle restreint (garde du site)", r.status_code == 403)
+check("rien n'a bougé après ces refus", mv.une("pirate") is None and mv.une("emma") and json.loads(td.CONFIG.read_text())["models"][0] == "emma")
 b = io.BytesIO()
 Image.new("RGB", (500, 500), "green").save(b, "JPEG")
-r = adm.post("/vault/models/enregistrer", data={"nom": "Essai", "marche": "us", "onlyfans": "5001",
-                                                "photo": (io.BytesIO(b.getvalue()), "p.jpg")},
+r = adm.post("/vault/models/ajouter", data={"mypuls": "5001", "drive": "dVa", "nom": "Essai", "marche": "us",
+                                            "photo": (io.BytesIO(b.getvalue()), "p.jpg")},
              content_type="multipart/form-data", headers={"Accept": "application/json"})
 j = r.get_json()
-check("admin : la model d'essai ajoutée, photo comprise", j and j["ok"] and j["model"] == "essai" and mv.photo("essai"), j)
-check("admin : sa photo se sert aux autres rôles (Tenues, Scripts)", va.get("/vault/models/photo/essai").status_code == 200)
-check("Scripts (/scripts/etat) la montre sous 🇺🇸",
-      any(m["cle"] == "essai-of" and m["marche"] == "us" for m in adm.get("/scripts/etat").get_json()["models"]))
+check("admin : la créatrice d'essai ajoutée, photo comprise", j and j["ok"] and j["model"] == "essai" and mv.photo("essai"), j)
+check("sa photo se sert aux autres rôles", va.get("/vault/models/photo/essai").status_code == 200)
+check("Scripts la montre sous 🇺🇸, avec l'onglet Drive",
+      any(m["cle"] == "essai-of" and m["marche"] == "us" and m["drive"] for m in adm.get("/scripts/etat").get_json()["models"]))
 adm.set_cookie("va_market", "us")
-ht = adm.get("/?lazy=tenues", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
-check("Tenues la montre sous 🇺🇸", 'for="tns-m-essai" data-marche="us">' in ht)
-r = adm.post("/vault/models/masquer", data={"cle": "essai", "masquee": "1"}, headers={"Accept": "application/json"})
-ht = adm.get("/?lazy=tenues", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
-check("admin : masquée, elle quitte Tenues et Scripts", r.get_json()["ok"] and "tns-m-essai" not in ht
+check("Outfits la montre sous 🇺🇸 (livraisons « valeria »)", 'for="tns-m-valeria" data-marche="us">' in lazy(adm, "tenues"))
+r = adm.post("/vault/models/retirer", data={"cle": "essai"}, headers={"Accept": "application/json"})
+check("admin : retirée, elle quitte Outfits et Scripts", r.get_json()["ok"] and "tns-m-valeria" not in lazy(adm, "tenues")
       and not any(m["cle"] == "essai-of" for m in adm.get("/scripts/etat").get_json()["models"]))
-check("le tri automatique n'a toujours pas bougé", (TRI.read_bytes() if TRI.exists() else None) == tri_avant)
-check("le JS servi", adm.get("/vault/models/app.js").status_code == 200 and va.get("/vault/models/app.js").status_code == 403)
+check("le tri automatique n'a jamais été allumé pour elle", "valeria" not in json.loads(td.CONFIG.read_text())["models"])
 
 print(f"\n{OK} OK, {KO} échec(s)")
 sys.exit(1 if KO else 0)

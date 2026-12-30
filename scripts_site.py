@@ -42,11 +42,11 @@ FRAIS_S = 120
 VAULT_S = 600
 
 #: Les models et leurs comptes (MYM, OnlyFans) : models_vault.py, la table que
-#: le propriétaire remplit lui-même (Vault › Models). Jusqu'au 30/12/2026,
-#: deux listes en dur ici (SUR_OF, SEULEMENT_OF) et fiches_modeles.MODELES.
+#: le propriétaire remplit lui-même par le « + ». Jusqu'au 30/12/2026, deux
+#: listes en dur ici (SUR_OF, SEULEMENT_OF) et fiches_modeles.MODELES.
 #: OnlyChat ne sert QUE le marché français. Propriétaire, 30/12/2026 : « le
-#: truc marché US, c'est pas branché […] Lexie, Lia, Luna ne sera pas
-#: branché », « le marché français où je fais ça pour l'instant ». Une model
+#: truc marché US, c'est pas branché », « le marché français où je fais ça
+#: pour l'instant ». Une model
 #: US prend ses dossiers, ses médias et ses scripts sur MyPuls, jamais sur
 #: OnlyChat, même si une clé y montre une créatrice du même nom.
 MARCHE_ONLYCHAT = "fr"
@@ -103,12 +103,13 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     import models_vault
     cs = list(createurs if createurs is not None else [])
     out, pris = [], set()
+    envoi = sd.te.comptes()
 
     def relier(nom: str, pf: str, pseudo: str, mk: str) -> str:
         """La créatrice OnlyChat de ce compte : MYM par le pseudo ou le
         prénom, OnlyFans par le prénom, et jamais pour le marché US : une
         créatrice OnlyChat du même nom qu'une model US reste alors à part,
-        du côté FR (l'ancienne « 𝓁𝑒𝓍𝒾𝑒 » d'OnlyChat)."""
+        du côté FR."""
         if mk != MARCHE_ONLYCHAT:
             return ""
         if pf == "mym":
@@ -121,14 +122,12 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     for v in models_vault.toutes():
         mk = marche.de(v["cle"])
         for c in v["comptes"]:
-            # une model masquée garde sa créatrice OnlyChat « prise » : sinon
-            # elle reviendrait par la fin de la liste, sous son nom OnlyChat
-            oc_id = relier(v["nom"], c["plateforme"], c["pseudo"], mk)
-            if v["masquee"]:
-                continue
             out.append({"cle": v["cle"] + ("" if c["plateforme"] == "mym" else "-of"), "nom": v["nom"],
                         "compte": c["pseudo"] if c["plateforme"] == "mym" else v["nom"], "mypuls": c["mypuls"],
-                        "plateforme": c["plateforme"], "oc": oc_id, "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT})
+                        "plateforme": c["plateforme"], "oc": relier(v["nom"], c["plateforme"], c["pseudo"], mk),
+                        "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT, "livraisons": v["livraisons"],
+                        # l'onglet Drive : sur le compte où partent ses envois
+                        "drive": bool(c["mypuls"]) and envoi.get(v["livraisons"]) == c["mypuls"]})
     for c in cs:
         if c["id"] not in pris:
             # une créatrice d'OnlyChat est du marché d'OnlyChat, même si son
@@ -137,6 +136,12 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
                         "marche": MARCHE_ONLYCHAT, "onlychat": True,
                         "plateforme": c["plateforme"], "oc": c["id"]})
     return out
+
+
+def _dk(m: Dict[str, Any]) -> str:
+    """La clé des envois du Drive (tenues_envoi, scripts_drive) : le nom de
+    livraisons de la créatrice, pas la clé de ses scripts (« -of »)."""
+    return m.get("livraisons") or m["cle"]
 
 
 def model(cle: str) -> Dict[str, Any]:
@@ -603,7 +608,7 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
     script du dossier, sinon celui du même nom, sinon un neuf. Seulement sur
     le site : rien ne part sur OnlyChat. Rend l'état du dernier envoi."""
     dit: Dict[str, Any] = {}
-    for e in sd.te.arrives(m["cle"], sd.SOURCE):
+    for e in sd.te.arrives(_dk(m), sd.SOURCE):
         dit = lire(m["cle"]).get("remplis", {}).get(e["id"]) or {}
         if dit:
             continue
@@ -1162,9 +1167,11 @@ def etat(cle: str, admin: bool, choisi: str = "") -> Dict[str, Any]:
         for x in scripts:
             x["etat"] = "prive" if x["etat"] == "site" else x["etat"]
     return {"model": m["cle"], "models": [{"cle": x["cle"], "nom": x["nom"], "plateforme": x["plateforme"], "relie": bool(x["oc"]), "marche": x["marche"],
-                                           "onlychat": x["onlychat"],
+                                           "onlychat": x["onlychat"], "drive": bool(x.get("drive")),
                                            "n": comptes[x["cle"]], "photo": photo(x["cle"]) is not None} for x in ms],
             "scripts": scripts, "dossiers": d["dossiers"], "lu": d["lu"], "admin": admin,
+            # le « + » (models_vault.py), le même que celui d'Outfits
+            "plus": __import__("models_vault").BOUTON_PLUS if admin else "",
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
                        for k, v in d["medias"].items() if k in vus},
             "cle": bool(oc.cles()),
@@ -1410,14 +1417,14 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/drive")
     def scripts_drive_index():
-        return _repondre(lambda: sd.index(model(_m())["cle"], request.args.get("force") == "1"))
+        return _repondre(lambda: sd.index(_dk(model(_m())), request.args.get("force") == "1"))
 
     @app.route("/scripts/drive/vignette/<cle>/<i>")
     def scripts_drive_vignette(cle, i):
         if not _voit() or not deps["is_admin"]():
             abort(404)
         try:
-            f = sd.vignette(cle, i)
+            f = sd.vignette(_dk(model(cle)), i)
         except Exception as e:                                     # noqa: BLE001
             print(f"[scripts] vignette Drive {cle} {i} : {type(e).__name__} {e}", flush=True)
             abort(404)
@@ -1427,13 +1434,13 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/drive/dossiers")
     def scripts_drive_dossiers():
-        return _repondre(lambda: {"dossiers": sd.te.dossiers(model(_m())["cle"], _depot())})
+        return _repondre(lambda: {"dossiers": sd.te.dossiers(_dk(model(_m())), _depot())})
 
     @app.route("/scripts/drive/envoi")
     def scripts_drive_envoi():
         def faire():
             m = model(_m())
-            r = sd.te.etat(m["cle"], sd.SOURCE)
+            r = sd.te.etat(_dk(m), sd.SOURCE)
             fini = r["envoi"] and r["envoi"]["etat"] == "fini" and r["envoi"].get("suite")
             return {**r, "rempli": remplir(m) if fini else {}}
         return _repondre(faire)
@@ -1441,10 +1448,10 @@ def register(app, deps: Dict[str, Any]) -> None:
     @app.route("/scripts/drive/envoyer", methods=["POST"])
     def scripts_drive_envoyer():
         c = _c()
-        return _repondre(lambda: sd.envoyer(model(str(c.get("m") or ""))["cle"], c.get("medias"), str(c.get("dossier") or ""),
+        return _repondre(lambda: sd.envoyer(_dk(model(str(c.get("m") or ""))), c.get("medias"), str(c.get("dossier") or ""),
                                             str(c.get("nouveau") or ""), _depot(), _qui(), c.get("script") is not False), ecrit=True)
 
     @app.route("/scripts/drive/agir", methods=["POST"])
     def scripts_drive_agir():
         c = _c()
-        return _repondre(lambda: sd.te.agir(model(str(c.get("m") or ""))["cle"], str(c.get("envoi") or ""), str(c.get("action") or "")), ecrit=True)
+        return _repondre(lambda: sd.te.agir(_dk(model(str(c.get("m") or ""))), str(c.get("envoi") or ""), str(c.get("action") or "")), ecrit=True)

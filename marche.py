@@ -50,11 +50,9 @@ FR_DEFAUT = {"julia", "emma", "lola", "sarah", "amelia", "alicia"}
 #:
 #: Un choix pose dans « Modifier » l'emporte toujours sur cette liste.
 #:
-#: Lia et Lexie (OnlyFans US, 30/12/2026) : les écrans Tenues et Scripts
-#: rangent leurs models sous le drapeau choisi. Lia a une identité, réglée US
-#: dans le fichier du VPS ; Lexie n'en a pas, et sans cette ligne elle
-#: tombait sous le drapeau français, au milieu des models FR.
-US_DEFAUT = {"jessye", "khloe", "lia", "lexie"}
+#: Les créatrices d'Outfits et de Scripts ne passent plus par ici : le « + »
+#: (models_vault.py) écrit leur drapeau dans le fichier, en clair (30/12/2026).
+US_DEFAUT = {"jessye", "khloe"}
 
 _CACHE: dict = {"sig": None, "data": {}}
 

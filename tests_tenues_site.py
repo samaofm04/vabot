@@ -23,10 +23,21 @@ def check(nom, cond):
 
 tmp = Path(tempfile.mkdtemp())
 td.REGISTRE, ts.CACHE = tmp / "r.json", tmp / "vues"
-# la table des models (Vault › Models) : jamais celle du vrai data/
+# la table des créatrices (le « + ») : jamais celle du vrai data/. Deux
+# créatrices US ajoutées comme par le « + » : Mia, dont le dossier Drive et les
+# livraisons s'appellent « valeria », et Nina.
+import json
+import marche
 import models_vault as mv
 mv.FICHIER, mv.PHOTOS = tmp / "models_vault.json", tmp / "models_vault"
-MODELS = tuple(e["livraisons"] for e in mv.visibles())
+safe_json.write(mv.FICHIER, {"models": mv.BASE + [
+    {"cle": "mia", "nom": "Mia", "livraisons": "valeria", "comptes": [{"plateforme": "onlyfans", "pseudo": "Mia", "mypuls": 5001}]},
+    {"cle": "nina", "nom": "Nina", "comptes": [{"plateforme": "onlyfans", "pseudo": "Nina", "mypuls": 5002}]}]})
+_mk = safe_json.load(marche.FICHIER, {}) or {}
+marche.FICHIER = tmp / "identity_market.json"
+safe_json.write(marche.FICHIER, {**_mk, "mia": "us", "nina": "us"})
+marche._CACHE.update(sig=None, data={})
+MODELS = tuple(e["livraisons"] for e in mv.toutes())
 import web_upload as w
 from PIL import Image
 
@@ -89,10 +100,10 @@ bloc = h[h.rindex("<h3>Rouge 1"):]
 check("une tenue y montre son Feed puis son Push, puis « Autre »",
       [bloc.index(f"emma/{i}?") for i in ("idC", "idB", "idD", "idA")] == sorted(bloc.index(f"emma/{i}?") for i in "idC idB idD idA".split())
       and "<h3>Rouge 1<span>3</span>" in bloc[:40])
-noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "paloma", "lia", "lola", "sarah")]
+noms = [h.index(f'id="tns-m-{m}"') for m in ("alicia", "amelia", "emma", "julia", "lola", "valeria", "nina", "sarah")]
 check("un bouton par model, dans l'ordre des prénoms", noms == sorted(noms) and h.count('name="tns-model"') == 8)
-check("Paloma des livraisons montrée Lexie, son nom OnlyFans",
-      'onerror="this.remove()">Lexie</label>' in h and ">Paloma</label>" not in h)
+check("Valeria des livraisons montrée Mia, son prénom",
+      'onerror="this.remove()">Mia</label>' in h and ">Valeria</label>" not in h)
 check("la tête et le prénom, sans cœur", 'onerror="this.remove()">Emma</label>' in h and not any(c in h for c in "💜💛💙🩵🧡🩷"))
 check("la date de livraison sur chaque photo, comme dans la Bibliothèque",
       h.count('<span class="card-date-badge">1 oct.</span>') == 4 + 4 and "1 oct. 2026" in h)
@@ -103,22 +114,22 @@ check("Emma ouverte d'office, les autres prêtes et vides",
       h.count('name="tns-model"') == 8 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
       and h.count(ts.T["en"]["vide"]) + h.count(ts.T["fr"]["vide"]) == 7 + 2)
 # le drapeau du haut du site (cookie va_market, celui de la Bibliothèque)
-check("chaque bouton porte son marché : Lexie et Lia US, les autres FR",
-      {m: ts.marche_de(m) for m in MODELS} == {"alicia": "fr", "amelia": "fr", "emma": "fr", "julia": "fr", "lia": "us",
-                                                  "lola": "fr", "paloma": "us", "sarah": "fr"}
-      and 'for="tns-m-paloma" data-marche="us">' in h and 'for="tns-m-emma" data-marche="fr">' in h)
+check("chaque bouton porte son marché : Mia et Nina US, les autres FR",
+      {m: ts.marche_de(m) for m in MODELS} == {"alicia": "fr", "amelia": "fr", "emma": "fr", "julia": "fr", "nina": "us",
+                                                  "lola": "fr", "valeria": "us", "sarah": "fr"}
+      and 'for="tns-m-valeria" data-marche="us">' in h and 'for="tns-m-emma" data-marche="fr">' in h)
 _cache = lambda x, m: f'for="tns-m-{m}" data-marche="{ts.marche_de(m)}" style="display:none">' in x
 # set_cookie, pas un en-tête Cookie : celui-là remplaçait aussi la session
 adm.set_cookie("va_market", "us")
 hu = lazy(adm)
-check("drapeau US : seulement Lexie et Lia, la première ouverte",
+check("drapeau US : seulement Mia et Nina, la première ouverte",
       all(_cache(hu, m) for m in ("alicia", "amelia", "emma", "julia", "lola", "sarah"))
-      and not _cache(hu, "paloma") and not _cache(hu, "lia") and 'id="tns-m-paloma" checked' in hu)
+      and not _cache(hu, "valeria") and not _cache(hu, "nina") and 'id="tns-m-valeria" checked' in hu)
 adm.set_cookie("va_market", "fr")
 hf = lazy(adm)
 adm.delete_cookie("va_market")
-check("drapeau FR : plus de Lexie ni de Lia, Emma (la seule avec des photos) ouverte",
-      _cache(hf, "paloma") and _cache(hf, "lia") and not _cache(hf, "emma") and 'id="tns-m-emma" checked' in hf)
+check("drapeau FR : plus de Mia ni de Nina, Emma (la seule avec des photos) ouverte",
+      _cache(hf, "valeria") and _cache(hf, "nina") and not _cache(hf, "emma") and 'id="tns-m-emma" checked' in hf)
 check("sans drapeau : toutes", not any(_cache(h, m) for m in MODELS) and h.count("data-marche=") == len(MODELS))
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
@@ -128,7 +139,8 @@ check("un « tout » par partie, seulement là où la tenue en a plusieurs",
       h.count('class="tns-t" data-cat="Feed"') == h.count('class="tns-t" data-cat="Push"') == 1
       and h.count('class="tns-v" data-cat="Push"') == 2)
 r = adm.get("/tenues/mypuls/dossiers?model=emma")
-check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["alicia", "amelia", "emma", "julia", "lola"]' in h
+# les créatrices ajoutées par le « + » reçoivent aussi les envois, vers leur compte
+check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["alicia", "amelia", "emma", "julia", "lola", "nina", "valeria"]' in h
       and r.status_code == 503 and r.json["bloque"] in ("code", "essai")
       and adm.post("/tenues/mypuls/envoyer", json={"model": "emma", "photos": ["idB"], "nouveau": "X"}).status_code == 503)
 js = adm.get("/tenues/app.js")
