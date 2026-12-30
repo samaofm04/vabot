@@ -268,6 +268,18 @@ def _etiquette(nom: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+def tenue_finale(reg: Dict[str, Any], tenue: str) -> str:
+    """La tenue qui a recueilli `tenue` (tenues_fusion.py), ou elle-même."""
+    vues = set()
+    while tenue not in vues:
+        vues.add(tenue)
+        dans = (reg.get("tenues", {}).get(tenue) or {}).get("dans")
+        if not dans:
+            return tenue
+        tenue = dans
+    return tenue
+
+
 def _suivant(reg: Dict[str, Any], noms: List[str], tenue: str, cat: str) -> int:
     """Le prochain numéro : jamais un numéro déjà donné, même si la copie a
     quitté le dossier, pour que rien ne s'écrase dans ses téléchargements."""
@@ -309,7 +321,8 @@ def _image(b: bytes) -> Dict[str, Any]:
                                         "data": base64.b64encode(b).decode()}}
 
 
-def demander(contenu: List[Dict[str, Any]], cle: str = "") -> Dict[str, Any]:
+def demander(contenu: List[Dict[str, Any]], cle: str = "", consigne: str = CONSIGNE,
+             schema: Dict[str, Any] = SCHEMA) -> Dict[str, Any]:
     """Un appel au modèle. Panne = tout le tri attend ; toute autre erreur ne
     concerne que cette photo."""
     try:
@@ -320,8 +333,8 @@ def demander(contenu: List[Dict[str, Any]], cle: str = "") -> Dict[str, Any]:
         raise Panne("clé IA absente")
     try:
         r = anthropic.Anthropic(api_key=cle, timeout=60, max_retries=2).messages.create(
-            model=MODELE, max_tokens=2000, system=CONSIGNE,
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+            model=MODELE, max_tokens=2000, system=consigne,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
             messages=[{"role": "user", "content": contenu}])
     except anthropic.BadRequestError as e:
         if "credit" in str(e).lower():
@@ -363,7 +376,8 @@ def _contenu(sess, reg: Dict[str, Any], photo: bytes) -> Tuple[List[Dict[str, An
     par_tenue: Dict[str, List[str]] = {}
     for i, s in reg["sources"].items():
         par_tenue.setdefault(s.get("tenue") or "", []).append(i)
-    ordre = [t for t in reg["tenues"] if par_tenue.get(t)]
+    # une tenue fusionnée dans une autre (tenues_fusion.py) n'est plus proposée
+    ordre = [t for t in reg["tenues"] if par_tenue.get(t) and not reg["tenues"][t].get("dans")]
     montrees: Dict[str, List[bytes]] = {}
     reste = REFS_MAX
     for t in reversed(ordre):
@@ -397,7 +411,7 @@ def tenue_de(sess, reg: Dict[str, Any], f: Dict[str, Any], cle: str, appel: Call
     """Le nom de la tenue (« Blanc 1 ») ; « » = à reprendre au prochain passage."""
     for s in reg["sources"].values():        # la même photo, livrée ailleurs
         if s.get("md5") and s["md5"] == f.get("md5Checksum") and s.get("tenue"):
-            return s["tenue"]
+            return tenue_finale(reg, s["tenue"])
     try:
         photo = _miniature(sess, f, 768)
     except PasPrete:
@@ -431,6 +445,19 @@ def tenue_de(sess, reg: Dict[str, Any], f: Dict[str, Any], cle: str, appel: Call
     return nom
 
 
+def dossiers_de(sess, racine: str, model: str, reg: Dict[str, Any]) -> Tuple[Dict[str, str], List[str]]:
+    """Les quatre dossiers de la model, ce qu'il y a fait à la main repris
+    dans `reg`, et les noms qui y sont déjà."""
+    maison = _sous_dossier(sess, racine, model.capitalize())
+    dossiers: Dict[str, str] = {}
+    fichiers: List[Tuple[str, Dict[str, Any]]] = []
+    for cat in dict.fromkeys(CATEGORIES.values()):
+        dossiers[cat] = _sous_dossier(sess, maison, cat)
+        fichiers += [(cat, f) for f in _enfants(sess, dossiers[cat]) if f["mimeType"] != DOSSIER]
+    _relire(reg, fichiers)
+    return dossiers, [f["name"] for _c, f in fichiers]
+
+
 def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> Dict[str, int]:
     """Copie dans les dossiers d'une model ce qui est arrivé depuis la dernière
     fois. Sans rien de neuf : pas un appel au Drive, sauf relire ses dépôts."""
@@ -444,15 +471,8 @@ def ranger(sess, racine: str, model: str, cle: str, appel: Callable = None) -> D
               if x["id"] not in reg["sources"]]
     if not neuves:
         return bilan
-    maison = _sous_dossier(sess, racine, model.capitalize())
-    dossiers: Dict[str, str] = {}
-    fichiers: List[Tuple[str, Dict[str, Any]]] = []
-    for cat in dict.fromkeys(CATEGORIES.values()):
-        dossiers[cat] = _sous_dossier(sess, maison, cat)
-        fichiers += [(cat, f) for f in _enfants(sess, dossiers[cat]) if f["mimeType"] != DOSSIER]
-    _relire(reg, fichiers)
+    dossiers, noms = dossiers_de(sess, racine, model, reg)
     _ecrire_registre(tout)
-    noms = [f["name"] for _c, f in fichiers]
 
     def compter(quoi: str) -> None:
         bilan[quoi] = bilan.get(quoi, 0) + 1
@@ -523,11 +543,28 @@ def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
     bilan: Dict[str, int] = {}
     if not cfg.get("dossier"):
         return bilan
+    import tenues_fusion
+    sess = sess or gdrive_sync._session()
+    _fusion(lambda: tenues_fusion.plan_valide(sess), "plan de fusion")
     for m in cfg.get("models") or []:
-        for quoi, n in ranger(sess or gdrive_sync._session(), cfg["dossier"], m, cle, appel).items():
+        for quoi, n in ranger(sess, cfg["dossier"], m, cle, appel).items():
+            bilan[quoi] = bilan.get(quoi, 0) + n
+        # une tenue coupée en deux pendant la livraison est recollée tout de suite
+        for quoi, n in (_fusion(lambda: tenues_fusion.revoir(sess, m, cle), f"fusion {m}") or {}).items():
             bilan[quoi] = bilan.get(quoi, 0) + n
         completer(m)
     return bilan
+
+
+def _fusion(faire: Callable, quoi: str):
+    """Une fusion ratée n'arrête pas le tri ; une panne de l'IA, si."""
+    try:
+        return faire()
+    except Panne:
+        raise
+    except Exception as e:                                        # noqa: BLE001
+        print(f"[tenues] {quoi} : {type(e).__name__} {e}"[:200], flush=True)
+        return None
 
 
 def signaler(raison: str, sess=None) -> None:
