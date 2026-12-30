@@ -4,7 +4,11 @@
 # ci-dessous (1 240,77 $ de septembre ranges du mauvais cote, audit du 26/10).
 # Lia (3992, ex-« Emma 💗 » chez MyPuls) remplace Emy dans ce 50/50 depuis le
 # 28/10/2026 : absente d'ici, la regle de plateforme la rangeait en OF FR.
-OF_US_IDS = frozenset({3107, 3108, 3352, 3867, 3992})  # Jessye, Khloe, Emy, Seren, Lia
+# Lexie (4729, « 𝓁𝑒𝓍𝒾𝑒 » chez MyPuls, l'OnlyFans « Paloma », Infloww « LexieW »)
+# arrivee chez MyPuls le 09/12/2026 : absente d'ici, la regle de plateforme la
+# rangeait en OF FR. Decembre au 30/12 : 5 962,78 $ bruts comptes en FR, OF US
+# a 55 000 $ au lieu de 61 000 $. Proprietaire : « mets-la sur le dash en US ».
+OF_US_IDS = frozenset({3107, 3108, 3352, 3867, 3992, 4729})  # Jessye, Khloe, Emy, Seren, Lia, Lexie
 OF_FR_IDS = frozenset({3106, 3109})        # Amelia, Julia
 
 # LE PSEUDO ONLYFANS EST LE SEUL LIEN ENTRE MYPULS ET INFLOWW. MyPuls ne donne

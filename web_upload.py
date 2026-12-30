@@ -36532,8 +36532,12 @@ def _render_home_dashboard_html() -> str:
     # --- Répartition MyM / OF FR / OF US -------------------------------------
     # EUR = MyM. USD = OnlyFans, réparti par MODÈLE (listes explicites).
     # Pour ajouter une modèle plus tard, il suffit de la mettre dans la bonne liste.
-    OF_US_MODELS = {"jessye", "khloe", "emy"}
+    # lia et lexie : les memes que revenus_segments.OF_US_IDS. Le pseudo MyPuls de
+    # Lexie est en lettres mathematiques (« 𝓁𝑒𝓍𝒾𝑒 ») : sans NFKC, _model_match
+    # le reduit a une chaine vide et elle tombait en FR sur ce chemin de secours.
+    OF_US_MODELS = {"jessye", "khloe", "emy", "lia", "lexie"}
     OF_FR_MODELS = {"amelia", "julia", "lola"}   # lola : pas encore dans MyPuls
+    import unicodedata as _ud_seg
     _seg = {"mym": 0.0, "of_fr": 0.0, "of_us": 0.0}
     _of_unknown = set()
     for tx in mp_data.get("transactions", []) or []:
@@ -36542,7 +36546,7 @@ def _render_home_dashboard_html() -> str:
         _c = (tx.get("currency") or "").strip().upper()
         _usd = _tx_usd(tx.get("amount", 0), tx.get("currency"))
         if "USD" in _c or "$" in _c:
-            _cr = (tx.get("creator") or "").strip()
+            _cr = _ud_seg.normalize("NFKC", (tx.get("creator") or "")).strip()
             if _model_match(_cr, OF_US_MODELS):
                 _seg["of_us"] += _usd
             elif _model_match(_cr, OF_FR_MODELS):
