@@ -177,6 +177,16 @@ def _vieux(ids, page=48):
 check("sans numéro : chacune reconnue entre son repère et le suivant",
       [_vieux(x) for x in ([10, 20, 30], [10, 30], [20], [])] == ["abc", "ac", "b", ""])
 check("lecture pleine : les plus anciennes, peut-être plus loin, restent « déjà là »", _vieux([30, 40], page=2) == "abc")
+# OnlyFans : pas de numéro, et MyPuls peut montrer le dossier vide par retard
+# (52 photos du FEED de Lexie oubliées le 30/12/2026)
+d0 = json.loads(VRAI)
+d0["envoyes"]["emma"]["8"] = {k: {"media": f"c|{n}", "quand": 1} for k, n in (("a", 0), ("b", 10), ("c", 20))}
+envoi.FICHIER.write_text(json.dumps(d0))
+faux = FauxMyPuls()
+faux.contenu = lambda c, d: []
+faux._est_of = lambda c: True
+envoi.relire("emma", "8", faux)
+check("OnlyFans, dossier vu vide : rien n'est oublié", "".join(_la()) == "abc")
 envoi.FICHIER.write_text(VRAI)
 mp.retires = {json.loads(VRAI)["envoyes"]["emma"]["8"]["id1"]["numero"]}
 envoi.relire("emma", "8", mp)

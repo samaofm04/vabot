@@ -117,9 +117,19 @@ def relire(model: str, dossier: str, mp) -> None:
         for i, v in deja.items():
             fin = str(v.get("media") or "").rsplit("|", 1)
             reperes[i] = int(fin[1]) if len(fin) == 2 and fin[1].isdigit() else None
+        # OnlyFans ne rend pas de numéro, et MyPuls y montre un dossier en retard :
+        # vu vide juste après l'envoi, il faisait oublier tout le dossier (52 photos
+        # du FEED de Lexie, que la page disait jamais envoyées, 31/12/2026). Sans
+        # numéro sur OnlyFans, une photo reste donc « déjà là ».
+        try:
+            of = bool(getattr(mp, "_est_of", lambda c: False)(_compte(model)))
+        except Exception:                                         # noqa: BLE001
+            of = True
         partis = []
         for i, v in deja.items():
             if int(v.get("quand") or 0) >= debut:
+                continue
+            if of and not v.get("numero"):
                 continue
             if v.get("numero"):
                 bas, haut = int(v["numero"]) - 1, int(v["numero"])
