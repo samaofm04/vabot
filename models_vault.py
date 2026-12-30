@@ -481,7 +481,12 @@ def register(app, deps: Dict[str, Any]) -> None:
         return r
 
     def _comptes():
-        return deps["comptes"]()
+        # relu à chaque ouverture du panneau : une créatrice reconnectée à
+        # MyPuls manquait sinon jusqu'à une heure (cache d'acces_mypuls)
+        try:
+            return deps["comptes"](force=True)
+        except TypeError:
+            return deps["comptes"]()
 
     @app.route("/vault/models/app.js")
     def models_vault_app_js():

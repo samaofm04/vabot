@@ -169,6 +169,9 @@ w._load_role_definitions = lambda: {"va": {"permissions": {"tenues": {"enabled":
 app = w.create_app()
 import acces_mypuls
 acces_mypuls._cache.update(comptes=MYPULS, comptes_t=9e18)
+# le panneau relit MyPuls à chaque ouverture (force) : list_creators simulé
+acces_mypuls.mcp = lambda nom, args: ({"creators": [{"id": i, "pseudo": c["nom"], "platform": {"MYM": "mym", "OF": "onlyfans"}.get(c["plateforme"], c["plateforme"].lower())}
+                                                    for i, c in MYPULS.items()]} if nom == "list_creators" else {"erreur": "hors test"})
 
 
 def client(nom, role):
@@ -188,7 +191,7 @@ check("Outfits : pas de « + » pour un rôle restreint", 'class="mvt-plus"' not
 check("Scripts : le « + » dans l'état d'un admin, pas d'un rôle restreint",
       'class="mvt-plus"' in adm.get("/scripts/etat").get_json().get("plus", "") and not va.get("/scripts/etat").get_json().get("plus"))
 j = adm.get("/vault/models/etat").get_json()
-check("état : propositions, Drive, et le CSS du panneau", j["ok"] and sorted(c["id"] for c in j["proposees"]) == [3992, 5001, 5002] and ".mvt{" in j["css"], j.get("erreur"))
+check("état : propositions, Drive, et le CSS du panneau", j["ok"] and sorted(c["id"] for c in j["proposees"]) == [3992, 5001, 5002] and ".mvt{" in j["css"], (j.get("erreur"), sorted(c["id"] for c in j["proposees"])))
 check("état et JS refusés à un rôle restreint", va.get("/vault/models/etat").status_code == 403 and va.get("/vault/models/app.js").status_code == 403)
 for route, data in (("ajouter", {"mypuls": "5001", "drive": "dVa", "nom": "Pirate", "marche": "fr"}), ("retirer", {"cle": "emma"}),
                     ("tri", {"cle": "emma", "allume": "0"}), ("drive", {"cle": "emma", "drive": "dVa"})):

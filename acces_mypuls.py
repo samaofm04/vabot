@@ -86,9 +86,11 @@ def mcp(nom: str, args: Dict[str, Any]) -> Dict[str, Any]:
     return res.get("structuredContent") or {}
 
 
-def comptes() -> Dict[int, Dict[str, Any]]:
-    """creator_id -> {nom, plateforme}. Les comptes changent rarement : 1 h."""
-    if _cache["comptes"] and time.time() - _cache["comptes_t"] < 3600:
+def comptes(force: bool = False) -> Dict[int, Dict[str, Any]]:
+    """creator_id -> {nom, plateforme}. Les comptes changent rarement : 1 h.
+    force : relu tout de suite (le panneau « + » d'Outfits et Scripts : sans
+    ça, une créatrice reconnectée à MyPuls n'y apparaissait qu'une heure après)."""
+    if not force and _cache["comptes"] and time.time() - _cache["comptes_t"] < 3600:
         return _cache["comptes"]
     out: Dict[int, Dict[str, Any]] = {}
     offset = 0
