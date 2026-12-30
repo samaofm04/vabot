@@ -13,9 +13,10 @@ import re
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,41 @@ VERROU = threading.RLock()
 REVEIL = threading.Event()
 _FIL = None
 _EN_COURS = None
+_SUIVI = None
+
+
+def periode(debut, fin):
+    if debut is None and fin is None:
+        return None
+    if not all(isinstance(v, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v) for v in (debut, fin)):
+        raise ValueError("dates")
+    if date.fromisoformat(debut) > date.fromisoformat(fin):
+        raise ValueError("dates")
+    return [debut, fin]
+
+
+def _selection(photos, plage):
+    if not plage:
+        return photos
+    return {i: p for i, p in photos.items() if plage[0] <= (p.get("recu") or "") <= plage[1]}
+
+
+def ordres(model):
+    with VERROU:
+        return (_lire().get(model) or {}).get("ordres", [])
+
+
+def annuler(model):
+    with VERROU:
+        d = _lire()
+        p = d.get(model, {})
+        if p.get("demande") or "avant_tri" not in p:
+            return False
+        p["ordres"] = p.pop("avant_tri")
+        p["annule"] = True
+        p.pop("erreur", None)
+        _sauver(d)
+        return True
 
 
 def _lire():
@@ -68,21 +104,33 @@ def regler(model, cfg):
     REVEIL.set()
 
 
-def demander(model):
+def demander(model, plage=None):
     with VERROU:
         d = _lire()
         p = d.setdefault(model, {})
+        if p.get("demande") and p.get("plage") != plage:
+            return False
         if not p.get("demande"):
+            p["plage"] = plage
             p["demande"] = time.time()
             p.pop("erreur", None)
             _sauver(d)
     REVEIL.set()
+    return True
 
 
 def etat(model):
     with VERROU:
         p = _lire().get(model, {})
+        progression = 0
+        if model == _EN_COURS and _SUIVI:
+            try:
+                progression = min(99, max(0, int(_SUIVI.read_text())))
+            except (OSError, ValueError):
+                pass
         return {"planning": p.get("planning", DEFAUT), "prochaine": p.get("prochaine"),
+                "progression": progression, "annulable": "avant_tri" in p,
+                "annule": p.get("annule", False), "plage": p.get("plage"),
                 "statut": ("analyse" if model == _EN_COURS else "file" if p.get("demande")
                            else "erreur" if p.get("erreur") else "pret"),
                 "resultat": p.get("resultat"), "derniere": p.get("derniere"),
@@ -90,7 +138,7 @@ def etat(model):
 
 
 def _tour():
-    global _EN_COURS
+    global _EN_COURS, _SUIVI
     now = time.time()
     with VERROU:
         d = _lire()
@@ -98,7 +146,8 @@ def _tour():
         modif = False
         for model, p in d.items():
             if p.get("prochaine") and p["prochaine"] <= now:
-                p.setdefault("demande", now)
+                if not p.get("demande"):
+                    p.update(demande=now, plage=None)
                 p["prochaine"] = _prochaine(p["planning"], now)
                 modif = True
             if p.get("demande"):
@@ -108,27 +157,38 @@ def _tour():
         if modif:
             _sauver(d)
         _, model = min(attente)
+        plage = d[model].get("plage")
         _EN_COURS = model
     resultat = None
     try:
         import tenues_site
         if model not in tenues_site.models_montrees():
             raise ValueError("Profil retiré")
-        proc = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), model],
-                              env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
-                              capture_output=True, timeout=1800, check=True)
-        resultat = json.loads(proc.stdout)
+        with tempfile.TemporaryDirectory(prefix="tri-vault-") as tmp:
+            _SUIVI = Path(tmp) / "avancement"
+            proc = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), model],
+                                  env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
+                                       "TRI_PLAGE": json.dumps(plage), "TRI_SUIVI": str(_SUIVI)},
+                                  capture_output=True, timeout=1800, check=True)
+            calcul = json.loads(proc.stdout.splitlines()[-1])
+            if calcul.get("empreinte") != _signature(_photos(model)):
+                raise ValueError("Registre en mouvement")
+            resultat = calcul
     except Exception as exc:
         print(f"[tri local] échec ({type(exc).__name__})", flush=True)
     finally:
         with VERROU:
-            _EN_COURS = None
+            _EN_COURS = _SUIVI = None
             d = _lire()
             p = d[model]
             p.pop("demande", None)
             p["erreur"] = resultat is None
             if resultat is not None:
-                p.update(resultat=resultat, derniere=int(time.time()))
+                nouveau = resultat.pop("ordres", None)
+                if nouveau is not None and nouveau != p.get("ordres", []):
+                    p["avant_tri"] = p.get("ordres", [])
+                    p["ordres"] = nouveau
+                p.update(resultat=resultat, derniere=int(time.time()), annule=False)
             _sauver(d)
     return True
 
@@ -152,15 +212,20 @@ def demarrer():
             _FIL.start()
 
 
-def _photos(model):
+def _sources(model):
     if not REGISTRE.exists():
         return {}
-    src = (json.loads(REGISTRE.read_bytes()).get(model) or {}).get("sources") or {}
+    return (json.loads(REGISTRE.read_bytes()).get(model) or {}).get("sources") or {}
+
+
+def _photos(model, src=None):
+    if src is None:
+        src = _sources(model)
     return {i: p for i, p in src.items()
             if (p.get("nom") or "").lower().endswith((".jpg", ".jpeg", ".heic", ".png", ".webp", ".avif", ".heif"))}
 
 
-def _vecteurs(lots):
+def _vecteurs(lots, avancement=None):
     # Le réseau est déjà installé sur le VPS. Pas de téléchargement de poids ni de médias.
     import numpy as np
     import onnxruntime as rt
@@ -180,7 +245,9 @@ def _vecteurs(lots):
             vecteurs.update(zip(batch, v))
             batch.clear()
 
-    for cle, ids in lots.items():
+    for k, (cle, ids) in enumerate(lots.items()):
+        if avancement and k % 4 == 0:
+            avancement(4 + int(50 * k / len(lots)))
         for i in ids:
             if not re.fullmatch(r"[a-zA-Z0-9_-]+", i):
                 continue
@@ -201,11 +268,12 @@ def _vecteurs(lots):
 
 def _signature(photos):
     items = [(i, p.get("nom"), p.get("tenue"), p.get("md5"), p.get("cat"), p.get("copie"),
-              bool(p.get("garde") or p.get("main"))) for i, p in photos.items()]
+              bool(p.get("garde") or p.get("main")), p.get("rang"), p.get("recu"), p.get("quand"))
+             for i, p in photos.items()]
     return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
 
 
-def comparer(photos):
+def comparer(photos, vecteurs=None, avancement=None):
     import numpy as np
 
     def tenue(i):
@@ -220,7 +288,9 @@ def comparer(photos):
     lots = defaultdict(list)
     for i, p in photos.items():
         lots[p.get("md5") or i].append(i)
-    v = _vecteurs(lots) if lots else {}
+    v = _vecteurs(lots, avancement) if lots else {}
+    if vecteurs is not None:
+        vecteurs.update({i: v[h] for h, ids in lots.items() if h in v for i in ids})
     groupes = Counter(map(tenue, photos))
     conflits = [ids for ids in lots.values() if len(set(map(tenue, ids))) > 1]
     copies = Counter(p.get("copie") for p in photos.values())
@@ -264,12 +334,41 @@ def comparer(photos):
             "anomalies": anomalies, "propositions": propositions, "empreinte": _signature(photos)}
 
 
+def analyser(profil, plage, avancement):
+    import tenues_site
+    import tenues_visuel as vis
+    avancement(1)
+    sources = _sources(profil)
+    toutes = _photos(profil, sources)
+    selection = _selection(toutes, plage)
+    if not selection:
+        raise ValueError("vide")
+    vecteurs = {}
+    rapport = comparer(selection, vecteurs, avancement)
+    avancement(55)
+    eligibles, mesure = vis._mesures(selection, vecteurs, DATA / "tenues_vues")
+    if not vecteurs:
+        raise ValueError("Pas de miniature")
+    ordre, bilan = vis.calculer(tenues_site.classement(sources), ordres(profil), eligibles, mesure, avancement)
+    bilan["manuelles"] = sum(p.get("rang") is not None for p in selection.values())
+    bilan["sans_repere"] = len(selection) - len(eligibles) - bilan["manuelles"]
+    rapport.update(ordres=ordre, visuel=bilan, empreinte=_signature(toutes), plage=plage)
+    return rapport
+
+
 if __name__ == "__main__":
     os.nice(15)
     profil = sys.argv[1]
+    suivi = os.environ.get("TRI_SUIVI")
+
+    def avancer(n):
+        if suivi:
+            tmp = Path(suivi).with_suffix(".tmp")
+            tmp.write_text(str(n))
+            tmp.replace(suivi)
+
     for _ in range(2):
-        donnees = _photos(profil)
-        rapport = comparer(donnees)
+        rapport = analyser(profil, json.loads(os.environ.get("TRI_PLAGE", "null")), avancer)
         if _signature(_photos(profil)) == rapport["empreinte"]:
             print(json.dumps(rapport))
             break

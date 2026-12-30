@@ -68,12 +68,41 @@
      l'ouverture, même pendant le rafraîchissement d'un autre onglet. */
   var triBtn = root.querySelector('.tns-trier');
   if (triBtn) { triBtn.addEventListener('click', ouvrirTri); }
+  // Réordonner les nœuds déjà affichés, y compris les cases cochées et
+  // les alertes. Pas de rechargement, pas d'envoi ni de geste Drive.
+  function montrerOrdre(m, ordre) {
+    var radio = document.getElementById('tns-' + m + '-0');
+    if (!radio || !ordre || !root.isConnected || bouge || relit || file.length || tire) { return false; }
+    var rangs = new Map(), conteneur = radio.closest('.tns');
+    Object.keys(ordre).forEach(function(c) {
+      ordre[c].forEach(function(id, k) { rangs.set(id, k); });
+    });
+    conteneur.querySelectorAll('.tns-p').forEach(function(grille) {
+      var groupes = new Map(), photos = Array.from(grille.children);
+      photos.forEach(function(v) {
+        if (!rangs.has(v.dataset.id)) { return; }
+        var a = groupes.get(v.dataset.cat) || [];
+        a.push(v); groupes.set(v.dataset.cat, a);
+      });
+      groupes.forEach(function(a) {
+        a.sort(function(x,y) { return rangs.get(y.dataset.id) - rangs.get(x.dataset.id); });
+      });
+      var suite = photos.map(function(v) {
+        return rangs.has(v.dataset.id) ? groupes.get(v.dataset.cat).pop() : v;
+      });
+      if (suite.some(function(v, i){return v !== photos[i];})) {
+        grille.replaceChildren.apply(grille, suite);
+      }
+    });
+    return true;
+  }
   function ouvrirTri() {
     var m = modelOuverte(), en = T.langue === 'en';
     if (!m || root.querySelector('.tri-ui')) { return; }
     var nom = root.querySelector('input[name="tns-model"]:checked + label').textContent.trim();
     var ui = el('dialog', { 'class': 'tri-ui', 'aria-labelledby': 'tri-title' });
     var poll, init = false, changees = 0, busy = false, disponible = false, affichage = '';
+    var tourne = false, jourParis = '', preset = 'all', restauration = false, envoi = false, echecs = 0;
     function tr(fr, english) { return en ? english : fr; }
     function btn(t, f, cls) { return el('button', { type:'button', clic:f, 'class':cls || '' }, t); }
     function ligne(nodes) { return el('div', { 'class':'tri-flex' }, nodes); }
@@ -88,7 +117,7 @@
         opts.method = 'POST'; opts.headers = {'Content-Type':'application/json','X-Tenues-Tri':'1'};
         opts.body = JSON.stringify(Object.assign({model:m}, data));
       }
-      return fetch('/tenues/tri' + (data ? '' : '?model=' + encodeURIComponent(m)), opts)
+      return fetch('/tenues/tri' + (data ? '' : '?model=' + encodeURIComponent(m) + '&ordre=1'), opts)
         .then(function(r) { return r.json(); }).then(function(d) {
           if (!d.ok) { throw new Error(d.erreur); }
           return d;
@@ -98,7 +127,48 @@
     fermerTri.setAttribute('aria-label', T.fermer);
     var etatTri = el('small', {role:'status'}, T.charge);
     var rapport = el('div', {});
-    var lancer = btn(tr('Trier maintenant','Sort now'), function(){ requete({action:'analyser'}); }, 'tri-go');
+    var debut = el('input',{type:'date',required:''}), fin = el('input',{type:'date',required:''});
+    var raccourcis = el('div',{'class':'tri-choix'});
+    function selection(cle) {
+      preset = cle;
+      raccourcis.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.plage===cle));});
+      if (cle === 'all') { debut.value = ''; fin.value = ''; }
+      else if (cle !== 'custom' && jourParis) {
+        var date = new Date(jourParis + 'T12:00:00Z');
+        date.setUTCDate(date.getUTCDate() - (cle === 'week' ? (date.getUTCDay()+6)%7 : 27));
+        debut.value = date.toISOString().slice(0,10); fin.value = jourParis;
+      }
+    }
+    [['week',tr('Cette semaine','This week')],['four',tr('4 dernières semaines','Last 4 weeks')],['all',tr('Tout','All')]].forEach(function(x){
+      var b = btn(x[1],function(){ selection(x[0]); etatTri.textContent = ''; });
+      b.dataset.plage = x[0]; raccourcis.appendChild(b);
+    });
+    [debut,fin].forEach(function(c) { c.oninput = function(){selection(debut.value || fin.value ? 'custom' : 'all');}; });
+    var dates = el('div',{'class':'tri-dates'},[
+      el('label',{},[tr('Du','From'),debut]),el('label',{},[tr('Au','To'),fin])]);
+    var lancer = btn(tr('Lancer','Start'), function(){
+      var o = {action:'analyser'};
+      if (preset !== 'all') {
+        if (!debut.reportValidity() || !fin.reportValidity()) { return; }
+        if (debut.value>fin.value) { etatTri.textContent=tr('La date de fin précède le début.','End date is before the start date.'); return; }
+        o.debut=debut.value; o.fin=fin.value;
+      }
+      envoi = true; barres(0); requete(o);
+    }, 'tri-go');
+    var retour = btn(tr('↶ Annuler le dernier tri','↶ Undo last sort'),function(){requete({action:'annuler'});}, 'tri-retour');
+    retour.hidden = true;
+    var carres = el('div',{'class':'tri-carres',role:'progressbar','aria-label':tr('Avancement du tri','Sort progress'),'aria-valuemin':'0','aria-valuemax':'100'});
+    for (var k=0;k<5;k++) {carres.appendChild(el('i',{'aria-hidden':'true'}));}
+    var taux = el('b',{}), niveau = el('div',{'class':'tri-niveau',hidden:''},[carres,taux]);
+    function barres(n){
+      niveau.hidden=false;
+      carres.setAttribute('aria-valuenow',String(n));
+      Array.from(carres.children).forEach(function(c,i){
+        c.classList.toggle('plein',n>=(i+1)*20);
+        c.classList.toggle('pulse',n<100 && i===Math.floor(n/20));
+      });
+      taux.textContent=n+' %';
+    }
     var actifTri = el('input', {type:'checkbox'});
     var jours = tr('Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche','Monday Tuesday Wednesday Thursday Friday Saturday Sunday');
     var jour = el('select', {'aria-label':tr('Jour','Day')}, jours.split(' ').map(function(j,n) {return el('option',{value:n},j);}));
@@ -109,22 +179,30 @@
     }, 'tri-save');
     var prochaine = note('');
     function controles() {
-      actifTri.disabled = sauver.disabled = !disponible || busy;
+      var verrou = !disponible || busy || tourne;
+      retour.disabled = busy || tourne;
+      actifTri.disabled = sauver.disabled = lancer.disabled = debut.disabled = fin.disabled = verrou;
+      raccourcis.querySelectorAll('button').forEach(function(b){b.disabled=verrou;});
       jour.disabled = heure.disabled = actifTri.disabled || !actifTri.checked;
     }
     actifTri.addEventListener('change', controles);
     lancer.disabled = true; controles();
     ui.appendChild(el('header', {}, [el('span', {id:'tri-title'}, tr('Trier · ','Sort · ') + nom), fermerTri]));
     ui.appendChild(el('article', {}, [
-      note(tr('Analyse locale sur le serveur. Les photos restent en place jusqu’à ta validation.',
-              'Local analysis on the server. Photos stay in place until you approve a move.')), lancer, etatTri]));
-    ui.appendChild(el('article', {}, [
-      ligne([el('label', {}, [actifTri, tr('Contrôle hebdomadaire','Weekly review')]), note(tr('Heure de Paris','Paris time'))]),
-      ligne([jour, heure, sauver]), prochaine]));
-    ui.appendChild(rapport);
+      note(tr('Par date de réception, début et fin inclus. Le tri visuel respecte les tenues et ton ordre manuel.',
+              'By delivery date, both days included. Visual sorting keeps outfits and manual positions.')),
+      raccourcis, dates, lancer, niveau, etatTri, retour]));
+    var reglages = el('details',{'class':'tri-extra'},[
+      el('summary',{},tr('Planning hebdomadaire','Weekly schedule')),
+      el('article', {}, [
+        ligne([el('label', {}, [actifTri, tr('Tri hebdomadaire','Weekly sort')]), note(tr('Heure de Paris','Paris time'))]),
+        ligne([jour, heure, sauver]), prochaine])]);
+    var details = el('details',{'class':'tri-extra'},[el('summary',{},tr('Détails et suggestions','Details and suggestions')),rapport]);
+    ui.appendChild(reglages);ui.appendChild(details);
     root.appendChild(ui);
     ui.addEventListener('close', function() {
-      clearTimeout(poll); ui.remove();
+      if (!tourne && !envoi && !restauration) {clearTimeout(poll);}
+      ui.remove();
       if (changees && root.isConnected) { relire(tr('Classement actualisé','Sorting updated')); }
     });
     ui.showModal();
@@ -157,15 +235,21 @@
       return ligneTri;
     }
     function bilan(d) {
-      var cle = String(d.derniere) + String(d.perime);
+      var cle = String(d.derniere) + String(d.perime) + String(d.annule);
       if (affichage === cle) { return; }
       affichage = cle; rapport.replaceChildren();
       var a = d.resultat;
+      details.hidden = !a;
       if (!a) { return; }
       var intro = el('article', {}, [
         ligne([el('b',{},a.photos + ' photos'), note(quand(d.derniere))]),
         note(a.analysees + '/' + a.distinctes + tr(' images distinctes analysées',' unique images analyzed'))]);
       rapport.appendChild(intro);
+      if (a.visuel) {
+        if (a.plage) {intro.appendChild(note(a.plage[0].split('-').reverse().join('/')+' – '+a.plage[1].split('-').reverse().join('/')));}
+        intro.appendChild(note(a.visuel.manuelles + tr(' photos en ordre manuel · ',' photos in manual order · ') +
+          a.visuel.sans_repere + tr(' sans repères visuels',' missing visual features')));
+      }
       if (d.perime) {
         intro.appendChild(note(tr('Le classement a changé. Relance le tri pour actualiser les suggestions.',
                                     'Sorting changed. Run again for updated suggestions.'))); return;
@@ -182,32 +266,77 @@
       a.propositions.forEach(function(x) { rapport.appendChild(lignePhoto(x)); });
     }
     function requete(data) {
-      if (!ui.isConnected || busy) { return; }
+      if (!root.isConnected || (!ui.isConnected && !tourne && !envoi && !restauration) || busy) { return; }
       clearTimeout(poll); busy = true;
-      if (data) { lancer.disabled = true; controles(); etatTri.textContent = T.charge; }
+      if (data) { controles(); etatTri.textContent = T.charge; }
       appeler(data).then(function(d){
-        if (!ui.isConnected) { return; }
-        busy = false; disponible = d.disponible;
+        if (!root.isConnected) {return;}
+        busy = false; disponible = d.disponible; echecs = 0;
+        if (!init) {jourParis=d.jour_paris; selection('all');}
         if (!init || (data && data.action === 'planning')) {
           actifTri.checked = d.planning.actif; jour.value = d.planning.jour; heure.value = d.planning.heure; init = true;
         }
-        prochaine.textContent = d.prochaine ? tr('Prochain contrôle · ','Next review · ') + quand(d.prochaine) :
-          tr('Contrôle hebdomadaire désactivé pour ce profil.','Weekly review off for this profile.');
-        var tourne = d.statut === 'analyse' || d.statut === 'file';
-        lancer.disabled = !disponible || tourne;
+        prochaine.textContent = d.prochaine ? tr('Prochain tri · ','Next sort · ') + quand(d.prochaine) :
+          tr('Tri hebdomadaire désactivé pour ce profil.','Weekly sort off for this profile.');
+        var suivait = tourne || envoi;
+        tourne = d.statut === 'analyse' || d.statut === 'file';
+        retour.hidden = !d.annulable || tourne;
         controles();
-        etatTri.textContent = !disponible ? tr('Analyse locale indisponible sur ce serveur.','Local analysis unavailable on this server.') :
-          tourne ? tr('Analyse en cours. Tu peux fermer ce panneau.','Analysis in progress. You can close this panel.') :
-          d.statut === 'erreur' ? tr('Dernière analyse interrompue. Réessaie.','Last analysis interrupted. Try again.') :
-          data && data.action === 'planning' ? tr('Horaire enregistré.','Schedule saved.') : '';
         if (tourne && disponible) {
-          rapport.replaceChildren(); affichage = ''; poll = setTimeout(function(){ requete(); }, 2500);
-        } else { bilan(d); }
+          if(d.plage) {selection('custom'); debut.value=d.plage[0];fin.value=d.plage[1];}
+          else {selection('all');}
+          barres(d.progression || 0);
+          etatTri.textContent = d.statut === 'file' ? tr('En attente…','Queued…') :
+            d.progression < 55 ? tr('Analyse des photos…','Analyzing photos…') :
+            d.progression < 63 ? tr('Comparaison des scènes…','Comparing scenes…') :
+            tr('Rangement par tenue…','Sorting within outfits…');
+          rapport.replaceChildren(); details.hidden=true; affichage = '';
+          poll = setTimeout(function(){ requete(); }, 1150);
+          return;
+        }
+        envoi = false;
+        if (data && data.action === 'annuler') {
+          restauration = true; retour.disabled = lancer.disabled = true;
+          poll = setTimeout(function(){requete();},0);return;
+        }
+        bilan(d);
+        if (d.statut === 'erreur' || (!disponible && !restauration)) {
+          niveau.hidden = true;
+          etatTri.textContent = !disponible ? tr('Tri local indisponible.','Local sorting unavailable.') :
+            tr('Tri interrompu. L’ordre précédent est conservé.','Sort interrupted. Previous order kept.');
+          return;
+        }
+        if (data && data.action === 'planning') {etatTri.textContent=tr('Horaire enregistré.','Schedule saved.');return;}
+        if (!data && d.ordre && (!d.perime || restauration) && !montrerOrdre(m,d.ordre) && (suivait || restauration)) {
+          etatTri.textContent=tr('Tri enregistré. Actualise après le déplacement en cours.','Saved. Refresh when your move is complete.');
+          restauration=false;return;
+        }
+        if (restauration || d.annule) {
+          niveau.hidden=true;restauration=false;
+          etatTri.textContent=tr('Ordre précédent rétabli.','Previous order restored.');
+        } else if (d.perime) {
+          niveau.hidden=true;etatTri.textContent=tr('La galerie a changé. Relance le tri.','Gallery changed. Run again.');
+        } else if (suivait && d.resultat && d.resultat.visuel) {
+          barres(100);
+          var a=d.resultat;
+          etatTri.textContent=tr('Tri terminé · ','Sorted · ')+a.photos+' photos · '+a.visuel.modifies+tr(' groupes modifiés',' groups changed');
+        } else {etatTri.textContent='';}
+        if (suivait && ui.open && !reglages.open && !details.open && !d.perime && !data) {
+          poll=setTimeout(function(){if (ui.open && !busy && !reglages.open && !details.open) {ui.close();}},1150);
+        }
       }).catch(function(e) {
-        busy = false;
-        etatTri.textContent = e.message === 'vide' ? tr('Aucune photo à trier pour ce profil.','No photos to sort for this profile.') :
-          e.message === 'indisponible' ? tr('Analyse indisponible.','Analysis unavailable.') : T.reseau;
-        lancer.disabled = !disponible; controles();
+        busy=false;
+        if (tourne && echecs++ < 4) {
+          etatTri.textContent=tr('Reconnexion…','Reconnecting…');
+          poll=setTimeout(function(){requete();},2500);return;
+        }
+        tourne=false;envoi=false;restauration=false;niveau.hidden=true;
+        var msg={vide:tr('Aucune photo reçue sur cette période.','No photos received in this period.'),
+          dates:tr('Vérifie les deux dates.','Check both dates.'),
+          aucun:tr('Aucun tri à annuler.','No sort to undo.'),
+          occupe:tr('Un autre tri est en cours pour ce profil.','Another sort is running for this profile.'),
+          indisponible:tr('Tri indisponible.','Sort unavailable.')};
+        etatTri.textContent=msg[e.message] || T.reseau;controles();
       });
     }
     requete();

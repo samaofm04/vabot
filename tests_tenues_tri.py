@@ -111,5 +111,74 @@ class TestTri(unittest.TestCase):
         self.assertEqual(len(rapport["manquantes"]),1)
 
 
+    def test_plage(self):
+        for i,p in self.photos.items():
+            p["recu"] = "2026-12-0" + i
+        safe_json.write(tri.REGISTRE, {"emma":{"sources":self.photos}})
+
+        def post(**args):
+            return self.c.post("/tenues/tri", json={"model":"emma","action":"analyser",**args},
+                               headers=self.headers)
+        for args in ({"debut":"2026-12-01"}, {"debut":"2026-12-02","fin":"2026-12-01"},
+                     {"debut":"2026-12-02","fin":"2026-12-32"}, {"debut":2,"fin":True}):
+            self.assertEqual(post(**args).json["erreur"], "dates")
+        self.assertEqual(post(debut="2027-01-01",fin="2027-01-02").json["erreur"],"vide")
+        r=post(debut="2026-12-02",fin="2026-12-04")
+        self.assertEqual(r.json["plage"], ["2026-12-02","2026-12-04"])
+        self.assertEqual(list(tri._selection(self.photos,r.json["plage"])),["2","3","4"])
+        self.assertEqual(post().status_code,409)
+        self.assertEqual(post(debut="2026-12-02",fin="2026-12-04").status_code,200)
+
+    def test_ordre_et_retour(self):
+        plan = [{"ids":["3","2","1"], "cat":"Push", "tenue":"Blanc 1"}]
+        def undo():
+            return self.c.post("/tenues/tri",json={"model":"emma","action":"annuler"},headers=self.headers)
+        with patch("tenues_tri.subprocess.run") as run, patch.object(ts.td,"_lire_registre",return_value={"emma":{"sources":self.photos}}):
+            run.return_value.stdout = json.dumps({"empreinte":tri._signature(self.photos),"ordres":plan})
+            avant = tri.REGISTRE.read_bytes()
+            for _ in range(2):
+                tri.demander("emma")
+                self.assertEqual(undo().status_code,409)
+                self.assertTrue(tri._tour())
+                r = self.c.get("/tenues/tri?model=emma&ordre=1").json
+                self.assertTrue(r["annulable"])
+                self.assertEqual(r["ordre"]["Push"][:3],["3","2","1"])
+                self.assertFalse(tri.ordres("lola"))
+            self.assertTrue(undo().json["annule"])
+            self.assertEqual(undo().status_code,409)
+            self.assertEqual([p["id"] for p in ts.photos("emma")["Push"]][:3],["1","2","3"])
+            self.assertEqual(avant,tri.REGISTRE.read_bytes())
+
+    def test_tri_partial(self):
+        import tenues_visuel as vis
+        from itertools import combinations
+        photos={str(n):source(n,"Noir 6") for n in range(1,10)}
+        photos["6"]["nom"]="Noir 6 - Push 06.mp4"
+        photos["9"]["rang"]=0
+        cats=ts.classement(photos)
+        orig=cats["Push"]
+        self.assertEqual([p["id"] for p in orig],list("912345678"))
+        vals = dict(zip(combinations("1245",2),(.039,.157,.246,.147,.253,.271)))
+        def mesure(i,j):
+            val=vals[i,j]
+            return .95, .04, .01, 150, (val-.4*.05-.15*.04-.20*.01-.10/11)/.15
+        plan,bilan=vis.calculer(cats, [],set("1245"),mesure,lambda n:None)
+        self.assertEqual(bilan["modifies"],1)
+        self.assertEqual([p["id"] for p in vis.appliquer(orig,plan)],list("951324678"))
+        self.assertEqual(vis.calculer(cats,plan,set("1245"),mesure,lambda n:None)[0],plan)
+        self.assertEqual(vis.calculer(cats,plan,set("78"),mesure,lambda n:None)[0],plan)
+        photos["5"]["rang"]=1
+        manuel=vis.appliquer(ts.classement(photos)["Push"],plan)
+        self.assertEqual([p["id"] for p in manuel][:2],["9","5"])
+
+    def test_erreur_garde_ordre(self):
+        ancien=[{"cat":"Push","tenue":"Blanc 1","ids":["3","1","2"]}]
+        safe_json.write(tri.ETAT, {"emma":{"ordres":ancien}})
+        tri.demander("emma")
+        with patch("tenues_tri.subprocess.run") as run:
+            run.return_value.stdout = json.dumps({"empreinte":"perime","ordres":[]})
+            self.assertTrue(tri._tour())
+            self.assertEqual(tri.etat("emma")["statut"],"erreur")
+            self.assertEqual(tri.ordres("emma"),ancien)
 if __name__=="__main__":
     unittest.main()

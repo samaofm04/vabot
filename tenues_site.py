@@ -258,6 +258,26 @@ body.light .tns .tri-ui{color-scheme:light}
 .tns .tri-ui summary{cursor:pointer}
 .tns .tri-ui .tri-warn{color:#e09845}
 body.light .tns .tri-ui .tri-warn{color:#935011}
+.tns .tri-ui [hidden]{display:none!important}
+.tns .tri-ui .tri-choix{display:flex;flex-wrap:wrap;gap:6px}
+.tns .tri-ui .tri-choix button{flex:1 1 auto;padding:0 10px;font-size:13px;font-weight:500;min-height:36px}
+.tns .tri-ui .tri-choix button[aria-pressed=true]{border-color:var(--ui-accent,#3b82f6);background:color-mix(in srgb,var(--ui-accent,#3b82f6) 13%,var(--c));font-weight:650}
+.tns .tri-ui .tri-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tns .tri-ui .tri-dates label{display:grid;gap:5px;text-align:left;min-width:0;font-size:13px;font-weight:500;line-height:1.35;height:auto}
+.tns .tri-ui input[type=date]{position:static;appearance:auto;display:block;margin:0;padding:0 8px;box-sizing:border-box;height:40px;font:inherit;width:100%;min-width:0;max-width:100%;opacity:1;color:var(--x);background:var(--c);border-radius:9px;border:1px solid var(--b)}
+.tns .tri-ui .tri-extra{padding:14px 21px;border-top:1px solid var(--b)}
+.tns .tri-ui .tri-extra article{padding:14px 0 0;border:none}
+.tns .tri-ui .tri-extra summary{font-weight:550}
+.tns .tri-ui .tri-niveau,.tns .tri-ui .tri-carres{display:flex;align-items:center;justify-content:center;gap:8px}
+.tns .tri-ui .tri-niveau b{font-size:13px;font-weight:600;min-width:46px;font-variant-numeric:tabular-nums}
+.tns .tri-ui .tri-carres i{height:15px;width:15px;background:color-mix(in srgb,var(--x) 15%,transparent);border-radius:3px;display:block}
+.tns .tri-ui .tri-carres i.plein,.tns .tri-ui .tri-carres i.pulse{background:var(--ui-accent,#3b82f6)}
+.tns .tri-ui .tri-carres i.pulse{animation:tns-avance 1s ease-in-out infinite alternate}
+.tns .tri-ui .tri-retour{justify-self:center;height:32px;font-size:13px;border:0;color:var(--f)}
+.tns .tri-ui .tri-retour:hover{color:var(--x)}
+@keyframes tns-avance{from{opacity:.32;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.tns .tri-ui .tri-carres i.pulse{animation:none;opacity:.7}}
+@media(max-width:440px){.tns .tri-ui input[type=date]{font-size:13px;padding:0 3px}.tns .tri-ui .tri-dates{gap:7px}.tns .tri-ui .tri-extra{padding:13px 14px}}
 @media(max-width:500px){.tns .tri-ui article,.tns .tri-ui header{padding:14px}.tns .tri-ui .tri-save{width:100%}}
 @media(max-width:768px){.tns-g{padding:66px 10px 20px}.tns-g .lb-content-wrap img{--h:calc(100dvh - 90px)}.tns-g .lb-prev{left:14px}.tns-g .lb-next{right:14px}}
 @media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns-f i{display:none}.tns>label{padding:0 11px;font-size:13px}}
@@ -334,8 +354,16 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
     """{dossier: [photo]}, dans l'ordre de l'écran, qui est aussi celui de
     l'envoi vers MyPuls. Les doublons, que le tri n'a pas copiés, n'ont pas de
     nom : ils ne sont pas montrés."""
+    import tenues_tri, tenues_visuel
+    sources = (td._lire_registre().get(model) or {}).get("sources") or {}
+    ordres = tenues_tri.ordres(model)
+    return {c: tenues_visuel.appliquer(l, ordres) for c, l in classement(sources).items()}
+
+
+def classement(sources):
+    """Ordre de référence sans les permutations locales du bouton Trier."""
     out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
-    src = {i: s for i, s in ((td._lire_registre().get(model) or {}).get("sources") or {}).items()
+    src = {i: s for i, s in sources.items()
            if s.get("nom") and s.get("cat") in out}
     series = _series(src)
     for i, s in src.items():
@@ -369,7 +397,9 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
     h, ouvert, cats = [], html.escape, photos(m)
     if not any(cats.values()):
         return [f"<p>{t['vide']}</p>"]
-    cats[t["perso"]] = ordonner([p for c in PERSO for p in cats.get(c, [])])
+    import tenues_tri, tenues_visuel
+    cats[t["perso"]] = tenues_visuel.appliquer(
+        ordonner([p for c in PERSO for p in cats.get(c, [])]), tenues_tri.ordres(m))
     for k, (c, l) in enumerate(cats.items()):
         i = f"tns-{ouvert(m)}-{k}"
         h.append(f'<input type="radio" name="tns-{ouvert(m)}" id="{i}"{" checked" if not k else ""}>'
@@ -541,7 +571,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         if request.method == "POST":
             if not request.is_json or request.headers.get("X-Tenues-Tri") != "1" or request.headers.get("Sec-Fetch-Site") == "cross-site":
                 return jsonify(ok=False, erreur="forbidden"), 403
-            if not tri.etat(m)["disponible"]:
+            if d.get("action") != "annuler" and not tri.etat(m)["disponible"]:
                 return jsonify(ok=False, erreur="indisponible"), 503
             if d.get("action") == "planning":
                 try:
@@ -549,14 +579,25 @@ def register(app, deps: Dict[str, Any]) -> None:
                 except ValueError:
                     return jsonify(ok=False, erreur="horaire"), 400
             elif d.get("action") == "analyser":
-                if not tri._photos(m):
+                try:
+                    plage = tri.periode(d.get("debut"), d.get("fin"))
+                except ValueError:
+                    return jsonify(ok=False, erreur="dates"), 400
+                if not tri._selection(tri._photos(m), plage):
                     return jsonify(ok=False, erreur="vide"), 400
-                tri.demander(m)
+                if not tri.demander(m, plage):
+                    return jsonify(ok=False, erreur="occupe"), 409
+            elif d.get("action") == "annuler":
+                if not tri.annuler(m):
+                    return jsonify(ok=False, erreur="aucun"), 409
             else:
                 return jsonify(ok=False, erreur="action"), 400
         etat = tri.etat(m)
+        etat["jour_paris"] = tri.datetime.now(tri.PARIS).date().isoformat()
         if etat["resultat"]:
             etat["perime"] = tri._signature(tri._photos(m)) != etat["resultat"]["empreinte"]
+        if etat["statut"] == "pret" and request.args.get("ordre") == "1":
+            etat["ordre"] = {c: [p["id"] for p in l] for c, l in photos(m).items()}
         r = jsonify(ok=True, **etat)
         r.headers["Cache-Control"] = "no-store"
         return r
