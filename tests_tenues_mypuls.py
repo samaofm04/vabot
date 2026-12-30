@@ -200,6 +200,11 @@ _b = _io.BytesIO(); _Im.radial_gradient("L").resize((300, 300)).convert("RGBA").
 _r = _Im.open(_io.BytesIO(tm.micro_zoom("t.png", _b.getvalue())))
 check("micro-zoom : transparence intacte", _r.mode == "RGBA" and _r.getextrema()[3] == (255, 255))
 import subprocess as _sp, tempfile as _tf, os as _os
+_zd = _tf.mkdtemp()
+tm.ZOOM_VIDEO = __import__("pathlib").Path(_zd) / "zoom.json"
+check("zoom vidéo éteint de base : la vidéo part telle quelle", not tm.zoom_video_actif() and tm.micro_zoom("x.MOV", b"pas une video") == b"pas une video")
+tm.regler_zoom_video(True)
+check("zoom vidéo allumé : relu sans redémarrer", tm.zoom_video_actif())
 with _tf.TemporaryDirectory() as _d:
     _v = _os.path.join(_d, "v.mov")
     _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=1", "-f", "lavfi", "-i",

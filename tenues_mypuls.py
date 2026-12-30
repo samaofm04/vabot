@@ -19,6 +19,7 @@ from __future__ import annotations
 import mimetypes
 import re
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import quote
 
@@ -42,7 +43,7 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
     import io
     import random
     if str(mimetypes.guess_type(nom)[0] or "").startswith("video/"):
-        return _zoom_video(nom, octets)
+        return _zoom_video(nom, octets) if zoom_video_actif() else octets
     if not str(mimetypes.guess_type(nom)[0] or "").startswith("image/"):
         return octets
     try:
@@ -76,6 +77,22 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
     except Exception as x:                                        # noqa: BLE001
         print(f"[tenues] micro-zoom de {nom} impossible, envoi tel quel : {type(x).__name__} {x}", flush=True)
         return octets
+
+
+#: Propriétaire, 30/12/2026 : « ce zoom, de base, il soit désactivé et c'est à
+#: moi de l'activer ». Relu à chaque vidéo : le changer ne redémarre rien.
+ZOOM_VIDEO = Path(__file__).resolve().parent / "data" / "tenues_zoom.json"
+
+
+def zoom_video_actif() -> bool:
+    import safe_json
+    return bool((safe_json.load(ZOOM_VIDEO, default={}) or {}).get("video"))
+
+
+def regler_zoom_video(actif: bool) -> bool:
+    import safe_json
+    safe_json.write(ZOOM_VIDEO, {"video": bool(actif)})
+    return bool(actif)
 
 
 def _zoom_video(nom: str, octets: bytes) -> bytes:
