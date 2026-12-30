@@ -628,3 +628,9 @@ def demarrer(cle_ia: Callable[[], str]) -> None:
     if _FIL is None or not _FIL.is_alive():
         _FIL = threading.Thread(target=_boucle, args=(cle_ia,), name="tenues-drive", daemon=True)
         _FIL.start()
+    # Même garde VPS que le tri. Le contrôle local ne modifie aucune livraison.
+    try:
+        import tenues_tri
+        tenues_tri.demarrer()
+    except Exception as exc:
+        print(f"[tri local] indisponible ({type(exc).__name__})", flush=True)

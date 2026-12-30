@@ -224,6 +224,34 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-g .lb-header input{position:absolute;width:1px!important;height:1px;min-width:0;margin:0;padding:0;opacity:0}
 .tns-g button:focus-visible,.tns-g input:focus-visible+.sel-circle{outline:2px solid #fff;outline-offset:2px}
 body.sfw-on .tns img{filter:blur(22px) saturate(.5)}
+.tns-m>.tns-trier,.tns .tri-ui button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;width:auto;min-width:0;margin:0;padding:0 13px;height:38px;border:1px solid var(--b);border-radius:10px;background:var(--c);color:var(--x);font-family:inherit;line-height:1.2;font-size:14px;font-weight:600;box-shadow:none}
+.tns-m>.tns-trier{height:48px;vertical-align:top;margin:0 6px 18px 0;padding:0 17px 0 12px}
+.tns-m>.tns-trier:hover,.tns .tri-ui button:hover{border-color:var(--ui-accent,#3b82f6)}
+.tns-m>.tns-trier img,body.sfw-on .tns-m>.tns-trier img{filter:none;display:block;width:26px;height:26px;padding:1px;box-sizing:border-box;color-scheme:only light;background:#fff;border-radius:8px}
+.tns .tri-ui{position:fixed;inset:0;margin:auto;padding:0;width:min(560px,94vw);max-width:94vw;max-height:90dvh;overflow:auto;overscroll-behavior:contain;color:var(--x);background:var(--c);border:1px solid var(--b);border-radius:20px;box-shadow:0 24px 80px #0005;font-size:14px;line-height:1.45;text-align:left;color-scheme:dark}
+body.light .tns .tri-ui{color-scheme:light}
+.tns .tri-ui::backdrop{background:#0009;backdrop-filter:blur(4px)}
+.tns .tri-ui *{box-sizing:border-box}
+.tns .tri-ui header,.tns .tri-ui .tri-flex{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.tns .tri-ui header{position:sticky;top:0;z-index:1;background:var(--c);padding:16px 21px;border-bottom:1px solid var(--b);font-size:19px;font-weight:700}
+.tns .tri-ui header button{font-size:21px;width:34px;height:34px;border:0}
+.tns .tri-ui article{display:grid;gap:12px;padding:18px 21px;border-bottom:1px solid var(--b)}
+.tns .tri-ui small{font-size:13px;font-weight:400;color:var(--f);line-height:1.45;overflow-wrap:anywhere}
+.tns .tri-ui button.tri-go{background:var(--x);color:var(--c);border:0;height:42px}
+.tns .tri-ui button:disabled,.tns .tri-ui input:disabled,.tns .tri-ui select:disabled{opacity:.5;cursor:default}
+.tns .tri-ui :focus-visible,.tns-m>.tns-trier:focus-visible{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:3px}
+.tns .tri-ui label{display:flex;align-items:center;gap:10px;margin:0;font-weight:600;font-size:14px;color:var(--x)}
+.tns .tri-ui input[type=checkbox]{appearance:auto;position:static;opacity:1;width:17px;height:17px;min-width:0;margin:0;accent-color:var(--ui-accent,#3b82f6)}
+.tns .tri-ui select,.tns .tri-ui input[type=time]{width:auto;min-width:0;flex:1;margin:0;height:39px;border-radius:9px;padding:0 10px;color:var(--x);font-size:14px;background:var(--c);border:1px solid var(--b)}
+.tns .tri-ui .tri-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tns .tri-ui .tri-pair img{display:block;width:100%;height:min(25vh,214px);background:#8881;border-radius:10px;object-fit:contain;margin-bottom:7px}
+.tns .tri-ui .tri-pair b{display:block;font-size:14px;overflow-wrap:anywhere}
+.tns .tri-ui [role=status]:empty{display:none}
+.tns .tri-ui details{font-size:13px;overflow-wrap:anywhere}
+.tns .tri-ui summary{cursor:pointer}
+.tns .tri-ui .tri-warn{color:#e09845}
+body.light .tns .tri-ui .tri-warn{color:#935011}
+@media(max-width:500px){.tns .tri-ui article,.tns .tri-ui header{padding:14px}.tns .tri-ui .tri-save{width:100%}}
 @media(max-width:768px){.tns-g{padding:66px 10px 20px}.tns-g .lb-content-wrap img{--h:calc(100dvh - 90px)}.tns-g .lb-prev{left:14px}.tns-g .lb-next{right:14px}}
 @media(max-width:600px){.tns section{padding:10px}.tns-p{grid-template-columns:repeat(2,1fr);gap:10px}.tns-f i{display:none}.tns>label{padding:0 11px;font-size:13px}}
 """
@@ -383,6 +411,9 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
         # ni input ni div, donc hors des règles nth-of-type des onglets
         import models_vault
         h.append(models_vault.BOUTON_PLUS)
+        trier = "Sort" if langue == "en" else "Trier"
+        h.append(f'<button type="button" class="tns-trier" aria-haspopup="dialog">'
+                 f'<img src="/static/tenues/chatgpt.svg" alt="" width="24" height="24">{trier}</button>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")
@@ -476,6 +507,40 @@ def register(app, deps: Dict[str, Any]) -> None:
             return "", 401
         return send_file(str(td.BOT_DIR / "tenues_app.js"), mimetype="text/javascript", conditional=True)
 
+    @app.route("/tenues/tri", methods=["GET", "POST"])
+    def tenues_tri_local():
+        if not deps["is_auth"]():
+            return jsonify(ok=False, erreur="unauth"), 401
+        if not deps["is_admin"]():
+            return jsonify(ok=False, erreur="forbidden"), 403
+        import tenues_tri as tri
+        d = _corps() if request.method == "POST" else request.args
+        m = d.get("model")
+        if not isinstance(m, str) or m not in models_montrees():
+            return jsonify(ok=False, erreur="profil"), 404
+        if request.method == "POST":
+            if not request.is_json or request.headers.get("X-Tenues-Tri") != "1" or request.headers.get("Sec-Fetch-Site") == "cross-site":
+                return jsonify(ok=False, erreur="forbidden"), 403
+            if not tri.etat(m)["disponible"]:
+                return jsonify(ok=False, erreur="indisponible"), 503
+            if d.get("action") == "planning":
+                try:
+                    tri.regler(m, d.get("planning"))
+                except ValueError:
+                    return jsonify(ok=False, erreur="horaire"), 400
+            elif d.get("action") == "analyser":
+                if not tri._photos(m):
+                    return jsonify(ok=False, erreur="vide"), 400
+                tri.demander(m)
+            else:
+                return jsonify(ok=False, erreur="action"), 400
+        etat = tri.etat(m)
+        if etat["resultat"]:
+            etat["perime"] = tri._signature(tri._photos(m)) != etat["resultat"]["empreinte"]
+        r = jsonify(ok=True, **etat)
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
     @app.route("/tenues/mypuls/dossiers")
     def tenues_dossiers():
         return _json(lambda: {"dossiers": envoi.dossiers(request.args.get("model", ""), deps["mypuls"])})
@@ -526,6 +591,19 @@ def register(app, deps: Dict[str, Any]) -> None:
         import tenues_fusion
         from flask import session
         d = _corps()
+        if d.get("tri"):
+            import tenues_tri as tri
+            m = str(d.get("model") or "")
+            ids = d.get("photos")
+            if m not in models_montrees() or not isinstance(ids, list) or len(ids) != 1:
+                return jsonify(ok=False, erreur="profil"), 400
+            p = (tri.etat(m).get("resultat") or {}).get("propositions", [])
+            photo = next((x for x in p if x["id"] == ids[0] and x["vers"] == d.get("vers")), None)
+            src = tri._photos(m)
+            actuel = src.get(str(ids[0]), {})
+            if (not photo or actuel.get("main") or actuel.get("garde") or actuel.get("nom") != photo["nom"]
+                    or actuel.get("tenue") != photo["de"] or src.get(photo["exemple"], {}).get("tenue") != photo["vers"]):
+                return jsonify(ok=False, erreur="modifie"), 409
         if td._FIL is None or not td._FIL.is_alive():
             # une copie du site ne range rien : la demande attendrait pour toujours
             return jsonify({"ok": False, "erreur": "Le tri ne tourne pas sur cette copie du site : rien n'est déplacé."}), 503
