@@ -65055,9 +65055,16 @@ def create_app():
         corps = request.get_data(cache=False) or b""
         # Siri et le bot Threads envoient leurs clics ici tous les deux : la
         # signature est acceptee pour la cle de l'un OU de l'autre.
-        # Discord n'attend que 3 s : rien ne se lit sur le disque avant de repondre.
-        if not _vd.signature_du_clic(corps, request.headers.get("X-Signature-Ed25519", ""),
-                                     request.headers.get("X-Signature-Timestamp", "")):
+        sig = (request.headers.get("X-Signature-Ed25519", ""), request.headers.get("X-Signature-Timestamp", ""))
+        # Le pointage (« ptg: ») se verifie sans lire le disque : au changement
+        # de shift, la porte depassait les 3 s de Discord (30/12/2026). Lui
+        # seul : les autres boutons n'ont pas eu ce probleme.
+        if b'"ptg:' in corps:
+            valide = _vd.signature_du_clic(corps, *sig)
+        else:
+            _vd._charger_config()
+            valide = _vd.signature_valide(corps, *sig)
+        if not valide:
             return ("signature invalide", 401)
         try:
             charge = json.loads(corps.decode("utf-8"))

@@ -684,7 +684,7 @@ def signature_valide(corps: bytes, signature_hex: str, horodatage: str,
 #: Les cles des clics, gardees en memoire (signature_du_clic).
 _CLES_CLICS: Dict[str, Any] = {"cles": [], "ts": 0.0, "relit": False}
 CLES_CLICS_S = 60             # au-dela : relues en fond, le clic n'attend pas
-CLES_CLICS_MAX_S = 600        # au-dela : relues avant de repondre (une cle retiree ne reste pas valable)
+CLES_CLICS_MAX_S = 1800       # au-dela : relues avant de repondre (une cle retiree ne reste pas valable)
 
 
 def _relire_cles_clics() -> List[str]:
@@ -695,7 +695,9 @@ def _relire_cles_clics() -> List[str]:
 
 
 def signature_du_clic(corps: bytes, signature_hex: str, horodatage: str) -> bool:
-    """signature_valide() pour la porte des clics, sans lire le disque.
+    """signature_valide() pour un clic de pointage, sans lire le disque. Les
+    cles sont relues toutes les 5 min par pointage_discord.installer_si_possible :
+    sans ca, le premier clic d'un shift, apres des heures sans clic, attendrait.
 
     30/12/2026 : chaque clic relisait la configuration et les jetons des bots
     (une dizaine d'acces disque) avant tout le reste. Site charge, la porte

@@ -58,7 +58,7 @@ FOND.pop()()
 verifier("cle retiree : refusee apres la relecture", not vd.signature_du_clic(CORPS, signe(neuf), T)
          and not vd._CLES_CLICS["relit"])
 CLES.remove(pub_siri)
-vd._CLES_CLICS["ts"] = time.time() - 700
+vd._CLES_CLICS["ts"] = time.time() - 1900
 verifier("cles trop vieilles : relues avant de repondre", not vd.signature_du_clic(CORPS, signe(siri), T))
 
 print(f"{OK} réussites, {len(KO)} échecs")

@@ -244,17 +244,16 @@ def etat() -> Dict[str, Any]:
     return d
 
 
-def _ecrire_etat(d: Dict[str, Any]) -> None:
-    safe_json.write(str(FICHIER_ETAT), d)
+def _ecrire_etat(d: Dict[str, Any]) -> bool:
+    return safe_json.write(str(FICHIER_ETAT), d)
 
 
-def _journal(jour: str, evt: Dict[str, Any]) -> None:
+def _journal(jour: str, evt: Dict[str, Any]) -> bool:
     p = DOSSIER_JOURNAL / f"{jour}.json"
     d = safe_json.load(str(p), default=None)
     d = d if isinstance(d, dict) else {"jour": jour, "evenements": []}
     d.setdefault("evenements", []).append(evt)
-    DOSSIER_JOURNAL.mkdir(parents=True, exist_ok=True)
-    safe_json.write(str(p), d)
+    return safe_json.write(str(p), d)
 
 
 def journal(jour: str) -> List[Dict[str, Any]]:
@@ -274,10 +273,13 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
     with _VERROU:
         d = etat()
         p = d["presences"][marche].get(uid) or {}
-        # un depart oublie : le shift est fini depuis OUBLI_H, on le clot
+        avant = p
+        # Un depart oublie : le shift est fini depuis OUBLI_H, on le clot. Une
+        # arrivee le clot des la fin : c'est un second shift qui commence. Avant,
+        # elle etait refusee (« déjà pointé ») et ce shift manquait pour la paye.
         if p.get("statut") in ("en_poste", "pause") and p.get("jour") and p.get("shift"):
             _, fin = bornes(p["jour"], p["shift"])
-            if now >= fin + timedelta(hours=OUBLI_H):
+            if now >= fin + timedelta(hours=0 if action == "arrivee" else OUBLI_H):
                 p = dict(p, statut="parti", depart=None, oubli=True)
         statut = p.get("statut") or "parti"
         evt = {"ts": now.timestamp(), "uid": uid, "nom": nom, "marche": marche, "action": action}
@@ -286,6 +288,11 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
             if statut in ("en_poste", "pause"):
                 return {"ok": False, "texte": f"Tu es déjà pointé depuis **{_hm(datetime.fromtimestamp(p['arrivee'], _zone()))}**."}
             jour, shift = shift_de(now, shifts_roles)
+            # Parti a 13h52, revenu a 13h55 : il enchaine sur 14h-20h, meme sans
+            # le role de ce shift. Range dans 8h-14h (« 355 min de retard »), son
+            # second shift disparaissait du suivi, donc de la paye (30/12/2026).
+            if p.get("depart") and (p.get("jour"), p.get("shift")) == (jour, shift):
+                jour, shift = shift_de(now, [])
             debut, _ = bornes(jour, shift)
             retard = int((now - debut).total_seconds() // 60)
             p = {"nom": nom, "statut": "en_poste", "jour": jour, "shift": shift,
@@ -295,6 +302,9 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
             ret = (f"⏰ **{retard} min de retard**" if retard > TOLERANCE_MIN else
                    f"{_duree(avance * 60)} en avance" if avance > 0 else "à l’heure")
             texte = f"🟢 Arrivée notée à **{_hm(now)}** (shift {shift.replace('-', 'h–')}h) · {ret}. Bon shift !"
+            if avant.get("statut") in ("en_poste", "pause"):
+                texte += (f"\n⚠️ Ton départ du shift {avant['shift'].replace('-', 'h–')}h n’a pas été pointé : "
+                          "préviens ton manager.")
         elif action == "pause":
             if statut != "en_poste":
                 return {"ok": False, "texte": "Tu n’es pas pointé en poste : clique d’abord sur **Arrivée**."
@@ -329,8 +339,13 @@ def pointer(marche: str, action: str, uid: str, nom: str, roles_membre: List[str
         else:
             return {"ok": False, "texte": "Action inconnue."}
         d["presences"][marche][uid] = p
-        _ecrire_etat(d)
-        _journal(evt["jour"], evt)
+        # Le journal fait la paye : « noté » ne se dit que si c'est ecrit.
+        if not _ecrire_etat(d) or not _journal(evt["jour"], evt):
+            d["presences"][marche][uid] = avant         # il pourra recliquer
+            _ecrire_etat(d)
+            print(f"[pointage-discord] {action} de {nom} ({uid}) PAS ENREGISTRÉ : écriture impossible", flush=True)
+            return {"ok": False, "texte": "❌ Ton pointage n’a **pas** été enregistré. Reclique dans un instant ; "
+                                          "si ça continue, préviens ton manager."}
     return {"ok": True, "texte": texte, "evt": evt}
 
 
@@ -546,7 +561,11 @@ _DERNIER_ESSAI = {"ts": 0.0, "dit": ""}
 
 def installer_si_possible() -> Optional[Dict[str, Any]]:
     """Appele toutes les 5 minutes par le site : installe des que Siri en a
-    le droit, et ne dit le manque qu'une fois dans le journal."""
+    le droit, et ne dit le manque qu'une fois dans le journal. Garde aussi
+    pret ce qu'un clic doit savoir (cles, roles) : il n'a que 3 s."""
+    import verif_discord as _vd
+    _vd._relire_cles_clics()
+    roles()
     d = etat()
     if all(d["salons"].get(k) for k in ("pointage", "suivi_OF", "suivi_MYM")) and d["messages"].get("pointage"):
         return None
