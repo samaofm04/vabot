@@ -474,7 +474,40 @@
       if (ev.target.closest && ev.target.closest('#market-floating [data-mkopt]') && window.__tnsMarche) { window.__tnsMarche(); }
     });
   }
+  /* Désactiver une photo pour l'envoi (propriétaire, 30/12/2026) : elle reste
+     à sa place, grise et marquée, et ne part pas vers MyPuls. Tout de suite à
+     l'écran, partout où elle est montrée ; un refus du serveur la remet. */
+  function poserOff(id, off) {
+    root.querySelectorAll('.tns-v[data-id="' + id.replace(/"/g, '') + '"]').forEach(function (v) {
+      v.classList.toggle('off', off);
+      var b = v.querySelector('.tns-o'), m = v.querySelector('.tns-om'), a = v.querySelector('a');
+      if (b) { b.setAttribute('aria-pressed', String(off)); b.title = off ? T.offr : T.offd; b.setAttribute('aria-label', b.title); }
+      if (off && !m && a) { a.insertBefore(el('span', { 'class': 'tns-om' }, T.off), a.lastChild); }
+      if (!off && m) { m.remove(); }
+    });
+  }
+  function desactiver(ids, off, m) {
+    if (!ids.length) { return; }
+    var avant = {};
+    ids.forEach(function (i) { var v = root.querySelector('.tns-v[data-id="' + i.replace(/"/g, '') + '"]'); avant[i] = !!(v && v.classList.contains('off')); poserOff(i, off); });
+    erreur = ''; dessiner();
+    fetch('/tenues/desactiver', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: m, photos: ids, off: off }) })
+      .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
+      .then(function (d) {
+        if (d.ok) { return; }
+        ids.forEach(function (i) { poserOff(i, avant[i]); });
+        erreur = d.erreur || T.reseau; dessiner();
+      });
+  }
+  function eteintes(l) { return l.filter(function (c) { return c.closest('.tns-v').classList.contains('off'); }); }
   root.addEventListener('click', function (ev) {
+    var o = ev.target.closest('.tns-o');
+    if (o) {
+      var v = o.closest('.tns-v'), c = v.querySelector('.sel-cb');
+      desactiver([v.getAttribute('data-id')], !v.classList.contains('off'), c ? c.getAttribute('data-model') : model);
+      return;
+    }
     var t = ev.target.closest('.tns-t');
     if (t) { tout(t.closest('section'), t.getAttribute('data-cat')); return; }
     var a = ev.target.closest('.tns-v a');
@@ -707,6 +740,7 @@
     if (!fini && arretee) { bilan = [T.arret]; }
     if (deja && !rien) { bilan.push(deja + ' ' + T.dejala2); }
     if (n.laisse) { bilan.push(n.laisse + ' ' + T.laissees); }
+    if (e.desactivees) { bilan.push(e.desactivees + ' ' + T.offenv); }
     fen.bilan.textContent = bilan.join(' · ');
     var part = 0;
     e.photos.forEach(function (p) {
@@ -739,6 +773,11 @@
     var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
     if (envoi()) { h = h.concat(envoyable()); }
     h = h.concat(deplacable());
+    // les cochées : toutes désactivées → les réactiver ; sinon les désactiver
+    var cc = cases().filter(function (x) { return x.checked; }), toutes = cc.length > 0 && eteintes(cc).length === cc.length;
+    h.push(bouton(toutes ? T.react : T.desact, function () {
+      desactiver(cc.map(function (x) { return x.getAttribute('data-id'); }), !toutes, cc.length ? cc[0].getAttribute('data-model') : model);
+    }));
     return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
   }
 
@@ -1051,6 +1090,8 @@
   function notes() {
     var c = cases().filter(function (x) { return x.checked; }).map(function (x) { return x.closest('.tns-v'); }), out = [];
     var deux = c.filter(risque).length, non = c.filter(function (v) { return typeof pp(v) === 'string'; }).length, att = c.filter(function (v) { return pp(v) === null; }).length;
+    var off = c.filter(function (v) { return v.classList.contains('off'); }).length;
+    if (off) { out.push(el('span', { 'class': 'gris' }, '⊘ ' + dit(T.offcoche, off))); }
     if (deux) { out.push(el('span', { 'class': 'mal' }, '⚠️ ' + dit(T.ppcoche, deux))); }
     if (att) { out.push(el('span', { 'class': 'gris' }, dit(T.ppattc, att))); }
     if (non) { out.push(el('span', { 'class': 'gris' }, dit(T.ppnonc, non))); }

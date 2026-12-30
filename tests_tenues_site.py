@@ -22,7 +22,7 @@ def check(nom, cond):
 
 
 tmp = Path(tempfile.mkdtemp())
-td.REGISTRE, ts.CACHE = tmp / "r.json", tmp / "vues"
+td.REGISTRE, ts.CACHE, ts.DESACTIVEES = tmp / "r.json", tmp / "vues", tmp / "desactivees.json"
 # la table des créatrices (le « + ») : jamais celle du vrai data/. Deux
 # créatrices US ajoutées comme par le « + » : Mia, dont le dossier Drive et les
 # livraisons s'appellent « valeria », et Nina.

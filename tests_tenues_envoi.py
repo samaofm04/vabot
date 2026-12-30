@@ -24,6 +24,8 @@ def check(nom, cond):
 
 D = Path(tempfile.mkdtemp())
 td.REGISTRE, envoi.FICHIER = D / "registre.json", D / "envois.json"
+import tenues_site as _ts0
+_ts0.DESACTIVEES = D / "desactivees.json"          # jamais le vrai data/
 import models_vault as mv
 mv.FICHIER, mv.PHOTOS = D / "models_vault.json", D / "models_vault"
 SRC = {f"id{n}": {"cat": "Feed", "tenue": "Blanc 1", "nom": f"Blanc 1 - Feed {n:02d}.jpg"} for n in range(1, 5)}
@@ -266,6 +268,36 @@ c.post("/tenues/mypuls/agir", json={"model": "emma", "envoi": e["id"], "action":
 passe()
 check("réponse perdue à la fin : arrêt, puis « Réessayer » ne fait pas de double",
       arret and [x[2] for x in mp.recu[n:]] == [noms[0], noms[2]])
+
+# --- désactiver des photos pour l'envoi
+role["admin"] = False
+check("désactiver : accès complet seulement", c.post("/tenues/desactiver", json={"model": "emma", "photos": ["id2"], "off": True}).status_code == 403)
+role["admin"] = True
+r = c.post("/tenues/desactiver", json={"model": "emma", "photos": ["id2"], "off": True})
+check("désactiver : tout de suite, gardé à part (ni registre ni Drive)", r.status_code == 200 and r.json["off"] == ["id2"]
+      and "id2" in json.loads(ts.DESACTIVEES.read_text())["emma"] and "off" not in json.loads(td.REGISTRE.read_text())["emma"]["sources"]["id2"])
+check("désactiver : une photo inconnue est refusée avec une phrase",
+      c.post("/tenues/desactiver", json={"model": "emma", "photos": ["zz"], "off": True}).json["erreur"])
+h = ts.rendu_html("fr", True)
+bloc = h[h.index('data-id="id2"') - 200:h.index('data-id="id2"') + 900]
+check("désactivée : grise et marquée, à sa place, le bouton la réactive",
+      'class="tns-v off"' in bloc and 'class="tns-om">Désactivée' in bloc and 'class="tns-o" aria-pressed="true"' in bloc
+      and h.count('class="tns-o"') == h.count('class="sel-cb"'))
+check("les autres rôles la voient grise, sans bouton", 'class="tns-v off"' in ts.rendu_html("fr") and 'class="tns-o"' not in ts.rendu_html("fr"))
+n = len(mp.recu)
+r = envoyer(nouveau="SANS-ID2", photos=["id1", "id2", "id3"])
+passe()
+e = c.get("/tenues/mypuls/etat?model=emma").json["envoi"]
+check("à l'envoi : la désactivée ne part pas, et l'envoi le dit",
+      r.status_code == 200 and r.json["desactivees"] == 1 and e.get("desactivees") == 1
+      and [x[2] for x in mp.recu[n:]] == [SRC["id1"]["nom"], SRC["id3"]["nom"]] and "id2" not in [p["id"] for p in e["photos"]])
+n = len(mp.recu)
+r = envoyer(nouveau="RIEN", photos=["id2"])
+passe()
+check("toutes désactivées : refusé avec une phrase, aucun dossier créé, rien ne part",
+      r.status_code == 400 and "désactivées" in r.json["erreur"] and len(mp.recu) == n and not any(x["nom"] == "RIEN" for x in mp.d))
+c.post("/tenues/desactiver", json={"model": "emma", "photos": ["id2"], "off": False})
+check("réactivée : de nouveau normale", 'class="tns-v off"' not in ts.rendu_html("fr", True) and json.loads(ts.DESACTIVEES.read_text())["emma"] == {})
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

@@ -190,10 +190,12 @@ def verifier(model: str, photos: List[str], connues: Dict[str, str]) -> None:
 
 def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "",
             connues: Optional[Dict[str, str]] = None, source: str = "tenues",
-            suite: Optional[Dict[str, Any]] = None) -> str:
+            suite: Optional[Dict[str, Any]] = None, desactivees: int = 0) -> str:
     """Met un envoi dans la file, dans l'ordre reçu. `connues` : ce que l'écran
     a le droit d'envoyer ({id: nom}) ; par défaut, les photos de Tenues.
-    `suite` : ce que l'écran fera des médias une fois arrivés (voir arrives)."""
+    `suite` : ce que l'écran fera des médias une fois arrivés (voir arrives).
+    `desactivees` : combien de photos cochées il avait désactivées et que
+    l'écran a laissées : gardé dans l'envoi, pour que sa fenêtre le dise."""
     _compte(model)
     connues, vues, l = _photos(model) if connues is None else connues, set(), []
     with _VERROU:
@@ -206,6 +208,7 @@ def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "
                 l.append({"id": i, "nom": connues[i], "etat": "deja" if i in deja else "attente"})
         e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par, "source": source,
              "quand": int(time.time()), "raison": "", **({"suite": suite} if suite else {}),
+             **({"desactivees": int(desactivees)} if desactivees else {}),
              "etat": "en_cours" if any(p["etat"] == "attente" for p in l) else "fini"}
         d["envois"] = (d["envois"] + [e])[-GARDES:]
         safe_json.write(FICHIER, d)

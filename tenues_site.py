@@ -95,8 +95,10 @@ PERSO = ("Feed", "Push", "Stories")
 #: Au-delà, une tenue relivrée est une autre série (voir _series).
 ECART_SERIE_S = 30 * 86400
 
-T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout", "recu": "Livrée sur Telegram le "},
-     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All", "recu": "Delivered on Telegram: "}}
+T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout", "recu": "Livrée sur Telegram le ",
+            "off": "Désactivée", "offd": "Désactiver pour l’envoi", "offr": "Réactiver pour l’envoi"},
+     "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All", "recu": "Delivered on Telegram: ",
+            "off": "Turned off", "offd": "Turn off for sending", "offr": "Turn back on for sending"}}
 MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 #: Les textes de tenues_app.js.
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
@@ -115,7 +117,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "lache": "Lâcher ici", "enreg": "Sauvegarde…", "ensuite": "{n} en attente", "sauve": "Tout est sauvegardé ✓", "perdu": "Une sauvegarde n’a pas abouti : l’écran remontre ce qui est enregistré.", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "off": "Désactivée", "offd": "Désactiver pour l’envoi", "offr": "Réactiver pour l’envoi", "desact": "Désactiver", "react": "Réactiver", "offcoche": "{n} désactivée(s) parmi les cochées : non envoyée(s)", "offenv": "désactivée(s), non envoyée(s)", "offtout": "Les photos cochées sont toutes désactivées : rien à envoyer.", "enreg": "Sauvegarde…", "ensuite": "{n} en attente", "sauve": "Tout est sauvegardé ✓", "perdu": "Une sauvegarde n’a pas abouti : l’écran remontre ce qui est enregistré.", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -132,7 +134,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "lache": "Drop here", "enreg": "Saving…", "ensuite": "{n} waiting", "sauve": "All saved ✓", "perdu": "A save did not go through: the screen shows what is saved.", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "off": "Turned off", "offd": "Turn off for sending", "offr": "Turn back on for sending", "desact": "Turn off", "react": "Turn on", "offcoche": "{n} turned off among the ticked ones: not sent", "offenv": "turned off, not sent", "offtout": "All ticked photos are turned off: nothing to send.", "enreg": "Saving…", "ensuite": "{n} waiting", "sauve": "All saved ✓", "perdu": "A save did not go through: the screen shows what is saved.", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -212,6 +214,12 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
 .tns .tns-v[hidden],.tns section[hidden]{display:none}
 .tns .tns-v[draggable=true]{cursor:grab}
+.tns .tns-v.off img{opacity:.3;filter:grayscale(1)}
+.tns .tns-v .tns-om{position:absolute;left:50%;top:calc(50% - 22px);transform:translateX(-50%);padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none}
+.tns .tns-v .tns-o{position:absolute;top:8px;right:44px;width:28px;height:28px;min-width:0;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font:600 16px/28px inherit;font-family:inherit;text-align:center;cursor:pointer;box-shadow:none;opacity:.85}
+.tns .tns-v .tns-o:hover{opacity:1}
+.tns .tns-v .tns-o[aria-pressed=true]{background:#dc2626;opacity:1}
+.tns .tns-v .tns-o:focus-visible{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
 .tns .tns-v.part{opacity:.35}
 .tns .tns-v.avant{box-shadow:-5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
 .tns .tns-v.apres{box-shadow:5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
@@ -290,6 +298,41 @@ body.light .tns .tri-ui .tri-warn{color:#935011}
 """
 
 
+#: Les photos qu'il a désactivées pour l'envoi (propriétaire, 30/12/2026 :
+#: « des boutons pour que je puisse désactiver des photos pour que ça ne les
+#: prenne pas en compte au moment de l'envoi »). Un fichier à part, écrit par
+#: le site : ni le registre (au tri) ni le Drive ne changent, et rien n'est
+#: retiré de l'écran. {model: {photo: {"par", "quand"}}}.
+DESACTIVEES = td.BOT_DIR / "data" / "tenues_desactivees.json"
+_VERROU_OFF = threading.Lock()
+
+
+def desactivees(model: str) -> Dict[str, Any]:
+    return (safe_json.load(DESACTIVEES, default={}) or {}).get(model) or {}
+
+
+def desactiver(model: str, ids: List[str], off: bool, par: str = "") -> List[str]:
+    """Désactive (off) ou réactive des photos de l'écran. Rend celles qui
+    sont désactivées parmi `ids` après le changement."""
+    src = (td._lire_registre().get(model) or {}).get("sources") or {}
+    ids = list(dict.fromkeys(str(i) for i in ids))
+    if not ids:
+        raise ValueError("Aucune photo choisie.")
+    if any(not (src.get(i) or {}).get("nom") for i in ids):
+        raise ValueError("Une des photos n'est plus dans l'écran. Recharge la page.")
+    with _VERROU_OFF:
+        tout = safe_json.load(DESACTIVEES, default={}) or {}
+        l = tout.setdefault(model, {})
+        for i in ids:
+            if off:
+                l.setdefault(i, {"par": par, "quand": int(time.time())})
+            else:
+                l.pop(i, None)
+        if not safe_json.write(DESACTIVEES, tout):
+            raise ValueError("Le choix n'a pas pu être enregistré.")
+    return [i for i in ids if i in l]
+
+
 def _naturel(nom: str) -> list:
     return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", nom)]
 
@@ -363,17 +406,17 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
     import tenues_tri, tenues_visuel
     sources = (td._lire_registre().get(model) or {}).get("sources") or {}
     ordres = tenues_tri.ordres(model)
-    return {c: tenues_visuel.appliquer(l, ordres) for c, l in classement(sources).items()}
+    return {c: tenues_visuel.appliquer(l, ordres) for c, l in classement(sources, desactivees(model)).items()}
 
 
-def classement(sources):
+def classement(sources, off=()):
     """Ordre de référence sans les permutations locales du bouton Trier."""
     out: Dict[str, List[Dict[str, Any]]] = {c: [] for c in td.CATEGORIES.values()}
     src = {i: s for i, s in sources.items()
            if s.get("nom") and s.get("cat") in out}
     series = _series(src)
     for i, s in src.items():
-        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "tenue": s.get("tenue") or td.AUTRE, "rang": s.get("rang"), "moment": _moment(s),
+        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "tenue": s.get("tenue") or td.AUTRE, "rang": s.get("rang"), "off": i in off, "moment": _moment(s),
                               "proches": s.get("proches") or [], "date": _date(s.get("recu")), "recu": s.get("recu") or ""})
     return {c: ordonner(l) for c, l in out.items()}
 
@@ -436,8 +479,15 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
                 glisse = ' draggable="true"' if cocher else ""
-                h.append(f'<div class="tns-v"{glisse} data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit} draggable="false"><img src="{u}?vignette=1" draggable="false" '
-                         f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
+                # désactivée pour l'envoi : grise et marquée, à sa place ; le
+                # bouton la réactive (accès complet seulement)
+                eteinte = ' off' if p["off"] else ""
+                marque = f'<span class="tns-om">{ouvert(t["off"])}</span>' if p["off"] else ""
+                bascule = (f'<button type="button" class="tns-o" aria-pressed="{"true" if p["off"] else "false"}" '
+                           f'title="{ouvert(t["offr"] if p["off"] else t["offd"])}" aria-label="{ouvert(t["offr"] if p["off"] else t["offd"])}">⊘</button>'
+                           if cocher else "")
+                h.append(f'<div class="tns-v{eteinte}"{glisse} data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit} draggable="false"><img src="{u}?vignette=1" draggable="false" '
+                         f'loading="lazy" decoding="async" alt="{court}">{date}{marque}{court}</a>{bascule}{coche}</div>')
             h.append("</div></section>")
         if not l:
             h.append(f"<p>{t['vide']}</p>")
@@ -646,6 +696,8 @@ def register(app, deps: Dict[str, Any]) -> None:
         def faire():
             m, mp = str(d.get("model") or ""), deps["mypuls"]
             photos = [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else []
+            if photos and all(i in desactivees(m) for i in photos):
+                raise envoi.Refus("Les photos cochées sont toutes désactivées : rien à envoyer.")
             if d.get("dossier"):
                 dos = next(({"id": x["id"], "nom": x["nom"]} for x in envoi.dossiers(m, mp)
                             if x["id"] == str(d["dossier"])), None)
@@ -654,8 +706,11 @@ def register(app, deps: Dict[str, Any]) -> None:
                 envoi.relire(m, dos["id"], mp)
             else:
                 dos = envoi.creer_dossier(m, d.get("nouveau"), mp)
-            envoi.deposer(m, dos, photos)
-            return {"dossier": dos}
+            # les désactivées ne partent pas, et l'envoi le dit (jamais en silence)
+            off = desactivees(m)
+            laissees = [i for i in photos if i in off]
+            envoi.deposer(m, dos, [i for i in photos if i not in off], desactivees=len(laissees))
+            return {"dossier": dos, "desactivees": len(laissees)}
         return _json(faire)
 
     @app.route("/tenues/mypuls/agir", methods=["POST"])
@@ -734,6 +789,25 @@ def register(app, deps: Dict[str, Any]) -> None:
                 break
             time.sleep(0.5)
         r = jsonify({"ok": True, "fait": fait, "demande": dem})
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/tenues/desactiver", methods=["POST"])
+    def tenues_desactiver():
+        """Désactiver une photo pour l'envoi, ou la réactiver : accès complet
+        seulement, comme les ronds. Tout de suite, sans le tri ni le Drive."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if not deps["is_admin"]():
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        from flask import session
+        d = _corps()
+        try:
+            off = desactiver(str(d.get("model") or ""), [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else [],
+                             bool(d.get("off")), str(session.get("username") or ""))
+        except ValueError as e:
+            return jsonify({"ok": False, "erreur": str(e)}), 400
+        r = jsonify({"ok": True, "off": off})
         r.headers["Cache-Control"] = "no-store"
         return r
 
