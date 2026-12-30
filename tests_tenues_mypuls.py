@@ -171,5 +171,18 @@ except tm.Refus as e:
     dit = str(e)
 check("deux dossiers du même nom : refus clair, jamais deviné", "Deux dossiers" in dit)
 
+f.appels, f.phase, f.recu, f.suite = [], "ready", b"", 900
+requests.Session = Session
+requests.get = lambda url, **k: Rep({"ok": True, "phase": f.phase, "mediaId": 4907999999}, url=url)
+ofv = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: True)
+f.medias, f.cloud = [], []
+sv = ofv.envoyer(1733, "30970745", "001.png", b"xyz")
+f.cloud = []                                     # la médiathèque MyPuls ne la montre pas encore
+check("OnlyFans : « ready » suffit, sans attendre la médiathèque MyPuls", ofv.visible(1733, "30970745", sv) is True)
+f.phase = "mym_processing"
+sv = ofv.envoyer(1733, "30970745", "002.png", b"abc")
+check("OnlyFans : pas encore prête, on attend", ofv.visible(1733, "30970745", sv) is False)
+f.phase = "ready"
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

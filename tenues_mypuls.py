@@ -35,8 +35,9 @@ ACTUALISER_S = 20
 
 class MyPuls:
     def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None,
-                 collections: Optional[Callable[[int], List[Dict[str, Any]]]] = None):
-        self._session, self._code_demande, self._collections = session, code_demande, collections
+                 collections: Optional[Callable[[int], List[Dict[str, Any]]]] = None,
+                 est_of: Callable[[int], bool] = lambda compte: False):
+        self._session, self._code_demande, self._collections, self._est_of = session, code_demande, collections, est_of
         self._internes: Dict[tuple, str] = {}
         self._cles: Dict[int, tuple] = {}
         self._suivis: Dict[str, tuple] = {}     # dépôts de ce processus : (adresse, jeton)
@@ -232,6 +233,15 @@ class MyPuls:
             raise Perdu(f"La plateforme a refusé le fichier ({str(e.get('error') or e.get('phase'))[:120]}).")
         if e and e.get("phase") != "ready":
             return False
+        # OnlyFans : la photo est dans la liste du vault dès « ready » (vue dans
+        # l'accès direct OnlyFans), mais la médiathèque MyPuls ne la montre
+        # qu'après sa synchro, bien plus tard : le 30/12/2026, l'envoi de Lexie
+        # s'arrêtait sur « reçue mais pas montrée » alors qu'elle y était.
+        if e and self._est_of(compte):
+            self._suivis.pop(suivi, None)
+            numero = str(e.get("mediaId") or "")
+            self.numero = int(numero) if numero.isdigit() else 0
+            return True
         numero, repere = str((e or {}).get("mediaId") or ""), int(suivi.rsplit("|", 1)[1])
         la = [x["id"] for x in self.contenu(compte, dossier)]
         if not (int(numero) in la if numero.isdigit() else any(i > repere for i in la)):
@@ -245,7 +255,12 @@ class MyPuls:
 def du_site() -> MyPuls:
     """Avec la connexion MyPuls du site (celle où le code a été saisi)."""
     import mypuls
-    return MyPuls(mypuls._make_session, mypuls.noter_verification, _collections_mcp)
+    return MyPuls(mypuls._make_session, mypuls.noter_verification, _collections_mcp, _est_of)
+
+
+def _est_of(compte: int) -> bool:
+    import acces_mypuls
+    return str((acces_mypuls.comptes().get(int(compte)) or {}).get("plateforme") or "").upper() == "OF"
 
 
 def _collections_mcp(compte: int) -> List[Dict[str, Any]]:
