@@ -67,7 +67,17 @@
   /* Contrôle local, distinct du tri de livraison. On garde le profil à
      l'ouverture, même pendant le rafraîchissement d'un autre onglet. */
   var triBtn = root.querySelector('.tns-trier');
-  if (triBtn) { triBtn.addEventListener('click', ouvrirTri); }
+  if (triBtn) {
+    triBtn.addEventListener('click',function(){ouvrirTri(null);});
+    root.addEventListener('click',function(ev){
+      var b = ev.target.closest('.tns-lot');
+      if (!b) {return;}
+      var section = b.closest('section');
+      if (!section || !section.dataset.tenue || !b.dataset.titre) {return;}
+      var cats = Array.from(new Set(Array.from(section.querySelectorAll('.tns-v[data-cat]'),function(v){return v.dataset.cat;})));
+      if (cats.length) {ouvrirTri({tenue:section.dataset.tenue,titre:b.dataset.titre,cats:cats});}
+    });
+  }
   // Réordonner les nœuds déjà affichés, y compris les cases cochées et
   // les alertes. Pas de rechargement, pas d'envoi ni de geste Drive.
   function montrerOrdre(m, ordre) {
@@ -96,13 +106,27 @@
     });
     return true;
   }
-  function ouvrirTri() {
+  function ouvrirTri(cible) {
     var m = modelOuverte(), en = T.langue === 'en';
     if (!m || root.querySelector('.tri-ui')) { return; }
     var nom = root.querySelector('input[name="tns-model"]:checked + label').textContent.trim();
+    function confirmer(texte){
+      if (!root.isConnected) {return;}
+      var precedent = root.querySelector('.tri-recu');
+      if (precedent) {precedent.remove();}
+      var recu = el('output',{'class':'tri-recu',role:'status'},[
+        el('span',{},nom + ' · ' + texte),
+        el('button',{type:'button','aria-label':T.fermer,clic:function(){recu.remove();}},'×')]);
+      root.insertBefore(recu,root.querySelector(':scope > div'));
+    }
+    function portee(c) {
+      if (!c) {return tr('Toutes les tenues','All outfits');}
+      return (c.titre || c.tenue) + (c.cats ? ' · ' + c.cats.join(' + ') : '');
+    }
+    var scope = el('b',{'class':'tri-scope'},portee(cible));
     var ui = el('dialog', { 'class': 'tri-ui', 'aria-labelledby': 'tri-title' });
     var poll, init = false, changees = 0, busy = false, disponible = false, affichage = '';
-    var tourne = false, jourParis = '', preset = 'all', restauration = false, envoi = false, echecs = 0;
+    var incertain = false, tourne = false, jourParis = '', preset = 'all', restauration = false, envoi = false, echecs = 0;
     function tr(fr, english) { return en ? english : fr; }
     function btn(t, f, cls) { return el('button', { type:'button', clic:f, 'class':cls || '' }, t); }
     function ligne(nodes) { return el('div', { 'class':'tri-flex' }, nodes); }
@@ -119,7 +143,7 @@
       }
       return fetch('/tenues/tri' + (data ? '' : '?model=' + encodeURIComponent(m) + '&ordre=1'), opts)
         .then(function(r) { return r.json(); }).then(function(d) {
-          if (!d.ok) { throw new Error(d.erreur); }
+          if (!d.ok) { var err = new Error(d.erreur); err.refus = true; throw err; }
           return d;
         });
     }
@@ -146,8 +170,11 @@
     [debut,fin].forEach(function(c) { c.oninput = function(){selection(debut.value || fin.value ? 'custom' : 'all');}; });
     var dates = el('div',{'class':'tri-dates'},[
       el('label',{},[tr('Du','From'),debut]),el('label',{},[tr('Au','To'),fin])]);
+    var conserver = el('input',{type:'checkbox',autocomplete:'off'});
+    var conserverAuto = el('input',{type:'checkbox',autocomplete:'off'});
+    var garderTexte = tr('Conserver mon ordre manuel','Keep my manual order');
     var lancer = btn(tr('Lancer','Start'), function(){
-      var o = {action:'analyser'};
+      var o = {action:'analyser',conserver:conserver.checked,cible:cible};
       if (preset !== 'all') {
         if (!debut.reportValidity() || !fin.reportValidity()) { return; }
         if (debut.value>fin.value) { etatTri.textContent=tr('La date de fin précède le début.','End date is before the start date.'); return; }
@@ -155,7 +182,7 @@
       }
       envoi = true; barres(0); requete(o);
     }, 'tri-go');
-    var retour = btn(tr('↶ Annuler le dernier tri','↶ Undo last sort'),function(){requete({action:'annuler'});}, 'tri-retour');
+    var retour = btn(tr('↶ Annuler le dernier tri de ','↶ Undo last sort for ') + nom,function(){requete({action:'annuler'});}, 'tri-retour');
     retour.hidden = true;
     var carres = el('div',{'class':'tri-carres',role:'progressbar','aria-label':tr('Avancement du tri','Sort progress'),'aria-valuemin':'0','aria-valuemax':'100'});
     for (var k=0;k<5;k++) {carres.appendChild(el('i',{'aria-hidden':'true'}));}
@@ -175,27 +202,29 @@
     var heure = el('input', {type:'time', required:'', 'aria-label':tr('Heure de Paris','Paris time')});
     var sauver = btn(tr('Enregistrer','Save'), function(){
       if (actifTri.checked && !heure.reportValidity()) { return; }
-      requete({action:'planning', planning:{actif:actifTri.checked, jour:Number(jour.value), heure:heure.value || '08:00'}});
+      requete({action:'planning', planning:{actif:actifTri.checked, conserver:conserverAuto.checked, jour:Number(jour.value), heure:heure.value || '08:00'}});
     }, 'tri-save');
     var prochaine = note('');
     function controles() {
       var verrou = !disponible || busy || tourne;
       retour.disabled = busy || tourne;
-      actifTri.disabled = sauver.disabled = lancer.disabled = debut.disabled = fin.disabled = verrou;
+      actifTri.disabled = sauver.disabled = lancer.disabled = debut.disabled = fin.disabled = conserver.disabled = verrou;
       raccourcis.querySelectorAll('button').forEach(function(b){b.disabled=verrou;});
-      jour.disabled = heure.disabled = actifTri.disabled || !actifTri.checked;
+      jour.disabled = heure.disabled = conserverAuto.disabled = actifTri.disabled || !actifTri.checked;
     }
     actifTri.addEventListener('change', controles);
     lancer.disabled = true; controles();
     ui.appendChild(el('header', {}, [el('span', {id:'tri-title'}, tr('Trier · ','Sort · ') + nom), fermerTri]));
     ui.appendChild(el('article', {}, [
-      note(tr('Par date de réception, début et fin inclus. Le tri visuel respecte les tenues et ton ordre manuel.',
-              'By delivery date, both days included. Visual sorting keeps outfits and manual positions.')),
-      raccourcis, dates, lancer, niveau, etatTri, retour]));
+      scope,
+      note(tr('Tri par ressemblance dans chaque tenue. Les dates de réception sont incluses.',
+              'Similar photos are grouped within each outfit. Both delivery dates are included.')),
+      raccourcis, dates, el('label',{},[conserver,garderTexte]), lancer, niveau, etatTri, retour]));
     var reglages = el('details',{'class':'tri-extra'},[
-      el('summary',{},tr('Planning hebdomadaire','Weekly schedule')),
+      el('summary',{},tr('Planning hebdomadaire · toutes les tenues','Weekly schedule · all outfits')),
       el('article', {}, [
         ligne([el('label', {}, [actifTri, tr('Tri hebdomadaire','Weekly sort')]), note(tr('Heure de Paris','Paris time'))]),
+        el('label',{},[conserverAuto,tr('Conserver mon ordre lors du tri hebdomadaire','Keep my manual order for weekly sorting')]),
         ligne([jour, heure, sauver]), prochaine])]);
     var details = el('details',{'class':'tri-extra'},[el('summary',{},tr('Détails et suggestions','Details and suggestions')),rapport]);
     ui.appendChild(reglages);ui.appendChild(details);
@@ -246,6 +275,7 @@
         note(a.analysees + '/' + a.distinctes + tr(' images distinctes analysées',' unique images analyzed'))]);
       rapport.appendChild(intro);
       if (a.visuel) {
+        intro.appendChild(note(portee(a.cible)));
         if (a.plage) {intro.appendChild(note(a.plage[0].split('-').reverse().join('/')+' – '+a.plage[1].split('-').reverse().join('/')));}
         intro.appendChild(note(a.visuel.manuelles + tr(' photos en ordre manuel · ',' photos in manual order · ') +
           a.visuel.sans_repere + tr(' sans repères visuels',' missing visual features')));
@@ -265,6 +295,10 @@
       intro.appendChild(el('b',{},tr('Suggestions à vérifier','Suggestions to review') + ' · ' + a.propositions.length));
       a.propositions.forEach(function(x) { rapport.appendChild(lignePhoto(x)); });
     }
+    function ditFin(a){
+      return tr('Tri terminé · ','Sorted · ')+(a.cible ? portee(a.cible)+' · ' : '') +
+        a.photos+' photos · '+a.visuel.modifies+tr(' groupes modifiés',' groups changed');
+    }
     function requete(data) {
       if (!root.isConnected || (!ui.isConnected && !tourne && !envoi && !restauration) || busy) { return; }
       clearTimeout(poll); busy = true;
@@ -274,7 +308,7 @@
         busy = false; disponible = d.disponible; echecs = 0;
         if (!init) {jourParis=d.jour_paris; selection('all');}
         if (!init || (data && data.action === 'planning')) {
-          actifTri.checked = d.planning.actif; jour.value = d.planning.jour; heure.value = d.planning.heure; init = true;
+          actifTri.checked = d.planning.actif; conserverAuto.checked = !!d.planning.conserver; jour.value = d.planning.jour; heure.value = d.planning.heure; init = true;
         }
         prochaine.textContent = d.prochaine ? tr('Prochain tri · ','Next sort · ') + quand(d.prochaine) :
           tr('Tri hebdomadaire désactivé pour ce profil.','Weekly sort off for this profile.');
@@ -282,7 +316,15 @@
         tourne = d.statut === 'analyse' || d.statut === 'file';
         retour.hidden = !d.annulable || tourne;
         controles();
+        scope.textContent = portee(tourne ? d.cible : cible);
+        if (incertain && !tourne) {
+          incertain=false; niveau.hidden=true;
+          etatTri.textContent=tr('Lancement non confirmé. Vérifie le dernier tri avant de relancer.','Start unconfirmed. Check the last result before retrying.');
+          bilan(d);return;
+        }
         if (tourne && disponible) {
+          incertain=false;
+          conserver.checked = !!d.conserver;
           if(d.plage) {selection('custom'); debut.value=d.plage[0];fin.value=d.plage[1];}
           else {selection('all');}
           barres(d.progression || 0);
@@ -304,6 +346,7 @@
           niveau.hidden = true;
           etatTri.textContent = !disponible ? tr('Tri local indisponible.','Local sorting unavailable.') :
             tr('Tri interrompu. L’ordre précédent est conservé.','Sort interrupted. Previous order kept.');
+          if(suivait){confirmer(etatTri.textContent);}
           return;
         }
         if (data && data.action === 'planning') {etatTri.textContent=tr('Horaire enregistré.','Schedule saved.');return;}
@@ -314,20 +357,25 @@
         if (restauration || d.annule) {
           niveau.hidden=true;restauration=false;
           etatTri.textContent=tr('Ordre précédent rétabli.','Previous order restored.');
+          confirmer(etatTri.textContent);
         } else if (d.perime) {
           niveau.hidden=true;etatTri.textContent=tr('La galerie a changé. Relance le tri.','Gallery changed. Run again.');
         } else if (suivait && d.resultat && d.resultat.visuel) {
           barres(100);
           var a=d.resultat;
-          etatTri.textContent=tr('Tri terminé · ','Sorted · ')+a.photos+' photos · '+a.visuel.modifies+tr(' groupes modifiés',' groups changed');
+          etatTri.textContent=ditFin(a);
+          confirmer(ditFin(a));
+        } else if (d.resultat && d.resultat.visuel) {
+          etatTri.textContent=ditFin(d.resultat)+' · '+quand(d.derniere);
         } else {etatTri.textContent='';}
         if (suivait && ui.open && !reglages.open && !details.open && !d.perime && !data) {
           poll=setTimeout(function(){if (ui.open && !busy && !reglages.open && !details.open) {ui.close();}},1150);
         }
       }).catch(function(e) {
         busy=false;
-        if (tourne && echecs++ < 4) {
-          etatTri.textContent=tr('Reconnexion…','Reconnecting…');
+        if ((tourne || envoi || restauration) && !e.refus && echecs++ < 30) {
+          etatTri.textContent=tr('Reconnexion… La demande reste sur le serveur.','Reconnecting… Checking server status.');
+          if (!tourne && envoi) {envoi=false; tourne=true; init=false; incertain=true;}
           poll=setTimeout(function(){requete();},2500);return;
         }
         tourne=false;envoi=false;restauration=false;niveau.hidden=true;

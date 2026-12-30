@@ -258,6 +258,12 @@ body.light .tns .tri-ui{color-scheme:light}
 .tns .tri-ui summary{cursor:pointer}
 .tns .tri-ui .tri-warn{color:#e09845}
 body.light .tns .tri-ui .tri-warn{color:#935011}
+.tns h3 button.tns-lot{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:30px;min-width:30px;height:30px;padding:4px;margin:0 0 0 7px;border-radius:9px;background:var(--c);border:1px solid var(--b);cursor:pointer}
+.tns h3 button.tns-lot:hover,.tns h3 button.tns-lot:focus-visible{border-color:var(--ui-accent,#3b82f6)}
+.tns h3 button.tns-lot img,body.sfw-on .tns h3 button.tns-lot img{filter:none;display:block;width:19px;height:19px;margin:0;background:#fff;border-radius:6px;color-scheme:only light}
+@media(pointer:coarse){.tns h3 button.tns-lot{width:39px;height:39px}}
+.tns-m>.tri-recu{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--b);border-radius:11px;color:var(--x);background:var(--c);font-size:14px;line-height:1.4}
+.tns-m>.tri-recu button{width:32px;min-width:32px;height:32px;border:1px solid var(--b);border-radius:8px;cursor:pointer;background:var(--c);color:var(--x);padding:0;font:inherit}
 .tns .tri-ui [hidden]{display:none!important}
 .tns .tri-ui .tri-choix{display:flex;flex-wrap:wrap;gap:6px}
 .tns .tri-ui .tri-choix button{flex:1 1 auto;padding:0 10px;font-size:13px;font-weight:500;min-height:36px}
@@ -411,9 +417,15 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
             parties = [c for c in cats if any(p["cat"] == c for p in ph)]
             if cocher and len(parties) > 1:         # la tenue entière, ou une seule partie
                 tout += "".join(f'<button type="button" class="tns-t" data-cat="{ouvert(c)}">{ouvert(c)}</button>' for c in parties)
+            icone = ""
+            if cocher:
+                action = ("Sort " if t == T["en"] else "Trier ") + nom
+                icone = (f'<button type="button" class="tns-lot" data-titre="{ouvert(nom)}" '
+                         f'aria-label="{ouvert(action)}" title="{ouvert(action)}" aria-haspopup="dialog">'
+                         '<img src="/static/tenues/chatgpt.svg" alt="" width="19" height="19"></button>')
             # la tenue où une photo glissée est lâchée (tenues_app.js)
             cible = f' data-tenue="{ouvert(ph[0]["tenue"])}"' if cocher else ""
-            h.append(f'<section{cible}><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
+            h.append(f'<section{cible}><h3>{ouvert(nom)}<span>{len(ph)}</span>{icone}{tout}</h3><div class="tns-p">')
             for p in ph:
                 u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
                 court = ouvert(p["nom"].rsplit(".", 1)[0])
@@ -583,9 +595,18 @@ def register(app, deps: Dict[str, Any]) -> None:
                     plage = tri.periode(d.get("debut"), d.get("fin"))
                 except ValueError:
                     return jsonify(ok=False, erreur="dates"), 400
-                if not tri._selection(tri._photos(m), plage):
+                cible = d.get("cible")
+                try:
+                    tri.verifier_cible(cible)
+                except ValueError:
+                    return jsonify(ok=False, erreur="cible"), 400
+                src = tri._sources(m)
+                if not tri._lot(src, tri._photos(m, src), plage, cible):
                     return jsonify(ok=False, erreur="vide"), 400
-                if not tri.demander(m, plage):
+                conserver = d.get("conserver", False)
+                if type(conserver) is not bool:
+                    return jsonify(ok=False, erreur="option"), 400
+                if not tri.demander(m, plage, conserver, cible):
                     return jsonify(ok=False, erreur="occupe"), 409
             elif d.get("action") == "annuler":
                 if not tri.annuler(m):
@@ -594,6 +615,8 @@ def register(app, deps: Dict[str, Any]) -> None:
                 return jsonify(ok=False, erreur="action"), 400
         etat = tri.etat(m)
         etat["jour_paris"] = tri.datetime.now(tri.PARIS).date().isoformat()
+        if etat["statut"] in ("file", "analyse"):
+            etat["resultat"] = None
         if etat["resultat"]:
             etat["perime"] = tri._signature(tri._photos(m)) != etat["resultat"]["empreinte"]
         if etat["statut"] == "pret" and request.args.get("ordre") == "1":

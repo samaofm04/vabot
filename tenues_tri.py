@@ -51,6 +51,29 @@ def _selection(photos, plage):
     return {i: p for i, p in photos.items() if plage[0] <= (p.get("recu") or "") <= plage[1]}
 
 
+def verifier_cible(cible):
+    if cible is None:
+        return
+    if (not isinstance(cible, dict) or set(cible) - {"tenue", "cats", "titre"} or
+            not isinstance(cible.get("tenue"), str) or not cible["tenue"].strip() or
+            ("titre" in cible and (not isinstance(cible["titre"], str) or not cible["titre"])) or
+            ("cats" in cible and (not isinstance(cible["cats"], list) or not cible["cats"]
+                                  or not all(isinstance(c, str) and c for c in cible["cats"])))):
+        raise ValueError("cible")
+
+
+def _lot(sources, photos, plage, cible):
+    selection = _selection(photos, plage)
+    if cible is None:
+        return selection
+    verifier_cible(cible)
+    import tenues_site
+    return {p["id"]: selection[p["id"]] for cat, serie in tenues_site.classement(sources).items()
+            if "cats" not in cible or cat in cible["cats"]
+            for p in serie if p["id"] in selection and p["tenue"] == cible["tenue"]
+            and ("titre" not in cible or p["titre"] == cible["titre"])}
+
+
 def ordres(model):
     with VERROU:
         return (_lire().get(model) or {}).get("ordres", [])
@@ -91,6 +114,7 @@ def _prochaine(cfg, apres):
 
 def regler(model, cfg):
     if (not isinstance(cfg, dict) or type(cfg.get("actif")) is not bool
+            or type(cfg.get("conserver", False)) is not bool
             or type(cfg.get("jour")) is not int or cfg["jour"] not in range(7)
             or not isinstance(cfg.get("heure"), str)
             or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", cfg["heure"])):
@@ -99,19 +123,24 @@ def regler(model, cfg):
         d = _lire()
         p = d.setdefault(model, {})
         p["planning"] = {k: cfg[k] for k in DEFAUT}
+        if cfg.get("conserver"):
+            p["planning"]["conserver"] = True
         p["prochaine"] = _prochaine(cfg, time.time()) if cfg["actif"] else None
         _sauver(d)
     REVEIL.set()
 
 
-def demander(model, plage=None):
+def demander(model, plage=None, conserver=False, cible=None):
+    verifier_cible(cible)
     with VERROU:
         d = _lire()
         p = d.setdefault(model, {})
-        if p.get("demande") and p.get("plage") != plage:
+        if p.get("demande") and (p.get("plage") != plage or p.get("cible") != cible or p.get("conserver", False) != conserver):
             return False
         if not p.get("demande"):
             p["plage"] = plage
+            p["cible"] = cible
+            p["conserver"] = conserver
             p["demande"] = time.time()
             p.pop("erreur", None)
             _sauver(d)
@@ -129,8 +158,8 @@ def etat(model):
             except (OSError, ValueError):
                 pass
         return {"planning": p.get("planning", DEFAUT), "prochaine": p.get("prochaine"),
-                "progression": progression, "annulable": "avant_tri" in p,
-                "annule": p.get("annule", False), "plage": p.get("plage"),
+                "progression": progression, "conserver": p.get("conserver", False), "annulable": "avant_tri" in p,
+                "annule": p.get("annule", False), "plage": p.get("plage"), "cible": p.get("cible"),
                 "statut": ("analyse" if model == _EN_COURS else "file" if p.get("demande")
                            else "erreur" if p.get("erreur") else "pret"),
                 "resultat": p.get("resultat"), "derniere": p.get("derniere"),
@@ -147,7 +176,7 @@ def _tour():
         for model, p in d.items():
             if p.get("prochaine") and p["prochaine"] <= now:
                 if not p.get("demande"):
-                    p.update(demande=now, plage=None)
+                    p.update(demande=now, plage=None, cible=None, conserver=p["planning"].get("conserver", False))
                 p["prochaine"] = _prochaine(p["planning"], now)
                 modif = True
             if p.get("demande"):
@@ -158,6 +187,8 @@ def _tour():
             _sauver(d)
         _, model = min(attente)
         plage = d[model].get("plage")
+        cible = d[model].get("cible")
+        conserver = d[model].get("conserver", False)
         _EN_COURS = model
     resultat = None
     try:
@@ -168,7 +199,9 @@ def _tour():
             _SUIVI = Path(tmp) / "avancement"
             proc = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), model],
                                   env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
-                                       "TRI_PLAGE": json.dumps(plage), "TRI_SUIVI": str(_SUIVI)},
+                                       "TRI_PLAGE": json.dumps(plage), "TRI_SUIVI": str(_SUIVI),
+                                       "TRI_CIBLE": json.dumps(cible),
+                                       "TRI_CONSERVER": "1" if conserver else "0"},
                                   capture_output=True, timeout=1800, check=True)
             calcul = json.loads(proc.stdout.splitlines()[-1])
             if calcul.get("empreinte") != _signature(_photos(model)):
@@ -334,25 +367,32 @@ def comparer(photos, vecteurs=None, avancement=None):
             "anomalies": anomalies, "propositions": propositions, "empreinte": _signature(photos)}
 
 
-def analyser(profil, plage, avancement):
+def analyser(profil, plage, avancement, conserver=False, cible=None):
     import tenues_site
     import tenues_visuel as vis
     avancement(1)
     sources = _sources(profil)
     toutes = _photos(profil, sources)
-    selection = _selection(toutes, plage)
+    selection = _lot(sources, toutes, plage, cible)
     if not selection:
         raise ValueError("vide")
     vecteurs = {}
     rapport = comparer(selection, vecteurs, avancement)
     avancement(55)
-    eligibles, mesure = vis._mesures(selection, vecteurs, DATA / "tenues_vues")
+    eligibles, mesure = vis._mesures(selection, vecteurs, DATA / "tenues_vues", conserver)
     if not vecteurs:
         raise ValueError("Pas de miniature")
-    ordre, bilan = vis.calculer(tenues_site.classement(sources), ordres(profil), eligibles, mesure, avancement)
-    bilan["manuelles"] = sum(p.get("rang") is not None for p in selection.values())
+    base, ancien = tenues_site.classement(sources), ordres(profil)
+    ordre, bilan = vis.calculer(base, ancien, eligibles, mesure, avancement)
+    for liste in base.values():
+        avant, apres = vis.appliquer(liste, ancien), vis.appliquer(liste, ordre)
+        for a, b in zip(avant, apres):
+            if a["id"] != b["id"] and (a["id"] not in eligibles or b["id"] not in eligibles):
+                raise ValueError("Tri hors sélection")
+    bilan["manuelles"] = sum(p.get("rang") is not None for p in selection.values()) if conserver else 0
+    bilan["conserver"] = conserver
     bilan["sans_repere"] = len(selection) - len(eligibles) - bilan["manuelles"]
-    rapport.update(ordres=ordre, visuel=bilan, empreinte=_signature(toutes), plage=plage)
+    rapport.update(ordres=ordre, visuel=bilan, empreinte=_signature(toutes), plage=plage, cible=cible)
     return rapport
 
 
@@ -368,7 +408,9 @@ if __name__ == "__main__":
             tmp.replace(suivi)
 
     for _ in range(2):
-        rapport = analyser(profil, json.loads(os.environ.get("TRI_PLAGE", "null")), avancer)
+        rapport = analyser(profil, json.loads(os.environ.get("TRI_PLAGE", "null")), avancer,
+                           conserver=os.environ.get("TRI_CONSERVER") == "1",
+                           cible=json.loads(os.environ.get("TRI_CIBLE", "null")))
         if _signature(_photos(profil)) == rapport["empreinte"]:
             print(json.dumps(rapport))
             break

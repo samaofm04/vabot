@@ -8,18 +8,25 @@ import re
 
 def appliquer(liste, ordres):
     """Réutiliser les places des seuls membres de la série toujours présents.
-    Les nouveaux fichiers, vidéos et rangs manuels ne bougent jamais.
+    Une dérogation ne vaut que pour les rangs connus au moment du tri.
+    Un nouveau glisser rend immédiatement la main à l'utilisateur.
     Fonctionne aussi sur le mélange de catégories de Personnalisé.
     """
     if not ordres:
         return liste
-    index = {i: (n, ordre["cat"], ordre["tenue"], rang)
-             for n, ordre in enumerate(ordres) for rang, i in enumerate(ordre["ids"])}
+    presents = {p["id"]: p for p in liste}
+    index = {}
+    for n, ordre in enumerate(ordres):
+        rangs = ordre.get("rangs", {})
+        if any(i in presents and presents[i].get("rang") != rangs.get(i) for i in ordre["ids"]):
+            continue
+        for rang, i in enumerate(ordre["ids"]):
+            index[i] = (n, ordre["cat"], ordre["tenue"], rang)
     resultat = list(liste)
     slots = {}
     for k, p in enumerate(liste):
         rep = index.get(p["id"])
-        if (rep and p.get("rang") is None and (p["cat"], p["tenue"]) == rep[1:3]
+        if (rep and (p["cat"], p["tenue"]) == rep[1:3]
                 and not p["nom"].lower().endswith((".mp4", ".mov"))):
             slots.setdefault((rep[0], p["serie"]), []).append(k)
     for positions in slots.values():
@@ -118,7 +125,7 @@ def _classer(ids, mesure):
     return [ids[i] for i in ordre]
 
 
-def _mesures(photos, vecteurs, cache):
+def _mesures(photos, vecteurs, cache, conserver=False):
     import cv2
     import numpy as np
     import tenues_proches as tp
@@ -127,7 +134,7 @@ def _mesures(photos, vecteurs, cache):
     cv2.setNumThreads(1)
     points, pixels = {}, {}
     for i, p in photos.items():
-        if (i not in vecteurs or p.get("rang") is not None
+        if (i not in vecteurs or (conserver and p.get("rang") is not None)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]+", i)
                 or (p.get("empreinte") or {}).get("v") != tp.VERSION):
             continue
@@ -161,7 +168,7 @@ def calculer(categories, precedents, eligibles, mesure, avancement):
         ancien = [p["id"] for p in vu]
         resultat = ancien.copy()
         for libre, bloc in groupby(range(len(serie)), key=lambda k:
-                                   serie[k]["rang"] is None and not serie[k]["nom"].lower().endswith((".mp4", ".mov"))):
+                                   not serie[k]["nom"].lower().endswith((".mp4", ".mov"))):
             if not libre:
                 continue
             indices = list(bloc)
@@ -176,7 +183,11 @@ def calculer(categories, precedents, eligibles, mesure, avancement):
             if sorted(ids) != sorted(serie[k]["id"] for k in indices):
                 raise ValueError("Série incohérente")
             if ids != [serie[k]["id"] for k in indices]:
-                ordres.append({"cat": serie[0]["cat"], "tenue": serie[0]["tenue"], "ids": ids})
+                plan = {"cat": serie[0]["cat"], "tenue": serie[0]["tenue"], "ids": ids}
+                rangs = {serie[k]["id"]: serie[k]["rang"] for k in indices if serie[k]["rang"] is not None}
+                if rangs:
+                    plan["rangs"] = rangs
+                ordres.append(plan)
         if ancien != resultat:
             changes += 1
             places += sum(i != j for i, j in zip(ancien, resultat))

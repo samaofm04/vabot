@@ -180,5 +180,43 @@ class TestTri(unittest.TestCase):
             self.assertTrue(tri._tour())
             self.assertEqual(tri.etat("emma")["statut"],"erreur")
             self.assertEqual(tri.ordres("emma"),ancien)
+    def test_cible_et_option(self):
+        def post(**args):
+            return self.c.post("/tenues/tri",json={"model":"emma","action":"analyser",**args},
+                               headers=self.headers)
+        cible={"tenue":"Blanc 1","titre":"Blanc 1","cats":["Push"]}
+        for mauvaise in ({}, "Blanc 1", {"cats":[]}, {**cible,"cats":"Feed"}):
+            self.assertEqual(post(cible=mauvaise).status_code,400)
+        self.assertEqual(post(cible=cible,conserver="non").status_code,400)
+        self.assertEqual(post(cible={**cible,"cats":["Feed"]}).json["erreur"],"vide")
+        self.assertEqual(set(tri._lot(self.photos,self.photos,None,cible)),set("123"))
+        d=post(cible=cible).json
+        self.assertFalse(d["conserver"])
+        self.assertEqual(d["cible"],cible)
+        self.assertEqual(post(cible=cible,conserver=True).status_code,409)
+        self.assertEqual(post().status_code,409)
+        with patch("tenues_tri.subprocess.run") as run:
+            run.return_value.stdout=json.dumps({"empreinte":tri._signature(self.photos)})
+            tri._tour()
+            env=run.call_args.kwargs["env"]
+            self.assertEqual(json.loads(env["TRI_CIBLE"]),cible)
+            self.assertEqual(env["TRI_CONSERVER"],"0")
+            self.assertTrue(post(cible=cible,conserver=True).json["conserver"])
+            tri._tour()
+            self.assertEqual(run.call_args.kwargs["env"]["TRI_CONSERVER"],"1")
+
+    def test_priorite_manuelle(self):
+        import tenues_visuel as vis
+        photos={str(n):dict(source(n,"Blanc 4" if n<4 else "Noir 6"),rang=n) for n in range(1,7)}
+        base=ts.classement(photos)
+        with patch.object(vis,"_classer",side_effect=lambda ids,mesure:ids[::-1]):
+            plan,stats=vis.calculer(base,[],set("123"),None,lambda n:None)
+        self.assertEqual(stats["modifies"],1)
+        self.assertEqual([p["id"] for p in vis.appliquer(base["Push"],plan)],list("321456"))
+        # Le glisser suivant gagne sur le résultat enregistré.
+        photos["3"]["rang"]=0
+        actuel=ts.classement(photos)
+        self.assertEqual([p["id"] for p in vis.appliquer(actuel["Push"],plan)],list("312456"))
+        self.assertEqual(vis.calculer(actuel,[],set(),None,lambda n:None)[0],[])
 if __name__=="__main__":
     unittest.main()
