@@ -64,6 +64,7 @@
   }
   function lirePP() {
     clearTimeout(ppTimer);
+    if (!document.body.contains(root)) { return; }   // onglet relu après un déplacement
     var m = modelOuverte();
     if (!m) { return; }
     fetch('/tenues/personnes?model=' + encodeURIComponent(m), { credentials: 'same-origin' })
@@ -280,6 +281,7 @@
 
   function ouvrir(m) {
     model = m; dossiers = null; etat = null; arrive = true; garde = { dossier: '', nom: '' };
+    vers = '';
     clearTimeout(timer);
     if (envoi()) { lister(); suivre(); }
   }
@@ -408,7 +410,70 @@
   function choisir(n) {
     var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
     if (envoi()) { h = h.concat(envoyable()); }
+    h = h.concat(deplacable());
     return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
+  }
+
+  /* Déplacer les photos cochées vers une autre tenue (propriétaire, 30/12/2026 :
+     « je peux déplacer les photos »). Le tri renomme les copies du Drive, rien
+     n'est jeté ; puis l'onglet est relu tel que le serveur le rend. */
+  var vers = '', bouge = false;
+  function deplacable() {
+    var l = (window.TNS.cibles || {})[model];
+    if (!l || !l.length) { return []; }
+    var s = el('select', { 'aria-label': T.versq }, [el('option', { value: '' }, T.versq)]
+      .concat(l.map(function (t) { return el('option', { value: t }, t); }), el('option', { value: '+' }, T.nouvelle)));
+    s.value = vers;
+    s.addEventListener('change', function () { vers = s.value; erreur = ''; });
+    return [s, bouton(bouge ? T.charge : T.deplacer, deplacer)];
+  }
+  function deplacer() {
+    if (bouge) { return; }
+    if (!vers) { erreur = T.choisist; dessiner(); return; }
+    bouge = true; erreur = ''; dessiner();
+    fetch('/tenues/deplacer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model, photos: choix(), vers: vers }) })
+      .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
+      .then(function (d) {
+        bouge = false;
+        var f = d.fait;
+        if (!d.ok || (f && !f.ok)) { erreur = (f && f.erreur) || d.erreur || T.reseau; dessiner(); return; }
+        if (!f) { vider(); vers = ''; erreur = ''; root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'gris' }, T.enfile))); return; }
+        var dit = [T.deplacees.replace('{n}', f['renommées'] || 0).replace('{t}', f.vers)];
+        if (f['renommée par lui, laissée']) { dit.push(T.gardees.replace('{n}', f['renommée par lui, laissée'])); }
+        relire(dit.join(' · '));
+      });
+  }
+  /* l'onglet relu, à la même model, au même dossier, au même endroit */
+  function relire(message) {
+    var radios = [].filter.call(root.querySelectorAll('input[type=radio]:checked'), function (r) { return r.id; }).map(function (r) { return r.id; });
+    var y = window.scrollY, avant = root.previousElementSibling, parent = root.parentNode;
+    fetch('/?lazy=tenues', { headers: { 'X-Tab-Ajax': '1' }, credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) { throw new Error(); } return r.text(); })
+      .then(function (html) {
+        var bac = document.createElement('div');
+        bac.innerHTML = html;
+        if (!bac.querySelector('.tns-m')) { throw new Error(); }
+        var suite = [];
+        for (var n = root.nextElementSibling; n && n.tagName === 'SCRIPT'; n = n.nextElementSibling) { suite.push(n); }
+        var noeuds = [].slice.call(bac.childNodes);
+        noeuds.forEach(function (x) { parent.insertBefore(x, avant && avant.tagName === 'STYLE' ? avant : root); });
+        [avant && avant.tagName === 'STYLE' ? avant : null, root].concat(suite).forEach(function (x) { if (x) { x.remove(); } });
+        clearTimeout(timer); clearTimeout(ppTimer);
+        radios.forEach(function (i) { var r = document.getElementById(i); if (r) { r.checked = true; } });
+        window.__tnsMessage = message;
+        noeuds.forEach(function (x) {
+          if (!x.querySelectorAll) { return; }
+          (x.tagName === 'SCRIPT' ? [x] : [].slice.call(x.querySelectorAll('script'))).forEach(function (old) {
+            var s = document.createElement('script');
+            for (var k = 0; k < old.attributes.length; k++) { s.setAttribute(old.attributes[k].name, old.attributes[k].value); }
+            s.textContent = old.textContent;
+            old.parentNode.replaceChild(s, old);
+          });
+        });
+        window.scrollTo(0, y);
+      })
+      .catch(function () { location.reload(); });
   }
   function envoyable() {
     if (bloque) {
@@ -470,6 +535,10 @@
     root.appendChild(el('div', { 'class': 'tns-b' }, h));
   }
   lirePP();
+  if (window.__tnsMessage) {          // ce qu'un déplacement vient de faire
+    root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'bon' }, window.__tnsMessage)));
+    window.__tnsMessage = '';
+  }
   /* un envoi en cours se retrouve en revenant sur la page */
   var pris = root.querySelector('.sel-cb');
   if (pris && (window.TNS.envoi || []).length) {

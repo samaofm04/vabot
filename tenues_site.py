@@ -111,7 +111,10 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "pp": "personnes", "ppc": "consentement requis", "ppattente": "analyse…", "ppnon": "non analysée",
                "ppcoche": "{n} avec 2 personnes ou plus : consentement requis", "pplaisse": "{n} laissée(s) décochée(s) : 2 personnes ou plus",
                "ppnonc": "{n} non analysée(s)", "ppattc": "{n} pas encore analysée(s)",
-               "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)"},
+               "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
+               "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
+               "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
+               "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -125,7 +128,10 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "pp": "people", "ppc": "consent required", "ppattente": "analysing…", "ppnon": "not analysed",
                "ppcoche": "{n} with 2 people or more: consent required", "pplaisse": "{n} left unticked: 2 people or more",
                "ppnonc": "{n} not analysed", "ppattc": "{n} not analysed yet",
-               "ppattl": "{n} not analysed yet, left unticked"}}
+               "ppattl": "{n} not analysed yet, left unticked",
+               "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
+               "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
+               "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -380,8 +386,12 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")
+    # où une photo cochée peut être déplacée (tenues_fusion.cibles), par model
+    import tenues_fusion
+    reg = td._lire_registre() if admin else {}
     textes = json.dumps({"t": T_JS["en" if langue == "en" else "fr"],
-                         "envoi": sorted(envoi.comptes()) if admin else []}, ensure_ascii=False)
+                         "envoi": sorted(envoi.comptes()) if admin else [],
+                         "cibles": {m: tenues_fusion.cibles(reg[m]) for m in models if m in reg}}, ensure_ascii=False)
     version = int((td.BOT_DIR / "tenues_app.js").stat().st_mtime)
     h.append(f'<script>window.TNS={textes};</script><script src="/tenues/app.js?v={version}" defer></script>')
     return "".join(h)
@@ -503,6 +513,37 @@ def register(app, deps: Dict[str, Any]) -> None:
     def tenues_agir():
         d = _corps()
         return _json(lambda: envoi.agir(str(d.get("model") or ""), str(d.get("envoi") or ""), str(d.get("action") or "")))
+
+    @app.route("/tenues/deplacer", methods=["POST"])
+    def tenues_deplacer():
+        """Déplacer des photos cochées vers une autre tenue (tenues_fusion) :
+        accès complet seulement, comme les ronds. Le tri le fait ; on attend
+        quelques secondes qu'il ait fini, sinon l'écran dit que c'est en file."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if not deps["is_admin"]():
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        import tenues_fusion
+        from flask import session
+        d = _corps()
+        if td._FIL is None or not td._FIL.is_alive():
+            # une copie du site ne range rien : la demande attendrait pour toujours
+            return jsonify({"ok": False, "erreur": "Le tri ne tourne pas sur cette copie du site : rien n'est déplacé."}), 503
+        try:
+            dem = tenues_fusion.demander_deplacement(
+                str(d.get("model") or ""), [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else [],
+                str(d.get("vers") or ""), str(session.get("username") or ""))
+        except ValueError as e:
+            return jsonify({"ok": False, "erreur": str(e)}), 400
+        fait = None
+        for _ in range(40):
+            fait = tenues_fusion.resultat(dem)
+            if fait:
+                break
+            time.sleep(0.5)
+        r = jsonify({"ok": True, "fait": fait})
+        r.headers["Cache-Control"] = "no-store"
+        return r
 
     @app.route("/tenues/personnes")
     def tenues_personnes():

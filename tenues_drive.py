@@ -545,6 +545,8 @@ def tour(cle: str, appel: Callable = None, sess=None) -> Dict[str, int]:
         return bilan
     import tenues_fusion
     sess = sess or gdrive_sync._session()
+    # ce qu'il a déplacé à la main depuis l'écran passe avant tout
+    _fusion(lambda: tenues_fusion.deplacements(sess), "déplacement")
     _fusion(lambda: tenues_fusion.plan_valide(sess), "plan de fusion")
     for m in cfg.get("models") or []:
         for quoi, n in ranger(sess, cfg["dossier"], m, cle, appel).items():
@@ -610,7 +612,10 @@ def _boucle(cle_ia: Callable[[], str]) -> None:
                     signaler(str(e))
                 except Exception as e2:                           # noqa: BLE001
                     print(f"[tenues] alerte non posee : {type(e2).__name__}", flush=True)
-        time.sleep(pause)
+        # une demande de l'écran (tenues_fusion.REVEIL) n'attend pas la fin de la pause
+        import tenues_fusion
+        tenues_fusion.REVEIL.wait(pause)
+        tenues_fusion.REVEIL.clear()
 
 
 def demarrer(cle_ia: Callable[[], str]) -> None:

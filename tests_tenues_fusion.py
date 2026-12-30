@@ -246,7 +246,40 @@ check("une seule question à l'IA, rien sur le passé déjà validé", len(quest
 tf.revoir(D, "paloma", "")
 check("au tour suivant : la question n'est pas reposée", len(questions) == 1)
 
-print("5) L'envoi vers le vault")
+print("5) Déplacer à la main, depuis l'écran")
+tf.DEPLACEMENTS = tmp / "deplacements.json"
+r = td._lire_registre()
+avant_main = {i: s["nom"] for i, s in r["paloma"]["sources"].items()}
+d1 = tf.demander_deplacement("paloma", ["d1"], "Blanc 4", "admin")      # Noir 11 -> Blanc 4
+d2 = tf.demander_deplacement("paloma", ["d2", "f1"], "+", "admin")      # vers une tenue neuve
+try:
+    tf.demander_deplacement("paloma", ["zzz"], "Blanc 4")
+    check("photo inconnue refusée", False)
+except ValueError:
+    check("photo inconnue refusée", True)
+try:
+    tf.demander_deplacement("paloma", ["p1"], "Blanc 5")
+    check("vers une tenue absorbée : refusé", False)
+except ValueError:
+    check("vers une tenue absorbée : refusé", True)
+check("rien ne bouge avant le tour du tri", tf.resultat(d1) is None and td._lire_registre() == r)
+tf.deplacements(D)
+r = td._lire_registre()["paloma"]
+src = r["sources"]
+check("déplacée : nom à la suite dans sa nouvelle tenue, Drive renommé",
+      src["d1"]["nom"] == "Blanc 4 - Día a día 02.jpg" and D.f["c-d1"]["name"] == "Blanc 4 - Día a día 02.jpg")
+check("« nouvelle tenue » : un nom libre de la couleur d'origine",
+      src["d2"]["tenue"] == src["f1"]["tenue"] == "Blanc 1" and r["tenues"]["Blanc 1"]["couleur"] == "blanc")
+check("le site lit ce qui a été fait", tf.resultat(d1)["renommées"] == 1 and tf.resultat(d2)["vers"] == "Blanc 1"
+      and safe_json.load(tf.DEPLACEMENTS)["file"] == [])
+check("journal des déplacements", [x["vers"] for x in r["deplacements"]] == ["Blanc 4", "Blanc 1"])
+check("rien de jeté", all(set(x) == {"name"} for x in D.patchs))
+check("la fusion automatique ne reprend jamais une photo déplacée à la main",
+      all(i not in tf.prevoir(r, ia({("Blanc 4", "Blanc 1"): "oui"}))["photos"] for i in ("d1", "d2", "f1")))
+check("tenues proposées à l'écran : sans les absorbées",
+      "Blanc 5" not in tf.cibles(r) and "Blanc 1" in tf.cibles(r) and tf.cibles(r)[-2:] == ["Autre", "Sans tenue"])
+
+print("6) L'envoi vers le vault")
 import tenues_envoi
 ph = tenues_envoi._photos("paloma")
 check("l'envoi suit chaque photo par son id, avec le nouveau nom",

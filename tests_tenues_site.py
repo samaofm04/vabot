@@ -194,5 +194,31 @@ check("rôle avec l'onglet : permis", client("va1", "va").get("/tenues/photo/emm
 check("plus de téléchargement", adm.post("/tenues/telecharger", data={"model": "emma", "photo": "idB"}).status_code in (404, 405)
       and "telecharger" not in js.get_data(as_text=True))
 
+# --- déplacer des photos cochées vers une autre tenue (tenues_fusion)
+import tenues_fusion as tf
+tf.DEPLACEMENTS = tmp / "deplacements.json"
+check("chaque model a ses tenues de destination, Autre et Sans tenue à la fin",
+      '"cibles": {"emma": ["Rouge 1", "Autre", "Sans tenue"]' in lazy(adm))
+corps = {"model": "emma", "photos": ["idA"], "vers": "Rouge 1"}
+check("déplacer : accès complet seulement", client("va1", "va").post("/tenues/deplacer", json=corps).status_code == 403
+      and client().post("/tenues/deplacer", json=corps).status_code == 401)
+r = adm.post("/tenues/deplacer", json=corps)
+check("copie du site sans tri : refusé, rien en file", r.status_code == 503 and "tri" in r.json["erreur"]
+      and not tf.DEPLACEMENTS.exists())
+td._FIL = type("Fil", (), {"is_alive": lambda self: True})()
+vrai_resultat, tf.resultat = tf.resultat, lambda d: {"ok": True, "vers": "Rouge 1", "renommées": 1}
+r = adm.post("/tenues/deplacer", json=corps)
+f = safe_json.load(tf.DEPLACEMENTS)
+check("la demande part au tri, avec qui l'a faite", r.status_code == 200 and r.json["fait"]["renommées"] == 1
+      and [(x["photos"], x["vers"], x["par"]) for x in f["file"]] == [(["idA"], "Rouge 1", "admin")] and tf.REVEIL.is_set())
+for faux, quoi in (({**corps, "vers": "Bleu 9"}, "tenue inconnue"), ({**corps, "photos": ["idE"]}, "doublon non montré"),
+                   ({**corps, "photos": ["idB"]}, "déjà dans la tenue"), ({**corps, "photos": []}, "rien de coché")):
+    r = adm.post("/tenues/deplacer", json=faux)
+    check(f"refusé avec une phrase : {quoi}", r.status_code == 400 and r.json["erreur"])
+check("une nouvelle tenue est permise", adm.post("/tenues/deplacer", json={**corps, "vers": "+"}).status_code == 200)
+tf.resultat, td._FIL = vrai_resultat, None
+r = adm.post("/tenues/deplacer", json=corps)
+check("le serveur ne dit jamais « fait » à tort", r.status_code == 503)
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

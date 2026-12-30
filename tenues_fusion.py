@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import threading
 import time
 from collections import Counter
 from typing import Any, Callable, Dict, List, Optional
@@ -178,7 +179,7 @@ def prevoir(reg: Dict[str, Any], comparer: Callable[[str, str, List[str], List[s
                 k = j
     photos: Dict[str, Dict[str, str]] = {}
     for i, s in src.items():
-        if not s.get("nom") or s.get("garde"):
+        if not s.get("nom") or s.get("garde") or s.get("main"):
             continue
         vers = retour.get(i) or fin(s.get("tenue") or "")
         if retour.get(i):
@@ -374,6 +375,121 @@ def revoir(sess, model: str, cle: str, appel: Callable = None) -> Dict[str, Any]
             td._ecrire_registre(tout)      # les réponses de l'IA, pour ne pas reposer la question
         return {}
     return _sur_le_drive(sess, model, reg, tout, prevu)
+
+
+# ---------------------------------------------------- à la main, du site --
+#
+# Propriétaire, 30/12/2026 : « il peut pas y avoir une espèce de toggle, je
+# peux déplacer les photos » : ce que le tri ou la fusion ont mal rangé, il le
+# corrige depuis l'écran Tenues. Même renommage que la fusion, rien de jeté.
+#
+# LE SITE N'ÉCRIT PAS LE REGISTRE : le fil du tri le garde en main pendant tout
+# un tour, il effacerait ce qu'une page aurait écrit entre-temps. La page pose
+# sa demande dans DEPLACEMENTS et réveille le fil (REVEIL), qui l'applique
+# avant son tour.
+
+DEPLACEMENTS = td.BOT_DIR / "data" / "tenues_deplacements.json"
+NOUVELLE = "+"
+_FILE = threading.Lock()
+REVEIL = threading.Event()
+FAITS_GARDES = 50
+
+
+def cibles(reg: Dict[str, Any]) -> List[str]:
+    """Où une photo peut aller : les tenues qui ont des photos, pas les
+    absorbées, puis « Autre » et « Sans tenue »."""
+    fiches = reg.get("tenues") or {}
+    l = {s.get("tenue") for s in (reg.get("sources") or {}).values() if s.get("nom") and s.get("tenue")}
+    l = [t for t in l if not (fiches.get(t) or {}).get("dans") and t not in (td.AUTRE, td.SANS_TENUE)]
+    cle = lambda x: [int(k) if k.isdigit() else k.lower() for k in re.split(r"(\d+)", x)]
+    return sorted(l, key=cle) + [td.AUTRE, td.SANS_TENUE]
+
+
+def demander_deplacement(model: str, photos: List[str], vers: str, par: str = "") -> str:
+    """Côté site : met la demande en file, réveille le tri. Refuse (ValueError,
+    dite telle quelle) ce qui ne peut pas marcher."""
+    reg = td._lire_registre().get(model) or {}
+    src = reg.get("sources") or {}
+    photos = list(dict.fromkeys(str(i) for i in photos))
+    if not photos:
+        raise ValueError("Aucune photo cochée.")
+    if len(photos) > 500:
+        raise ValueError("500 photos au plus d'un coup.")
+    if any(not (src.get(i) or {}).get("nom") for i in photos):
+        raise ValueError("Une des photos n'est plus dans l'écran. Recharge la page.")
+    if vers != NOUVELLE and vers not in cibles(reg):
+        raise ValueError("Cette tenue n'existe plus. Recharge la page.")
+    if vers != NOUVELLE and all(src[i].get("tenue") == vers for i in photos):
+        raise ValueError(f"Elles sont déjà dans « {vers} ».")
+    import uuid
+    d = {"id": uuid.uuid4().hex[:12], "model": model, "photos": photos, "vers": vers, "par": par, "quand": int(time.time())}
+    with _FILE:
+        f = safe_json.load(DEPLACEMENTS, default={}) or {}
+        f.setdefault("file", []).append(d)
+        f.setdefault("faits", {})
+        if not safe_json.write(DEPLACEMENTS, f):
+            raise ValueError("Demande impossible à enregistrer.")
+    REVEIL.set()
+    return d["id"]
+
+
+def resultat(demande: str) -> Optional[Dict[str, Any]]:
+    """Ce que le tri a fait d'une demande ; None tant qu'elle attend."""
+    return ((safe_json.load(DEPLACEMENTS, default={}) or {}).get("faits") or {}).get(demande)
+
+
+def _nouvelle_tenue(reg: Dict[str, Any], photos: List[str]) -> str:
+    """« Couleur N » libre, de la couleur de la tenue d'où viennent les photos."""
+    src = reg["sources"]
+    couleur = next((reg["tenues"].get(src[i].get("tenue"), {}).get("couleur") for i in photos
+                    if reg["tenues"].get(src[i].get("tenue"), {}).get("couleur") not in (None, "", "aucune")), "") or "multicolore"
+    pris, k = {td._cle(t) for t in reg["tenues"]}, 1
+    while td._cle(f"{couleur} {k}") in pris:
+        k += 1
+    nom = f"{couleur.capitalize()} {k}"
+    reg["tenues"][nom] = {"couleur": couleur, "nom": "séparée à la main"}
+    return nom
+
+
+def deplacements(sess) -> List[Dict[str, Any]]:
+    """Côté tri : applique les demandes en file, dans l'ordre."""
+    with _FILE:
+        f = safe_json.load(DEPLACEMENTS, default={}) or {}
+        file = list(f.get("file") or [])
+    if not file:
+        return []
+    cfg = safe_json.load(td.CONFIG, default={}) or {}
+    out = []
+    for d in file:
+        try:
+            tout = td._lire_registre()
+            reg = tout.get(d["model"]) or {}
+            src = reg.get("sources") or {}
+            ids = [i for i in d["photos"] if (src.get(i) or {}).get("nom")]
+            vers = _nouvelle_tenue(reg, ids) if d["vers"] == NOUVELLE else d["vers"]
+            prevu = {"fusions": [], "photos": {i: {"de": src[i]["tenue"], "nom": src[i]["nom"], "vers": vers}
+                                                for i in ids if src[i].get("tenue") != vers}}
+            _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg)
+            bilan = appliquer(sess, reg, prevu, noms, lambda: td._ecrire_registre(tout))
+            for i in prevu["photos"]:
+                if src[i].get("tenue") == vers:
+                    src[i]["main"] = True       # la fusion automatique ne la reprend plus
+            reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""),
+                                                       "vers": vers, "photos": len(prevu["photos"]), **bilan})
+            td._ecrire_registre(tout)
+            r = {"ok": True, "vers": vers, **bilan}
+            print(f"[tenues] {d['model']} : {len(prevu['photos'])} photos déplacées vers {vers} par {d.get('par') or '?'} ({bilan})", flush=True)
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[tenues] déplacement {d.get('id')} : {type(e).__name__} {e}"[:200], flush=True)
+            r = {"ok": False, "erreur": f"Le Drive n'a pas suivi ({type(e).__name__})."}
+        with _FILE:
+            f = safe_json.load(DEPLACEMENTS, default={}) or {}
+            f["file"] = [x for x in f.get("file") or [] if x.get("id") != d["id"]]
+            f.setdefault("faits", {})[d["id"]] = r
+            f["faits"] = dict(list(f["faits"].items())[-FAITS_GARDES:])
+            safe_json.write(DEPLACEMENTS, f)
+        out.append(r)
+    return out
 
 
 # ------------------------------------------------------------ l'essai --
