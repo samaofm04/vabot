@@ -65052,12 +65052,12 @@ def create_app():
     @app.route("/discord/interactions", methods=["POST"])
     def discord_interactions():
         import verif_discord as _vd
-        _vd._charger_config()
         corps = request.get_data(cache=False) or b""
         # Siri et le bot Threads envoient leurs clics ici tous les deux : la
         # signature est acceptee pour la cle de l'un OU de l'autre.
-        if not _vd.signature_valide(corps, request.headers.get("X-Signature-Ed25519", ""),
-                                    request.headers.get("X-Signature-Timestamp", "")):
+        # Discord n'attend que 3 s : rien ne se lit sur le disque avant de repondre.
+        if not _vd.signature_du_clic(corps, request.headers.get("X-Signature-Ed25519", ""),
+                                     request.headers.get("X-Signature-Timestamp", "")):
             return ("signature invalide", 401)
         try:
             charge = json.loads(corps.decode("utf-8"))
