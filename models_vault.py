@@ -316,8 +316,32 @@ def trier(cle: str, allume: bool) -> bool:
 # --------------------------------------------------------------- la photo ----
 
 def photo(cle: str) -> Optional[Path]:
+    """La photo posée ici, sinon celle de la fiche Discord, sinon la photo de
+    profil MyPuls de l'un de ses comptes (data/mypuls_avatars). Sans ce
+    dernier recours, une créatrice ajoutée par « + » restait une initiale
+    (Lexie et Lia, 30/12/2026 : « pas leur pp »)."""
     f = PHOTOS / f"{slug(cle)}.jpg"
-    return f if f.exists() else None
+    if f.exists():
+        return f
+    import fiches_modeles
+    f = fiches_modeles.PHOTOS / f"{slug(cle)}.jpg"
+    if f.exists():
+        return f
+    e = une(cle)
+    for c in (e or {}).get("comptes") or []:
+        if c.get("mypuls"):
+            f = BOT_DIR / "data" / "mypuls_avatars" / f"{int(c['mypuls'])}.img"
+            if f.exists() and f.stat().st_size:
+                return f
+    return None
+
+
+def mime(f: Path) -> str:
+    """Les photos MyPuls gardent le format reçu (WEBP, PNG ou JPEG)."""
+    with open(f, "rb") as fh:
+        b = fh.read(12)
+    return ("image/webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else
+            "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg")
 
 
 def poser_photo(cle: str, octets: bytes) -> None:
@@ -508,7 +532,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         f = photo(cle)
         if not f:
             abort(404)
-        return send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=3600)
+        return send_file(str(f), mimetype=mime(f), conditional=True, max_age=3600)
 
     @app.route("/vault/models/ajouter", methods=["POST"])
     def models_vault_ajouter():

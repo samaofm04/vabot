@@ -1278,10 +1278,11 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/photo/<cle>")
     def scripts_photo(cle):
+        import models_vault
         f = photo(cle) if _voit() else None
         if not f:
             abort(404)
-        return send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=3600)
+        return send_file(str(f), mimetype=models_vault.mime(f), conditional=True, max_age=3600)
 
     @app.route("/scripts/vignette/<cle>/<src>/<i>")
     def scripts_vignette(cle, src, i):
