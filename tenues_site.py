@@ -96,15 +96,15 @@ PERSO = ("Feed", "Push", "Stories")
 ECART_SERIE_S = 30 * 86400
 
 T = {"fr": {"perso": "Personnalisé", "vide": "Rien de rangé pour l’instant.", "tenue": "☑ Tout", "recu": "Livrée sur Telegram le ",
-            "offd": "Envoyer cette photo"},
+            "off": "Désactivée", "offd": "Désactiver pour l’envoi", "offr": "Réactiver pour l’envoi"},
      "en": {"perso": "Custom", "vide": "Nothing sorted yet.", "tenue": "☑ All", "recu": "Delivered on Telegram: ",
-            "offd": "Send this photo"}}
+            "off": "Turned off", "offd": "Turn off for sending", "offr": "Turn back on for sending"}}
 MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 #: Les textes de tenues_app.js.
 T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom": "Nom du dossier", "charge": "Un instant…",
                "photo": "photo", "photos": "photos", "envoyer": "Envoyer sur MyPuls", "annuler": "Annuler", "tout": "☑ Tout", "verif": "MyPuls la range…",
                "code": "MyPuls attend le code reçu par e-mail.", "regler": "Entrer le code", "essai": "L’envoi s’allume après l’essai dans le dossier TEST.",
-               "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejala": "déjà dans", "dejala2": "déjà dans le dossier",
+               "choisis": "Choisis un dossier.", "deja": "Déjà dans ce dossier", "dejaen": "Déjà envoyée dans", "autredos": "un dossier MyPuls", "dejala": "déjà dans", "dejala2": "déjà dans le dossier",
                "vers": "Envoi vers ", "rien": "Rien à envoyer", "dans": "dans", "envoyee": "envoyée", "envoyees": "envoyées", "attente": "en attente",
                "pasenvoyee": "pas envoyée", "reduire": "Réduire", "agrandir": "Agrandir",
                "laissees": "pas envoyées", "sur": "sur", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter", "arret": "Arrêt : la photo en route finit d’arriver…", "arretee": "Envoi arrêté",
@@ -117,11 +117,11 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "lache": "Lâcher ici", "offcoche": "{n} désactivée(s) parmi les cochées : non envoyée(s)", "offenv": "désactivée(s), non envoyée(s)", "offtout": "Les photos cochées sont toutes désactivées : rien à envoyer.", "enreg": "Sauvegarde…", "ensuite": "{n} en attente", "sauve": "Tout est sauvegardé ✓", "perdu": "Une sauvegarde n’a pas abouti : l’écran remontre ce qui est enregistré.", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "off": "Désactivée", "offd": "Désactiver pour l’envoi", "offr": "Réactiver pour l’envoi", "desact": "Désactiver", "react": "Réactiver", "offcoche": "{n} désactivée(s) parmi les cochées : non envoyée(s)", "offenv": "désactivée(s), non envoyée(s)", "offtout": "Les photos cochées sont toutes désactivées : rien à envoyer.", "enreg": "Sauvegarde…", "ensuite": "{n} en attente", "sauve": "Tout est sauvegardé ✓", "perdu": "Une sauvegarde n’a pas abouti : l’écran remontre ce qui est enregistré.", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
-               "choisis": "Pick a folder.", "deja": "Already in this folder", "dejala": "already in", "dejala2": "already in the folder",
+               "choisis": "Pick a folder.", "deja": "Already in this folder", "dejaen": "Already sent to", "autredos": "a MyPuls folder", "dejala": "already in", "dejala2": "already in the folder",
                "vers": "Sending to ", "rien": "Nothing to send", "dans": "to", "envoyee": "sent", "envoyees": "sent", "attente": "waiting",
                "pasenvoyee": "not sent", "reduire": "Collapse", "agrandir": "Expand",
                "laissees": "not sent", "sur": "of", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop", "arret": "Stopping: the photo on its way finishes…", "arretee": "Sending stopped",
@@ -134,7 +134,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "lache": "Drop here", "offcoche": "{n} turned off among the ticked ones: not sent", "offenv": "turned off, not sent", "offtout": "All ticked photos are turned off: nothing to send.", "enreg": "Saving…", "ensuite": "{n} waiting", "sauve": "All saved ✓", "perdu": "A save did not go through: the screen shows what is saved.", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "off": "Turned off", "offd": "Turn off for sending", "offr": "Turn back on for sending", "desact": "Turn off", "react": "Turn on", "offcoche": "{n} turned off among the ticked ones: not sent", "offenv": "turned off, not sent", "offtout": "All ticked photos are turned off: nothing to send.", "enreg": "Saving…", "ensuite": "{n} waiting", "sauve": "All saved ✓", "perdu": "A save did not go through: the screen shows what is saved.", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -174,6 +174,7 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-v.deux img{outline:3px solid #dc2626;outline-offset:-3px}
 .tns .tns-v.la img{opacity:.45}
 .tns .tns-v.la a::after{content:' ✓';color:#22c55e;font-weight:700}
+.tns .tns-v .tns-dj{display:block;margin-top:4px;max-width:100%;box-sizing:border-box;width:max-content;padding:3px 8px;border-radius:6px;background:rgba(21,128,61,.92);color:#fff;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .tns .tns-t{width:auto;height:auto;margin:-5px 0 -5px 10px;vertical-align:middle;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
 .tns .tns-t+.tns-t{margin-left:6px}
 .tns .tns-t:hover{color:var(--x)}
@@ -215,12 +216,11 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-v[hidden],.tns section[hidden]{display:none}
 .tns .tns-v[draggable=true]{cursor:grab}
 .tns .tns-v.off img{opacity:.3;filter:grayscale(1)}
-.tns .tns-v:has(>.sw){container-type:inline-size}
-.tns .tns-v .sw{position:absolute;top:calc(100cqw - 31px);right:8px;width:40px;height:23px;min-width:0;margin:0;border-radius:99px;background:#3a3a40;border:0;padding:0;cursor:pointer;box-shadow:none}
-.tns .tns-v .sw:after{content:"";position:absolute;width:17px;height:17px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}
-.tns .tns-v .sw.on{background:#f97341}
-.tns .tns-v .sw.on:after{left:20px}
-.tns .tns-v .sw:focus-visible{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
+.tns .tns-v .tns-om{position:absolute;left:50%;top:calc(50% - 22px);transform:translateX(-50%);padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none}
+.tns .tns-v .tns-o{position:absolute;top:8px;right:44px;width:28px;height:28px;min-width:0;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font:600 16px/28px inherit;font-family:inherit;text-align:center;cursor:pointer;box-shadow:none;opacity:.85}
+.tns .tns-v .tns-o:hover{opacity:1}
+.tns .tns-v .tns-o[aria-pressed=true]{background:#dc2626;opacity:1}
+.tns .tns-v .tns-o:focus-visible{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
 .tns .tns-v.part{opacity:.35}
 .tns .tns-v.avant{box-shadow:-5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
 .tns .tns-v.apres{box-shadow:5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
@@ -480,15 +480,15 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
                 glisse = ' draggable="true"' if cocher else ""
-                # interrupteur de l'envoi, le même que celui de l'onglet Scripts
-                # (propriétaire : « comme pour les autres ») : coupé = grise,
-                # à sa place, et ne part pas (accès complet seulement)
+                # désactivée pour l'envoi : grise et marquée, à sa place ; le
+                # bouton la réactive (accès complet seulement)
                 eteinte = ' off' if p["off"] else ""
-                bascule = (f'<button type="button" class="sw{"" if p["off"] else " on"}" role="switch" '
-                           f'aria-checked="{"false" if p["off"] else "true"}" title="{ouvert(t["offd"])}" aria-label="{ouvert(t["offd"])}"></button>'
+                marque = f'<span class="tns-om">{ouvert(t["off"])}</span>' if p["off"] else ""
+                bascule = (f'<button type="button" class="tns-o" aria-pressed="{"true" if p["off"] else "false"}" '
+                           f'title="{ouvert(t["offr"] if p["off"] else t["offd"])}" aria-label="{ouvert(t["offr"] if p["off"] else t["offd"])}">⊘</button>'
                            if cocher else "")
                 h.append(f'<div class="tns-v{eteinte}"{glisse} data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit} draggable="false"><img src="{u}?vignette=1" draggable="false" '
-                         f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{bascule}{coche}</div>')
+                         f'loading="lazy" decoding="async" alt="{court}">{date}{marque}{court}</a>{bascule}{coche}</div>')
             h.append("</div></section>")
         if not l:
             h.append(f"<p>{t['vide']}</p>")

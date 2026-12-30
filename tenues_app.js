@@ -32,6 +32,16 @@
   function envoi() { return (window.TNS.envoi || []).indexOf(model) >= 0; }
   function actif(e) { return e && e.etat !== 'fini'; }
   function partie(id) { return !!(etat && garde.dossier && (etat.envoyes[garde.dossier] || []).indexOf(id) >= 0); }
+  /* les dossiers où la photo est déjà partie, quel que soit le dossier choisi :
+     sans ça, après un rechargement (aucun dossier choisi), rien n'était marqué et
+     il croyait ne jamais les avoir envoyées (31/12/2026) */
+  function ou(id) {
+    if (!etat || !etat.envoyes) { return []; }
+    return Object.keys(etat.envoyes).filter(function (k) { return (etat.envoyes[k] || []).indexOf(id) >= 0; }).map(function (k) {
+      var d = (dossiers || []).filter(function (x) { return String(x.id) === String(k); })[0];
+      return d ? d.nom : T.autredos;
+    });
+  }
 
   /* les cases de l'onglet ouvert, dans l'ordre affiché */
   function cases(dans) {
@@ -413,7 +423,11 @@
     root.querySelectorAll('.sel-cb').forEach(function (c) {
       var la = c.getAttribute('data-model') === model && partie(c.getAttribute('data-id')), v = c.closest('.tns-v');
       v.classList.toggle('la', la);
-      v.title = la ? T.deja : '';
+      var o = c.getAttribute('data-model') === model ? ou(c.getAttribute('data-id')) : [], t = v.querySelector('.tns-dj');
+      v.title = la ? T.deja : o.length ? T.dejaen + ' ' + o.join(', ') : '';
+      if (o.length && !t) { t = el('span', { 'class': 'tns-dj' }); v.appendChild(t); }
+      if (t && !o.length) { t.remove(); }
+      if (t && o.length) { t.textContent = '✓ ' + o.join(' · '); }
     });
     root.querySelectorAll('.tns-t').forEach(function (b) {
       var cat = b.getAttribute('data-cat'), l = cases(b.closest('section')).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; });
@@ -480,8 +494,10 @@
   function poserOff(id, off) {
     root.querySelectorAll('.tns-v[data-id="' + id.replace(/"/g, '') + '"]').forEach(function (v) {
       v.classList.toggle('off', off);
-      var b = v.querySelector('.sw');
-      if (b) { b.classList.toggle('on', !off); b.setAttribute('aria-checked', String(!off)); }
+      var b = v.querySelector('.tns-o'), m = v.querySelector('.tns-om'), a = v.querySelector('a');
+      if (b) { b.setAttribute('aria-pressed', String(off)); b.title = off ? T.offr : T.offd; b.setAttribute('aria-label', b.title); }
+      if (off && !m && a) { a.insertBefore(el('span', { 'class': 'tns-om' }, T.off), a.lastChild); }
+      if (!off && m) { m.remove(); }
     });
   }
   function desactiver(ids, off, m) {
@@ -498,8 +514,9 @@
         erreur = d.erreur || T.reseau; dessiner();
       });
   }
+  function eteintes(l) { return l.filter(function (c) { return c.closest('.tns-v').classList.contains('off'); }); }
   root.addEventListener('click', function (ev) {
-    var o = ev.target.closest('.tns-v .sw');
+    var o = ev.target.closest('.tns-o');
     if (o) {
       var v = o.closest('.tns-v'), c = v.querySelector('.sel-cb');
       desactiver([v.getAttribute('data-id')], !v.classList.contains('off'), c ? c.getAttribute('data-model') : model);
@@ -655,7 +672,8 @@
     return api('etat?model=' + encodeURIComponent(m)).then(function (d) {
       if (m !== model || !document.body.contains(root)) { return; }
       // l'envoi fini d'une autre fois ne se remontre pas
-      if (arrive && !actif(d.envoi)) { window.TNS.vu = d.envoi && d.envoi.id; }
+      // 31/12/2026 : le dernier envoi, même fini, reste affiché au retour sur la page :
+      // il ne savait plus, après un rechargement, si l'envoi avait eu lieu
       arrive = false;
       var avant = JSON.stringify(etat);
       etat = { envoi: d.envoi, envoyes: d.envoyes };
@@ -770,7 +788,11 @@
     var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
     if (envoi()) { h = h.concat(envoyable()); }
     h = h.concat(deplacable());
-
+    // les cochées : toutes désactivées → les réactiver ; sinon les désactiver
+    var cc = cases().filter(function (x) { return x.checked; }), toutes = cc.length > 0 && eteintes(cc).length === cc.length;
+    h.push(bouton(toutes ? T.react : T.desact, function () {
+      desactiver(cc.map(function (x) { return x.getAttribute('data-id'); }), !toutes, cc.length ? cc[0].getAttribute('data-model') : model);
+    }));
     return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
   }
 
@@ -1118,12 +1140,20 @@
     window.__tnsMessage = '';
   }
   /* un envoi en cours se retrouve en revenant sur la page */
-  var pris = root.querySelector('.sel-cb');
-  if (pris && (window.TNS.envoi || []).length) {
-    model = window.TNS.envoi[0];
-    api('etat?model=' + encodeURIComponent(model)).then(function (d) {
-      if (!actif(d.envoi)) { model = ''; return; }
-      ouvrir(model);
-    }, function () { model = ''; });
+  // Toutes les models de la page, pas seulement la première de la liste : l'envoi
+  // en cours de Lexie ne se remontrait pas, faute d'être la première (31/12/2026).
+  // Un envoi en cours passe d'abord ; sinon le plus récent, même fini.
+  var ici = [].map.call(root.querySelectorAll('.sel-cb'), function (c) { return c.getAttribute('data-model'); })
+    .filter(function (m, i, l) { return l.indexOf(m) === i && (window.TNS.envoi || []).indexOf(m) >= 0; });
+  if (ici.length) {
+    Promise.all(ici.map(function (m) {
+      return api('etat?model=' + encodeURIComponent(m)).then(function (d) { return { m: m, e: d.envoi }; }, function () { return null; });
+    })).then(function (l) {
+      if (model) { return; }                    // il a déjà coché une photo entre-temps
+      l = l.filter(function (x) { return x && x.e; });
+      var x = l.filter(function (y) { return actif(y.e); })[0] ||
+        l.sort(function (a, b) { return (b.e.quand || 0) - (a.e.quand || 0); })[0];
+      if (x) { ouvrir(x.m); }
+    });
   }
 })();

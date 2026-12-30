@@ -280,11 +280,10 @@ check("désactiver : une photo inconnue est refusée avec une phrase",
       c.post("/tenues/desactiver", json={"model": "emma", "photos": ["zz"], "off": True}).json["erreur"])
 h = ts.rendu_html("fr", True)
 bloc = h[h.index('data-id="id2"') - 200:h.index('data-id="id2"') + 900]
-check("coupée : grise, à sa place, son interrupteur éteint ; les autres allumés, un par photo",
-      'class="tns-v off"' in bloc and 'class="sw" role="switch" aria-checked="false"' in bloc
-      and h.count('class="sw" role="switch"') == 2                      # dans Feed et dans Personnalisé
-      and h.count('class="sw on" role="switch" aria-checked="true"') == h.count('class="sel-cb"') - 2)
-check("les autres rôles la voient grise, sans interrupteur", 'class="tns-v off"' in ts.rendu_html("fr") and 'role="switch"' not in ts.rendu_html("fr"))
+check("désactivée : grise et marquée, à sa place, le bouton la réactive",
+      'class="tns-v off"' in bloc and 'class="tns-om">Désactivée' in bloc and 'class="tns-o" aria-pressed="true"' in bloc
+      and h.count('class="tns-o"') == h.count('class="sel-cb"'))
+check("les autres rôles la voient grise, sans bouton", 'class="tns-v off"' in ts.rendu_html("fr") and 'class="tns-o"' not in ts.rendu_html("fr"))
 n = len(mp.recu)
 r = envoyer(nouveau="SANS-ID2", photos=["id1", "id2", "id3"])
 passe()
