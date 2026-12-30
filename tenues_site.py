@@ -114,7 +114,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -131,7 +131,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -210,6 +210,10 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-b a{color:var(--ui-accent,#3b82f6)!important;font-weight:600}
 .tns-b .gris{color:var(--f)}.tns-b .mal{color:#ef4444;max-width:420px}.tns-b .bon{color:#22c55e}
 .tns .tns-v[hidden],.tns section[hidden]{display:none}
+.tns .tns-v[draggable=true]{cursor:grab}
+.tns .tns-v.part{opacity:.35}
+.tns section.cible{border-color:var(--ui-accent,#3b82f6);box-shadow:0 0 0 2px var(--ui-accent,#3b82f6) inset;background:rgba(59,130,246,.08)}
+.tns section.cible h3::after{content:attr(data-lache);margin-left:10px;color:var(--ui-accent,#3b82f6);font-weight:600}
 .tns-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px}
 .tns-f button{width:auto;height:30px;margin:0;padding:0 12px;border:1px solid var(--b);border-radius:18px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .tns-f button span{font-weight:400;margin-left:5px}
@@ -322,7 +326,7 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
            if s.get("nom") and s.get("cat") in out}
     series = _series(src)
     for i, s in src.items():
-        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "moment": _moment(s),
+        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "tenue": s.get("tenue") or td.AUTRE, "moment": _moment(s),
                               "proches": s.get("proches") or [], "date": _date(s.get("recu")), "recu": s.get("recu") or ""})
     return {c: ordonner(l) for c, l in out.items()}
 
@@ -364,7 +368,9 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
             parties = [c for c in cats if any(p["cat"] == c for p in ph)]
             if cocher and len(parties) > 1:         # la tenue entière, ou une seule partie
                 tout += "".join(f'<button type="button" class="tns-t" data-cat="{ouvert(c)}">{ouvert(c)}</button>' for c in parties)
-            h.append(f'<section><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
+            # la tenue où une photo glissée est lâchée (tenues_app.js)
+            cible = f' data-tenue="{ouvert(ph[0]["tenue"])}"' if cocher else ""
+            h.append(f'<section{cible}><h3>{ouvert(nom)}<span>{len(ph)}</span>{tout}</h3><div class="tns-p">')
             for p in ph:
                 u = f"/tenues/photo/{ouvert(m)}/{ouvert(p['id'])}"
                 court = ouvert(p["nom"].rsplit(".", 1)[0])
@@ -374,7 +380,8 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                          f'<span class="sel-circle"></span></label>' if cocher else "")
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
-                h.append(f'<div class="tns-v" data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
+                glisse = ' draggable="true"' if cocher else ""
+                h.append(f'<div class="tns-v"{glisse} data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit} draggable="false"><img src="{u}?vignette=1" draggable="false" '
                          f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:

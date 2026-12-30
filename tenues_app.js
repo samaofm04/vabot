@@ -576,12 +576,14 @@
     s.addEventListener('change', function () { vers = s.value; erreur = ''; });
     return [s, bouton(bouge ? T.charge : T.deplacer, deplacer)];
   }
-  function deplacer() {
+  /* sans argument : le menu et les cochées ; le glisser donne les siennes */
+  function deplacer(cible, ids, m) {
+    if (typeof cible !== 'string') { cible = vers; ids = choix(); m = model; }
     if (bouge) { return; }
-    if (!vers) { erreur = T.choisist; dessiner(); return; }
+    if (!cible) { erreur = T.choisist; dessiner(); return; }
     bouge = true; erreur = ''; dessiner();
     fetch('/tenues/deplacer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: model, photos: choix(), vers: vers }) })
+      body: JSON.stringify({ model: m, photos: ids, vers: cible }) })
       .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
       .then(function (d) {
         bouge = false;
@@ -593,6 +595,60 @@
         relire(dit.join(' · '));
       });
   }
+  /* Glisser une photo sur une autre tenue (propriétaire, 30/12/2026 : « je
+     vais aussi pouvoir aller déplacer, genre si c'est à côté ») : la même
+     demande que le menu. Une photo cochée emmène toutes les cochées ; une
+     photo pas cochée part seule. Lâchée dans sa propre tenue, rien ne bouge. */
+  var tire = null;
+  function lacheOu(ev) {
+    var s = ev.target.closest && ev.target.closest('section[data-tenue]');
+    if (!s || !tire || !root.contains(s)) { return null; }
+    var t = s.getAttribute('data-tenue'), l = (window.TNS.cibles || {})[tire.model] || [];
+    if (l.indexOf(t) < 0 || tire.de.every(function (x) { return x === t; })) { return null; }
+    return s;
+  }
+  function eteindre() { root.querySelectorAll('section.cible').forEach(function (s) { s.classList.remove('cible'); }); }
+  root.addEventListener('dragstart', function (ev) {
+    var v = ev.target.closest && ev.target.closest('.tns-v[draggable=true]');
+    if (!v || bouge) { return; }
+    var c = v.querySelector('.sel-cb'), m = c ? c.getAttribute('data-model') : '';
+    var l = c && c.checked ? cases().filter(function (x) { return x.checked && x.getAttribute('data-model') === m; }).map(function (x) { return x.closest('.tns-v'); }) : [v];
+    tire = { model: m, vues: l, ids: l.map(function (x) { return x.getAttribute('data-id'); }),
+      de: l.map(function (x) { var s = x.closest('section'); return s ? s.getAttribute('data-tenue') : ''; }) };
+    l.forEach(function (x) { x.classList.add('part'); });
+    ev.dataTransfer.effectAllowed = 'move';
+    try { ev.dataTransfer.setData('text/plain', tire.ids.join(',')); } catch (e) {}
+  });
+  root.addEventListener('dragover', function (ev) {
+    var s = lacheOu(ev);
+    if (!s) { return; }
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'move';
+    if (!s.classList.contains('cible')) {
+      eteindre();
+      var h = s.querySelector('h3');
+      if (h) { h.setAttribute('data-lache', '→ ' + T.lache); }
+      s.classList.add('cible');
+    }
+  });
+  root.addEventListener('dragleave', function (ev) {
+    var s = ev.target.closest && ev.target.closest('section.cible');
+    if (s && !(ev.relatedTarget && s.contains(ev.relatedTarget))) { s.classList.remove('cible'); }
+  });
+  root.addEventListener('drop', function (ev) {
+    var s = lacheOu(ev);
+    if (!s) { return; }
+    ev.preventDefault();
+    var t = tire;
+    eteindre();
+    if (t.model !== model) { ouvrir(t.model); }
+    deplacer(s.getAttribute('data-tenue'), t.ids, t.model);
+  });
+  root.addEventListener('dragend', function () {
+    eteindre();
+    if (tire) { tire.vues.forEach(function (x) { x.classList.remove('part'); }); }
+    tire = null;
+  });
   /* l'onglet relu, à la même model, au même dossier, au même endroit */
   function relire(message) {
     var radios = [].filter.call(root.querySelectorAll('input[type=radio]:checked'), function (r) { return r.id; }).map(function (r) { return r.id; });

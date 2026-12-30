@@ -134,10 +134,14 @@ check("sans drapeau : toutes", not any(_cache(h, m) for m in MODELS) and h.count
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",
-      h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t">') == h.count("<section>") > 0)
+      h.count('class="sel-cb"') == 4 + 4 and h.count('class="tns-t">') == h.count("<section data-tenue=") > 0)
+check("glisser : chaque photo se prend, chaque tenue dit son nom, le lien et l'image ne se tirent pas seuls",
+      h.count('class="tns-v" draggable="true"') == 4 + 4 and "<section>" not in h
+      and h.count('draggable="false"><img') == h.count('draggable="false" loading') == 4 + 4)
+check("glisser : rien pour les autres rôles", 'draggable="true"' not in ts.rendu_html("fr") and 'data-tenue="' not in ts.rendu_html("fr"))
 check("un « tout » par partie, seulement là où la tenue en a plusieurs",
       h.count('class="tns-t" data-cat="Feed"') == h.count('class="tns-t" data-cat="Push"') == 1
-      and h.count('class="tns-v" data-cat="Push"') == 2)
+      and h.count('class="tns-v" draggable="true" data-cat="Push"') == 2)
 r = adm.get("/tenues/mypuls/dossiers?model=emma")
 # les créatrices ajoutées par le « + » reçoivent aussi les envois, vers leur compte
 check("MyPuls pas branché : le bouton se montre, rien ne part, et il sait quoi dire", '"envoi": ["alicia", "amelia", "emma", "julia", "lola", "nina", "valeria"]' in h
