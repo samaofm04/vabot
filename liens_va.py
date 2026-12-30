@@ -20,6 +20,7 @@ refus net quand la configuration manque, plutôt que de deviner une modèle.
 """
 from __future__ import annotations
 
+import copy
 import json
 import hashlib
 import re
@@ -194,6 +195,9 @@ def config() -> Dict[str, Any]:
 
 def _etat() -> Dict[str, Any]:
     return _lire(ETAT_FICHIER, {})
+
+
+_ETAT_DU_DISQUE = _etat     # voir lien_de
 
 
 def _ecrire(d: Dict[str, Any]) -> None:
@@ -829,7 +833,13 @@ def numero_de(pseudo: str) -> int:
 
 # ─── la chaîne ───────────────────────────────────────────────────────────
 def lien_de(gid: str, uid: str) -> Dict[str, Any]:
-    return (_etat().get("liens") or {}).get(f"{gid}:{uid}") or {}
+    # Une COPIE de la fiche, prise dans l'etat garde en memoire : relire et
+    # redecoder tout le fichier a chaque fiche prenait 18 % du calcul du bot
+    # (30/12/2026). Copiee, elle reste modifiable par l'appelant.
+    # Un _etat remplace (les bancs d'essai le font) reste la source.
+    etat = _etat() if _etat is not _ETAT_DU_DISQUE else (
+        safe_json.load_cached(ETAT_FICHIER, default={}) or {})
+    return copy.deepcopy((etat.get("liens") or {}).get(f"{gid}:{uid}") or {})
 
 
 def creer_pour(gid: str, uid: str, pseudo: str, par: str = "",

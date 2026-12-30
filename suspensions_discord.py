@@ -157,6 +157,35 @@ def completer(corps: Dict[str, Any], gid: str) -> bool:
     return True
 
 
+class _EcrituresUtiles:
+    """safe_json vu par membres_evenements : une ecriture qui ne change rien
+    au fichier n'est pas refaite.
+
+    Il reecrit tout son etat (3,9 Mo) deux fois par serveur toutes les 45 s,
+    meme quand personne n'a bouge ; l'encodage indente tient le verrou de
+    l'interpreteur et le site attend (17 % du calcul du bot le 30/12/2026).
+    La comparaison se fait avec le contenu relu du disque, jamais avec un
+    objet que membres_evenements a pu modifier : il lit par load(), qui lui
+    rend toujours un objet neuf."""
+
+    _utiles = True
+
+    def __init__(self, vrai):
+        self._vrai = vrai
+
+    def __getattr__(self, nom):
+        return getattr(self._vrai, nom)
+
+    def write(self, path, data, *a, **kw):
+        from pathlib import Path
+        try:
+            if data and Path(path).exists() and self._vrai.load_cached(path) == data:
+                return True
+        except Exception:                                    # noqa: BLE001
+            pass                                             # dans le doute, on ecrit
+        return self._vrai.write(path, data, *a, **kw)
+
+
 def brancher() -> bool:
     """Branche completer() sur l'envoi de membres_evenements.
 
@@ -173,6 +202,9 @@ def brancher() -> bool:
         print(f"[suspension] membres_evenements illisible ({type(e).__name__}) : "
               "cartes ⏸️ sans raison ni bouton", flush=True)
         return False
+    sj = getattr(me, "safe_json", None)
+    if sj is not None and not getattr(sj, "_utiles", False):
+        me.safe_json = _EcrituresUtiles(sj)
     origine = getattr(me, "api", None)
     if not callable(origine):
         print("[suspension] membres_evenements sans fonction api : cartes ⏸️ sans raison ni bouton",

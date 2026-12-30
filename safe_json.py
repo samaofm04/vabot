@@ -40,6 +40,12 @@ _CACHE_HINTS = ("cache", "_state", "status", "health", "lastgood", "counters")
 
 def _lock_for(path: Path) -> threading.RLock:
     key = str(path)
+    # Le verrou deja cree se lit sans passer par _LOCKS_GUARD (une lecture de
+    # dictionnaire est atomique) : le 30/12/2026, serveur bride, tout le site
+    # faisait la queue sur ce verrou unique et ne repondait plus.
+    lk = _LOCKS.get(key)
+    if lk is not None:
+        return lk
     with _LOCKS_GUARD:
         lk = _LOCKS.get(key)
         if lk is None:
