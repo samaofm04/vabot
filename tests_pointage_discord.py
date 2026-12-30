@@ -223,6 +223,45 @@ r = clic("arrivee", "AUTO", uid="51", roles=("11",))
 verifier("un role cree depuis la derniere lecture est relu", "Arrivée notée" in r["data"]["content"])
 finir()
 
+# ── ce qui compte pour la paye : aucun shift ne se perd (30/12/2026)
+J = datetime(2026, 12, 23, tzinfo=Z)
+h = lambda heure, minute=0: J.replace(hour=heure, minute=minute)
+R = ["CHATTER OF", "08h-14h"]
+p = lambda a, q, uid: pd.pointer("OF", a, uid, "Double", R, maintenant=q)
+p("arrivee", h(7, 58), "60"), p("depart", h(13, 52), "60")
+r = p("arrivee", h(13, 55), "60")
+verifier("double shift, revenu 5 min avant : le second shift, pas le premier en retard",
+         r["ok"] and r["evt"]["shift"] == "14-20" and r["evt"]["retard_min"] == 0)
+r = p("depart", h(20, 1), "60")
+verifier("... et ses heures sont comptees", r["ok"] and r["evt"]["shift"] == "14-20" and r["evt"]["travail_s"] == 6 * 3600 + 360)
+p("arrivee", h(8), "61"), p("depart", h(10), "61")
+r = p("arrivee", h(10, 30), "61")
+verifier("parti par erreur en plein shift : il revient sur le meme", r["ok"] and r["evt"]["shift"] == "8-14")
+p("arrivee", h(7, 58), "62")
+verifier("double clic avant la fin : toujours refuse", not p("arrivee", h(13, 55), "62")["ok"])
+r = p("arrivee", h(14, 1), "62")
+verifier("double shift sans depart : le second shift est note, l'oubli est dit",
+         r["ok"] and r["evt"]["shift"] == "14-20" and "8h–14h n’a pas été pointé" in r["texte"])
+verifier("... et l'arrivee en double reste refusee", not p("arrivee", h(14, 2), "62")["ok"])
+p("arrivee", h(7, 58), "63")
+r = p("depart", h(14, 10), "63")
+verifier("depart juste apres la fin : sur son shift", r["ok"] and r["evt"]["shift"] == "8-14")
+import safe_json
+vrai = safe_json.write
+for rate in ("etat.json", "2026-12-23.json"):
+    n = len(pd.journal("2026-12-23"))
+    safe_json.write = lambda chemin, *a, **k: False if str(chemin).endswith(rate) else vrai(chemin, *a, **k)
+    r = p("arrivee", h(8, 3), "64")
+    verifier(f"{rate} pas ecrit : dit PAS enregistre, jamais « notée »",
+             not r["ok"] and "pas** été enregistré" in r["texte"] and len(pd.journal("2026-12-23")) == n)
+safe_json.write = vrai
+verifier("... et il peut recliquer", p("arrivee", h(8, 4), "64")["ok"])
+
+RELUES = []
+verif_discord._relire_cles_clics = lambda: RELUES.append(1)
+pd.installer_si_possible()
+verifier("toutes les 5 min : les cles des clics restent pretes", RELUES == [1])
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

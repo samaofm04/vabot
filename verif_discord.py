@@ -681,6 +681,48 @@ def signature_valide(corps: bytes, signature_hex: str, horodatage: str,
     return False
 
 
+#: Les cles des clics, gardees en memoire (signature_du_clic).
+_CLES_CLICS: Dict[str, Any] = {"cles": [], "ts": 0.0, "relit": False}
+CLES_CLICS_S = 60             # au-dela : relues en fond, le clic n'attend pas
+CLES_CLICS_MAX_S = 1800       # au-dela : relues avant de repondre (une cle retiree ne reste pas valable)
+
+
+def _relire_cles_clics() -> List[str]:
+    _charger_config()
+    cles = cles_publiques()
+    _CLES_CLICS.update(cles=cles, ts=time.time())
+    return cles
+
+
+def signature_du_clic(corps: bytes, signature_hex: str, horodatage: str) -> bool:
+    """signature_valide() pour un clic de pointage, sans lire le disque. Les
+    cles sont relues toutes les 5 min par pointage_discord.installer_si_possible :
+    sans ca, le premier clic d'un shift, apres des heures sans clic, attendrait.
+
+    30/12/2026 : chaque clic relisait la configuration et les jetons des bots
+    (une dizaine d'acces disque) avant tout le reste. Site charge, la porte
+    mettait 1,3 a 6,8 s a repondre quand l'accueil en mettait 0,4, et Discord
+    coupe a 3 s : « L'application n'a pas répondu à temps ». Une signature que
+    les cles gardees refusent est reessayee avec les cles relues : un bot
+    qu'on vient d'ajouter marche tout de suite."""
+    if not (signature_hex and horodatage):
+        return False
+    age = time.time() - _CLES_CLICS["ts"]
+    if 0 <= age < CLES_CLICS_MAX_S and any(
+            signature_valide(corps, signature_hex, horodatage, c) for c in _CLES_CLICS["cles"]):
+        if age >= CLES_CLICS_S and not _CLES_CLICS["relit"]:
+            _CLES_CLICS["relit"] = True
+
+            def relecture():
+                try:
+                    _relire_cles_clics()
+                finally:
+                    _CLES_CLICS["relit"] = False
+            _EN_FOND(relecture)
+        return True
+    return any(signature_valide(corps, signature_hex, horodatage, c) for c in _relire_cles_clics())
+
+
 # ─── Liens personnels signes ──────────────────────────────────────────────
 def _secret() -> bytes:
     try:
