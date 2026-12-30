@@ -445,9 +445,11 @@ def tenue_de(sess, reg: Dict[str, Any], f: Dict[str, Any], cle: str, appel: Call
     return nom
 
 
-def dossiers_de(sess, racine: str, model: str, reg: Dict[str, Any]) -> Tuple[Dict[str, str], List[str]]:
+def dossiers_de(sess, racine: str, model: str, reg: Dict[str, Any],
+                vus: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str], List[str]]:
     """Les quatre dossiers de la model, ce qu'il y a fait à la main repris
-    dans `reg`, et les noms qui y sont déjà."""
+    dans `reg`, et les noms qui y sont déjà. `vus` reçoit {id: nom} de ce qui
+    y est, pour ne pas relire les copies une à une."""
     maison = _sous_dossier(sess, racine, model.capitalize())
     dossiers: Dict[str, str] = {}
     fichiers: List[Tuple[str, Dict[str, Any]]] = []
@@ -455,6 +457,8 @@ def dossiers_de(sess, racine: str, model: str, reg: Dict[str, Any]) -> Tuple[Dic
         dossiers[cat] = _sous_dossier(sess, maison, cat)
         fichiers += [(cat, f) for f in _enfants(sess, dossiers[cat]) if f["mimeType"] != DOSSIER]
     _relire(reg, fichiers)
+    if vus is not None:
+        vus.update({f["id"]: f["name"] for _c, f in fichiers})
     return dossiers, [f["name"] for _c, f in fichiers]
 
 

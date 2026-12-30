@@ -8,6 +8,8 @@
   if (!root || !window.TNS) { return; }
   var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, bloque = '', erreur = '', arrive = false, stop = '';
   var garde = { dossier: '', nom: '' };
+  // les gestes du glisser en file (demander, suivant) : avant tout dessin
+  var file = [], dits = [], enAttente = false, relit = false;
 
   function el(tag, attrs, enfants) {
     var n = document.createElement(tag);
@@ -579,35 +581,57 @@
   /* sans argument : le menu et les cochées ; le glisser donne les siennes */
   function deplacer(cible, ids, m) {
     if (typeof cible !== 'string') { cible = vers; ids = choix(); m = model; }
-    if (bouge) { return; }
     if (!cible) { erreur = T.choisist; dessiner(); return; }
     demander('/tenues/deplacer', { model: m, photos: ids, vers: cible }, function (f) {
       return T.deplacees.replace('{n}', f['renommées'] || 0).replace('{t}', f.vers);
     });
   }
   /* l'ordre qu'il a choisi dans une tenue : l'écran, les envois et les noms du Drive le suivent */
-  function ordonner(ids, m) {
-    if (bouge) { return; }
-    demander('/tenues/ordre', { model: m, photos: ids }, function (f) { return T.ordonne.replace('{n}', f['renommées'] || 0); }, true);
+  function ordonner(ids, m, section) {
+    demander('/tenues/ordre', { model: m, photos: ids }, function (f) { return T.ordonne.replace('{n}', f['renommées'] || 0); }, section);
   }
-  function demander(chemin, corps, dire, relireSiRate) {
-    bouge = true; erreur = ''; dessiner();
-    fetch(chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(corps) })
+  /* Les gestes sont enregistrés l'un après l'autre, sans en refuser aucun.
+     Propriétaire, 30/12/2026 : « ça marche pour une, mais j'arrive pas à
+     enchaîner avec la deuxième » : chaque enregistrement prend quelques
+     secondes (le Drive), et le geste suivant était ignoré sans un mot pendant
+     ce temps. L'écran a déjà bougé ; il est relu quand la file est vide. Un
+     ordre pas encore parti pour la même tenue est remplacé par le nouveau :
+     c'est l'ordre entier, le dernier suffit. */
+  function demander(chemin, corps, dire, section) {
+    if (section) { file = file.filter(function (x) { return x.section !== section; }); }
+    file.push({ chemin: chemin, corps: corps, dire: dire, section: section });
+    erreur = '';
+    if (!bouge) { suivant(); } else { dessiner(); }
+  }
+  function suivant() {
+    var x = file.shift();
+    if (!x) {
+      var dit = dits.join(' · ');
+      dits = [];
+      if (enAttente) { enAttente = false; vider(); vers = ''; dessiner(); root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'gris' }, T.enfile))); return; }
+      relire(dit);
+      return;
+    }
+    bouge = true; dessiner();
+    fetch(x.chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(x.corps) })
       .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
       .then(function (d) {
         bouge = false;
         var f = d.fait;
         if (!d.ok || (f && !f.ok)) {
-          erreur = (f && f.erreur) || d.erreur || T.reseau;
           // l'écran a déjà bougé les photos : on remet ce que le serveur dit
-          if (relireSiRate) { window.__tnsErreur = erreur; relire(''); } else { dessiner(); }
+          file = []; dits = []; enAttente = false;
+          window.__tnsErreur = (f && f.erreur) || d.erreur || T.reseau;
+          relire('');
           return;
         }
-        if (!f) { vider(); vers = ''; erreur = ''; root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'gris' }, T.enfile))); return; }
-        var dit = [dire(f)];
-        if (f['renommée par lui, laissée']) { dit.push(T.gardees.replace('{n}', f['renommée par lui, laissée'])); }
-        relire(dit.join(' · '));
+        if (!f) { enAttente = true; }
+        else {
+          dits.push(x.dire(f));
+          if (f['renommée par lui, laissée']) { dits.push(T.gardees.replace('{n}', f['renommée par lui, laissée'])); }
+        }
+        suivant();
       });
   }
   /* Glisser une photo sur une autre tenue (propriétaire, 30/12/2026 : « je
@@ -635,7 +659,7 @@
   }
   root.addEventListener('dragstart', function (ev) {
     var v = ev.target.closest && ev.target.closest('.tns-v[draggable=true]');
-    if (!v || bouge) { return; }
+    if (!v || relit) { return; }
     var c = v.querySelector('.sel-cb'), m = c ? c.getAttribute('data-model') : '';
     var l = c && c.checked ? cases().filter(function (x) { return x.checked && x.getAttribute('data-model') === m; }).map(function (x) { return x.closest('.tns-v'); }) : [v];
     var sec = v.closest('section');
@@ -679,16 +703,24 @@
       // tout de suite à l'écran, puis le serveur enregistre et renumérote
       t.vues.forEach(function (x) { grille.insertBefore(x, p.apres ? p.v.nextSibling : p.v); if (p.apres) { p = { v: x, apres: true }; } });
       var ordre = [].map.call(t.section.querySelectorAll('.tns-v[data-id]'), function (x) { return x.getAttribute('data-id'); });
-      if (t.model !== model) { ouvrir(t.model); }
-      ordonner(ordre, t.model);
+      if (t.model !== model && !bouge) { ouvrir(t.model); }
+      ordonner(ordre, t.model, t.section);
       return;
     }
     var s = lacheOu(ev);
     if (!s) { return; }
     ev.preventDefault();
-    var t = tire;
+    var t = tire, grille = s.querySelector('.tns-p');
     eteindre();
-    if (t.model !== model) { ouvrir(t.model); }
+    // tout de suite dans la tenue visée, pour enchaîner le geste suivant
+    if (grille) {
+      t.vues.forEach(function (x) {
+        grille.appendChild(x);
+        var c = x.querySelector('.sel-cb');
+        if (c) { c.checked = false; }
+      });
+    }
+    if (t.model !== model && !bouge) { ouvrir(t.model); }
     deplacer(s.getAttribute('data-tenue'), t.ids, t.model);
   });
   root.addEventListener('dragend', function () {
@@ -698,6 +730,7 @@
   });
   /* l'onglet relu, à la même model, au même dossier, au même endroit */
   function relire(message) {
+    relit = true;
     var radios = [].filter.call(root.querySelectorAll('input[type=radio]:checked'), function (r) { return r.id; }).map(function (r) { return r.id; });
     var y = window.scrollY, avant = root.previousElementSibling, parent = root.parentNode;
     fetch('/?lazy=tenues', { headers: { 'X-Tab-Ajax': '1' }, credentials: 'same-origin' })
@@ -781,6 +814,8 @@
     fermer();
     if (n) { h = choisir(n); }
     var note = notes();
+    // ce qui s'enregistre encore : il voit que son geste est pris
+    if (bouge || file.length) { note.unshift(el('span', { 'class': 'gris' }, T.enreg + (file.length ? ' · ' + T.ensuite.replace('{n}', file.length) : ''))); }
     if (!h && !erreur && !note.length) { return; }
     h = (h || []).concat(note);
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }

@@ -443,10 +443,20 @@ for mauvais, pourquoi in ((["b1"], "une seule photo"), (["b1", "b4"], "deux tenu
     except ValueError:
         check(f"refusé : {pourquoi}", True)
 _dd = td.dossiers_de
-td.dossiers_de = lambda sess, dossier, m, reg: ({}, [x["name"] for x in D8.f.values()])
+
+def _dossiers8(sess, dossier, m, reg, vus=None):
+    if vus is not None:
+        vus.update({x["id"]: x["name"] for x in D8.f.values()})
+    return {}, [x["name"] for x in D8.f.values()]
+
+
+td.dossiers_de = _dossiers8
+lus8, _get8 = [], D8.get
+D8.get = lambda url, params=None, timeout=0: (lus8.append(url), _get8(url, params, timeout))[1]
 dem8 = tf.demander_ordre("zoe", ["b1", "b7", "b3", "b5", "b2"], "admin")
 tf.deplacements(D8)
-td.dossiers_de = _dd
+td.dossiers_de, D8.get = _dd, _get8
+check("par la file : aucune copie relue une à une (la liste des dossiers suffit)", lus8 == [])
 z = td._lire_registre()["zoe"]["sources"]
 f8 = tf.resultat(dem8)
 check("par la file : fait, dit au site, journalisé",

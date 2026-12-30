@@ -827,7 +827,8 @@ def noms_dans_l_ordre(reg: Dict[str, Any], ids: List[str], noms: List[str] = ())
     return out
 
 
-def _ordonner(sess, reg: Dict[str, Any], ids: List[str], noms: List[str], ecrire: Callable[[], None]) -> Dict[str, Any]:
+def _ordonner(sess, reg: Dict[str, Any], ids: List[str], noms: List[str], ecrire: Callable[[], None],
+              vus: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Applique un ordre choisi : la place (rang) de chaque photo dans sa
     tenue, puis les copies du Drive renommées pour suivre. Les noms du Drive
     sont relus AVANT tout renommage : une copie qu'il a renommée est gardée et
@@ -838,13 +839,20 @@ def _ordonner(sess, reg: Dict[str, Any], ids: List[str], noms: List[str], ecrire
     for i in ids:
         s = src[i]
         if s.get("copie") and not s.get("garde"):
-            r = sess.get(f"{td.API}/{s['copie']}", params={"fields": "id,name"}, timeout=60)
-            if r.status_code == 404:
-                bilan["copie absente du Drive"] += 1
-                s["_absente"] = True
-                continue
-            td.gdrive_sync._ok(r, "lecture d'une copie")
-            if r.json().get("name") != s["nom"]:
+            # la liste des dossiers, lue une fois (vus) : une lecture par copie
+            # faisait attendre 27 allers-retours au Drive pour une seule photo
+            # glissée ; seule une copie sortie des dossiers est relue
+            if vus is not None and s["copie"] in vus:
+                nom = vus[s["copie"]]
+            else:
+                r = sess.get(f"{td.API}/{s['copie']}", params={"fields": "id,name"}, timeout=60)
+                if r.status_code == 404:
+                    bilan["copie absente du Drive"] += 1
+                    s["_absente"] = True
+                    continue
+                td.gdrive_sync._ok(r, "lecture d'une copie")
+                nom = r.json().get("name")
+            if nom != s["nom"]:
                 s["garde"] = True
                 bilan["renommée par lui, laissée"] += 1
     for k, i in enumerate(ids):
@@ -903,8 +911,9 @@ def deplacements(sess) -> List[Dict[str, Any]]:
             if d.get("ordre"):
                 if len({src[i].get("tenue") for i in ids}) > 1:
                     raise ValueError("plus dans la même tenue")
-                _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg)
-                bilan = _ordonner(sess, reg, ids, noms, lambda: td._ecrire_registre(tout))
+                vus: Dict[str, str] = {}
+                _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg, vus)
+                bilan = _ordonner(sess, reg, ids, noms, lambda: td._ecrire_registre(tout), vus)
                 reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""), "ordre": src[ids[0]].get("tenue"),
                                                            "photos": len(ids), **bilan})
                 td._ecrire_registre(tout)

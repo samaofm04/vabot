@@ -114,7 +114,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "lache": "Lâcher ici", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "enreg": "Enregistrement…", "ensuite": "{n} à suivre", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -131,7 +131,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "lache": "Drop here", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "enreg": "Saving…", "ensuite": "{n} queued", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
