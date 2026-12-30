@@ -42,23 +42,42 @@ _PLACES = threading.BoundedSemaphore(4)
 #: Ce qui parle à MyPuls, posé par register(). None : le bouton dit quoi faire.
 _MYPULS = None
 
-#: Les models montrées même sans rien de rangé : il les veut prêtes d'avance.
-#: La clé est celle des livraisons Telegram (drive_queue, dossiers de la
-#: semaine) : le tri ne trouverait rien sous un autre nom.
-MODELS = ("alicia", "amelia", "emma", "julia", "lia", "lola", "paloma", "sarah")
-#: Le prénom montré quand ce n'est pas la clé. Paloma sur Telegram et sur le
-#: Drive est « Lexie » sur OnlyFans et MyPuls (30/12/2026).
-NOMS = {"paloma": "Lexie"}
+#: Les models viennent de models_vault.py (Vault › Models), la table que le
+#: propriétaire remplit lui-même : montrées même sans rien de rangé, il les
+#: veut prêtes d'avance. La clé d'ici est le nom des LIVRAISONS Telegram
+#: (drive_queue, dossiers de la semaine) : le tri ne trouverait rien sous un
+#: autre nom. Lexie y est « paloma ».
+
+
+def models_montrees() -> List[str]:
+    """Celles de la table, plus celles que le registre connaît sans qu'elles
+    y soient — sauf une model masquée, même si ses photos sont rangées."""
+    import models_vault
+    caches = {e["livraisons"] for e in models_vault.toutes() if e["masquee"]}
+    return sorted(({e["livraisons"] for e in models_vault.visibles()} | set(td._lire_registre())) - caches, key=prenom)
 
 
 def prenom(model: str) -> str:
-    return NOMS.get(model, model.capitalize())
+    import models_vault
+    e = models_vault.par_livraisons(model)
+    return e["nom"] if e else model.capitalize()
 
 
 def marche_de(model: str) -> str:
-    """Par le prénom : Paloma des livraisons est Lexie, US, dans marche.py."""
+    """Le marché de la model (marche.py), par sa clé du Vault : Paloma des
+    livraisons est Lexie, US."""
     import marche
-    return marche.de(prenom(model).lower())
+    import models_vault
+    e = models_vault.par_livraisons(model)
+    return marche.de(e["cle"] if e else prenom(model).lower())
+
+
+def tete(model: str) -> str:
+    """La photo du bouton : celle posée dans Vault › Models, sinon celle de
+    l'identité du site."""
+    import models_vault
+    e = models_vault.par_livraisons(model)
+    return (models_vault.photo_url(e["cle"]) if e else "") or f"/identity/avatar/{model}"
 
 #: L'onglet « Personnalisé » : une tenue entière d'un coup d'œil. Propriétaire,
 #: 22/12/2026 : « je retrouve les photos de feed, push et les stories ».
@@ -305,7 +324,7 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     son prénom, sans le cœur de Discord, et jamais de « All » (propriétaire,
     22/12/2026 : « c'est pas bon les cœurs », « jamais avoir un all »)."""
     t, ouvert = T["en" if langue == "en" else "fr"], html.escape
-    models = sorted(set(MODELS) | set(td._lire_registre()), key=prenom)
+    models = models_montrees()
     # Propriétaire, 30/12/2026 : « quand je fais français, il y a uniquement
     # français qui apparaît », pour ne pas confondre les deux marchés. Le
     # drapeau est celui du haut du site ; tenues_app.js suit ses clics.
@@ -321,13 +340,13 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     for m in models:
         cache = "" if m in montrees else ' style="display:none"'
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
-                 f'<label for="tns-m-{ouvert(m)}" data-marche="{cote[m]}"{cache}><img src="/identity/avatar/{ouvert(m)}" alt="" onerror="this.remove()">'
+                 f'<label for="tns-m-{ouvert(m)}" data-marche="{cote[m]}"{cache}><img src="{ouvert(tete(m))}" alt="" onerror="this.remove()">'
                  f'{ouvert(prenom(m))}</label>')
     for m in models:
         h += ['<div><div class="tns">', *_categories(m, t, admin), "</div></div>"]
     h.append("</div>")
     textes = json.dumps({"t": T_JS["en" if langue == "en" else "fr"],
-                         "envoi": sorted(envoi.COMPTES) if admin else []}, ensure_ascii=False)
+                         "envoi": sorted(envoi.comptes()) if admin else []}, ensure_ascii=False)
     version = int((td.BOT_DIR / "tenues_app.js").stat().st_mtime)
     h.append(f'<script>window.TNS={textes};</script><script src="/tenues/app.js?v={version}" defer></script>')
     return "".join(h)

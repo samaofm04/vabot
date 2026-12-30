@@ -24,6 +24,8 @@ def check(nom, cond):
 
 D = Path(tempfile.mkdtemp())
 td.REGISTRE, envoi.FICHIER = D / "registre.json", D / "envois.json"
+import models_vault as mv
+mv.FICHIER, mv.PHOTOS = D / "models_vault.json", D / "models_vault"
 SRC = {f"id{n}": {"cat": "Feed", "tenue": "Blanc 1", "nom": f"Blanc 1 - Feed {n:02d}.jpg"} for n in range(1, 5)}
 td.REGISTRE.write_text(json.dumps({"emma": {"sources": SRC}, "lola": {"sources": {"idL": dict(SRC["id1"])}}}))
 
@@ -96,8 +98,8 @@ h = ts.rendu_html("fr", True)
 ronds = re.findall(r'<label class="sel-circle-wrap"><input type="checkbox" class="sel-cb"[^>]*data-id="(\w+)"', h)
 check("le rond de la Bibliothèque sur chaque photo d'Emma, dans l'ordre affiché", ronds[:4] == ["id1", "id2", "id3", "id4"])
 check("l'envoi ne se propose que pour les models branchées", '"envoi": ["alicia", "amelia", "emma", "julia", "lola"]' in h)
-check("uniquement les comptes MYM, jamais un OnlyFans", not set(envoi.COMPTES.values()) & set(__import__("revenus_segments").COMPTES_OF)
-      and envoi.COMPTES == {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116})
+check("uniquement les comptes MYM, jamais un OnlyFans", not set(envoi.comptes().values()) & set(__import__("revenus_segments").COMPTES_OF)
+      and envoi.comptes() == {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116})
 check("un « ☑ Tout » par tenue (Feed et Personnalisé d'Emma et de Lola)", h.count('class="tns-t"') == 4)
 check("les autres rôles : ni rond ni envoi", "sel-cb" not in ts.rendu_html("fr") and '"envoi": []' in ts.rendu_html("fr"))
 

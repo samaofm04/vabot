@@ -41,13 +41,9 @@ VUES = DOSSIER / "vues"
 FRAIS_S = 120
 VAULT_S = 600
 
-#: Les models qui ont aussi un compte OnlyFans.
-SUR_OF = ("Lola", "Amelia", "Julia")
-#: Les models qui n'ont QUE OnlyFans, donc pas de fiche MYM (fiches_modeles).
-#: Lexie, branchée sur MyPuls le 30/12/2026 : son compte s'y écrit « 𝓁𝑒𝓍𝒾𝑒 »,
-#: que _norme lit « lexie ». Propriétaire : « voir directement sur elle ».
-#: Lia (« Lia ᢉ𐭩 », lu « lia ») : le marché US, avec elle (30/12/2026).
-SEULEMENT_OF = ("Lexie", "Lia")
+#: Les models et leurs comptes (MYM, OnlyFans) : models_vault.py, la table que
+#: le propriétaire remplit lui-même (Vault › Models). Jusqu'au 30/12/2026,
+#: deux listes en dur ici (SUR_OF, SEULEMENT_OF) et fiches_modeles.MODELES.
 #: OnlyChat ne sert QUE le marché français. Propriétaire, 30/12/2026 : « le
 #: truc marché US, c'est pas branché […] Lexie, Lia, Luna ne sera pas
 #: branché », « le marché français où je fais ça pour l'instant ». Une model
@@ -103,27 +99,36 @@ def models(createurs: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, A
     avec chacun ses scripts. Le lien se fait par le pseudo du compte ou le
     prénom ; deux comptes OnlyFans du même prénom : aucun n'est choisi à sa
     place, ils sont montrés à part."""
-    import fiches_modeles
     import marche
+    import models_vault
     cs = list(createurs if createurs is not None else [])
     out, pris = [], set()
 
-    def sur_of(nom: str) -> Dict[str, Any]:
-        mk = marche.de(nom.lower())
-        eux = [c for c in cs if mk == MARCHE_ONLYCHAT and c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
-        pris.update([eux[0]["id"]] if len(eux) == 1 else [])
-        return {"cle": nom.lower() + "-of", "nom": nom, "compte": nom, "plateforme": "onlyfans", "oc": eux[0]["id"] if len(eux) == 1 else "",
-                "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT}
-    for nom, pseudo in fiches_modeles.MODELES.items():
-        mk = marche.de(nom.lower())
-        lui = next((c for c in cs if mk == MARCHE_ONLYCHAT and c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))), None)
-        if lui:
-            pris.add(lui["id"])
-        out.append({"cle": nom.lower(), "nom": nom, "compte": pseudo, "plateforme": "mym", "oc": lui["id"] if lui else "",
-                    "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT})
-        if nom in SUR_OF:
-            out.append(sur_of(nom))
-    out += [sur_of(nom) for nom in SEULEMENT_OF]
+    def relier(nom: str, pf: str, pseudo: str, mk: str) -> str:
+        """La créatrice OnlyChat de ce compte : MYM par le pseudo ou le
+        prénom, OnlyFans par le prénom, et jamais pour le marché US : une
+        créatrice OnlyChat du même nom qu'une model US reste alors à part,
+        du côté FR (l'ancienne « 𝓁𝑒𝓍𝒾𝑒 » d'OnlyChat)."""
+        if mk != MARCHE_ONLYCHAT:
+            return ""
+        if pf == "mym":
+            eux = [c for c in cs if c["plateforme"] == "mym" and _norme(c["nom"]) in (_norme(pseudo), _norme(nom))][:1]
+        else:
+            eux = [c for c in cs if c["plateforme"] != "mym" and _norme(c["nom"]) == _norme(nom)]
+            eux = eux if len(eux) == 1 else []
+        pris.update(c["id"] for c in eux)
+        return eux[0]["id"] if eux else ""
+    for v in models_vault.toutes():
+        mk = marche.de(v["cle"])
+        for c in v["comptes"]:
+            # une model masquée garde sa créatrice OnlyChat « prise » : sinon
+            # elle reviendrait par la fin de la liste, sous son nom OnlyChat
+            oc_id = relier(v["nom"], c["plateforme"], c["pseudo"], mk)
+            if v["masquee"]:
+                continue
+            out.append({"cle": v["cle"] + ("" if c["plateforme"] == "mym" else "-of"), "nom": v["nom"],
+                        "compte": c["pseudo"] if c["plateforme"] == "mym" else v["nom"], "mypuls": c["mypuls"],
+                        "plateforme": c["plateforme"], "oc": oc_id, "marche": mk, "onlychat": mk == MARCHE_ONLYCHAT})
     for c in cs:
         if c["id"] not in pris:
             # une créatrice d'OnlyChat est du marché d'OnlyChat, même si son
@@ -150,8 +155,10 @@ def _mypuls_id(m: Dict[str, Any]) -> int:
         comptes = _COMPTES()
     except RuntimeError as e:
         raise Refus(f"MyPuls ne répond pas ({str(e)[:120]}).")
-    n = next((i for i, c in comptes.items() if _norme(c.get("nom")) == _norme(m["compte"])
-              and str(c.get("plateforme")).upper().startswith("MYM" if m["plateforme"] == "mym" else "OF")), None)
+    # l'id choisi dans Vault › Models d'abord ; sinon, par le pseudo
+    n = m.get("mypuls") if m.get("mypuls") in comptes else None
+    n = n if n is not None else next((i for i, c in comptes.items() if _norme(c.get("nom")) == _norme(m["compte"])
+                                      and str(c.get("plateforme")).upper().startswith("MYM" if m["plateforme"] == "mym" else "OF")), None)
     if n is None:
         raise Refus(f"{m['nom']} n'a pas de compte relié sur MyPuls.")
     return int(n)
@@ -1166,8 +1173,11 @@ def etat(cle: str, admin: bool, choisi: str = "") -> Dict[str, Any]:
 
 def photo(cle: str) -> Optional[Path]:
     import fiches_modeles
-    # la même personne sur MYM et sur OnlyFans : la même photo
-    f = fiches_modeles.PHOTOS / f"{re.sub(r'[^A-Za-z0-9_-]|-of$', '', cle)}.jpg"
+    import models_vault
+    # la même personne sur MYM et sur OnlyFans : la même photo. Celle posée
+    # dans Vault › Models d'abord, sinon celle de la fiche Discord (MYM).
+    k = re.sub(r'[^A-Za-z0-9_-]|-of$', '', cle)
+    f = models_vault.photo(k) or fiches_modeles.PHOTOS / f"{k}.jpg"
     return f if f.exists() else None
 
 

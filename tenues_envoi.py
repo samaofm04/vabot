@@ -29,10 +29,23 @@ import safe_json
 import tenues_drive as td
 
 FICHIER = td.BOT_DIR / "data" / "tenues_envois.json"
-#: Compte MYM de chaque model chez MyPuls. JAMAIS un compte OnlyFans : le
-#: propriétaire, 22/12/2026, « uniquement MYM », « jamais de OF ». Une model
-#: absente n'a pas l'envoi (Sarah : il l'a laissée de côté).
-COMPTES = {"alicia": 2896, "amelia": 769, "emma": 1733, "julia": 679, "lola": 1116}
+
+
+def comptes() -> Dict[str, int]:
+    """Compte MYM de chaque model chez MyPuls, sous son nom de livraisons
+    Telegram. JAMAIS un compte OnlyFans : le propriétaire, 22/12/2026,
+    « uniquement MYM », « jamais de OF ». Une model sans compte MYM n'a pas
+    l'envoi (Sarah : il l'a laissée de côté). Lu dans models_vault.py, la
+    table de Vault › Models : jusqu'au 30/12/2026, une liste en dur ici."""
+    import models_vault
+    out = {}
+    for e in models_vault.visibles():
+        c = models_vault.compte(e, "mym")
+        if c and c["mypuls"]:
+            out[e["livraisons"]] = int(c["mypuls"])
+    return out
+
+
 GARDES = 30          # envois finis gardés pour l'écran
 PHOTOS_MAX = 200
 #: Le temps laissé à MyPuls pour montrer un fichier reçu, puis on s'arrête.
@@ -123,9 +136,10 @@ def relire(model: str, dossier: str, mp) -> None:
 
 
 def _compte(model: str) -> int:
-    if model not in COMPTES:
+    cs = comptes()
+    if model not in cs:
         raise Refus("Pas de compte MyPuls relié à cette model.")
-    return COMPTES[model]
+    return cs[model]
 
 
 def _photos(model: str) -> Dict[str, str]:

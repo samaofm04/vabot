@@ -23,6 +23,10 @@ def check(nom, cond):
 
 tmp = Path(tempfile.mkdtemp())
 td.REGISTRE, ts.CACHE = tmp / "r.json", tmp / "vues"
+# la table des models (Vault › Models) : jamais celle du vrai data/
+import models_vault as mv
+mv.FICHIER, mv.PHOTOS = tmp / "models_vault.json", tmp / "models_vault"
+MODELS = tuple(e["livraisons"] for e in mv.visibles())
 import web_upload as w
 from PIL import Image
 
@@ -93,14 +97,14 @@ check("la tête et le prénom, sans cœur", 'onerror="this.remove()">Emma</label
 check("la date de livraison sur chaque photo, comme dans la Bibliothèque",
       h.count('<span class="card-date-badge">1 oct.</span>') == 4 + 4 and "1 oct. 2026" in h)
 check("sans date connue : rien d'inventé", [ts._date(x) for x in (None, "", "2026", "2026-13-01")] == [""] * 4)
-check("avec la tête de chaque model", all(f'src="/identity/avatar/{m}"' in h for m in ts.MODELS))
+check("avec la tête de chaque model", all(f'src="/identity/avatar/{m}"' in h for m in MODELS))
 check("jamais de « All »", not __import__("re").search(r">\s*(All|Tous|Toutes|Tout)\s*<", h))
 check("Emma ouverte d'office, les autres prêtes et vides",
       h.count('name="tns-model"') == 8 and 'id="tns-m-emma" checked' in h and h.count(" checked") == 2
       and h.count(ts.T["en"]["vide"]) + h.count(ts.T["fr"]["vide"]) == 7 + 2)
 # le drapeau du haut du site (cookie va_market, celui de la Bibliothèque)
 check("chaque bouton porte son marché : Lexie et Lia US, les autres FR",
-      {m: ts.marche_de(m) for m in ts.MODELS} == {"alicia": "fr", "amelia": "fr", "emma": "fr", "julia": "fr", "lia": "us",
+      {m: ts.marche_de(m) for m in MODELS} == {"alicia": "fr", "amelia": "fr", "emma": "fr", "julia": "fr", "lia": "us",
                                                   "lola": "fr", "paloma": "us", "sarah": "fr"}
       and 'for="tns-m-paloma" data-marche="us">' in h and 'for="tns-m-emma" data-marche="fr">' in h)
 _cache = lambda x, m: f'for="tns-m-{m}" data-marche="{ts.marche_de(m)}" style="display:none">' in x
@@ -115,7 +119,7 @@ hf = lazy(adm)
 adm.delete_cookie("va_market")
 check("drapeau FR : plus de Lexie ni de Lia, Emma (la seule avec des photos) ouverte",
       _cache(hf, "paloma") and _cache(hf, "lia") and not _cache(hf, "emma") and 'id="tns-m-emma" checked' in hf)
-check("sans drapeau : toutes", not any(_cache(h, m) for m in ts.MODELS) and h.count("data-marche=") == len(ts.MODELS))
+check("sans drapeau : toutes", not any(_cache(h, m) for m in MODELS) and h.count("data-marche=") == len(MODELS))
 check("un doublon n'est pas montré", "idE" not in h)
 check("aucune adresse du Drive", "google" not in h)
 check("le rond de la Bibliothèque sur chaque photo, un « tout » par tenue",

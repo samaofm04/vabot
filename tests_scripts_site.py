@@ -30,6 +30,9 @@ def ok(nom, vrai):
 
 TMP = Path(tempfile.mkdtemp())
 sc.DOSSIER, sc.VUES, oc.FICHIER_CLE = TMP, TMP / "vues", TMP / "cle.json"
+# la table des models (Vault › Models) : jamais celle du vrai data/
+import models_vault as mv
+mv.FICHIER, mv.PHOTOS = TMP / "models_vault.json", TMP / "models_vault"
 CLE, CLE2 = "oc_live_" + "a" * 24, "oc_live_" + "b" * 24
 
 
