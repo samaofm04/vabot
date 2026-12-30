@@ -33,6 +33,37 @@ CLE_S = 3600
 ACTUALISER_S = 20
 
 
+def micro_zoom(nom: str, octets: bytes) -> bytes:
+    """Photo zoomée de moins de 1 %, sans ses métadonnées. OnlyFans reconnaît
+    une photo déjà envoyée et la range à sa date d'origine, tout en bas : le
+    30/12/2026, SCRIPT DEBERES de Lexie s'est rempli dans le désordre ainsi.
+    Le zoom change un peu à chaque envoi : un renvoi reste un nouveau fichier.
+    Les vidéos partent telles quelles."""
+    import io
+    import random
+    if not str(mimetypes.guess_type(nom)[0] or "").startswith("image/"):
+        return octets
+    try:
+        from PIL import Image, ImageOps
+        im = Image.open(io.BytesIO(octets))
+        fmt = (im.format or "").upper()
+        if fmt not in ("JPEG", "PNG", "WEBP"):
+            return octets
+        im = ImageOps.exif_transpose(im)
+        l, h = im.size
+        z = random.uniform(0.004, 0.009)
+        dx, dy = max(1, round(l * z / 2)), max(1, round(h * z / 2))
+        im = im.crop((dx, dy, l - dx, h - dy)).resize((l, h), Image.LANCZOS)
+        if fmt == "JPEG" and im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        b = io.BytesIO()
+        im.save(b, fmt, **({"quality": 95, "subsampling": 0} if fmt == "JPEG" else {"quality": 95} if fmt == "WEBP" else {}))
+        return b.getvalue()
+    except Exception as x:                                        # noqa: BLE001
+        print(f"[tenues] micro-zoom de {nom} impossible, envoi tel quel : {type(x).__name__} {x}", flush=True)
+        return octets
+
+
 class MyPuls:
     def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None,
                  collections: Optional[Callable[[int], List[Dict[str, Any]]]] = None,
@@ -160,6 +191,8 @@ class MyPuls:
         if str(dossier) not in {x["id"] for x in self.dossiers(compte)}:
             raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
         repere = self.repere(compte, dossier)
+        if self._est_of(compte):
+            octets = micro_zoom(nom, octets)
         genre = mimetypes.guess_type(nom)[0] or "application/octet-stream"
         fiche = {"fileName": nom, "fileSize": len(octets), "fileType": genre}
         s = self._session()

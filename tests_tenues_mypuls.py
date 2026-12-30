@@ -184,5 +184,25 @@ sv = ofv.envoyer(1733, "30970745", "002.png", b"abc")
 check("OnlyFans : pas encore prête, on attend", ofv.visible(1733, "30970745", sv) is False)
 f.phase = "ready"
 
+import io as _io
+from PIL import Image as _Im
+for _fmt, _nom in (("PNG", "a.png"), ("JPEG", "a.jpg")):
+    _b = _io.BytesIO(); _Im.radial_gradient("L").resize((400, 500)).convert("RGB").save(_b, _fmt)
+    _z = tm.micro_zoom(_nom, _b.getvalue())
+    _r = _Im.open(_io.BytesIO(_z))
+    check(f"micro-zoom {_fmt} : autre fichier, même taille, même format",
+          _z != _b.getvalue() and _r.size == (400, 500) and _r.format == _fmt)
+    check(f"micro-zoom {_fmt} : deux envois, deux fichiers", tm.micro_zoom(_nom, _b.getvalue()) != _z)
+check("micro-zoom : une vidéo part telle quelle", tm.micro_zoom("a.mov", b"\x00\x00\x00 ftypqt  ") == b"\x00\x00\x00 ftypqt  ")
+_vu = []
+ofz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: True)
+f.phase = "ready"
+_avant = tm.micro_zoom
+tm.micro_zoom = lambda n, o: (_vu.append(n), o + b"z")[1]
+ofz.envoyer(1733, "30970745", "003.png", b"xyz")
+mymz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: False)
+tm.micro_zoom = _avant
+check("micro-zoom appliqué sur OnlyFans seulement", _vu == ["003.png"])
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
