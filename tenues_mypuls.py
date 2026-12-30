@@ -54,6 +54,11 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
         z = random.uniform(0.004, 0.009)
         dx, dy = max(1, round(l * z / 2)), max(1, round(h * z / 2))
         im = im.crop((dx, dy, l - dx, h - dy)).resize((l, h), Image.LANCZOS)
+        # deux zooms tirés peuvent tomber sur le même nombre de pixels : un
+        # point au hasard, changé d'une nuance, rend chaque envoi unique
+        x, y = random.randrange(l), random.randrange(h)
+        px = im.getpixel((x, y))
+        im.putpixel((x, y), tuple((v + 1) % 256 for v in px) if isinstance(px, tuple) else (px + 1) % 256)
         if fmt == "JPEG" and im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
         b = io.BytesIO()

@@ -192,7 +192,7 @@ for _fmt, _nom in (("PNG", "a.png"), ("JPEG", "a.jpg")):
     _r = _Im.open(_io.BytesIO(_z))
     check(f"micro-zoom {_fmt} : autre fichier, même taille, même format",
           _z != _b.getvalue() and _r.size == (400, 500) and _r.format == _fmt)
-    check(f"micro-zoom {_fmt} : deux envois, deux fichiers", tm.micro_zoom(_nom, _b.getvalue()) != _z)
+    check(f"micro-zoom {_fmt} : dix envois, dix fichiers", len({tm.micro_zoom(_nom, _b.getvalue()) for _ in range(10)}) == 10)
 check("micro-zoom : une vidéo part telle quelle", tm.micro_zoom("a.mov", b"\x00\x00\x00 ftypqt  ") == b"\x00\x00\x00 ftypqt  ")
 _vu = []
 ofz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: True)
