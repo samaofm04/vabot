@@ -154,5 +154,22 @@ check("MyPuls redemande son code : dit, noté, un seul appel",
       "redemande son code" in str(refus(lambda: mp.dossiers(1733))) and demandes == [1] and len(f.appels) == 1)
 
 requests.Session = vraie
+# --- OnlyFans : la liste du vault (envoi) et le dossier MyPuls (lecture) n'ont pas le même numéro
+f.appels, f.code, f.panne, f.muet = [], False, 0, False
+f.cols = [{"id": "30970745", "name": "☀️ SCRIPT DEBERES 📚"}]
+of = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}, {"id": "8863", "name": "2. Homework"}])
+of.contenu(1733, "30970745")
+lus = [u for _, u, _, _ in f.appels if "api/collections/medias" in u]
+check("OnlyFans : le dossier se lit sous son numéro MyPuls, pas celui du vault", lus and all("/medias/8872?" in u for u in lus))
+of._actualise.clear(); of._actualiser(1733, "30970745")
+check("OnlyFans : « Actualiser » aussi sous son numéro MyPuls", any("refresh-collection/8872" in u for _, u, _, _ in f.appels))
+check("MYM : même numéro des deux côtés, rien de changé", tm.MyPuls(lambda: f, collections=lambda c: [{"id": "7", "name": "FEED"}])._interne(1733, "7") == "7")
+deux = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "1", "name": "☀️ SCRIPT DEBERES 📚"}, {"id": "2", "name": "☀️ SCRIPT DEBERES 📚"}])
+try:
+    deux.contenu(1733, "30970745"); dit = ""
+except tm.Refus as e:
+    dit = str(e)
+check("deux dossiers du même nom : refus clair, jamais deviné", "Deux dossiers" in dit)
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

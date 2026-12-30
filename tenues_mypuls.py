@@ -34,8 +34,10 @@ ACTUALISER_S = 20
 
 
 class MyPuls:
-    def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None):
-        self._session, self._code_demande = session, code_demande
+    def __init__(self, session: Callable[[], Any], code_demande: Callable[[], None] = lambda: None,
+                 collections: Optional[Callable[[int], List[Dict[str, Any]]]] = None):
+        self._session, self._code_demande, self._collections = session, code_demande, collections
+        self._internes: Dict[tuple, str] = {}
         self._cles: Dict[int, tuple] = {}
         self._suivis: Dict[str, tuple] = {}     # dépôts de ce processus : (adresse, jeton)
         self._actualise: Dict[str, float] = {}
@@ -110,8 +112,35 @@ class MyPuls:
             time.sleep(1.5)
         raise Refus("Le dossier est créé, mais MyPuls ne le montre pas encore. Recharge dans une minute.")
 
+    def _interne(self, compte: int, dossier: str) -> str:
+        """Le numéro MyPuls du dossier, celui que lisent /api/collections/medias
+        et « Actualiser ». Sur MYM, c'est celui de l'envoi. Sur OnlyFans, l'envoi
+        donne le numéro de la liste du vault OnlyFans (30970745) et MyPuls range
+        la même liste sous le sien (8872) : lu avec le premier, le dossier
+        répondait 404 et l'envoi s'arrêtait au premier fichier (Lexie, 30/12/2026).
+        Retrouvé par le nom, seulement s'il est unique : jamais deviné."""
+        if self._collections is None:
+            return str(dossier)
+        cle = (int(compte), str(dossier))
+        if cle in self._internes:
+            return self._internes[cle]
+        cols = self._collections(int(compte)) or []
+        if any(str(c.get("id")) == str(dossier) for c in cols):
+            self._internes[cle] = str(dossier)
+            return str(dossier)
+        nom = next((x["nom"] for x in self.dossiers(compte) if x["id"] == str(dossier)), None)
+        if nom is None:
+            raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
+        memes = [str(c["id"]) for c in cols if str(c.get("name") or "").strip() == nom.strip()]
+        if len(memes) != 1:
+            raise Refus(f"MyPuls ne montre pas encore le dossier « {nom} » dans sa médiathèque" if not memes else
+                        f"Deux dossiers « {nom} » dans la médiathèque MyPuls : renomme l'un d'eux. Rien n'est parti.")
+        self._internes[cle] = memes[0]
+        return memes[0]
+
     def contenu(self, compte: int, dossier: str, n: int = 48) -> List[Dict[str, Any]]:
         """Les médias du dossier tels que MyPuls les montre, le premier d'abord."""
+        dossier = self._interne(compte, dossier)
         # la créatrice en EN-TÊTE, comme le font les pages de MyPuls : la même
         # adresse sous /c/<clé>/ change le compte actif (constaté le 22/12/2026)
         j = self._json(self._appel("GET", f"{BASE}/api/collections/medias/{int(dossier)}?limit={n}",
@@ -190,7 +219,7 @@ class MyPuls:
         if time.time() - self._actualise.get(dossier, 0) < ACTUALISER_S:
             return
         self._actualise[dossier] = time.time()
-        self._appel("GET", f"{BASE}/creator/{self._cle(compte)}/refresh-collection/{int(dossier)}",
+        self._appel("GET", f"{BASE}/creator/{self._cle(compte)}/refresh-collection/{int(self._interne(compte, dossier))}",
                     headers={"X-Requested-With": "XMLHttpRequest"})
 
     def visible(self, compte: int, dossier: str, suivi: str) -> bool:
@@ -216,4 +245,13 @@ class MyPuls:
 def du_site() -> MyPuls:
     """Avec la connexion MyPuls du site (celle où le code a été saisi)."""
     import mypuls
-    return MyPuls(mypuls._make_session, mypuls.noter_verification)
+    return MyPuls(mypuls._make_session, mypuls.noter_verification, _collections_mcp)
+
+
+def _collections_mcp(compte: int) -> List[Dict[str, Any]]:
+    """Les dossiers de la médiathèque, avec le numéro MyPuls, par le connecteur."""
+    import acces_mypuls
+    d = acces_mypuls.mcp("list_media_collections", {"creator_id": int(compte)})
+    if "erreur" in d:
+        raise Refus(f"MyPuls ne donne pas la liste de ses dossiers ({str(d['erreur'])[:120]}).")
+    return [{"id": str(c.get("id")), "name": str(c.get("name") or "")} for c in d.get("collections") or []]
