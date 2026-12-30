@@ -57,6 +57,11 @@ for i, s in (("w1", "2026-12-14 au 2026-12-20"), ("w2", "2026-12-21 au 2026-12-2
 pose("vs", "SCRIPT DU 01", "emma1"); pose("v01", "que dans le 01.heic", "vs", "image/heic")
 pose("cl", "Classé", "emma"); pose("copie", "z copie.jpg", "cl", "image/jpeg", ("f1" * 50).encode())
 pose("l1", "lola.jpg", "lola", "image/jpeg")
+# un script rangé par lui dans ALL PHOTOS / ALL VIDEOS : seuls ces deux-là comptent
+pose("sD", "☀️ SCRIPT DEBERES 📚", "plat"); pose("aP", "ALL PHOTOS", "sD"); pose("aV", "ALL VIDEOS", "sD")
+pose("dE", "Etapa 00 - Algunas fotos", "sD"); pose("dX", "Duplicados (reserva)", "sD")
+pose("ap2", "02.jpg", "aP", "image/jpeg"); pose("ap1", "01.jpg", "aP", "image/jpeg"); pose("av1", "01.mp4", "aV", "video/mp4")
+pose("de1", "00.jpg", "dE", "image/jpeg"); pose("dx1", "00.jpg", "dX", "image/jpeg")
 
 
 class Rep:
@@ -154,6 +159,10 @@ ok("fichier ni photo ni vidéo compté", d["autres"] == 1)
 reels = [x for x in d["groupes"] if x["nom"] == "Reels"]
 ok("reels ensemble par semaine, la plus récente en haut", [(x["ou"][:10], x["videos"], len(x["parts"])) for x in reels] == [("2026-12-21", 2, 2), ("2026-12-14", 2, 2)])
 ok("rien d'une autre model", "l1" not in str(d))
+ok("un script avec des ALL : seuls ALL PHOTOS puis ALL VIDEOS, dans l'ordre",
+   [(p["nom"], [m["id"] for m in p["medias"]]) for p in g["☀️ SCRIPT DEBERES 📚"]["parts"]] == [("ALL PHOTOS", ["ap1", "ap2"]), ("ALL VIDEOS", ["av1"])])
+ok("ses Etapas et Duplicados ne sont pas lus", "de1" not in str(d) and "dx1" not in str(d))
+ok("un script sans ALL garde ses étapes", len(g["☀️ SCRIPT DUCHA 🚿"]["parts"]) == 3)
 n = Drive.lus
 c.get("/scripts/drive?m=emma")
 ok("pas relu à chaque ouverture", Drive.lus == n)

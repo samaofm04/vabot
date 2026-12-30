@@ -78,6 +78,12 @@ def _enfants(parents: List[str], dossiers: bool = True) -> List[Dict[str, Any]]:
         return [f for l in ex.map(lambda p: _lot(p, dossiers), lots) for f in l]
 
 
+def est_all(nom: str) -> bool:
+    """« ALL PHOTOS », « ALL VIDEOS », « All vídeo »… : les dossiers qu'il
+    range lui-même, dans l'ordre d'envoi."""
+    return bool(re.match(r"all ?(photo|foto|video|vid)", td._cle(nom)))
+
+
 def _parcourir(cle: str) -> Dict[str, Any]:
     racine = str((safe_json.load(td.SEMAINES, default={}) or {}).get("root_id") or "")
     if not racine:
@@ -100,7 +106,14 @@ def _parcourir(cle: str) -> Dict[str, Any]:
         if not niveau:
             break
         suite = []
-        for f in _enfants(niveau):
+        enfants = _enfants(niveau)
+        # Propriétaire, 30/12/2026 : « pour le uploading, tu te bases uniquement
+        # sur les ALL ». Un dossier qui a des « ALL PHOTOS » / « ALL VIDEOS »
+        # n'est lu que par eux : ses Etapas, Fotos et Duplicados, des copies
+        # rangées autrement, prenaient sinon parfois la place de l'original.
+        avec_all = {x for f in enfants if est_all(f["name"]) for x in f.get("parents") or []}
+        enfants = [f for f in enfants if est_all(f["name"]) or not (set(f.get("parents") or []) & avec_all)]
+        for f in enfants:
             p = next((x for x in f.get("parents") or [] if x in ou), "")
             if p and f["id"] not in ou:
                 ou[f["id"]] = ou[p] + [(f["id"], f["name"])]
