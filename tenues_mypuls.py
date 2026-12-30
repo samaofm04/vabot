@@ -95,10 +95,19 @@ def _zoom_video(nom: str, octets: bytes) -> bytes:
             f.write(octets)
         try:
             v = json.loads(subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                 "stream=codec_name,width,height,pix_fmt,color_primaries,color_transfer,color_space",
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams",   # avec la rotation
                  "-of", "json", src], capture_output=True, timeout=60, check=True).stdout)["streams"][0]
             l, h = int(v["width"]), int(v["height"])
+            # une vidéo filmée debout sur iPhone est stockée couchée (3840×2160)
+            # avec « tourner de 90° » ; ffmpeg la tourne avant le filtre : la
+            # remettre en 3840×2160 l'écrasait (DEPORTE et DEBERES de Lexie, 30/12/2026)
+            rot = 0
+            for sd in v.get("side_data_list") or []:
+                if sd.get("rotation") is not None:
+                    rot = int(float(sd["rotation"]))
+            rot = rot or int(float((v.get("tags") or {}).get("rotate") or 0))
+            if abs(rot) % 180 == 90:
+                l, h = h, l
             z = random.uniform(0.004, 0.009)
             # un grain d'une nuance, tiré au hasard : deux envois ne font jamais
             # le même fichier, même quand le zoom tombe sur les mêmes pixels

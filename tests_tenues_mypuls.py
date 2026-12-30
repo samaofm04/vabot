@@ -211,6 +211,18 @@ with _tf.TemporaryDirectory() as _d:
                   capture_output=True, text=True).stdout
 check("micro-zoom vidéo : autre fichier, deux envois deux fichiers", _z1 != _src and _z2 != _z1)
 check("micro-zoom vidéo : même taille, son gardé, métadonnées retirées", "320,240" in _pr and "audio" in _pr and "secret" not in _pr)
+with _tf.TemporaryDirectory() as _d:
+    # vidéo debout d'iPhone : stockée 320×240 avec « tourner de 90° »
+    _v, _w = _os.path.join(_d, "v.mov"), _os.path.join(_d, "w.mov")
+    _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=1",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", _v], check=True)
+    _sp.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", _v, "-c", "copy", _w], check=True)
+    open(_v, "wb").write(tm.micro_zoom("d.MOV", open(_w, "rb").read()))
+    _pr = _sp.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", _v],
+                  capture_output=True, text=True).stdout
+    _st = __import__("json").loads(_pr)["streams"][0]
+    _rot = [s.get("rotation") for s in _st.get("side_data_list") or [] if s.get("rotation") is not None]
+check("micro-zoom vidéo debout : reste debout, pas écrasée", (_st["width"], _st["height"]) == (240, 320) and not any(_rot))
 try:
     tm.micro_zoom("b.mov", b"pas une video")
     check("micro-zoom vidéo illisible : l'envoi s'arrête", False)
