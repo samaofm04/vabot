@@ -480,10 +480,8 @@
   function poserOff(id, off) {
     root.querySelectorAll('.tns-v[data-id="' + id.replace(/"/g, '') + '"]').forEach(function (v) {
       v.classList.toggle('off', off);
-      var b = v.querySelector('.tns-o'), m = v.querySelector('.tns-om'), a = v.querySelector('a');
-      if (b) { b.setAttribute('aria-pressed', String(off)); b.title = off ? T.offr : T.offd; b.setAttribute('aria-label', b.title); }
-      if (off && !m && a) { a.insertBefore(el('span', { 'class': 'tns-om' }, T.off), a.lastChild); }
-      if (!off && m) { m.remove(); }
+      var b = v.querySelector('.sw');
+      if (b) { b.classList.toggle('on', !off); b.setAttribute('aria-checked', String(!off)); }
     });
   }
   function desactiver(ids, off, m) {
@@ -500,9 +498,8 @@
         erreur = d.erreur || T.reseau; dessiner();
       });
   }
-  function eteintes(l) { return l.filter(function (c) { return c.closest('.tns-v').classList.contains('off'); }); }
   root.addEventListener('click', function (ev) {
-    var o = ev.target.closest('.tns-o');
+    var o = ev.target.closest('.tns-v .sw');
     if (o) {
       var v = o.closest('.tns-v'), c = v.querySelector('.sel-cb');
       desactiver([v.getAttribute('data-id')], !v.classList.contains('off'), c ? c.getAttribute('data-model') : model);
@@ -773,11 +770,7 @@
     var h = [el('b', {}, n + ' ' + (n > 1 ? T.photos : T.photo)), bouton(T.tout, function () { tout(); })];
     if (envoi()) { h = h.concat(envoyable()); }
     h = h.concat(deplacable());
-    // les cochées : toutes désactivées → les réactiver ; sinon les désactiver
-    var cc = cases().filter(function (x) { return x.checked; }), toutes = cc.length > 0 && eteintes(cc).length === cc.length;
-    h.push(bouton(toutes ? T.react : T.desact, function () {
-      desactiver(cc.map(function (x) { return x.getAttribute('data-id'); }), !toutes, cc.length ? cc[0].getAttribute('data-model') : model);
-    }));
+
     return h.concat(bouton(T.annuler, function () { vider(); erreur = ''; dessiner(); }));
   }
 
