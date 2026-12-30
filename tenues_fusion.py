@@ -149,7 +149,7 @@ def prevoir(reg: Dict[str, Any], comparer: Callable[[str, str, List[str], List[s
                 for a in cands[:CANDIDATS_MAX]:
                     autres = sorted((i for i, s in src.items() if s.get("nom") and fin(s.get("tenue")) == a
                                      and i not in ici[a]), key=lambda i: _moment(src[i]), reverse=True)
-                    rep = comparer(a, b, ici[a] + autres, ici[b])
+                    rep = comparer(a, b, ici[a], ici[b], autres)
                     if rep.get("meme") != "oui":
                         continue
                     dans[b] = a
@@ -232,11 +232,17 @@ def comparateur(sess, cle: str, appel: Callable = None, decisions: Optional[Dict
                 print(f"[tenues] image de comparaison illisible : {type(e).__name__}", flush=True)
         return out
 
-    def comparer(a: str, b: str, pa: List[str], pb: List[str]) -> Dict[str, str]:
+    def comparer(a: str, b: str, pa: List[str], pb: List[str], ailleurs: List[str] = ()) -> Dict[str, str]:
         cle_paire = f"{a}|{b}"
         if cle_paire in decisions:
             return decisions[cle_paire]
-        ia, ib = images(_etales(pa)), images(_etales(pb))
+        # A née plus tôt : la moitié de ses images vient d'AILLEURS. Le 22/12,
+        # les 4 photos « Noir 6 » de la livraison ressemblaient à Noir 10, pas
+        # celles du 21/12 qui avaient fait Noir 6 : sans elles, l'IA disait oui.
+        n = IMAGES_PAR_TENUE // 2 if ailleurs else IMAGES_PAR_TENUE
+        ici, loin = _etales(list(pa), n), _etales(list(ailleurs), IMAGES_PAR_TENUE - n)
+        ia = images(ici[:n] + loin[:IMAGES_PAR_TENUE - n] + ici[n:] + loin[IMAGES_PAR_TENUE - n:])
+        ib = images(_etales(pb))
         if not ia or not ib:
             return {"meme": "incertain", "raison": "images illisibles"}
         if compter:
@@ -256,12 +262,14 @@ def comparateur(sess, cle: str, appel: Callable = None, decisions: Optional[Dict
     return comparer
 
 
-def _etales(ids: List[str]) -> List[str]:
-    """Des photos prises dans toute la série, pas les quatre premières."""
-    if len(ids) <= IMAGES_PAR_TENUE:
+def _etales(ids: List[str], n: int = IMAGES_PAR_TENUE) -> List[str]:
+    """n photos prises dans toute la série, pas les n premières ; les autres
+    suivent, au cas où une image serait illisible."""
+    if len(ids) <= n:
         return list(ids)
-    pas = len(ids) / IMAGES_PAR_TENUE
-    return [ids[int(k * pas)] for k in range(IMAGES_PAR_TENUE)] + list(ids)
+    pas = len(ids) / n
+    choix = [ids[int(k * pas)] for k in range(n)]
+    return choix + [i for i in ids if i not in choix]
 
 
 # --------------------------------------------------------- appliquer --
@@ -378,7 +386,8 @@ def resume(plan: Dict[str, Any]) -> str:
         lignes.append(f"{model} : {len(fus)} fusions, {autres} « Autre » repris")
         for f in fus:
             pr = "photos presque pareilles" if f["proches"] else ("alternées" if f["melange"] else "")
-            lignes.append(f"  {f['de']} ({f['photos']}) → {f['vers']} · livraison {f['livraison']} · IA {f['ia']}"
+            qui = "confirmé par lui" if "propriétaire" in f.get("raison", "") else f"IA {f['ia']}"
+            lignes.append(f"  {f['de']} ({f['photos']}) → {f['vers']} · livraison {f['livraison']} · {qui}"
                           + (f" + {pr}" if pr else ""))
         refus = [k for k, v in p["comparaisons"].items() if v["meme"] != "oui"]
         if refus:

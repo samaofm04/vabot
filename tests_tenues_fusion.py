@@ -76,7 +76,7 @@ def registre(photos, tenues):
 
 def ia(table, vus=None):
     """comparer() : table[(a, b)] = oui|non|incertain, « non » par défaut."""
-    def comparer(a, b, pa, pb):
+    def comparer(a, b, pa, pb, ailleurs=()):
         if vus is not None:
             vus.append((a, b))
         return {"meme": table.get((a, b), "non"), "raison": "test"}
@@ -142,6 +142,15 @@ check("« Sans tenue » n'est pas une hésitation : laissé", tf.prevoir(reg7, i
 reg8 = registre(LEXIE[:3] + [("y1", "Blanc 5", "Push", 4000)], BLANCS)
 p = tf.prevoir(reg8, ia({("Blanc 4", "Blanc 5"): "oui"}), depuis=T0 + 3000)
 check("`depuis` : seule la livraison récente est relue", p["photos"] == {} and p["fusions"] == [])
+
+montrees = []
+c = tf.comparateur(None, "", appel=lambda contenu, k: {"meme": "non", "raison": ""}, compter=False)
+td._miniature, td._infos, vrais = (lambda sess, f, cote: f["id"].encode()), (lambda sess, i: {"id": i}), (td._miniature, td._infos)
+td._image, vraie_image = (lambda b: montrees.append(b.decode()) or {}), td._image
+c("Noir 6", "Noir 10", ["a1", "a2", "a3", "a4"], ["b1"], ["v1", "v2", "v3"])
+check("tenue née plus tôt : l'IA voit aussi ses photos d'avant", montrees == ["a1", "a3", "v1", "v2", "b1"])
+td._miniature, td._infos = vrais
+td._image = vraie_image
 
 print("2) Appliquer")
 D = FauxDrive()
