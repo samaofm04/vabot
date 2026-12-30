@@ -252,8 +252,12 @@ def etat(model: str, source: str = "tenues") -> Dict[str, Any]:
     for p in (l[-1]["photos"] if l else []):
         if p["etat"] == "envoi":
             p["pct"] = 100 if p.get("media") else int(getattr(_ENVOYEUR, "avance", 0) or 0)
+    # le nom de chaque dossier déjà servi, pour marquer une photo partie ailleurs
+    # que dans le dossier choisi (31/12/2026)
+    noms = {str(e["dossier"]["id"]): e["dossier"].get("nom", "") for e in d["envois"] if e["model"] == model}
     return {"envoi": l[-1] if l else None,
-            "envoyes": {k: sorted(v) for k, v in (d["envoyes"].get(model) or {}).items()}}
+            "envoyes": {k: sorted(v) for k, v in (d["envoyes"].get(model) or {}).items()},
+            "noms": noms}
 
 
 def arrives(model: str, source: str) -> List[Dict[str, Any]]:

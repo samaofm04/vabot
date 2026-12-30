@@ -35,11 +35,16 @@
   /* les dossiers où la photo est déjà partie, quel que soit le dossier choisi :
      sans ça, après un rechargement (aucun dossier choisi), rien n'était marqué et
      il croyait ne jamais les avoir envoyées (31/12/2026) */
-  function ou(id) {
-    if (!etat || !etat.envoyes) { return []; }
-    return Object.keys(etat.envoyes).filter(function (k) { return (etat.envoyes[k] || []).indexOf(id) >= 0; }).map(function (k) {
-      var d = (dossiers || []).filter(function (x) { return String(x.id) === String(k); })[0];
-      return d ? d.nom : T.autredos;
+  // ce qui est parti, model par model : une photo envoyée reste grise, quelle que
+  // soit la model ouverte (« ça ne reste pas grisé » après l'envoi de Rose 3)
+  var tous = {}, nomsDe = {};
+  function retenir(m, d) { if (d && d.envoyes) { tous[m] = d.envoyes; nomsDe[m] = d.noms || {}; } }
+  function ou(id, m) {
+    var env = tous[m] || (m === model && etat && etat.envoyes) || null;
+    if (!env) { return []; }
+    return Object.keys(env).filter(function (k) { return (env[k] || []).indexOf(id) >= 0; }).map(function (k) {
+      var d = m === model ? (dossiers || []).filter(function (x) { return String(x.id) === String(k); })[0] : null;
+      return d ? d.nom : (nomsDe[m] || {})[k] || T.autredos;
     });
   }
 
@@ -421,10 +426,10 @@
   }
   function marquer() {
     root.querySelectorAll('.sel-cb').forEach(function (c) {
-      var la = c.getAttribute('data-model') === model && partie(c.getAttribute('data-id')), v = c.closest('.tns-v');
-      v.classList.toggle('la', la);
-      var o = c.getAttribute('data-model') === model ? ou(c.getAttribute('data-id')) : [], t = v.querySelector('.tns-dj');
-      v.title = la ? T.deja : o.length ? T.dejaen + ' ' + o.join(', ') : '';
+      var m = c.getAttribute('data-model'), v = c.closest('.tns-v'), o = ou(c.getAttribute('data-id'), m), t = v.querySelector('.tns-dj');
+      var ici = m === model && partie(c.getAttribute('data-id'));
+      v.classList.toggle('la', ici || o.length > 0);
+      v.title = ici ? T.deja : o.length ? T.dejaen + ' ' + o.join(', ') : '';
       if (o.length && !t) { t = el('span', { 'class': 'tns-dj' }); v.appendChild(t); }
       if (t && !o.length) { t.remove(); }
       if (t && o.length) { t.textContent = '✓ ' + o.join(' · '); }
@@ -677,6 +682,7 @@
       arrive = false;
       var avant = JSON.stringify(etat);
       etat = { envoi: d.envoi, envoyes: d.envoyes };
+      retenir(m, d);
       if (JSON.stringify(etat) !== avant) { dessiner(); }
       if (d.envoi && d.envoi.etat === 'en_cours') { timer = setTimeout(suivre, 1500); }
     }, function (e) {
@@ -1147,8 +1153,9 @@
     .filter(function (m, i, l) { return l.indexOf(m) === i && (window.TNS.envoi || []).indexOf(m) >= 0; });
   if (ici.length) {
     Promise.all(ici.map(function (m) {
-      return api('etat?model=' + encodeURIComponent(m)).then(function (d) { return { m: m, e: d.envoi }; }, function () { return null; });
+      return api('etat?model=' + encodeURIComponent(m)).then(function (d) { retenir(m, d); return { m: m, e: d.envoi }; }, function () { return null; });
     })).then(function (l) {
+      marquer();                                // toutes les models : ce qui est parti reste gris
       if (model) { return; }                    // il a déjà coché une photo entre-temps
       l = l.filter(function (x) { return x && x.e; });
       var x = l.filter(function (y) { return actif(y.e); })[0] ||
