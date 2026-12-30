@@ -107,7 +107,11 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "laissees": "pas envoyées", "sur": "sur", "reprendre": "Réessayer", "sauter": "Passer celle-ci", "arreter": "Arrêter", "arret": "Arrêt : la photo en route finit d’arriver…", "arretee": "Envoi arrêté",
                "fini": "Envoi terminé", "fermer": "Fermer", "prec": "Précédent (←)", "suiv": "Suivant (→)", "cocher": "Sélectionner cette photo",
                "floue": "le Drive ne rend pas la photo entière", "langue": "fr",
-               "dates": "Toutes les dates", "sansdate": "Sans date", "semaine": "Semaine ", "periode": "Période", "reseau": "Le site ne répond pas."},
+               "dates": "Toutes les dates", "sansdate": "Sans date", "semaine": "Semaine ", "periode": "Période", "reseau": "Le site ne répond pas.",
+               "pp": "personnes", "ppc": "consentement requis", "ppattente": "analyse…", "ppnon": "non analysée",
+               "ppcoche": "{n} avec 2 personnes ou plus : consentement requis", "pplaisse": "{n} laissée(s) décochée(s) : 2 personnes ou plus",
+               "ppnonc": "{n} non analysée(s)", "ppattc": "{n} pas encore analysée(s)",
+               "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -117,7 +121,11 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "laissees": "not sent", "sur": "of", "reprendre": "Try again", "sauter": "Skip this one", "arreter": "Stop", "arret": "Stopping: the photo on its way finishes…", "arretee": "Sending stopped",
                "fini": "All sent", "fermer": "Close", "prec": "Previous (←)", "suiv": "Next (→)", "cocher": "Select this photo",
                "floue": "Drive did not return the full photo", "langue": "en",
-               "dates": "Any date", "sansdate": "No date", "semaine": "Week ", "periode": "Period", "reseau": "The site is not responding."}}
+               "dates": "Any date", "sansdate": "No date", "semaine": "Week ", "periode": "Period", "reseau": "The site is not responding.",
+               "pp": "people", "ppc": "consent required", "ppattente": "analysing…", "ppnon": "not analysed",
+               "ppcoche": "{n} with 2 people or more: consent required", "pplaisse": "{n} left unticked: 2 people or more",
+               "ppnonc": "{n} not analysed", "ppattc": "{n} not analysed yet",
+               "ppattl": "{n} not analysed yet, left unticked"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -151,6 +159,10 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .card-date-badge{position:absolute;top:8px;left:8px;background:rgba(255,255,255,.92);color:#1a1a1a;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;backdrop-filter:blur(8px);letter-spacing:.01em;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.2),0 0 0 1px rgba(255,255,255,.4) inset}
 .tns .tns-v>label{position:absolute;top:8px;right:8px;margin:0;width:auto;cursor:pointer}
 .tns .tns-v>label input:focus-visible+.sel-circle{outline:2px solid var(--ui-accent,#3b82f6);outline-offset:2px}
+.tns .tns-pp{position:absolute;left:8px;right:8px;top:38px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;pointer-events:none}
+.tns .tns-pp b,.tns .tns-pp small{padding:3px 8px;border-radius:6px;font-size:11px;line-height:1.25;background:rgba(0,0,0,.72);color:#fff}
+.tns .tns-pp.deux b{background:#dc2626;color:#fff;font-weight:700}.tns .tns-pp.deux small{background:rgba(220,38,38,.88);color:#fff}
+.tns .tns-v.deux img{outline:3px solid #dc2626;outline-offset:-3px}
 .tns .tns-v.la img{opacity:.45}
 .tns .tns-v.la a::after{content:' ✓';color:#22c55e;font-weight:700}
 .tns .tns-t{width:auto;height:auto;margin:-5px 0 -5px 10px;vertical-align:middle;padding:4px 10px;border:1px solid var(--b);border-radius:8px;background:none;color:var(--f);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
@@ -281,6 +293,14 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
     return {c: ordonner(l) for c, l in out.items()}
 
 
+def a_compter(model: str) -> List[tuple]:
+    """Ses photos pour personnes_photos.py : (id, md5, lecture)."""
+    import personnes_photos
+    src = (td._lire_registre().get(model) or {}).get("sources") or {}
+    return [(i, s.get("md5") or "", personnes_photos.lire_drive(i, video=s["nom"].lower().endswith((".mp4", ".mov"))))
+            for i, s in src.items() if s.get("nom")]
+
+
 def _date(recu: Any) -> str:
     """« 8 oct. », comme la Bibliothèque. Vide si le registre n'en a pas.
 
@@ -320,7 +340,7 @@ def _categories(m: str, t: Dict[str, str], cocher: bool = False) -> List[str]:
                          f'<span class="sel-circle"></span></label>' if cocher else "")
                 date = f'<span class="card-date-badge">{p["date"]}</span>' if p["date"] else ""
                 dit = f' title="{ouvert(t["recu"] + p["date"])} {p["recu"][:4]}"' if date else ""
-                h.append(f'<div class="tns-v" data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
+                h.append(f'<div class="tns-v" data-cat="{ouvert(p["cat"])}" data-j="{p["recu"] if date else ""}" data-id="{ouvert(p["id"])}"><a href="{u}"{dit}><img src="{u}?vignette=1" '
                          f'loading="lazy" decoding="async" alt="{court}">{date}{court}</a>{coche}</div>')
             h.append("</div></section>")
         if not l:
@@ -483,6 +503,23 @@ def register(app, deps: Dict[str, Any]) -> None:
     def tenues_agir():
         d = _corps()
         return _json(lambda: envoi.agir(str(d.get("model") or ""), str(d.get("envoi") or ""), str(d.get("action") or "")))
+
+    @app.route("/tenues/personnes")
+    def tenues_personnes():
+        """Combien de personnes sur chaque photo de la model (personnes_photos.py) :
+        un nombre, null (pas encore analysée) ou la raison d'un échec. Les
+        siennes passent en tête de la file."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        a = deps["onglets"]()
+        if a is not None and "tenues" not in a:
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        import personnes_photos
+        l = a_compter(request.args.get("model", ""))
+        personnes_photos.demander(l, devant=True)           # ce qui est déjà compté n'y va pas
+        r = jsonify({"ok": True, "p": personnes_photos.etats((i, m) for i, m, _ in l), "alerte": personnes_photos.ALERTE})
+        r.headers["Cache-Control"] = "no-store"
+        return r
 
     @app.route("/tenues/photo/<model>/<source>")
     def tenues_photo(model, source):

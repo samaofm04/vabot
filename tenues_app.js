@@ -39,6 +39,47 @@
     return cases().filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-id'); });
   }
   function vider() { root.querySelectorAll('.sel-cb:checked').forEach(function (c) { c.checked = false; }); }
+
+  /* Les personnes sur chaque photo (personnes_photos.py), lues sur le
+     serveur : un nombre, null = pas encore analysée, un texte = non analysée
+     et pourquoi. Propriétaire, 30/12/2026 : personne dans le vault sans son
+     consentement. « ☑ Tout » laisse les photos à 2 personnes ou plus, et
+     celles pas encore analysées ; il peut les cocher lui-même. */
+  var PP = {}, ALERTE = 2, ppTimer = null, laisse = { deux: 0, attente: 0 };
+  function pp(v) { var x = PP[v.getAttribute('data-id')]; return x === undefined ? null : x; }
+  function risque(v) { var x = pp(v); return typeof x === 'number' && x >= ALERTE; }
+  function dit(s, n) { return s.replace('{n}', n); }
+  function badge(v) {
+    var x = PP[v.getAttribute('data-id')], vieux = v.querySelector('.tns-pp'), deux = typeof x === 'number' && x >= ALERTE, b = null;
+    if (vieux) { vieux.remove(); }
+    v.classList.toggle('deux', deux);
+    if (deux) { b = el('span', { 'class': 'tns-pp deux', title: '⚠️ ' + x + ' ' + T.pp + ' : ' + T.ppc }, [el('b', {}, '⚠️ ' + x + ' ' + T.pp), el('small', {}, T.ppc)]); }
+    else if (x === null) { b = el('span', { 'class': 'tns-pp' }, el('small', {}, T.ppattente)); }
+    else if (typeof x === 'string') { b = el('span', { 'class': 'tns-pp', title: x }, el('small', {}, T.ppnon)); }
+    if (b) { v.appendChild(b); }
+  }
+  function modelOuverte() {
+    var r = root.querySelector('input[name="tns-model"]:checked');
+    return r ? r.id.slice('tns-m-'.length) : '';
+  }
+  function lirePP() {
+    clearTimeout(ppTimer);
+    var m = modelOuverte();
+    if (!m) { return; }
+    fetch('/tenues/personnes?model=' + encodeURIComponent(m), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok || m !== modelOuverte()) { return; }
+        ALERTE = d.alerte || 2;
+        // la barre n'est refaite que si ce qu'elle dit change : refaite à
+        // chaque lecture, elle volerait le curseur du nom de dossier
+        var attente = false, avant = notes().map(function (x) { return x.textContent; }).join('|');
+        Object.keys(d.p).forEach(function (i) { PP[i] = d.p[i]; if (d.p[i] === null) { attente = true; } });
+        root.querySelectorAll('.tns-v[data-id]').forEach(function (v) { if (v.getAttribute('data-id') in d.p) { badge(v); } });
+        if (notes().map(function (x) { return x.textContent; }).join('|') !== avant) { dessiner(); } else { marquer(); }
+        if (attente) { ppTimer = setTimeout(lirePP, 4000); }
+      }, function () { ppTimer = setTimeout(lirePP, 15000); });
+  }
   function marquer() {
     root.querySelectorAll('.sel-cb').forEach(function (c) {
       var la = c.getAttribute('data-model') === model && partie(c.getAttribute('data-id')), v = c.closest('.tns-v');
@@ -47,6 +88,7 @@
     });
     root.querySelectorAll('.tns-t').forEach(function (b) {
       var cat = b.getAttribute('data-cat'), l = cases(b.closest('section')).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; });
+      l = l.filter(function (c) { var v = c.closest('.tns-v'); return !risque(v) && pp(v) !== null; });
       b.setAttribute('aria-pressed', String(l.length > 0 && l.every(function (c) { return c.checked; })));
     });
   }
@@ -57,14 +99,24 @@
   }
   /* tout, ou plus rien si tout l'était déjà : comme dans la Bibliothèque */
   function tout(dans, cat) {
-    var l = cases(dans).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; }), plein = l.every(function (c) { return c.checked; });
-    l.forEach(function (c) { c.checked = !plein; });
+    var l = cases(dans).filter(function (c) { return !cat || c.closest('.tns-v').getAttribute('data-cat') === cat; });
+    var bons = l.filter(function (c) { var v = c.closest('.tns-v'); return !risque(v) && pp(v) !== null; }), plein = bons.length > 0 && bons.every(function (c) { return c.checked; });
+    laisse = { deux: 0, attente: 0 };
+    if (plein) { l.forEach(function (c) { c.checked = false; }); }
+    else {
+      bons.forEach(function (c) { c.checked = true; });
+      l.forEach(function (c) {
+        var v = c.closest('.tns-v');
+        if (!c.checked) { if (risque(v)) { laisse.deux++; } else if (pp(v) === null) { laisse.attente++; } }
+      });
+    }
     if (l.length) { change(l[0].getAttribute('data-model')); }
   }
   root.addEventListener('change', function (ev) {
+    laisse = { deux: 0, attente: 0 };
     if (ev.target.classList.contains('sel-cb')) { change(ev.target.getAttribute('data-model')); }
     // autre onglet ou autre model : rien ne reste coché hors de sa vue
-    else if (ev.target.type === 'radio') { vider(); erreur = ''; dessiner(); }
+    else if (ev.target.type === 'radio') { vider(); erreur = ''; dessiner(); if (ev.target.name === 'tns-model') { lirePP(); } }
   });
   /* le drapeau du haut du site (marketSet : localStorage vault_market, le même
      choix que le cookie lu par le serveur) : seules les models de ce marché.
@@ -180,7 +232,7 @@
     function caseDe() { return l[i].parentNode.querySelector('.sel-cb'); }
     function montrer() {
       var a = l[i], ici = i, grande = new Image();
-      compte.textContent = (i + 1) + ' / ' + l.length;
+      compte.textContent = (i + 1) + ' / ' + l.length + (risque(a.parentNode) ? ' · ⚠️ ' + pp(a.parentNode) + ' ' + T.pp + ' : ' + T.ppc : '');
       if (caseDe()) { rond.checked = caseDe().checked; }
       prec.disabled = i === 0; suiv.disabled = i === l.length - 1;
       // la vignette, déjà là, tient la place pendant que le Drive rend la photo
@@ -391,6 +443,18 @@
     h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true));
     return h;
   }
+  /* ce que la barre dit des personnes : sur les cochées, et sur ce que
+     « ☑ Tout » a laissé */
+  function notes() {
+    var c = cases().filter(function (x) { return x.checked; }).map(function (x) { return x.closest('.tns-v'); }), out = [];
+    var deux = c.filter(risque).length, non = c.filter(function (v) { return typeof pp(v) === 'string'; }).length, att = c.filter(function (v) { return pp(v) === null; }).length;
+    if (deux) { out.push(el('span', { 'class': 'mal' }, '⚠️ ' + dit(T.ppcoche, deux))); }
+    if (att) { out.push(el('span', { 'class': 'gris' }, dit(T.ppattc, att))); }
+    if (non) { out.push(el('span', { 'class': 'gris' }, dit(T.ppnonc, non))); }
+    if (laisse.deux) { out.push(el('span', { 'class': 'gris' }, dit(T.pplaisse, laisse.deux))); }
+    if (laisse.attente) { out.push(el('span', { 'class': 'gris' }, dit(T.ppattl, laisse.attente))); }
+    return out;
+  }
   function dessiner() {
     marquer();
     var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, n = choix().length;
@@ -399,10 +463,13 @@
     if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { fenetre(e); return; }
     fermer();
     if (n) { h = choisir(n); }
-    if (!h && !erreur) { return; }
+    var note = notes();
+    if (!h && !erreur && !note.length) { return; }
+    h = (h || []).concat(note);
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }
     root.appendChild(el('div', { 'class': 'tns-b' }, h));
   }
+  lirePP();
   /* un envoi en cours se retrouve en revenant sur la page */
   var pris = root.querySelector('.sel-cb');
   if (pris && (window.TNS.envoi || []).length) {

@@ -161,6 +161,20 @@ menu = page[page.index('id="grp-cloud"'):page.index('id="grp-provault"')]
 check("le menu reste bien fermé (autant de <div> que de </div>)",
       menu.count("<div") == menu.count("</div>"))
 
+# les personnes sur chaque photo (personnes_photos.py), avant l'envoi au vault
+import personnes_photos as pp
+pp.FICHIER = tmp / "personnes.json"
+check("chaque photo porte son id, pour l'avertissement « 2 personnes »", all(f'data-id="{i}">' in h for i in ("idA", "idB", "idC", "idD")))
+pp._CACHE = {"idB": {"v": pp.VERSION, "md5": "", "n": 2}, "idC": {"v": pp.VERSION, "md5": "", "n": 1},
+             "idA": {"v": pp.VERSION, "md5": "", "essais": pp.ESSAIS_MAX, "raison": "illisible (OSError)"}}
+r = adm.get("/tenues/personnes?model=emma")
+check("les personnes de chaque photo : 2, 1, non analysée, et celle pas encore vue",
+      r.status_code == 200 and r.json["p"]["idB"] == 2 and r.json["p"]["idC"] == 1 and r.json["p"]["idA"].startswith("illisible")
+      and "idD" in r.json["p"] and not isinstance(r.json["p"]["idD"], int) and r.json["alerte"] == 2 and "idE" not in r.json["p"])
+check("celle pas encore vue est mise en tête de la file, sans rien lancer sur une copie", list(pp._FILE)[:1] == ["idD"] and pp._FIL is None)
+check("les personnes : un rôle sans l'onglet est refusé", client("chat1", "chatter").get("/tenues/personnes?model=emma").status_code == 403)
+pp._FILE.clear()
+
 r = adm.get("/tenues/photo/emma/idB?vignette=1")
 check("vignette réduite", r.status_code == 200 and max(Image.open(io.BytesIO(r.data)).size) == ts.COTE)
 n = len(lus)

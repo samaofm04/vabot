@@ -508,6 +508,9 @@ def completer(model: str) -> None:
                 src[i].update(recu=livrees[i]["recu"], quand=livrees[i]["quand"])
                 dates += 1
         n = tenues_proches.completer(src, lambda i: tenues_site.fichier(i, True))
+        # compter les personnes d'avance : l'écran les montre sans attendre
+        import personnes_photos
+        personnes_photos.demander(tenues_site.a_compter(model))
         if dates or n:
             _ecrire_registre(tout)
             print(f"[tenues] {model} : {dates} heures de livraison, {n} empreintes", flush=True)
@@ -575,6 +578,8 @@ def _boucle(cle_ia: Callable[[], str]) -> None:
 
 def demarrer(cle_ia: Callable[[], str]) -> None:
     global _FIL
+    import personnes_photos            # les personnes sur les photos, avant l'envoi au vault
+    personnes_photos.demarrer()
     if _FIL is None or not _FIL.is_alive():
         _FIL = threading.Thread(target=_boucle, args=(cle_ia,), name="tenues-drive", daemon=True)
         _FIL.start()
