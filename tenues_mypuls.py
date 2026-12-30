@@ -229,7 +229,7 @@ class MyPuls:
         e = self._etape(suivi)
         if e and e.get("phase") in ("error", "aborted"):
             self._suivis.pop(suivi, None)
-            raise Perdu(f"MYM a refusé le fichier ({str(e.get('error') or e.get('phase'))[:120]}).")
+            raise Perdu(f"La plateforme a refusé le fichier ({str(e.get('error') or e.get('phase'))[:120]}).")
         if e and e.get("phase") != "ready":
             return False
         numero, repere = str((e or {}).get("mediaId") or ""), int(suivi.rsplit("|", 1)[1])
