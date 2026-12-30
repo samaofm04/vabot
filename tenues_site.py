@@ -114,7 +114,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "lache": "Lâcher ici", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -131,7 +131,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "lache": "Drop here", "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -212,6 +212,8 @@ body.light .tns{--b:#e0e0e0;--f:#666;--c:#fff;--x:#151515}
 .tns .tns-v[hidden],.tns section[hidden]{display:none}
 .tns .tns-v[draggable=true]{cursor:grab}
 .tns .tns-v.part{opacity:.35}
+.tns .tns-v.avant{box-shadow:-5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
+.tns .tns-v.apres{box-shadow:5px 0 0 var(--ui-accent,#3b82f6);border-radius:10px}
 .tns section.cible{border-color:var(--ui-accent,#3b82f6);box-shadow:0 0 0 2px var(--ui-accent,#3b82f6) inset;background:rgba(59,130,246,.08)}
 .tns section.cible h3::after{content:attr(data-lache);margin-left:10px;color:var(--ui-accent,#3b82f6);font-weight:600}
 .tns-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px}
@@ -295,16 +297,26 @@ def _series(src: Dict[str, Dict[str, Any]]) -> Dict[str, tuple]:
 
 def groupes(l: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     """Les photos dans l'ordre de l'écran, en paquets : une photo presque
-    pareille à une autre de la même série vient juste après elle."""
+    pareille à une autre de la même série vient juste après elle.
+
+    Sauf celles dont il a choisi la place en les glissant (« rang ») : elles
+    passent d'abord, dans son ordre, sans paquet ; une photo arrivée après se
+    met à la suite (propriétaire, 30/12/2026 : « la cinquième, je la passe au
+    niveau de la quatrième »)."""
     ici = {p["id"]: p for p in l}
     out, vues = [], set()
-    for p in sorted(l, key=lambda p: (p["serie"], p["moment"], _naturel(p["nom"]))):
+    rang = lambda p: (p.get("rang") is None, p.get("rang") or 0)
+    for p in sorted(l, key=lambda p: (p["serie"], *rang(p), p["moment"], _naturel(p["nom"]))):
         if p["id"] in vues:
+            continue
+        if p.get("rang") is not None:
+            vues.add(p["id"])
+            out.append([p])
             continue
         paquet, reste = [], [p["id"]]
         while reste:
             i = reste.pop()
-            if i in vues or i not in ici or ici[i]["serie"] != p["serie"]:
+            if i in vues or i not in ici or ici[i]["serie"] != p["serie"] or ici[i].get("rang") is not None:
                 continue
             vues.add(i)
             paquet.append(ici[i])
@@ -326,7 +338,7 @@ def photos(model: str) -> Dict[str, List[Dict[str, Any]]]:
            if s.get("nom") and s.get("cat") in out}
     series = _series(src)
     for i, s in src.items():
-        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "tenue": s.get("tenue") or td.AUTRE, "moment": _moment(s),
+        out[s["cat"]].append({"id": i, "cat": s["cat"], "nom": s["nom"], "serie": series[i][0], "titre": series[i][1], "tenue": s.get("tenue") or td.AUTRE, "rang": s.get("rang"), "moment": _moment(s),
                               "proches": s.get("proches") or [], "date": _date(s.get("recu")), "recu": s.get("recu") or ""})
     return {c: ordonner(l) for c, l in out.items()}
 
@@ -618,6 +630,36 @@ def register(app, deps: Dict[str, Any]) -> None:
             dem = tenues_fusion.demander_deplacement(
                 str(d.get("model") or ""), [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else [],
                 str(d.get("vers") or ""), str(session.get("username") or ""))
+        except ValueError as e:
+            return jsonify({"ok": False, "erreur": str(e)}), 400
+        fait = None
+        for _ in range(40):
+            fait = tenues_fusion.resultat(dem)
+            if fait:
+                break
+            time.sleep(0.5)
+        r = jsonify({"ok": True, "fait": fait})
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/tenues/ordre", methods=["POST"])
+    def tenues_ordre():
+        """L'ordre qu'il a choisi en glissant une photo dans sa tenue : il sert
+        à l'écran et aux envois, et les copies du Drive sont renumérotées pour
+        le suivre (tenues_fusion._ordonner). Rien n'est réordonné d'office."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if not deps["is_admin"]():
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        import tenues_fusion
+        from flask import session
+        d = _corps()
+        if td._FIL is None or not td._FIL.is_alive():
+            return jsonify({"ok": False, "erreur": "Le tri ne tourne pas sur cette copie du site : l'ordre n'est pas changé."}), 503
+        try:
+            dem = tenues_fusion.demander_ordre(
+                str(d.get("model") or ""), [str(x) for x in d["photos"]] if isinstance(d.get("photos"), list) else [],
+                str(session.get("username") or ""))
         except ValueError as e:
             return jsonify({"ok": False, "erreur": str(e)}), 400
         fait = None

@@ -338,6 +338,7 @@ def appliquer(sess, reg: Dict[str, Any], prevu: Dict[str, Any], noms: List[str],
                 bilan["renommées"] += 1
         s.setdefault("avant", []).append(s["nom"])
         s["tenue"], s["nom"] = x["vers"], neuf
+        s.pop("rang", None)                     # sa place était dans l'autre tenue
         noms.append(neuf)
         ecrire()
     journal = reg.setdefault("fusions", [])
@@ -764,6 +765,126 @@ def _nouvelle_tenue(reg: Dict[str, Any], photos: List[str]) -> str:
     return nom
 
 
+def demander_ordre(model: str, photos: List[str], par: str = "") -> str:
+    """Côté site : l'ordre qu'il a choisi pour les photos d'UNE tenue (glisser
+    dans la tenue), mis en file pour le tri. Rien n'est réordonné d'office :
+    seulement quand il déplace une photo (propriétaire, 30/12/2026)."""
+    reg = td._lire_registre().get(model) or {}
+    src = reg.get("sources") or {}
+    photos = list(dict.fromkeys(str(i) for i in photos))
+    if len(photos) < 2:
+        raise ValueError("Il faut au moins deux photos pour changer l'ordre.")
+    if len(photos) > 500:
+        raise ValueError("500 photos au plus d'un coup.")
+    if any(not (src.get(i) or {}).get("nom") for i in photos):
+        raise ValueError("Une des photos n'est plus dans l'écran. Recharge la page.")
+    if len({src[i].get("tenue") or td.AUTRE for i in photos}) > 1:
+        raise ValueError("Ces photos ne sont plus dans la même tenue. Recharge la page.")
+    import uuid
+    d = {"id": uuid.uuid4().hex[:12], "model": model, "photos": photos, "ordre": True, "par": par, "quand": int(time.time())}
+    with _FILE:
+        f = safe_json.load(DEPLACEMENTS, default={}) or {}
+        f.setdefault("file", []).append(d)
+        f.setdefault("faits", {})
+        if not safe_json.write(DEPLACEMENTS, f):
+            raise ValueError("Demande impossible à enregistrer.")
+    REVEIL.set()
+    return d["id"]
+
+
+def noms_dans_l_ordre(reg: Dict[str, Any], ids: List[str], noms: List[str] = ()) -> Dict[str, str]:
+    """{photo: nouveau nom} pour que les numéros suivent l'ordre `ids`, dossier
+    par dossier. Les photos échangent LEURS numéros (01, 02, 03, 07, 04, 05 →
+    01, 02, 03, 04, 05, 07) : un numéro libéré n'est jamais redonné, comme
+    td._suivant, sinon une photo déjà téléchargée sous ce nom serait écrasée
+    dans ses téléchargements. Celles qu'il a renommées lui-même (garde) ne
+    bougent pas. Une photo sans numéro lisible en prend un neuf."""
+    src = reg["sources"]
+    t = src[ids[0]].get("tenue") or td.AUTRE
+    out: Dict[str, str] = {}
+    for cat in dict.fromkeys(src[i]["cat"] for i in ids):
+        l = [i for i in ids if src[i]["cat"] == cat and not src[i].get("garde")]
+        nums = []
+        for i in l:
+            m = td._NOM.match(src[i]["nom"])
+            if m and m.group(1).strip() == t and m.group(2) == cat:
+                nums.append(int(m.group(3)))
+        # les noms déjà pris ailleurs : ceux du dossier (Drive) et du registre,
+        # moins ceux que ces photos portent maintenant, qu'elles s'échangent
+        pris = Counter(list(noms) + [s.get("nom") or "" for k, s in src.items() if k not in l])
+        pris.subtract(Counter(src[i]["nom"] for i in l if src[i]["nom"] in noms))
+        suite = td._suivant(reg, list(noms), t, cat)
+        while len(nums) < len(l):
+            nums.append(suite)
+            suite += 1
+        for i, n in zip(l, sorted(nums)):
+            ext = src[i]["nom"].rsplit(".", 1)[-1] if "." in src[i]["nom"] else "jpg"
+            neuf = f"{t} - {cat} {n:02d}.{ext}"
+            if neuf != src[i]["nom"]:
+                if pris[neuf] > 0:
+                    raise ValueError(f"« {neuf} » est déjà pris par un autre fichier : rien n'est renommé.")
+                out[i] = neuf
+    return out
+
+
+def _ordonner(sess, reg: Dict[str, Any], ids: List[str], noms: List[str], ecrire: Callable[[], None]) -> Dict[str, Any]:
+    """Applique un ordre choisi : la place (rang) de chaque photo dans sa
+    tenue, puis les copies du Drive renommées pour suivre. Les noms du Drive
+    sont relus AVANT tout renommage : une copie qu'il a renommée est gardée et
+    ne prend part à rien, sinon l'échange des numéros laisserait deux fichiers
+    au même nom."""
+    src = reg["sources"]
+    bilan: Counter = Counter()
+    for i in ids:
+        s = src[i]
+        if s.get("copie") and not s.get("garde"):
+            r = sess.get(f"{td.API}/{s['copie']}", params={"fields": "id,name"}, timeout=60)
+            if r.status_code == 404:
+                bilan["copie absente du Drive"] += 1
+                s["_absente"] = True
+                continue
+            td.gdrive_sync._ok(r, "lecture d'une copie")
+            if r.json().get("name") != s["nom"]:
+                s["garde"] = True
+                bilan["renommée par lui, laissée"] += 1
+    for k, i in enumerate(ids):
+        src[i]["rang"] = k
+    ecrire()
+    try:
+        neufs = noms_dans_l_ordre(reg, [i for i in ids if not src[i].get("_absente")], noms)
+    finally:
+        for i in ids:
+            src[i].pop("_absente", None)
+    for i, neuf in neufs.items():
+        s = src[i]
+        if s.get("copie"):
+            def _faire(c=s["copie"], n=neuf):
+                q = sess.patch(f"{td.API}/{c}", params={"fields": "id"}, json={"name": n}, timeout=60)
+                td.gdrive_sync._ok(q, f"renommage en « {n} »")
+            td.gdrive_sync._avec_reprise(_faire)
+        s["nom"] = neuf
+        bilan["renommées"] += 1
+        ecrire()
+    return dict(bilan)
+
+
+def _deplacer(sess, cfg, d, tout, reg, src, ids) -> Dict[str, Any]:
+    """Une demande « vers une autre tenue » (le menu ou le glisser)."""
+    vers = _nouvelle_tenue(reg, ids) if d["vers"] == NOUVELLE else d["vers"]
+    prevu = {"fusions": [], "photos": {i: {"de": src[i]["tenue"], "nom": src[i]["nom"], "vers": vers}
+                                        for i in ids if src[i].get("tenue") != vers}}
+    _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg)
+    bilan = appliquer(sess, reg, prevu, noms, lambda: td._ecrire_registre(tout))
+    for i in prevu["photos"]:
+        if src[i].get("tenue") == vers:
+            src[i]["main"] = True       # la fusion automatique ne la reprend plus
+    reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""),
+                                               "vers": vers, "photos": len(prevu["photos"]), **bilan})
+    td._ecrire_registre(tout)
+    print(f"[tenues] {d['model']} : {len(prevu['photos'])} photos déplacées vers {vers} par {d.get('par') or '?'} ({bilan})", flush=True)
+    return {"ok": True, "vers": vers, **bilan}
+
+
 def deplacements(sess) -> List[Dict[str, Any]]:
     """Côté tri : applique les demandes en file, dans l'ordre."""
     with _FILE:
@@ -779,19 +900,18 @@ def deplacements(sess) -> List[Dict[str, Any]]:
             reg = tout.get(d["model"]) or {}
             src = reg.get("sources") or {}
             ids = [i for i in d["photos"] if (src.get(i) or {}).get("nom")]
-            vers = _nouvelle_tenue(reg, ids) if d["vers"] == NOUVELLE else d["vers"]
-            prevu = {"fusions": [], "photos": {i: {"de": src[i]["tenue"], "nom": src[i]["nom"], "vers": vers}
-                                                for i in ids if src[i].get("tenue") != vers}}
-            _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg)
-            bilan = appliquer(sess, reg, prevu, noms, lambda: td._ecrire_registre(tout))
-            for i in prevu["photos"]:
-                if src[i].get("tenue") == vers:
-                    src[i]["main"] = True       # la fusion automatique ne la reprend plus
-            reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""),
-                                                       "vers": vers, "photos": len(prevu["photos"]), **bilan})
-            td._ecrire_registre(tout)
-            r = {"ok": True, "vers": vers, **bilan}
-            print(f"[tenues] {d['model']} : {len(prevu['photos'])} photos déplacées vers {vers} par {d.get('par') or '?'} ({bilan})", flush=True)
+            if d.get("ordre"):
+                if len({src[i].get("tenue") for i in ids}) > 1:
+                    raise ValueError("plus dans la même tenue")
+                _d, noms = td.dossiers_de(sess, cfg["dossier"], d["model"], reg)
+                bilan = _ordonner(sess, reg, ids, noms, lambda: td._ecrire_registre(tout))
+                reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""), "ordre": src[ids[0]].get("tenue"),
+                                                           "photos": len(ids), **bilan})
+                td._ecrire_registre(tout)
+                r = {"ok": True, "ordre": True, "vers": src[ids[0]].get("tenue"), **bilan}
+                print(f"[tenues] {d['model']} : ordre de {src[ids[0]].get('tenue')} choisi par {d.get('par') or '?'} ({bilan})", flush=True)
+            else:
+                r = _deplacer(sess, cfg, d, tout, reg, src, ids)
         except Exception as e:                                    # noqa: BLE001
             print(f"[tenues] déplacement {d.get('id')} : {type(e).__name__} {e}"[:200], flush=True)
             r = {"ok": False, "erreur": f"Le Drive n'a pas suivi ({type(e).__name__})."}

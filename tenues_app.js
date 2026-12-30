@@ -581,16 +581,31 @@
     if (typeof cible !== 'string') { cible = vers; ids = choix(); m = model; }
     if (bouge) { return; }
     if (!cible) { erreur = T.choisist; dessiner(); return; }
+    demander('/tenues/deplacer', { model: m, photos: ids, vers: cible }, function (f) {
+      return T.deplacees.replace('{n}', f['renommées'] || 0).replace('{t}', f.vers);
+    });
+  }
+  /* l'ordre qu'il a choisi dans une tenue : l'écran, les envois et les noms du Drive le suivent */
+  function ordonner(ids, m) {
+    if (bouge) { return; }
+    demander('/tenues/ordre', { model: m, photos: ids }, function (f) { return T.ordonne.replace('{n}', f['renommées'] || 0); }, true);
+  }
+  function demander(chemin, corps, dire, relireSiRate) {
     bouge = true; erreur = ''; dessiner();
-    fetch('/tenues/deplacer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: m, photos: ids, vers: cible }) })
+    fetch(chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(corps) })
       .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
       .then(function (d) {
         bouge = false;
         var f = d.fait;
-        if (!d.ok || (f && !f.ok)) { erreur = (f && f.erreur) || d.erreur || T.reseau; dessiner(); return; }
+        if (!d.ok || (f && !f.ok)) {
+          erreur = (f && f.erreur) || d.erreur || T.reseau;
+          // l'écran a déjà bougé les photos : on remet ce que le serveur dit
+          if (relireSiRate) { window.__tnsErreur = erreur; relire(''); } else { dessiner(); }
+          return;
+        }
         if (!f) { vider(); vers = ''; erreur = ''; root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'gris' }, T.enfile))); return; }
-        var dit = [T.deplacees.replace('{n}', f['renommées'] || 0).replace('{t}', f.vers)];
+        var dit = [dire(f)];
         if (f['renommée par lui, laissée']) { dit.push(T.gardees.replace('{n}', f['renommée par lui, laissée'])); }
         relire(dit.join(' · '));
       });
@@ -607,19 +622,39 @@
     if (l.indexOf(t) < 0 || tire.de.every(function (x) { return x === t; })) { return null; }
     return s;
   }
-  function eteindre() { root.querySelectorAll('section.cible').forEach(function (s) { s.classList.remove('cible'); }); }
+  /* lâchée sur une photo de SA tenue : elle se met avant ou après celle-ci */
+  function placeOu(ev) {
+    var v = ev.target.closest && ev.target.closest('.tns-v');
+    if (!v || !tire || !tire.section || v.closest('section') !== tire.section || tire.vues.indexOf(v) >= 0) { return null; }
+    var r = v.getBoundingClientRect();
+    return { v: v, apres: ev.clientX > r.left + r.width / 2 };
+  }
+  function eteindre() {
+    root.querySelectorAll('section.cible').forEach(function (s) { s.classList.remove('cible'); });
+    root.querySelectorAll('.tns-v.avant,.tns-v.apres').forEach(function (v) { v.classList.remove('avant', 'apres'); });
+  }
   root.addEventListener('dragstart', function (ev) {
     var v = ev.target.closest && ev.target.closest('.tns-v[draggable=true]');
     if (!v || bouge) { return; }
     var c = v.querySelector('.sel-cb'), m = c ? c.getAttribute('data-model') : '';
     var l = c && c.checked ? cases().filter(function (x) { return x.checked && x.getAttribute('data-model') === m; }).map(function (x) { return x.closest('.tns-v'); }) : [v];
+    var sec = v.closest('section');
     tire = { model: m, vues: l, ids: l.map(function (x) { return x.getAttribute('data-id'); }),
-      de: l.map(function (x) { var s = x.closest('section'); return s ? s.getAttribute('data-tenue') : ''; }) };
+      de: l.map(function (x) { var s = x.closest('section'); return s ? s.getAttribute('data-tenue') : ''; }),
+      section: l.every(function (x) { return x.closest('section') === sec; }) ? sec : null };
     l.forEach(function (x) { x.classList.add('part'); });
     ev.dataTransfer.effectAllowed = 'move';
     try { ev.dataTransfer.setData('text/plain', tire.ids.join(',')); } catch (e) {}
   });
   root.addEventListener('dragover', function (ev) {
+    var p = placeOu(ev);
+    if (p) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'move';
+      if (!p.v.classList.contains(p.apres ? 'apres' : 'avant')) { eteindre(); p.v.classList.add(p.apres ? 'apres' : 'avant'); }
+      return;
+    }
+    if (tire && tire.section && ev.target.closest && ev.target.closest('section') === tire.section) { eteindre(); return; }
     var s = lacheOu(ev);
     if (!s) { return; }
     ev.preventDefault();
@@ -636,6 +671,18 @@
     if (s && !(ev.relatedTarget && s.contains(ev.relatedTarget))) { s.classList.remove('cible'); }
   });
   root.addEventListener('drop', function (ev) {
+    var p = placeOu(ev);
+    if (p) {
+      ev.preventDefault();
+      var t = tire, grille = p.v.parentNode;
+      eteindre();
+      // tout de suite à l'écran, puis le serveur enregistre et renumérote
+      t.vues.forEach(function (x) { grille.insertBefore(x, p.apres ? p.v.nextSibling : p.v); if (p.apres) { p = { v: x, apres: true }; } });
+      var ordre = [].map.call(t.section.querySelectorAll('.tns-v[data-id]'), function (x) { return x.getAttribute('data-id'); });
+      if (t.model !== model) { ouvrir(t.model); }
+      ordonner(ordre, t.model);
+      return;
+    }
     var s = lacheOu(ev);
     if (!s) { return; }
     ev.preventDefault();
@@ -740,7 +787,10 @@
     root.appendChild(el('div', { 'class': 'tns-b' }, h));
   }
   lirePP();
-  if (window.__tnsMessage) {          // ce qu'un déplacement vient de faire
+  if (window.__tnsErreur) {           // un ordre refusé : l'écran est revenu tel quel
+    root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'mal' }, window.__tnsErreur)));
+    window.__tnsErreur = '';
+  } else if (window.__tnsMessage) {          // ce qu'un déplacement vient de faire
     root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'bon' }, window.__tnsMessage)));
     window.__tnsMessage = '';
   }

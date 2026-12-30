@@ -385,5 +385,78 @@ check("le résumé dit la coupe et les « Autre »", "Rose 4 coupée : 4 photos 
       and "Autre → Noir 1 : 2" in tf.resume(plan))
 tf.APPEL = None
 
+print("8) Changer l'ordre dans une tenue (glisser)")
+D8 = FauxDrive()
+B8 = {"Beige 1": ("beige", "haut à sequins"), "Noir 6": ("noir", "robe")}
+reg8 = registre([(f"b{k}", "Beige 1", "Stories", k) for k in range(1, 8)], B8)
+# la 06 est partie dans Noir 6 : son numéro est libéré, jamais redonné
+reg8["sources"]["b6"].update(tenue="Noir 6", nom="Noir 6 - Stories 01.jpg")
+for x in reg8["sources"].values():
+    D8.f[x["copie"]] = {"id": x["copie"], "name": x["nom"], "parents": ["x"], "trashed": False}
+noms8 = [x["name"] for x in D8.f.values()]
+s8 = reg8["sources"]
+nom8 = lambda i: s8[i]["nom"].split(" - ")[1]
+check("un échange de numéros n'est pas pris pour un nom déjà pris",
+      tf.noms_dans_l_ordre(reg8, ["b1", "b2", "b3", "b4", "b5", "b7"], noms8) == {})
+# il passe la cinquième au niveau de la quatrième
+voulu = ["b1", "b2", "b3", "b5", "b4", "b7"]
+ecrit8 = []
+bil8 = tf._ordonner(D8, reg8, voulu, noms8, lambda: ecrit8.append(1))
+check("les numéros suivent son ordre, ceux de la tenue seulement (pas le 06 libéré)",
+      [nom8(i) for i in voulu] == ["Stories 01.jpg", "Stories 02.jpg", "Stories 03.jpg", "Stories 04.jpg", "Stories 05.jpg", "Stories 07.jpg"]
+      and s8["b5"]["nom"] == "Beige 1 - Stories 04.jpg" and s8["b4"]["nom"] == "Beige 1 - Stories 05.jpg")
+check("seules les deux photos échangées sont renommées, dans le Drive aussi",
+      bil8 == {"renommées": 2} and D8.f["c-b5"]["name"] == "Beige 1 - Stories 04.jpg" and D8.f["c-b4"]["name"] == "Beige 1 - Stories 05.jpg"
+      and all(set(x) == {"name"} for x in D8.patchs) and len(D8.patchs) == 2)
+check("sa place est gardée (rang), pour l'écran et les envois", [s8[i]["rang"] for i in voulu] == list(range(6)))
+check("rien d'autre ne bouge", s8["b6"]["nom"] == "Noir 6 - Stories 01.jpg" and "rang" not in s8["b6"]
+      and all(s8[i]["tenue"] == "Beige 1" for i in voulu) and "avant" not in s8["b5"])
+# il a renommé une copie lui-même : elle garde son nom, les autres s'échangent les leurs
+D8.f["c-b2"]["name"] = "la meilleure.jpg"
+bil8 = tf._ordonner(D8, reg8, ["b7", "b1", "b2", "b3", "b5", "b4"], [x["name"] for x in D8.f.values()], lambda: None)
+check("une copie qu'il a renommée n'est jamais touchée",
+      s8["b2"].get("garde") and D8.f["c-b2"]["name"] == "la meilleure.jpg" and s8["b2"]["nom"] == "Beige 1 - Stories 02.jpg"
+      and bil8.get("renommée par lui, laissée") == 1)
+check("les autres prennent les numéros restants, dans son ordre",
+      [nom8(i) for i in ("b7", "b1", "b3", "b5", "b4")] == ["Stories 01.jpg", "Stories 03.jpg", "Stories 04.jpg", "Stories 05.jpg", "Stories 07.jpg"])
+check("le Drive porte les noms du registre",
+      all(D8.f[x["copie"]]["name"] == x["nom"] for i, x in s8.items() if i != "b2"))
+check("aucun nom en double", len({x["nom"] for x in s8.values()}) == len(s8))
+# partie dans une autre tenue : sa place d'avant ne la suit pas
+tf.appliquer(D8, reg8, {"fusions": [], "photos": {"b4": {"de": "Beige 1", "nom": s8["b4"]["nom"], "vers": "Noir 6"}}},
+             [x["name"] for x in D8.f.values()], lambda: None)
+check("déplacée vers une autre tenue : sa place est oubliée", s8["b4"]["tenue"] == "Noir 6" and "rang" not in s8["b4"])
+# l'écran : l'ordre choisi d'abord, sans paquets de presque pareilles ; une nouvelle à la suite
+import tenues_site as ts8
+l8 = [{"id": i, "serie": 0, "moment": (k, 0), "nom": i, "proches": ["b9"] if i == "b1" else [], "rang": r}
+      for k, (i, r) in enumerate([("b1", 3), ("b2", 0), ("b3", 1), ("b5", 2), ("b9", None)])]
+check("l'écran suit son ordre, une photo arrivée après se met à la suite",
+      [p["id"] for p in ts8.ordonner(l8)] == ["b2", "b3", "b5", "b1", "b9"])
+# par la file, comme depuis le site
+tout8 = td._lire_registre()
+tout8["zoe"] = copy.deepcopy(reg8)
+td._ecrire_registre(tout8)
+for mauvais, pourquoi in ((["b1"], "une seule photo"), (["b1", "b4"], "deux tenues"), (["b1", "zz"], "photo inconnue")):
+    try:
+        tf.demander_ordre("zoe", mauvais)
+        check(f"refusé : {pourquoi}", False)
+    except ValueError:
+        check(f"refusé : {pourquoi}", True)
+_dd = td.dossiers_de
+td.dossiers_de = lambda sess, dossier, m, reg: ({}, [x["name"] for x in D8.f.values()])
+dem8 = tf.demander_ordre("zoe", ["b1", "b7", "b3", "b5", "b2"], "admin")
+tf.deplacements(D8)
+td.dossiers_de = _dd
+z = td._lire_registre()["zoe"]["sources"]
+f8 = tf.resultat(dem8)
+check("par la file : fait, dit au site, journalisé",
+      f8["ok"] and f8.get("ordre") and f8["renommées"] == 2 and td._lire_registre()["zoe"]["deplacements"][-1]["ordre"] == "Beige 1"
+      and [z[i]["rang"] for i in ("b1", "b7", "b3", "b5", "b2")] == [0, 1, 2, 3, 4])
+check("par la file : les numéros suivent",
+      [z[i]["nom"].split(" - ")[1] for i in ("b1", "b7", "b3", "b5")] == ["Stories 01.jpg", "Stories 03.jpg", "Stories 04.jpg", "Stories 05.jpg"]
+      and all(D8.f[z[i]["copie"]]["name"] == z[i]["nom"] for i in ("b1", "b7", "b3", "b5")))
+del tout8["zoe"]
+td._ecrire_registre({k: v for k, v in td._lire_registre().items() if k != "zoe"})
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

@@ -220,9 +220,24 @@ for faux, quoi in (({**corps, "vers": "Bleu 9"}, "tenue inconnue"), ({**corps, "
     r = adm.post("/tenues/deplacer", json=faux)
     check(f"refusé avec une phrase : {quoi}", r.status_code == 400 and r.json["erreur"])
 check("une nouvelle tenue est permise", adm.post("/tenues/deplacer", json={**corps, "vers": "+"}).status_code == 200)
+# --- l'ordre dans une tenue, en glissant (tenues_fusion.demander_ordre)
+ordre = {"model": "emma", "photos": ["idB", "idC", "idD"]}
+check("ordre : accès complet seulement", client("va1", "va").post("/tenues/ordre", json=ordre).status_code == 403
+      and client().post("/tenues/ordre", json=ordre).status_code == 401)
+tf.resultat = lambda d: {"ok": True, "ordre": True, "vers": "Rouge 1", "renommées": 2}
+r = adm.post("/tenues/ordre", json=ordre)
+f = safe_json.load(tf.DEPLACEMENTS)
+check("ordre : la demande part au tri, dans son ordre", r.status_code == 200 and r.json["fait"]["renommées"] == 2
+      and f["file"][-1]["photos"] == ["idB", "idC", "idD"] and f["file"][-1]["ordre"] is True and f["file"][-1]["par"] == "admin")
+for faux, quoi in (({**ordre, "photos": ["idB"]}, "une seule photo"), ({**ordre, "photos": ["idA", "idB"]}, "deux tenues"),
+                   ({**ordre, "photos": ["idB", "idE"]}, "doublon non montré")):
+    r = adm.post("/tenues/ordre", json=faux)
+    check(f"ordre refusé avec une phrase : {quoi}", r.status_code == 400 and r.json["erreur"])
+check("rien n'est réordonné d'office : le registre n'a aucune place choisie",
+      not any("rang" in x for x in (safe_json.load(td.REGISTRE)["emma"]["sources"]).values()))
 tf.resultat, td._FIL = vrai_resultat, None
 r = adm.post("/tenues/deplacer", json=corps)
-check("le serveur ne dit jamais « fait » à tort", r.status_code == 503)
+check("le serveur ne dit jamais « fait » à tort", r.status_code == 503 and adm.post("/tenues/ordre", json=ordre).status_code == 503)
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
