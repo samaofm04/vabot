@@ -193,6 +193,12 @@ for _fmt, _nom in (("PNG", "a.png"), ("JPEG", "a.jpg")):
     check(f"micro-zoom {_fmt} : autre fichier, même taille, même format",
           _z != _b.getvalue() and _r.size == (400, 500) and _r.format == _fmt)
     check(f"micro-zoom {_fmt} : dix envois, dix fichiers", len({tm.micro_zoom(_nom, _b.getvalue()) for _ in range(10)}) == 10)
+_b = _io.BytesIO(); _Im.radial_gradient("L").resize((300, 300)).convert("P").save(_b, "PNG")
+_r = _Im.open(_io.BytesIO(tm.micro_zoom("p.png", _b.getvalue())))
+check("micro-zoom : PNG à palette lisible, même taille", _r.size == (300, 300))
+_b = _io.BytesIO(); _Im.radial_gradient("L").resize((300, 300)).convert("RGBA").save(_b, "PNG")
+_r = _Im.open(_io.BytesIO(tm.micro_zoom("t.png", _b.getvalue())))
+check("micro-zoom : transparence intacte", _r.mode == "RGBA" and _r.getextrema()[3] == (255, 255))
 check("micro-zoom : une vidéo part telle quelle", tm.micro_zoom("a.mov", b"\x00\x00\x00 ftypqt  ") == b"\x00\x00\x00 ftypqt  ")
 _vu = []
 ofz = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "8872", "name": "☀️ SCRIPT DEBERES 📚"}], est_of=lambda c: True)

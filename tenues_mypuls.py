@@ -50,15 +50,22 @@ def micro_zoom(nom: str, octets: bytes) -> bytes:
         if fmt not in ("JPEG", "PNG", "WEBP"):
             return octets
         im = ImageOps.exif_transpose(im)
+        if im.mode not in ("RGB", "RGBA", "L"):
+            im = im.convert("RGBA" if "A" in im.mode or im.mode == "P" else "RGB")
         l, h = im.size
         z = random.uniform(0.004, 0.009)
         dx, dy = max(1, round(l * z / 2)), max(1, round(h * z / 2))
         im = im.crop((dx, dy, l - dx, h - dy)).resize((l, h), Image.LANCZOS)
         # deux zooms tirés peuvent tomber sur le même nombre de pixels : un
-        # point au hasard, changé d'une nuance, rend chaque envoi unique
-        x, y = random.randrange(l), random.randrange(h)
-        px = im.getpixel((x, y))
-        im.putpixel((x, y), tuple((v + 1) % 256 for v in px) if isinstance(px, tuple) else (px + 1) % 256)
+        # carré de 8 points au hasard, éclairci de quelques nuances (assez pour
+        # passer la compression JPEG, trop peu pour se voir), rend chaque
+        # envoi unique
+        x, y = random.randrange(max(1, l - 8)), random.randrange(max(1, h - 8))
+        bandes = list(im.crop((x, y, x + 8, y + 8)).split())
+        for i in range(3 if im.mode == "RGBA" else len(bandes)):     # jamais la transparence
+            bandes[i] = bandes[i].point(lambda v: min(255, v + 4) if v < 128 else v - 4)
+        carre = Image.merge(im.mode, bandes)
+        im.paste(carre, (x, y))
         if fmt == "JPEG" and im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
         b = io.BytesIO()
