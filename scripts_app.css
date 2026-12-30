@@ -59,3 +59,11 @@ body.light .sco{--f:#fff;--c:#fff;--c2:#f5f5f6;--b:#dfdfe3;--t:#18181b;--d:#5f5f
 .sco .env{padding:14px 16px}.sco .eh2{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.sco .jauge{height:5px;border-radius:5px;background:var(--b);overflow:hidden;margin-top:11px}.sco .jauge i{display:block;height:100%;background:var(--o);transition:width .8s}.sco .env p{margin:8px 0 0;overflow-wrap:anywhere}
 .sco .gri.dr{max-height:none;overflow:visible;padding:14px;grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}.sco .notes{padding:0 16px 14px}.sco .dr-dit{margin:-8px 0 14px}.sco .v .ok{position:absolute;right:6px;top:6px;width:20px;height:20px;border-radius:50%;background:var(--v);color:#052e13;font-style:normal;font-weight:800;font-size:12px;display:grid;place-items:center}.sco .vd small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sco .vd>div{min-width:0}.sco .bt:disabled{opacity:.45;cursor:default}
 .sco .mvt-plus{display:flex;align-items:center;justify-content:center;width:46px;min-height:44px;padding:0;border:1px dashed var(--b);border-radius:12px;background:var(--c);color:var(--t);font-size:24px;font-weight:600;line-height:1}.sco .mvt-plus:hover{border-color:var(--o)}
+.sco.sco-cle{padding-bottom:0}.sco-cle[hidden]{display:none}
+.sco .sco-cle-barre{display:flex;align-items:center;gap:10px;border:1px solid var(--b);border-radius:10px;padding:7px 14px;margin-bottom:14px;font-size:13px;color:var(--d)}.sco .sco-cle-barre.off{border-color:var(--j)}
+.sco .sco-verrou{max-width:460px;margin:60px auto;text-align:center;border:1px solid var(--b);border-radius:14px;background:var(--c);padding:34px 28px}
+.sco .sco-verrou-ic{color:var(--o);margin-bottom:10px}.sco .sco-verrou-ic svg{width:54px;height:54px}
+.sco .sco-verrou h2{margin:0 0 8px;font-size:19px;color:var(--t)}.sco .sco-verrou p{margin:0 0 18px;color:var(--d)}
+.sco .sco-verrou .bt{min-width:220px}.sco .sco-verrou .bt[disabled]{opacity:.55;cursor:default}
+.sco .sco-verrou .note{margin:18px 0 0;font-size:12px}.sco .sco-verrou .mot{margin:12px 0 0;min-height:1.2em;font-size:13px}.sco .sco-verrou .mot.mal{color:var(--r)}
+.sco .sco-f .sco-verrou{margin:0;border:0;background:none}

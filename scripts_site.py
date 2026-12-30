@@ -58,6 +58,9 @@ _PLACES = threading.BoundedSemaphore(4)
 #: Posés par register().
 _MYPULS: Callable[[str, Dict[str, Any]], Dict[str, Any]] = lambda o, a: {"erreur": "MyPuls n'est pas branché ici."}
 _COMPTES: Callable[[], Dict[int, Dict[str, Any]]] = lambda: {}
+#: Le verrou de l'empreinte (scripts_cle.Verrou), posé par register() quand le
+#: site lui passe `proprietaire`. Sans lui (les tests, une copie), pas de verrou.
+_CLE: Any = None
 
 
 class Refus(RuntimeError):
@@ -1190,11 +1193,24 @@ def photo(cle: str) -> Optional[Path]:
 
 def rendu_html(langue: str = "fr") -> str:
     """La coquille : tout le reste est dessiné par scripts_app.js, qui relit
-    /scripts/etat. Rien à refaire quand l'onglet est réinjecté."""
+    /scripts/etat. Rien à refaire quand l'onglet est réinjecté.
+
+    Avec le verrou (scripts_cle) : scripts_cle.js passe d'abord, demande
+    l'empreinte, et ne charge scripts_app.js qu'une fois le serveur d'accord.
+    Chaque ouverture de l'onglet referme : l'empreinte est redemandée."""
     css = (BOT_DIR / "scripts_app.css").read_text(encoding="utf-8")
     v = int((BOT_DIR / "scripts_app.js").stat().st_mtime)
-    return (f'<style>{css}</style><div class="sco" id="sco-root" data-langue="{"en" if langue == "en" else "fr"}">'
-            f'<div class="sco-attente"></div></div><script src="/scripts/app.js?v={v}" defer></script>')
+    lg = "en" if langue == "en" else "fr"
+    coquille = (f'<style>{css}</style><div class="sco" id="sco-root" data-langue="{lg}">'
+                f'<div class="sco-attente"></div></div>')
+    if _CLE is None:
+        return coquille + f'<script src="/scripts/app.js?v={v}" defer></script>'
+    if _CLE.actif():
+        _CLE.fermer()
+    vc = int((BOT_DIR / "scripts_cle.js").stat().st_mtime)
+    etat = html.escape(json.dumps(_CLE.etat()), quote=True)
+    return (f'<div class="sco sco-cle" id="sco-cle" data-langue="{lg}" data-etat="{etat}" data-app="/scripts/app.js?v={v}"></div>'
+            + coquille + f'<script src="/scripts/cle.js?v={vc}" defer></script>')
 
 
 def panneau_html() -> str:
@@ -1230,21 +1246,34 @@ def register(app, deps: Dict[str, Any]) -> None:
     utilisateur, mypuls(outil, args), comptes() (-> comptes MyPuls),
     dire(ok, texte) (-> la page Settings avec ce message)."""
     from flask import abort, jsonify, redirect, request, send_file
-    global _MYPULS, _COMPTES
+    global _MYPULS, _COMPTES, _CLE
     _MYPULS, _COMPTES = deps.get("mypuls") or _MYPULS, deps.get("comptes") or _COMPTES
     sd.demarrer()
+    from flask import session
+    import scripts_cle
+    if deps.get("proprietaire"):
+        _CLE = scripts_cle.Verrou(lambda: scripts_cle.PROPRIETAIRE if deps["is_auth"]() and deps["proprietaire"]() else "",
+                                  lambda: session, lambda: request.host)
 
-    def _voit() -> bool:
+    def _onglet() -> bool:
         if not deps["is_auth"]():
             return False
         a = deps.get("onglets", lambda: None)()
         return a is None or "scripts" in a
 
+    def _voit() -> bool:
+        # le verrou de l'empreinte passe AVANT tout le reste : page, données,
+        # vignettes, Drive. Verrou mis = le propriétaire seul, doigt posé.
+        return _onglet() and (_CLE is None or _CLE.ouvert())
+
     def _repondre(faire, ecrit: bool = False, admin: bool = True):
         if not deps["is_auth"]():
             return jsonify({"ok": False, "erreur": "unauth"}), 401
         if not _voit() or (admin and not deps["is_admin"]()):
-            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+            # « verrou » : scripts_app.js redemande l'empreinte puis rejoue la
+            # demande, sans perdre ce qui était en train d'être modifié
+            fermee = _CLE is not None and _CLE.actif() and not _CLE.ouvert(toucher=False)
+            return jsonify({"ok": False, "erreur": "verrou" if fermee else "forbidden"}), 403
         # une autre page ne fait pas partir un envoi avec sa session
         if ecrit and (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
             return jsonify({"ok": False, "erreur": "forbidden"}), 403
@@ -1275,6 +1304,59 @@ def register(app, deps: Dict[str, Any]) -> None:
         if not deps["is_auth"]():
             return "", 401
         return send_file(str(BOT_DIR / "scripts_app.js"), mimetype="text/javascript", conditional=True)
+
+    @app.route("/scripts/cle.js")
+    def scripts_cle_js():
+        if not deps["is_auth"]():
+            return "", 401
+        return send_file(str(BOT_DIR / "scripts_cle.js"), mimetype="text/javascript", conditional=True)
+
+    # --- le verrou de l'empreinte (scripts_cle.py). POST sous /scripts/ :
+    # le garde-fou de web_upload les refuse déjà aux rôles restreints
+    # (_ADMIN_ONLY_WRITE), et le propriétaire est admin.
+
+    def _cle(faire, ecrit: bool = True):
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if _CLE is None:
+            return jsonify({"ok": False, "erreur": "Pas de verrou sur cette copie du site."}), 404
+        if ecrit and (request.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        try:
+            r = jsonify({"ok": True, **(faire() or {}), "etat": _CLE.etat()})
+        except scripts_cle.Refus as e:
+            r = jsonify({"ok": False, "erreur": str(e), "etat": _CLE.etat()})
+            r.status_code = 400
+        except Exception as e:                                     # noqa: BLE001
+            print(f"[scripts] {request.path} : {type(e).__name__} {e}", flush=True)
+            r = jsonify({"ok": False, "erreur": f"Le site n'y arrive pas ({type(e).__name__})."})
+            r.status_code = 500
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/scripts/cle/etat")
+    def scripts_cle_etat():
+        return _cle(lambda: {}, ecrit=False)
+
+    @app.route("/scripts/cle/defi", methods=["POST"])
+    def scripts_cle_defi():
+        return _cle(lambda: _CLE.defi(str(_c().get("quoi") or "")))
+
+    @app.route("/scripts/cle/enregistrer", methods=["POST"])
+    def scripts_cle_enregistrer():
+        return _cle(lambda: _CLE.enregistrer(_c()))
+
+    @app.route("/scripts/cle/ouvrir", methods=["POST"])
+    def scripts_cle_ouvrir():
+        return _cle(lambda: _CLE.ouvrir(_c()))
+
+    @app.route("/scripts/cle/fermer", methods=["POST"])
+    def scripts_cle_fermer():
+        return _cle(lambda: _CLE.fermer())
+
+    @app.route("/scripts/cle/interrupteur", methods=["POST"])
+    def scripts_cle_interrupteur():
+        return _cle(lambda: _CLE.basculer(_c().get("actif") is not False))
 
     @app.route("/scripts/photo/<cle>")
     def scripts_photo(cle):

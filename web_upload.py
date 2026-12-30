@@ -86073,6 +86073,9 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
                                     "dire": lambda ok, m: (_success("✓ " + m, tab="sonlychat") if ok else _error("✕ " + m, tab="sonlychat")),
                                     "onglets": lambda: _role_allowed_tabs(_live_role()),
                                     "utilisateur": lambda: (session.get("username") or "admin"),
+                                    # le verrou de l'empreinte (scripts_cle.py) : Scripts
+                                    # ne s'ouvre qu'au compte propriétaire, doigt posé
+                                    "proprietaire": _est_proprietaire,
                                     "mypuls": _acm_sc.mcp, "comptes": _acm_sc.comptes,
                                     # l'envoi du Drive au vault : celui de l'écran Tenues
                                     "depot": _envoi_mp, "depot_code": lambda: bool(_mp_tenues.cookies_etat()["code_depuis"])})

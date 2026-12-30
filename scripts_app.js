@@ -108,11 +108,18 @@
     return euro ? (EN ? '€' + t : t + ' €') : '$' + t;
   }
   function norme(t) { return String(t || '').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').toLowerCase(); }
-  function api(chemin, corps) {
+  function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })
       .catch(function (e) { throw e instanceof SyntaxError ? new Error(T.horsLigne) : e; })
-      .then(function (d) { if (!d.ok) { throw new Error(d.erreur || d.error || T.horsLigne); } return d; });
+      .then(function (d) {
+        // le verrou de l'empreinte s'est refermé (scripts_cle.js) : le doigt,
+        // puis la même demande, une fois. Un script en cours d'écriture
+        // n'est pas perdu.
+        if (!d.ok && d.erreur === 'verrou' && !encore && window.__scoDeverrouiller) {
+          return window.__scoDeverrouiller().then(function () { return api(chemin, corps, true); });
+        }
+        if (!d.ok) { throw new Error(d.erreur || d.error || T.horsLigne); } return d; });
   }
   function q(o) { return Object.keys(o).map(function (k) { return k + '=' + encodeURIComponent(o[k]); }).join('&'); }
 

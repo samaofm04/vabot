@@ -38,6 +38,11 @@ marche.FICHIER = tmp / "identity_market.json"
 marche._CACHE.update(sig=None, data={})
 td.REGISTRE, ts.CACHE = tmp / "registre.json", tmp / "vues"
 td.CONFIG = tmp / "tenues_drive.json"
+# Le verrou de l'empreinte de Scripts (scripts_cle) : retiré ici, ce test
+# regarde le « + », pas le verrou (tests_scripts_cle.py). Jamais le vrai data/.
+import scripts_cle as sk
+sk.FICHIER = tmp / "scripts_cle.json"
+safe_json.write(sk.FICHIER, {"actif": False, "cles": []})
 sc.DOSSIER = tmp / "scripts_site"
 
 MYPULS = {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 2896: {"nom": "Alicia_valen", "plateforme": "MYM"},
