@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
+import safe_json
 import tenues_drive as td
 import tenues_envoi as envoi
 
@@ -114,7 +115,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} pas encore analysée(s), laissée(s) décochée(s)",
                "versq": "Déplacer vers…", "deplacer": "Déplacer", "nouvelle": "+ Nouvelle tenue", "choisist": "Choisis une tenue.",
                "deplacees": "{n} déplacée(s) vers « {t} »", "enfile": "Demandé : l’écran se met à jour quand le tri l’a fait (quelques minutes s’il range une livraison).",
-               "lache": "Lâcher ici", "enreg": "Enregistrement…", "ensuite": "{n} à suivre", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
+               "lache": "Lâcher ici", "enreg": "Sauvegarde…", "ensuite": "{n} en attente", "sauve": "Tout est sauvegardé ✓", "perdu": "Une sauvegarde n’a pas abouti : l’écran remontre ce qui est enregistré.", "ordonne": "Ordre enregistré · {n} renommée(s) dans le Drive", "gardees": "{n} laissée(s) : tu l’avais renommée dans le Drive"},
         "en": {"dossier": "MyPuls folder", "nouveau": "+ New folder", "nom": "Folder name", "charge": "One moment…",
                "photo": "photo", "photos": "photos", "envoyer": "Send to MyPuls", "annuler": "Cancel", "tout": "☑ All", "verif": "MyPuls is filing it…",
                "code": "MyPuls is waiting for the code sent by e-mail.", "regler": "Enter the code", "essai": "Sending turns on after the trial in the TEST folder.",
@@ -131,7 +132,7 @@ T_JS = {"fr": {"dossier": "Dossier MyPuls", "nouveau": "+ Nouveau dossier", "nom
                "ppattl": "{n} not analysed yet, left unticked",
                "versq": "Move to…", "deplacer": "Move", "nouvelle": "+ New outfit", "choisist": "Pick an outfit.",
                "deplacees": "{n} moved to “{t}”", "enfile": "Requested: the screen updates once the sorter has done it (a few minutes if it is filing a delivery).",
-               "lache": "Drop here", "enreg": "Saving…", "ensuite": "{n} queued", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
+               "lache": "Drop here", "enreg": "Saving…", "ensuite": "{n} waiting", "sauve": "All saved ✓", "perdu": "A save did not go through: the screen shows what is saved.", "ordonne": "Order saved · {n} renamed in Drive", "gardees": "{n} left alone: you had renamed it in Drive"}}
 
 # Les cases cachées font 1 px : à la largeur que le site donne aux champs, elles
 # débordaient à droite, le téléphone élargissait la page et la barre du bas
@@ -638,7 +639,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             if fait:
                 break
             time.sleep(0.5)
-        r = jsonify({"ok": True, "fait": fait})
+        r = jsonify({"ok": True, "fait": fait, "demande": dem})
         r.headers["Cache-Control"] = "no-store"
         return r
 
@@ -668,7 +669,24 @@ def register(app, deps: Dict[str, Any]) -> None:
             if fait:
                 break
             time.sleep(0.5)
-        r = jsonify({"ok": True, "fait": fait})
+        r = jsonify({"ok": True, "fait": fait, "demande": dem})
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/tenues/fait")
+    def tenues_fait():
+        """Ce que le tri a fait d'une demande (déplacer, ordre) : l'écran la
+        suit jusqu'au bout au lieu d'abandonner après 20 secondes, quand le
+        tri range une livraison."""
+        if not deps["is_auth"]():
+            return jsonify({"ok": False, "erreur": "unauth"}), 401
+        if not deps["is_admin"]():
+            return jsonify({"ok": False, "erreur": "forbidden"}), 403
+        import tenues_fusion
+        dem = request.args.get("demande", "")
+        f = safe_json.load(tenues_fusion.DEPLACEMENTS, default={}) or {}
+        connue = any(x.get("id") == dem for x in f.get("file") or []) or dem in (f.get("faits") or {})
+        r = jsonify({"ok": True, "fait": tenues_fusion.resultat(dem), "connue": connue})
         r.headers["Cache-Control"] = "no-store"
         return r
 

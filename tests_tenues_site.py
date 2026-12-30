@@ -227,6 +227,18 @@ check("ordre : accès complet seulement", client("va1", "va").post("/tenues/ordr
 tf.resultat = lambda d: {"ok": True, "ordre": True, "vers": "Rouge 1", "renommées": 2}
 r = adm.post("/tenues/ordre", json=ordre)
 f = safe_json.load(tf.DEPLACEMENTS)
+dem = r.json["demande"]
+tf.resultat = vrai_resultat
+r2 = adm.get("/tenues/fait?demande=" + dem)
+check("suivi d'une demande : connue tant qu'elle attend, refusé aux autres rôles",
+      r2.status_code == 200 and r2.json["fait"] is None and r2.json["connue"] is True
+      and adm.get("/tenues/fait?demande=zzz").json["connue"] is False
+      and client("va1", "va").get("/tenues/fait?demande=" + dem).status_code == 403)
+f0 = safe_json.load(tf.DEPLACEMENTS)
+f0.setdefault("faits", {})[dem] = {"ok": True, "ordre": True, "renommées": 2, "noms": {"idB": "Rouge 1 - Feed 01.jpg"}}
+safe_json.write(tf.DEPLACEMENTS, f0)
+check("suivi d'une demande : ce que le tri a fait, avec les nouveaux noms", adm.get("/tenues/fait?demande=" + dem).json["fait"]["noms"] == {"idB": "Rouge 1 - Feed 01.jpg"})
+tf.resultat = lambda d: {"ok": True, "ordre": True, "vers": "Rouge 1", "renommées": 2}
 check("ordre : la demande part au tri, dans son ordre", r.status_code == 200 and r.json["fait"]["renommées"] == 2
       and f["file"][-1]["photos"] == ["idB", "idC", "idD"] and f["file"][-1]["ordre"] is True and f["file"][-1]["par"] == "admin")
 for faux, quoi in (({**ordre, "photos": ["idB"]}, "une seule photo"), ({**ordre, "photos": ["idA", "idB"]}, "deux tenues"),

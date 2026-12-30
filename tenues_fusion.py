@@ -890,7 +890,8 @@ def _deplacer(sess, cfg, d, tout, reg, src, ids) -> Dict[str, Any]:
                                                "vers": vers, "photos": len(prevu["photos"]), **bilan})
     td._ecrire_registre(tout)
     print(f"[tenues] {d['model']} : {len(prevu['photos'])} photos déplacées vers {vers} par {d.get('par') or '?'} ({bilan})", flush=True)
-    return {"ok": True, "vers": vers, **bilan}
+    # les noms qu'elles portent maintenant : l'écran les montre sans se relire
+    return {"ok": True, "vers": vers, **bilan, "noms": {i: src[i]["nom"] for i in prevu["photos"]}}
 
 
 def deplacements(sess) -> List[Dict[str, Any]]:
@@ -917,7 +918,7 @@ def deplacements(sess) -> List[Dict[str, Any]]:
                 reg.setdefault("deplacements", []).append({"quand": int(time.time()), "par": d.get("par", ""), "ordre": src[ids[0]].get("tenue"),
                                                            "photos": len(ids), **bilan})
                 td._ecrire_registre(tout)
-                r = {"ok": True, "ordre": True, "vers": src[ids[0]].get("tenue"), **bilan}
+                r = {"ok": True, "ordre": True, "vers": src[ids[0]].get("tenue"), **bilan, "noms": {i: src[i]["nom"] for i in ids}}
                 print(f"[tenues] {d['model']} : ordre de {src[ids[0]].get('tenue')} choisi par {d.get('par') or '?'} ({bilan})", flush=True)
             else:
                 r = _deplacer(sess, cfg, d, tout, reg, src, ids)

@@ -9,7 +9,7 @@
   var T = window.TNS.t, model = '', dossiers = null, etat = null, timer = null, occupe = false, bloque = '', erreur = '', arrive = false, stop = '';
   var garde = { dossier: '', nom: '' };
   // les gestes du glisser en file (demander, suivant) : avant tout dessin
-  var file = [], dits = [], enAttente = false, relit = false;
+  var file = [], aRelire = false, relit = false, sauve = '', sauveT = null;
 
   function el(tag, attrs, enfants) {
     var n = document.createElement(tag);
@@ -580,59 +580,131 @@
   }
   /* sans argument : le menu et les cochées ; le glisser donne les siennes */
   function deplacer(cible, ids, m) {
-    if (typeof cible !== 'string') { cible = vers; ids = choix(); m = model; }
+    var menu = typeof cible !== 'string';
+    if (menu) { cible = vers; ids = choix(); m = model; }
     if (!cible) { erreur = T.choisist; dessiner(); return; }
-    demander('/tenues/deplacer', { model: m, photos: ids, vers: cible }, function (f) {
-      return T.deplacees.replace('{n}', f['renommées'] || 0).replace('{t}', f.vers);
-    });
+    // le menu ne bouge rien à l'écran (la tenue peut être dans un autre onglet) : relu à la fin
+    if (menu) { aRelire = true; vider(); vers = ''; }
+    demander('/tenues/deplacer', { model: m, photos: ids, vers: cible });
   }
   /* l'ordre qu'il a choisi dans une tenue : l'écran, les envois et les noms du Drive le suivent */
   function ordonner(ids, m, section) {
-    demander('/tenues/ordre', { model: m, photos: ids }, function (f) { return T.ordonne.replace('{n}', f['renommées'] || 0); }, section);
+    demander('/tenues/ordre', { model: m, photos: ids }, section);
   }
-  /* Les gestes sont enregistrés l'un après l'autre, sans en refuser aucun.
-     Propriétaire, 30/12/2026 : « ça marche pour une, mais j'arrive pas à
-     enchaîner avec la deuxième » : chaque enregistrement prend quelques
-     secondes (le Drive), et le geste suivant était ignoré sans un mot pendant
-     ce temps. L'écran a déjà bougé ; il est relu quand la file est vide. Un
-     ordre pas encore parti pour la même tenue est remplacé par le nouveau :
-     c'est l'ordre entier, le dernier suffit. */
-  function demander(chemin, corps, dire, section) {
+  /* Propriétaire, 30/12/2026 : « il faut que ça soit beaucoup plus rapide,
+     quasiment instantanément […] pendant ce temps-là, ça se sauvegarde et ça
+     ne me laisse pas quitter tant que ça n'a pas bien sauvegardé ».
+     Le geste se fait tout de suite à l'écran ; la sauvegarde suit derrière,
+     une demande à la fois, dans l'ordre, et chacune est suivie jusqu'au bout
+     (/tenues/fait) même quand le tri range une livraison. Un ordre pas encore
+     parti pour la même tenue est remplacé par le nouveau, qui contient tout.
+     Rien n'est relu après un succès : seuls les noms et les compteurs changent.
+     Un échec le dit et remontre l'écran tel qu'il est enregistré. */
+  function demander(chemin, corps, section) {
     if (section) { file = file.filter(function (x) { return x.section !== section; }); }
-    file.push({ chemin: chemin, corps: corps, dire: dire, section: section });
-    erreur = '';
+    file.push({ chemin: chemin, corps: corps, section: section });
+    erreur = ''; sauve = ''; clearTimeout(sauveT);
     if (!bouge) { suivant(); } else { dessiner(); }
   }
+  var gardees = 0;
   function suivant() {
     var x = file.shift();
     if (!x) {
-      var dit = dits.join(' · ');
-      dits = [];
-      if (enAttente) { enAttente = false; vider(); vers = ''; dessiner(); root.appendChild(el('div', { 'class': 'tns-b' }, el('span', { 'class': 'gris' }, T.enfile))); return; }
-      relire(dit);
+      var dit = T.sauve + (gardees ? ' · ' + T.gardees.replace('{n}', gardees) : '');
+      gardees = 0;
+      if (aRelire) { aRelire = false; relire(dit); return; }
+      sauve = dit; dessiner();
+      sauveT = setTimeout(function () { sauve = ''; dessiner(); }, 5000);
       return;
     }
     bouge = true; dessiner();
-    fetch(x.chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    poster(x).then(function (f) {
+      Object.keys(f.noms || {}).forEach(function (i) { renommer(i, f.noms[i]); });
+      gardees += f['renommée par lui, laissée'] || 0;
+      bouge = false; suivant();
+    }, function (e) {
+      bouge = false; file = []; aRelire = false; gardees = 0;
+      window.__tnsErreur = T.perdu + (e && e.message && e.message !== T.perdu ? ' (' + e.message + ')' : '');
+      relire('');
+    });
+  }
+  function poster(x) {
+    return fetch(x.chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(x.corps) })
       .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erreur: T.reseau }; })
       .then(function (d) {
-        bouge = false;
-        var f = d.fait;
-        if (!d.ok || (f && !f.ok)) {
-          // l'écran a déjà bougé les photos : on remet ce que le serveur dit
-          file = []; dits = []; enAttente = false;
-          window.__tnsErreur = (f && f.erreur) || d.erreur || T.reseau;
-          relire('');
-          return;
-        }
-        if (!f) { enAttente = true; }
-        else {
-          dits.push(x.dire(f));
-          if (f['renommée par lui, laissée']) { dits.push(T.gardees.replace('{n}', f['renommée par lui, laissée'])); }
-        }
-        suivant();
+        if (!d.ok) { throw new Error(d.erreur || T.reseau); }
+        return d.fait ? verifie(d.fait) : attendre(d.demande, 0);
       });
+  }
+  function verifie(f) { if (!f.ok) { throw new Error(f.erreur || T.perdu); } return f; }
+  function attendre(dem, n) {
+    return new Promise(function (ok) { setTimeout(ok, 1500); })
+      .then(function () { return fetch('/tenues/fait?demande=' + encodeURIComponent(dem), { credentials: 'same-origin', cache: 'no-store' }); })
+      .then(function (r) { return r.json(); })
+      // un trou du réseau : la demande est au serveur, on redemande
+      .catch(function () { return { ok: true, fait: null, connue: true }; })
+      .then(function (d) {
+        if (d.fait) { return verifie(d.fait); }
+        if (!d.ok || d.connue === false || n > 600) { throw new Error(T.perdu); }
+        return attendre(dem, n + 1);
+      });
+  }
+  /* le nom qu'une photo porte maintenant, partout où elle est montrée */
+  function renommer(id, nom) {
+    var court = nom.replace(/\.[^.]+$/, '');
+    root.querySelectorAll('.tns-v[data-id="' + id.replace(/"/g, '') + '"]').forEach(function (v) {
+      var a = v.querySelector('a'), img = v.querySelector('img'), c = v.querySelector('.sel-cb');
+      if (a && a.lastChild && a.lastChild.nodeType === 3) { a.lastChild.nodeValue = court; }
+      if (img) { img.alt = court; }
+      if (c) { c.setAttribute('aria-label', court); }
+    });
+  }
+  /* le nombre de photos de chaque tenue, après un geste ; une tenue vidée se cache */
+  function compter() {
+    root.querySelectorAll('section[data-tenue]').forEach(function (s) {
+      var n = s.querySelectorAll('.tns-v').length, b = s.querySelector('h3 > span');
+      if (b) { b.textContent = n; }
+      if (!n) { s.hidden = true; }
+    });
+  }
+  /* L'onglet du geste a bougé ; la même photo est aussi montrée dans un autre
+     onglet (« Personnalisé », ou son dossier) : elle y bouge pareil. Si la
+     tenue n'y est pas encore, l'écran sera relu à la fin. */
+  function onglet(v) { var s = v.closest('section'); return s && s.parentNode; }
+  function miroirDeplace(vues, sec) {
+    var ici = onglet(sec), t = sec.getAttribute('data-tenue');
+    vues.forEach(function (v) {
+      root.querySelectorAll('.tns-v[data-id="' + v.getAttribute('data-id') + '"]').forEach(function (w) {
+        if (w === v || onglet(w) === ici) { return; }
+        var cible = [].filter.call(onglet(w).querySelectorAll('section[data-tenue]'), function (s) { return s.getAttribute('data-tenue') === t; })[0];
+        if (cible && cible.querySelector('.tns-p')) {
+          cible.querySelector('.tns-p').appendChild(w); cible.hidden = false;
+          var c = w.querySelector('.sel-cb'); if (c) { c.checked = false; }
+        } else { aRelire = true; }
+      });
+    });
+  }
+  function miroirOrdre(ordre, sec) {
+    var ici = onglet(sec), rang = {};
+    ordre.forEach(function (i, k) { rang[i] = k; });
+    root.querySelectorAll('section[data-tenue]').forEach(function (s) {
+      if (s === sec || s.parentNode === ici) { return; }
+      var l = [].filter.call(s.querySelectorAll('.tns-v[data-id]'), function (v) { return v.getAttribute('data-id') in rang; });
+      if (l.length < 2) { return; }
+      var bornes = l.map(function (v) { var b = document.createComment(''); v.parentNode.insertBefore(b, v); return b; });
+      l.slice().sort(function (a, b) { return rang[a.getAttribute('data-id')] - rang[b.getAttribute('data-id')]; })
+        .forEach(function (v, k) { bornes[k].parentNode.insertBefore(v, bornes[k]); });
+      bornes.forEach(function (b) { b.remove(); });
+    });
+  }
+  // la page ne se ferme pas, ne se recharge pas, tant que tout n'est pas sauvegardé
+  window.__tnsOccupe = function () { return bouge || file.length > 0; };
+  if (!window.__tnsQuitter) {
+    window.__tnsQuitter = 1;
+    window.addEventListener('beforeunload', function (e) {
+      if (window.__tnsOccupe && window.__tnsOccupe()) { e.preventDefault(); e.returnValue = ''; return ''; }
+    });
   }
   /* Glisser une photo sur une autre tenue (propriétaire, 30/12/2026 : « je
      vais aussi pouvoir aller déplacer, genre si c'est à côté ») : la même
@@ -703,6 +775,7 @@
       // tout de suite à l'écran, puis le serveur enregistre et renumérote
       t.vues.forEach(function (x) { grille.insertBefore(x, p.apres ? p.v.nextSibling : p.v); if (p.apres) { p = { v: x, apres: true }; } });
       var ordre = [].map.call(t.section.querySelectorAll('.tns-v[data-id]'), function (x) { return x.getAttribute('data-id'); });
+      miroirOrdre(ordre, t.section);
       if (t.model !== model && !bouge) { ouvrir(t.model); }
       ordonner(ordre, t.model, t.section);
       return;
@@ -720,6 +793,9 @@
         if (c) { c.checked = false; }
       });
     }
+    miroirDeplace(t.vues, s);
+    s.hidden = false;
+    compter();
     if (t.model !== model && !bouge) { ouvrir(t.model); }
     deplacer(s.getAttribute('data-tenue'), t.ids, t.model);
   });
@@ -816,6 +892,7 @@
     var note = notes();
     // ce qui s'enregistre encore : il voit que son geste est pris
     if (bouge || file.length) { note.unshift(el('span', { 'class': 'gris' }, T.enreg + (file.length ? ' · ' + T.ensuite.replace('{n}', file.length) : ''))); }
+    else if (sauve) { note.unshift(el('span', { 'class': 'bon' }, sauve)); }
     if (!h && !erreur && !note.length) { return; }
     h = (h || []).concat(note);
     if (erreur) { h = (h || []).concat(el('span', { 'class': 'mal' }, erreur)); }
