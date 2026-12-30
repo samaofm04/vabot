@@ -48,6 +48,7 @@ FUSEAU = "Europe/Paris"
 DATA_DIR = Path(__file__).resolve().parent / "data"
 FICHIER_ETAT = DATA_DIR / "pointage_discord.json"
 DOSSIER_JOURNAL = DATA_DIR / "pointage"
+FICHIER_ROLES = DATA_DIR / "pointage_roles.json"    # les noms des roles, pour repondre des le redemarrage
 
 MARCHES: Dict[str, Dict[str, Any]] = {
     "OF": {"lib": "OnlyFans", "role": "CHATTER OF", "manager": "MANAGER OF", "couleur": 0x00AFE8,
@@ -62,6 +63,7 @@ SHIFTS = ("2-8", "8-14", "14-20", "20-2")
 AVANT_SHIFT_MIN = 45     # pointer jusqu'a 45 min avant, c'est pointer pour ce shift
 TRES_EN_AVANCE_H = 2     # plus tot que ca, c'est un remplacement sur le shift en cours
 TOLERANCE_MIN = 5        # au-dela : en retard
+ATTENTE_CLIC_S = 1.0     # Discord coupe a 3 s, trajet compris : au-dela, on repond « réfléchit… »
 OUBLI_H = 2              # un depart oublie se clot tout seul 2 h apres la fin du shift
 
 ACTIONS = {
@@ -75,6 +77,7 @@ ACTIONS = {
 VIEW, SEND, EMBED, HISTORY, MANAGE_CHANNELS, ADMIN = 1 << 10, 1 << 11, 1 << 14, 1 << 16, 1 << 4, 1 << 3
 
 _VERROU = threading.RLock()
+_VERROU_ROLES = threading.Lock()    # a part : _VERROU est tenu pendant des appels a Discord (installer)
 _CACHE: Dict[str, Any] = {"gid": None, "gid_ts": 0.0, "roles": None, "roles_ts": 0.0}
 
 
@@ -128,17 +131,50 @@ def guilde() -> Optional[str]:
 
 
 def roles(force: bool = False) -> Dict[str, str]:
-    """{id: nom} des roles du serveur (garde 10 min)."""
-    with _VERROU:
-        if not force and _CACHE["roles"] is not None and time.time() - _CACHE["roles_ts"] < 600:
-            return _CACHE["roles"]
+    """{id: nom} des roles du serveur, relus toutes les 10 min.
+
+    Une liste perimee est rendue TOUT DE SUITE et relue en fond. Avant, c'est
+    le clic qui la relisait : au changement de shift plusieurs chatteurs
+    cliquent ensemble, Discord freine ces lectures (jusqu'a 10 s d'attente
+    chacune, voir verif_discord._http) et coupe un clic au bout de 3 s —
+    « L'application n'a pas répondu à temps » (chatteurs, 30/12/2026).
+    Gardee aussi sur disque : sinon le premier clic apres chaque redemarrage
+    l'attendait encore."""
+    with _VERROU_ROLES:
+        if not force and _CACHE["roles"] is None:
+            d = safe_json.load(str(FICHIER_ROLES), default=None)
+            if isinstance(d, dict) and d:
+                _CACHE.update(roles={str(k): str(v) for k, v in d.items()}, roles_ts=0.0)
+        connus = _CACHE["roles"]
+        frais = time.time() - _CACHE["roles_ts"] < 600
+        relire = not force and bool(connus) and not frais and not _CACHE.get("roles_relit")
+        if relire:
+            _CACHE["roles_relit"] = True        # une seule relecture a la fois
+    if force or not connus:
+        return _lire_roles()
+    if relire:
+        def relecture():
+            try:
+                _lire_roles()
+            finally:
+                _CACHE["roles_relit"] = False
+        import verif_discord as _vd
+        _vd._EN_FOND(relecture)
+    return connus
+
+
+def _lire_roles() -> Dict[str, str]:
+    """La liste chez Discord ; la derniere connue s'il ne repond pas."""
     gid = guilde()
     code, lot = _api("GET", f"/guilds/{gid}/roles") if gid else (0, None)
     if code != 200 or not isinstance(lot, list):
         return _CACHE["roles"] or {}
     res = {str(r["id"]): str(r.get("name") or "") for r in lot}
-    with _VERROU:
+    with _VERROU_ROLES:
+        change = res != _CACHE["roles"]
         _CACHE.update(roles=res, roles_ts=time.time())
+        if change or not FICHIER_ROLES.exists():
+            safe_json.write(str(FICHIER_ROLES), res)
     return res
 
 
@@ -329,15 +365,67 @@ def _choix_marche(action: str, possibles: List[str]) -> Dict[str, Any]:
                                     "custom_id": f"{PREFIXE}{action}:{m}"} for m in possibles]}]}}
 
 
+def _prive(charge: Dict[str, Any]) -> bool:
+    return bool(int((charge.get("message") or {}).get("flags") or 0) & 64)
+
+
 def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Un clic sur un bouton de pointage ; None si ce n'est pas le sien."""
+    """Un clic sur un bouton de pointage ; None si ce n'est pas le sien.
+
+    Discord n'attend que 3 s. Le pointage se fait dans un fil : pret en
+    ATTENTE_CLIC_S (le cas normal), il est rendu directement ; sinon on
+    accuse reception (« réfléchit… ») et la confirmation suit. Un disque ou un
+    Discord lent ne donne donc plus « n'a pas répondu à temps »."""
     cid = str((charge.get("data") or {}).get("custom_id") or "")
     if charge.get("type") != 3 or not cid.startswith(PREFIXE):
         return None
+    import verif_discord as _vd
+    boite: Dict[str, Any] = {}
+    verrou, pret = threading.Lock(), threading.Event()
 
+    def travail():
+        t0 = time.time()
+        try:
+            r = _repondre(charge, cid)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[pointage-discord] clic : {type(e).__name__}: {e}", flush=True)
+            r = {"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.", "flags": 64}}
+        with verrou:
+            boite["rep"] = r
+            en_retard = bool(boite.get("differe"))
+        pret.set()
+        if en_retard:
+            print(f"[pointage-discord] clic lent ({time.time() - t0:.1f} s) : confirmation envoyée après coup", flush=True)
+            _confirmer(charge, r)
+
+    _vd._EN_FOND(travail)
+    pret.wait(ATTENTE_CLIC_S)
+    with verrou:
+        if "rep" in boite:
+            return boite["rep"]
+        boite["differe"] = True
+    return {"type": 6} if _prive(charge) else {"type": 5, "data": {"flags": 64}}
+
+
+def _confirmer(charge: Dict[str, Any], r: Dict[str, Any]) -> None:
+    """La reponse d'un clic lent, a la place de « réfléchit… »."""
+    import verif_discord as _vd
+    corps = {"content": r["data"]["content"], "components": r["data"].get("components") or []}
+    code = 0
+    for _ in range(4):
+        code, _r = _vd.api("PATCH", f"/webhooks/{_vd.app_de_reponse(charge)}/{charge.get('token')}/messages/@original",
+                           json=corps)
+        if code and code != 404 and code < 500:         # 404 : plus rapide que l'accuse de reception
+            break
+        time.sleep(1)
+    if code != 200:
+        print(f"[pointage-discord] confirmation non affichée ({code})", flush=True)
+
+
+def _repondre(charge: Dict[str, Any], cid: str) -> Dict[str, Any]:
     # Clic sur le choix OnlyFans / MYM (message prive) : la reponse prend sa
     # place, sinon ses boutons restent la et se cliquent une seconde fois.
-    prive = bool(int((charge.get("message") or {}).get("flags") or 0) & 64)
+    prive = _prive(charge)
 
     def rep(texte):
         if prive:
@@ -354,7 +442,10 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     u = membre.get("user") or {}
     uid = str(u.get("id") or "")
     nom = str(membre.get("nick") or u.get("global_name") or u.get("username") or "?")
-    noms_roles = [roles().get(str(r), "") for r in membre.get("roles") or []]
+    connus = roles()
+    if any(str(r) not in connus for r in membre.get("roles") or []):
+        connus = roles(True)            # un role cree depuis la derniere lecture
+    noms_roles = [connus.get(str(r), "") for r in membre.get("roles") or []]
     try:
         admin = bool(int(membre.get("permissions") or 0) & ADMIN)
     except (TypeError, ValueError):
