@@ -225,7 +225,10 @@ r = td._lire_registre()["paloma"]
 check("plan validé : appliqué une fois", fait["models"]["paloma"]["fichiers"] == {"renommées": 7}
       and not tf.PLAN.exists() and list(tmp.glob("plan.fait-*.json")) and safe_json.load(tf.FAIT)["models"])
 check("les réponses de l'IA sont gardées au registre", r["comparaisons"]["Blanc 4|Blanc 5"]["meme"] == "oui")
-check("la suite part de la date du plan", safe_json.load(td.CONFIG)["fusion_depuis"] == T0 + 100)
+check("la suite part de la date du plan, pour les models du plan seulement",
+      safe_json.load(td.CONFIG)["fusion_depuis"] == T0 + 100 and safe_json.load(td.CONFIG)["fusion_models"] == ["paloma"])
+td._ecrire_registre({"paloma": td._lire_registre()["paloma"], "emma": registre(LEXIE, BLANCS)})
+check("une model sans plan validé : pas de suite automatique", tf.revoir(D, "emma", "") == {})
 # une nouvelle livraison, coupée en deux par le tri
 r["tenues"]["Blanc 8"] = {"couleur": "blanc", "nom": "robe"}
 r["tenues"]["Blanc 9"] = {"couleur": "blanc", "nom": "robe de dos"}

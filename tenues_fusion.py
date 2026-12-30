@@ -348,16 +348,20 @@ def plan_valide(sess) -> Optional[Dict[str, Any]]:
     PLAN.rename(PLAN.with_name(f"{PLAN.stem}.fait-{time.strftime('%Y%m%d-%H%M%S')}.json"))
     cfg = safe_json.load(td.CONFIG, default={}) or {}
     cfg["fusion_depuis"] = int(plan.get("cree") or time.time())
+    # la suite automatique, pour les models de ce plan seulement : le 30/12 il
+    # veut voir Lexie d'abord (« si ça marche pour elle, on checkera les autres »)
+    cfg["fusion_models"] = sorted(set(cfg.get("fusion_models") or []) | set(plan.get("models") or {}))
     safe_json.write(td.CONFIG, cfg)
     return fait
 
 
 def revoir(sess, model: str, cle: str, appel: Callable = None) -> Dict[str, Any]:
     """Après un tour du tri : les livraisons arrivées depuis le plan validé.
-    Sans `fusion_depuis`, rien : la première fois passe par son oui."""
+    Sans `fusion_depuis`, rien : la première fois passe par son oui ; une
+    model absente de `fusion_models` (aucun plan validé pour elle) non plus."""
     cfg = safe_json.load(td.CONFIG, default={}) or {}
     depuis = cfg.get("fusion_depuis")
-    if not depuis or not cfg.get("dossier"):
+    if not depuis or not cfg.get("dossier") or model not in (cfg.get("fusion_models") or []):
         return {}
     tout = td._lire_registre()
     reg = tout.get(model)
