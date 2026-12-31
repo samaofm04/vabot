@@ -36,9 +36,11 @@ ETAT = DATA / "trous_planning.json"
 MARCHES = ("OF", "MYM")
 NOMS = {"OF": "OnlyFans", "MYM": "MYM"}
 JOURS, PROCHES_H, HEURE_MESSAGE, JOURNAL_MAX = 7, 48, 9, 60
+ATTENTE_DISCORD_H, REPRISE_S, TEXTE_MAX = 12, 3600, 1900
 
 _VERROU = threading.RLock()
 _DIT: Dict[str, str] = {}
+_REFUS = {"ts": 0.0}
 
 
 def dire(cle: str, texte: str) -> None:
@@ -58,17 +60,20 @@ def etat() -> Dict[str, Any]:
     d = safe_json.load(ETAT, default=None)
     d = d if isinstance(d, dict) else {}
     for cle, vide in (("jour", ""), ("habitude", {}), ("dits", {}), ("journal", [])):
-        d.setdefault(cle, vide)
+        if not isinstance(d.get(cle), type(vide)):      # absent, ou abime
+            d[cle] = vide
     return d
 
 
 # ─── le calcul ───────────────────────────────────────────────────────────────
 
-def _absences() -> Dict[tuple, Dict[str, Dict[str, Any]]]:
+def _absences(jours: List[str]) -> Dict[tuple, Dict[str, Dict[str, Any]]]:
     """{(marche, jour, shift): {id Discord: demande}}, absences validees. Deux
-    demandes pour un meme shift : absences_chatteurs.du_shift tranche."""
+    demandes pour un meme shift : absences_chatteurs.du_shift tranche.
+    Ces jours-la seulement : du_shift relit le fichier a chaque appel, et il
+    garde 120 jours de demandes."""
     import absences_chatteurs as ac
-    cles = {(x["marche"], x["jour"], x["shift"]) for x in ac.etat()["demandes"].values()}
+    cles = {(x["marche"], x["jour"], x["shift"]) for x in ac.etat()["demandes"].values() if x["jour"] in jours}
     res = {}
     for m, j, s in cles:
         pris = {u: x for u, x in ac.du_shift(j, m, s).items() if x["statut"] == "ok" and x["type"] == "absent"}
@@ -84,8 +89,8 @@ def _personnes(rangs: List[Dict[str, Any]], creneau: str, i: int) -> List[Dict[s
     for r in rangs:
         if r["creneau"] != creneau or (r["nom"] == "?" and not r["discord"]):
             continue                            # une ligne vide du tableau n'est personne
-        case = r["jours"][i]
-        la = None if case == ["OFF"] else case != ["Absent"]
+        case = set(r["jours"][i])               # « Absent+Absent » est un absent
+        la = None if case == {"OFF"} else case != {"Absent"}
         p = vus.setdefault(r["discord"] or r["nom"].casefold(), {"nom": r["nom"], "discord": r["discord"], "la": la})
         if la or p["la"] is None:
             p["la"] = la if la is not None else p["la"]
@@ -93,7 +98,8 @@ def _personnes(rangs: List[Dict[str, Any]], creneau: str, i: int) -> List[Dict[s
 
 
 def calculer(uid_de: Optional[Callable[[str], Any]] = None, maintenant: Optional[datetime] = None) -> Dict[str, Any]:
-    """{jours, marches: {marche: [case]}, vides: [marche], perdues: [demande]}.
+    """{jours, marches: {marche: [case]}, vides: [marche], perdues: [demande],
+    muet: Discord n'a reconnu personne}.
 
     Une case : jour, creneau, n (attendus, absents retires), prevus (sans les
     retirer), noms, absents, etat (passe / zero / une / ok). `uid_de` donne
@@ -104,12 +110,24 @@ def calculer(uid_de: Optional[Callable[[str], Any]] = None, maintenant: Optional
     import pointage_discord as pt
     now = pt._maintenant(maintenant)
     jours = [now.date() + timedelta(days=k) for k in range(JOURS)]
-    absences, perdues, marches = _absences(), [], {}
+    absences, perdues, marches = _absences([j.isoformat() for j in jours]), [], {}
+    lus: Dict[str, str] = {}
+    pseudos = set()
+
+    def _uid(pseudo: str) -> str:
+        if pseudo and pseudo not in lus:
+            lus[pseudo] = str((uid_de(pseudo) if uid_de else "") or "")
+        return lus.get(pseudo, "")
+
     for edt in chatting.list_edts():
         m = planning_roles._plateforme_edt(edt).upper()
-        if m not in MARCHES or m in marches:
+        if m not in MARCHES:
+            continue
+        if m in marches:
+            dire("double", f"deux plannings {m} : « {edt.get('name')} » n'est pas compte")
             continue
         semaines = {l: pl.lignes(edt, l, avec_discord=True) for l in {chatting.week_start_for(j).isoformat() for j in jours}}
+        pseudos |= {r["discord"] for rangs in semaines.values() for r in rangs if r["discord"]}
         cases = []
         for creneau, (a, b) in chatting.CRENEAUX_HORAIRES.items():
             for j in jours:
@@ -117,7 +135,7 @@ def calculer(uid_de: Optional[Callable[[str], Any]] = None, maintenant: Optional
                 bornes = chatting.fenetre_shift(creneau, j)
                 passe = bornes["fin"] <= now
                 for uid, x in absences.get((m, j.isoformat(), f"{a}-{b}"), {}).items():
-                    p = next((p for p in gens if p["discord"] and uid_de and str(uid_de(p["discord"]) or "") == uid), None)
+                    p = next((p for p in gens if _uid(p["discord"]) == uid), None)
                     if p:
                         p["la"] = False if p["la"] is not None else None
                     elif not passe:
@@ -130,9 +148,12 @@ def calculer(uid_de: Optional[Callable[[str], Any]] = None, maintenant: Optional
                               "etat": "passe" if passe else "zero" if not noms else "une" if len(noms) == 1 else "ok"})
         if any(c["prevus"] for c in cases):
             marches[m] = cases
+    # Une absence introuvable ne dit pas que Discord est muet : on demande tout le planning.
+    muet = bool(lus) and not any(map(_uid, sorted(pseudos)))
     # Un planning illisible ou pas encore rempli n'est pas une semaine de trous.
     return {"jours": [j.isoformat() for j in jours], "marches": marches,
-            "vides": [m for m in MARCHES if m not in marches], "perdues": perdues}
+            "vides": [m for m in MARCHES if m not in marches], "perdues": perdues,
+            "muet": muet}
 
 
 # ─── le message du matin ─────────────────────────────────────────────────────
@@ -155,7 +176,8 @@ def _phrases(cases: List[Dict[str, Any]]) -> List[str]:
 
 def preparer(vue: Dict[str, Any], d: Dict[str, Any]) -> Dict[str, Any]:
     """{texte ("" : rien a dire), habitude, dits} ; n'ecrit rien."""
-    habitude, dits = dict(d["habitude"]), {k: n for k, n in d["dits"].items() if k.split("|")[1] >= vue["jours"][0]}
+    habitude = dict(d["habitude"])
+    dits = {k: n for k, n in d["dits"].items() if k.count("|") >= 2 and k.split("|")[1] >= vue["jours"][0]}
     zeros, baisses = [], []
     for m, cases in vue["marches"].items():
         for c in cases:
@@ -180,9 +202,17 @@ def preparer(vue: Dict[str, Any], d: Dict[str, Any]) -> Dict[str, Any]:
             dits[cle] = 0
             perdues.append(f"• {x['nom']}, {NOMS[x['marche']]} {x['creneau']}, {_jour_lisible(x['jour'])}")
     blocs = [("🔴 Personne", _phrases(zeros)), ("🟠 Plus qu’une personne", _phrases(baisses)),
-             ("❔ Absence validée, introuvable au planning", perdues)]
+             ("❔ Absence validée, " + ("Discord illisible" if vue["muet"] else "introuvable au planning"), perdues)]
     texte = "\n\n".join(f"**{t}**\n" + "\n".join(p) for t, p in blocs if p)
-    return {"texte": f"📅 **Trous du planning**\n\n{texte}"[:1900] if texte else "", "habitude": habitude, "dits": dits}
+    return {"texte": _tenir(f"📅 **Trous du planning**\n\n{texte}") if texte else "", "habitude": habitude, "dits": dits}
+
+
+def _tenir(texte: str) -> str:
+    """Discord refuse au-dela de 2000 signes : on coupe a la ligne, en le disant."""
+    lignes, coupees = texte.split("\n"), 0
+    while len("\n".join(lignes)) > TEXTE_MAX:
+        coupees += lignes.pop().startswith("•")
+    return "\n".join(lignes) + (f"\n… et {coupees} de plus, sur le planning du site" if coupees else "")
 
 
 def un_tour(uid_de: Optional[Callable[[str], Any]] = None, envoyer: Optional[Callable[[str], str]] = None,
@@ -201,9 +231,18 @@ def un_tour(uid_de: Optional[Callable[[str], Any]] = None, envoyer: Optional[Cal
         dire("vides", f"planning vide ou illisible : {', '.join(vue['vides'])}" if vue["vides"] else "")
         if not vue["marches"]:
             return "planning vide, rien fait"
+        # Discord muet : chaque absence validee passerait pour introuvable, et le
+        # message du jour serait faux. On repasse, jusqu'a midi.
+        if vue["muet"] and now.hour < ATTENTE_DISCORD_H:
+            dire("muet", "Discord ne reconnaît personne, message remis au prochain passage")
+            return "Discord muet, on réessaie"
+        dire("muet", "")
         p = preparer(vue, d)
         neuf = {**d, "jour": jour, "habitude": p["habitude"], "dits": p["dits"]}
         reel = mode() == "en_ligne"
+        # Messages prives fermes : une fois par heure, pas toutes les 5 minutes.
+        if reel and p["texte"] and 0 <= now.timestamp() - _REFUS["ts"] < REPRISE_S:
+            return "refusé, on réessaie plus tard"
         if p["texte"]:
             neuf["journal"] = (d["journal"] + [{"le": now.isoformat(timespec="minutes"), "mode": "en_ligne" if reel else "essai",
                                                 "pour": "propriétaire, message privé", "texte": p["texte"]}])[-JOURNAL_MAX:]
@@ -214,10 +253,14 @@ def un_tour(uid_de: Optional[Callable[[str], Any]] = None, envoyer: Optional[Cal
             return "aucun trou"
         if not reel:
             return "préparé (essai)"
-        refus = envoyer(p["texte"]) if envoyer else "aucun envoi branché"
+        try:
+            refus = envoyer(p["texte"]) if envoyer else "aucun envoi branché"
+        except Exception as e:                          # noqa: BLE001
+            refus = f"{type(e).__name__}: {e}"
         dire("envoi", f"message refusé : {refus}" if refus else "")
         if refus:
-            safe_json.write(ETAT, d)            # pas parti : on reessaie au prochain passage
+            _REFUS["ts"] = now.timestamp()
+            safe_json.write(ETAT, d)            # pas parti : on reessaie dans une heure
             return "refusé"
         return "envoyé"
 
@@ -254,7 +297,8 @@ def grille(vue: Dict[str, Any]) -> str:
             rangs += "</tr>"
         bout.append(f"<div style='overflow-x:auto'><table style='border-collapse:separate;border-spacing:2px;font-size:12px'><thead><tr>"
                     f"<th style='text-align:left;font-size:12px;padding-right:8px'>{NOMS[m]}</th>{tete}</tr></thead><tbody>{rangs}</tbody></table></div>")
-    perdues = "".join(f"<div style='color:#f97341;font-size:12px;margin-top:6px'>Absence validée, introuvable au planning : "
+    pourquoi = "Discord illisible pour l’instant" if vue["muet"] else "introuvable au planning"
+    perdues = "".join(f"<div style='color:#f97341;font-size:12px;margin-top:6px'>Absence validée, {pourquoi} : "
                       f"{escape(x['nom'])}, {NOMS[x['marche']]} {x['creneau']}, {_jour_lisible(x['jour'])}</div>" for x in vue["perdues"])
     s = lambda n: "s" if n > 1 else ""                  # noqa: E731
     return ("<div style='display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;font-size:12px'>"
@@ -280,7 +324,10 @@ window.chatTrous = function(){
       if(!r.ok) throw new Error('HTTP ' + r.status);
       var h = await r.text(), b = document.getElementById('chat-trous');
       if(b && n === window._chatTrousN) b.innerHTML = h;
-    }catch(e){ console.error('chatTrous:', e); }
+    }catch(e){
+      console.error('chatTrous:', e);
+      var l = document.getElementById('chat-trou-qui'); if(l) l.textContent = 'Grille pas à jour : recharge la page.';
+    }
   }, 300);
 };
 </script>"""

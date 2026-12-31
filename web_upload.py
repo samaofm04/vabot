@@ -36863,14 +36863,26 @@ def _clicrank_carte_html() -> str:
     return f"<div class='home-row home-row-pleine'>{corps}</div>" if corps else ""
 
 
+def _uid_chatteurs():
+    """pseudo -> identifiant Discord, la liste des membres lue UNE fois. Discord
+    muet, _membre_chatting refait l'appel (20 s) pour chaque ligne du planning."""
+    membres = []
+
+    def _de(pseudo):
+        if not membres:
+            membres.append(_membres_chatting_par_rest() or [])
+        cherche = _norm_handle(pseudo)
+        return next((m["id"] for m in membres[0] if cherche in {_norm_handle(x) for x in m["pseudos"]}), None) if cherche else None
+    return _de
+
+
 def _trous_planning_html(contenu_seul: bool = False) -> str:
     """Les shifts vides des 7 jours a venir (trous_planning). En essai : le
     proprietaire seul la voit."""
     if not _est_proprietaire():
         return ""
     import trous_planning as _tp
-    _uid = lambda p: (_membre_chatting(p) or {}).get("id")      # noqa: E731
-    return _tp.grille(_tp.calculer(_uid)) if contenu_seul else _tp.bloc(_uid)
+    return _tp.grille(_tp.calculer(_uid_chatteurs())) if contenu_seul else _tp.bloc(_uid_chatteurs())
 
 
 def _barre_roles_planning_html() -> str:
@@ -74406,8 +74418,7 @@ def create_app():
                 try:
                     import mes_revenus as _mr_tp
                     import trous_planning as _tp
-                    _tp.un_tour(lambda p: (_membre_chatting(p) or {}).get("id"),
-                                lambda t: _mr_mp(_mr_tp.acces().get("proprietaire") or "", t))
+                    _tp.un_tour(_uid_chatteurs(), lambda t: _mr_mp(_mr_tp.acces().get("proprietaire") or "", t))
                 except Exception as e:                  # noqa: BLE001
                     print(f"[trous-planning] passage : {type(e).__name__}: {e}", flush=True)
                 # les pseudos (nom, horaire, OF / MYM) et la liste des equipes
