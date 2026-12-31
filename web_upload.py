@@ -7536,8 +7536,8 @@ function scanTexteAfficher(rap){
     actives.forEach(function(x){
       var ex = (x.extraits || []).join(' · ');
       h += '<div style="padding:6px 0;border-top:1px solid #24242c">'
-         + '<code style="color:#f5c518">' + x.fichier + '</code>'
-         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + ex + ' »</div>') : '')
+         + '<code style="color:#f5c518">' + nxMEsc(x.fichier) + '</code>'
+         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + nxMEsc(ex) + ' »</div>') : '')
          + '</div>';
     });
     h += '</div>';
@@ -42553,7 +42553,7 @@ def _render_jailbreak_html() -> str:
                     f"</div>"
                     f"<span class='jb-detail-count-badge'>{len(va_accts)} compte{'s' if len(va_accts)!=1 else ''}</span>"
                     f"<button type='button' class='jb-scrape-one' "
-                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{va_attr}')\" "
+                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{_js_attr(va_name)}')\" "
                     f"title='Scraper UNIQUEMENT les comptes de ce VA (bannis compris)'>"
                     f"↻ Scraper ce bloc</button>"
                     f"<button type='button' class='jb-detail-head-lien' "
@@ -42569,14 +42569,14 @@ def _render_jailbreak_html() -> str:
                     f"style='background:rgba(var(--ui-accent-rgb),.12);border:1px solid rgba(var(--ui-accent-rgb),.35);color:var(--ui-accent-text);"
                     f"width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:13px;flex-shrink:0;margin-right:6px'>✎</button>"
                     f"<button type='button' class='jb-detail-head-remove' "
-                    f"onclick=\"jbRemoveVa('{ident_safe}','{va_attr}')\" title='Retirer ce VA'>×</button>"
+                    f"onclick=\"jbRemoveVa('{ident_safe}','{_js_attr(va_name)}')\" title='Retirer ce VA'>×</button>"
                     f"</div>"
                     f"<div class='jb-detail-accounts'>{accounts_html}</div>"
                     f"<div class='jb-detail-actions'>"
                     f"<button type='button' class='jb-add-account-btn' "
-                    f"onclick=\"jbOpenAddModal('{ident_safe}','{va_attr}')\">+ Ajouter un compte sous {va_safe}</button>"
+                    f"onclick=\"jbOpenAddModal('{ident_safe}','{_js_attr(va_name)}')\">+ Ajouter un compte sous {va_safe}</button>"
                     f"<button type='button' class='jb-bulk-btn' "
-                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{va_attr}')\" title='Coller plusieurs usernames d un coup'>"
+                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{_js_attr(va_name)}')\" title='Coller plusieurs usernames d un coup'>"
                     f"<svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2'>"
                     f"<rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/>"
                     f"<rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/>"
@@ -55842,7 +55842,7 @@ async function addChatRow(creneau){
         "<div style='max-width:1500px'>"
         "<h2 style='margin:0 0 6px;font-size:20px'>💬 Emploi du temps chatteurs</h2>"
         "<p style='margin:0 0 16px;color:#888;font-size:13px'>"
-        f"Planning <b>{active_edt['name']}</b> — clique sur n importe quelle cellule pour la modifier. "
+        f"Planning <b>{html_escape(active_edt['name'])}</b> — clique sur n importe quelle cellule pour la modifier. "
         f"Les pseudos / statuts / modeles restent fixes, la <b>presence change par semaine</b>."
         "</p>"
         # Tabs EDTs
@@ -60018,7 +60018,7 @@ function mtTest(btn){
           e2+='<div style=\"display:flex;gap:9px;align-items:baseline\">'
             + '<span style=\"color:'+c+'\">'+(x.reecrit?'reecrit':'NON reecrit')+'</span>'
             + '<span style=\"color:#6b7280\">'+quand+'</span>'
-            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+x.fichier+'</span>'
+            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+nxMEsc(x.fichier)+'</span>'
             + (x.raison?'<span style=\"color:#fb923c\">'+x.raison+'</span>':'')
             + '</div>';
         }

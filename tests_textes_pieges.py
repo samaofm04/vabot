@@ -140,6 +140,9 @@ NORMALE = "C'est l'été 😀 : dis \"oui\" & <rien> \\ &quot;fin&quot;\nligne 2
 jb.add_account("emma", "compte.piege", password=NOTE, email=NOTE, two_fa=NOTE, notes=NOTE, va="Rina")
 jb.add_account("emma", "compte.normal", password="p'w\"d", email="a@b.fr", notes=NORMALE, va="Rina")
 jb.add_account("emma", "o'pseudo", notes="", va="Rina")
+VA_APOS, VA_PIEGE = "N'Dri", "x');alert(1);('"
+jb.add_va("emma", VA_APOS)
+jb.add_va("emma", VA_PIEGE)
 page = ecran("/?lazy=jailbreak")
 code = "\n".join(page.scripts)
 check("les scripts de la page passent node --check", scripts_valides(page))
@@ -166,11 +169,16 @@ sup = [clic(a, "onclick", ["jbRemoveAccount"]) for _t, a in page.balises if (a.g
 check("supprimer : le bon compte, apostrophe comprise",
       sorted(x[0][3] for x in sup if isinstance(x, list)) == ["compte.normal", "compte.piege", "o'pseudo"]
       and all(len(x) == 1 and x[0][1] == "emma" for x in sup))
+GESTES_VA = ["jbScrapeScope", "jbOpenAddModal", "jbOpenBulkModal", "jbRemoveVa"]
+faits = [clic(a, "onclick", GESTES_VA) for _t, a in page.balises if (a.get("onclick") or "").split("(")[0] in GESTES_VA]
+check("les boutons d'un VA : le bon nom, apostrophe comprise, et rien d'autre",
+      all(isinstance(x, list) and len(x) == 1 for x in faits)
+      and all([g, "emma", v] in [x[0] for x in faits] for g in GESTES_VA for v in ("Rina", VA_APOS, VA_PIEGE)))
 
 print("— Planning chatteurs")
 SURNOM = "1'><img src=x onerror=alert(1)>"
 check("le surnom piege tient dans Discord et n'est pas nettoye avant", len(SURNOM) <= 32 and planning_roles.nom_propre(SURNOM) == SURNOM)
-NOM_EDT = 'MYM d\'été" onmouseover="alert(2)'
+NOM_EDT = 'MYM d\'été" onmouseover="alert(2)<img src=x onerror=alert(6)>'
 edt = chatting.create_edt(NOM_EDT)
 mgr = chatting.create_edt("Managers d'ici", kind="manager")
 
@@ -246,6 +254,16 @@ simple = w._preview_card("/m/a.jpg", "/t/a.jpg", dossier / "a b-1.jpg", False, "
 check("nom ordinaire : la carte est ecrite comme avant",
       """onclick='openLightbox("/m/a.jpg",false,"a b-1.jpg","emma|posts|a b-1.jpg","")' title='a b-1.jpg'""" in simple
       and """toggleSelect("emma|posts|a b-1.jpg", this.checked)""" in simple)
+# le rapport « texte dans les brutes » est ecrit par le navigateur, pas par Flask
+r = node("const boite={}; const document={getElementById:i=>i==='scantexte-rapport'?boite:null, querySelectorAll:()=>[], querySelector:()=>null};"
+         "const window={}, vaultVuesAppliquer=()=>{};" + fonction(code, "nxMEsc") + fonction(code, "scanTexteAfficher")
+         + "try{ scanTexteAfficher(" + json.dumps({"identite": "emma", "total_examine": 2, "total_brutes": 2, "avec_texte": [
+             {"fichier": PIEGE_B, "extraits": ["<img src=x onerror=alert(7)>"]}, {"fichier": APOS_F, "extraits": ["l'été & toi"]}]})
+         + ") }catch(e){} console.log(JSON.stringify({h:boite.innerHTML||''}))")
+rapport = Arbre(r.get("h", ""))
+check("rapport des brutes : noms de fichiers et texte lu restent du texte",
+      [a.get("_texte") for t, a in rapport.balises if t == "code"] == [PIEGE_B, APOS_F]
+      and not [1 for t, _a in rapport.balises if t == "img"] and "« l'été & toi »" in [a.get("_texte") for _t, a in rapport.balises])
 
 print("— Telegram : « Detecter »")
 page = ecran("/?lazy=vtg")
