@@ -1,5 +1,5 @@
 """tests_entretien_role_refuse.py — quand Discord refuse de donner ✅ Vérifié
-sur TRUST Agency (entretien_ouvert.verifier_tous).
+sur TRUST Agency (entretien_ouvert.verifier_tous, scripts/rattraper_role_verifie).
 Discord, l'alerte et l'horloge sont simulés ; l'état vit dans un dossier
 temporaire : rien n'est écrit dans data/, rien ne part.
 
@@ -8,6 +8,9 @@ temporaire : rien n'est écrit dans data/, rien ne part.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
+import io
+import json
 import shutil
 import sys
 import tempfile
@@ -172,6 +175,36 @@ try:
     REPONSE[0] = "HTTP 500"
     tours(25)
     check("alerte non partie : réessayée toutes les 10 minutes", len(ALERTES) == 3, len(ALERTES))
+
+    print("le script de rattrapage")
+    chemin = ICI / "scripts" / "rattraper_role_verifie.py"
+    spec = importlib.util.spec_from_file_location("rattraper", chemin)
+    rat = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rat)
+    rat.REGISTRE = TMP / "parrainages.json"
+
+    def lancer(*args):
+        rat.REGISTRE.write_text(json.dumps(REGISTRE), encoding="utf-8")
+        avant = {f.name: f.read_bytes() for f in TMP.iterdir()}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = rat.main(list(args))
+        apres = {f.name: f.read_bytes() for f in TMP.iterdir()}
+        return code, out.getvalue(), avant == apres
+    neuf(pos_bot=9)
+    code, txt, intact = lancer()
+    check("sans mot : il liste, il ne donne rien et n'écrit rien", code == 0 and D.puts == [] and intact, (code, D.puts))
+    check("il compte présents, partis et hors recrutement", "2 encore membres" in txt and "1 partie" in txt
+          and "58 autre(s) membre(s)" in txt and "u1000" in txt, txt)
+    check("il dit ce que ça déclenche", "0,10 $" in txt and "2 messages" in txt, txt)
+    code, txt, _ = lancer("oui")
+    check("un mot de travers n'agit pas", code != 0 and D.puts == [], (code, D.puts))
+    code, txt, _ = lancer("donner")
+    check("« donner » : les recrues présentes, et elles seules", code == 0 and D.puts == ["1000", "1001"], D.puts)
+    neuf()
+    code, txt, _ = lancer("donner")
+    check("réglage encore mauvais : aucune demande, la cause est dite",
+          code == 1 and D.puts == [] and "faire glisser" in txt, (code, D.puts, txt))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
