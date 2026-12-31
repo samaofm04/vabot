@@ -249,7 +249,7 @@ def oauth_reset() -> bool:
     return bool(safe_json.write(OAUTH_FILE, c, indent=2))
 
 
-def oauth_auth_url(redirect_uri: str) -> str:
+def oauth_auth_url(redirect_uri: str, state: str = "") -> str:
     from urllib.parse import urlencode
     c = oauth_config()
     if not c.get("client_id"):
@@ -259,6 +259,7 @@ def oauth_auth_url(redirect_uri: str) -> str:
         "response_type": "code", "scope": OAUTH_SCOPE,
         "access_type": "offline", "prompt": "consent",
         "include_granted_scopes": "true",
+        **({"state": state} if state else {}),
     })
 
 

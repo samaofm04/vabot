@@ -62276,14 +62276,14 @@ function savePermissions(){
 def _web_password_status() -> str:
     if WEB_PASSWORD == "changeme":
         return "⚠️ DÉFAUT (changeme) — change-le tout de suite !"
-    return f"✓ Configuré ({len(WEB_PASSWORD)} caractères)"
+    return "✓ Configuré"        # jamais la longueur : elle aide à le deviner
 
 
 def _admin_token_status() -> str:
     """Resume du statut du token admin (sans jamais l'afficher en clair)."""
     val = os.environ.get("DISCORD_ADMIN_TOKEN")
     if val:
-        return f"✓ Configuré (token de {len(val)} caractères)"
+        return "✓ Configuré"
     # Re-check .env (au cas ou il a ete ajoute apres le start)
     for line in _read_env_lines():
         s = line.strip()
@@ -62701,8 +62701,9 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{ident_opts}", opts)
         .replace("{pp_ident_opts}", pp_opts)
         .replace("{msg_html}", msg_html)
-        .replace("{admin_token_status}", _admin_token_status())
-        .replace("{web_password_status}", _web_password_status())
+        # Menus caches par script seulement : le HTML part a tous les roles.
+        .replace("{admin_token_status}", _admin_token_status() if allowed is None or "stoken" in allowed else "")
+        .replace("{web_password_status}", _web_password_status() if allowed is None else "")
         .replace("{va_list_html}", _lazy("valist"))
         .replace("{identity_stats_html}", _lazy("vastats"))
         .replace("{home_dashboard_html}", _g("home", _render_home_dashboard_html))
@@ -65667,6 +65668,9 @@ def create_app():
         # suffit à un visiteur SANS session, était refusée à qui l'ouvrait
         # depuis un navigateur connecté avec un rôle restreint.
         "/infloww/liens/paie",
+        # Créer ou couper le lien public d'un report de clics : les boutons
+        # sont dans la page « Cookies MyPuls ».
+        ("/clics/lien/", "smypuls"),
         # Studio IA : un rôle restreint qui a l'onglet peut lancer ses
         # générations (le module revérifie l'onglet lui-même).
         ("/studio-ia/", "studioia"),
@@ -65758,13 +65762,21 @@ def create_app():
         # role restreint (le chatter n'a que sa propre page revenus, servie
         # cote page ; ces GET-la exposaient le CA agence et les salaires VA).
         "/home/overview", "/paievas/",
+        # Copies gardées de l'accueil (route d'un patch local du VPS) : les
+        # mêmes blocs. Mappée à l'onglet « home » ci-dessous.
+        "/home/snapshots",
         # Diagnostics/API revenus MyPuls AGENCE (CA total, ventes par créateur/
         # chatteur). On NE bloque PAS "/mypuls/" en bloc (le rôle restreint a
-        # besoin de /mypuls/avatar/<id> et /mypuls/chatter/crypto/<name>) : on
+        # besoin de /mypuls/avatar/<id>) : on
         # liste les endpoints sensibles précis.
         "/mypuls/sales_window", "/mypuls/api_test", "/mypuls/api_stats_test",
         "/mypuls/api_probe", "/mypuls/calendar_probe",
         "/mypuls/pushs_refresh_probe", "/mypuls/refresh_pushs_now",
+        # tables_probe rend le CA total, probe_liens les abonnés par lien ;
+        # api_discover lance une trentaine d'appels (quota).
+        "/mypuls/tables_probe", "/mypuls/probe_liens", "/mypuls/api_discover",
+        # La capture de paiement d'un chatteur : seul l'onglet Revenus la montre.
+        "/mypuls/chatter/crypto/",
         # Diagnostics Instagram : aucune page ne les appelle, ils se lancent à
         # la main. Ils DÉPENSENT du quota payant (Apify, RapidAPI) et
         # /insta/debug_rapidapi renvoie le scrape brut de n'importe quel profil
@@ -65774,6 +65786,8 @@ def create_app():
         # chaque appel sans cache. C'est la page SFS Planning qui s'en sert :
         # mappé à son onglet ci-dessous, donc un rôle SFS légitime garde tout.
         "/sfssetup/mypuls_pushes",
+        # Les messages reçus des fans, même page.
+        "/sfssetup/sfs_inbox",
         # Même chose côté OnlyFans : la file d'attente (messages programmés des
         # modèles, liens de suivi SFS) lue via l'accès OF de MyPuls, et les
         # images des envois Mass DM (les photos des modèles).
@@ -65819,6 +65833,10 @@ def create_app():
         # Même page (SFS Planning, #form-sfs) : c'est elle qui remplit le
         # calendrier au chargement.
         "/sfssetup/mypuls_pushes": "sfs",
+        "/sfssetup/sfs_inbox": "sfs",
+        "/mypuls/api_discover": "smypuls",
+        "/mypuls/chatter/crypto/": "revenus",
+        "/home/snapshots": "home",
         "/sfssetup/of_queue": "sfs",
         "/sfssetup/of_media/": "sfs",
         # Bibliothèque captions : lisible par un rôle qui a l'onglet Caption
@@ -65898,7 +65916,8 @@ def create_app():
         # meme raison. La page est en LECTURE SEULE et son autorisation tient
         # dans l'adresse ; la gater sur la session la fermerait a ceux a qui
         # on l'envoie, qui n'ont pas de compte — c'est tout l'interet.
-        if path.startswith("/clics/"):
+        # Sauf /clics/lien/ : la creer ou la couper, ca, c'est la session.
+        if path.startswith("/clics/") and not path.startswith("/clics/lien/"):
             return None
         # Verification Discord : meme principe. Un chatteur connecte au
         # dashboard qui ouvrait son lien de verification dans le meme
@@ -65928,7 +65947,10 @@ def create_app():
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
             # assets de code (.js/.css) ne portent aucune donnée -> jamais gatés
             # (sinon on casserait une page si elle référençait cet asset).
-            if path.endswith((".js", ".css", ".map", ".ico", ".png", ".svg", ".woff", ".woff2")):
+            # On regarde la ROUTE déclarée, pas l'adresse reçue : sur une route
+            # à morceau libre (/mypulslive/settings/<id>), « .js » au bout
+            # suffisait à lire des données réservées.
+            if str(request.url_rule or "").endswith((".js", ".css", ".map", ".ico", ".png", ".svg", ".woff", ".woff2")):
                 return None
             # LECTURE : trouver le préfixe sensible le PLUS LONG qui matche (pour
             # que "/mypuls/sales_window" l'emporte sur un préfixe court).
@@ -70369,8 +70391,12 @@ def create_app():
     def gdrive_oauth_start():
         if not is_auth():
             return redirect("/")
+        if not _is_admin():
+            return _error("Réservé aux administrateurs.")
+        import secrets
         import gdrive_sync as _gd
-        url = _gd.oauth_auth_url(_gdrive_redirect_uri())
+        session["gdrive_state"] = secrets.token_urlsafe(16)
+        url = _gd.oauth_auth_url(_gdrive_redirect_uri(), session["gdrive_state"])
         if not url:
             return _error("Renseigne d'abord l'ID client OAuth", tab="clouddrive")
         return redirect(url)
@@ -70380,6 +70406,14 @@ def create_app():
         """Retour de Google : on échange le code contre un jeton durable."""
         if not is_auth():
             return redirect("/")
+        if not _is_admin():
+            return _error("Réservé aux administrateurs.")
+        # Le retour doit répondre à une demande partie d'ICI : sans ça, un lien
+        # préparé par un autre branchait le Drive du site sur SON compte.
+        attendu = session.pop("gdrive_state", "")
+        if not attendu or request.args.get("state") != attendu:
+            return _error("Connexion Google non reconnue : recommence avec « Connecter mon compte Google ».",
+                          tab="clouddrive")
         import gdrive_sync as _gd
         err = (request.args.get("error") or "").strip()
         if err:
