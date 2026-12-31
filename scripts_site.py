@@ -2787,6 +2787,67 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
     return neuves
 
 
+#: Les vignettes d'une même photo, une de chaque côté, diffèrent de 0,05 au plus ;
+#: celles de deux photos d'un même dossier, de 0,22 au moins (463 paires d'Emma
+#: comparées le 31/12/2026, aucune fausse).
+MEME_IMAGE = 0.10
+
+
+def _empreinte(m: Dict[str, Any], src: str, i: str) -> List[float]:
+    """La vignette d'un média réduite à 24 points sur 24, en gris : de quoi en
+    comparer deux par le calcul. Ni gardée, ni montrée."""
+    import io
+    from PIL import Image, ImageOps
+    with _PLACES:
+        try:
+            b = _telecharger(_connaitre(m, src, i).get("vignette") or "")
+        except Exception:                                          # noqa: BLE001 — l'adresse signée a expiré
+            b = _telecharger(_connaitre(m, src, i, frais=True).get("vignette") or "")
+    with Image.open(io.BytesIO(b)) as im:
+        # MyPuls en rend un carré pris au milieu, OnlyChat la photo entière : le même carré des deux côtés
+        p = ImageOps.fit(ImageOps.exif_transpose(im).convert("L"), (24, 24), Image.BILINEAR).tobytes()
+    moyen = sum(p) / len(p)
+    large = (sum((x - moyen) ** 2 for x in p) / len(p)) ** .5 or 1
+    return [(x - moyen) / large for x in p]
+
+
+def _departager(m: Dict[str, Any], dossier: str) -> None:
+    """Des photos déposées à la même seconde n'ont pas d'ordre sûr (`flous`) :
+    leur image, si. Chacune est reliée si une seule lui ressemble en face, et si
+    celle-là ne ressemble qu'à elle ; sinon, ou en panne, elle reste à part.
+    (31/12/2026 : 7 photos du DÉCEMBRE d'Emma, 5 étapes que MyPuls refusait.)"""
+    v = lire(m["cle"])["apparies"].get(dossier) or {}
+    a, b = list(v.get("flous") or []), list(v.get("flous_oc") or [])
+    if not a or len(a) != len(b) or v.get("refus") or v.get("compares") == [a, b]:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        with ThreadPoolExecutor(4) as ex:
+            va, vb = [dict(zip(l, ex.map(lambda i, src=src: _empreinte(m, src, i), l))) for src, l in (("mym", a), ("oc", b))]
+    except Exception as e:                                         # noqa: BLE001
+        print(f"[scripts] {m['cle']} dossier « {v.get('nom')} » : photos de la même seconde pas comparées ({_sans_adresse(e)})", flush=True)
+        return
+    with _VERROU:
+        d = lire(m["cle"])
+        v = d["apparies"].get(dossier) or {}
+        if [v.get("flous"), v.get("flous_oc")] != [a, b]:
+            return                      # relu pendant ce temps
+        genre = {f"{src}:{i}": _genre((d["medias"].get(f"{src}:{i}") or {}).get("type")) for src, l in (("mym", a), ("oc", b)) for i in l}
+        pareils = [(x, y) for x in a for y in b if genre["mym:" + x] == genre["oc:" + y]
+                   and sum(abs(s - t) for s, t in zip(va[x], vb[y])) / len(va[x]) < MEME_IMAGE]
+        na, nb = (collections.Counter(z[k] for z in pareils) for k in (0, 1))
+        pris = set(d["paires"].values())
+        neuves = {x: y for x, y in pareils if na[x] == nb[y] == 1 and x not in d["paires"] and y not in pris}
+        d["paires"].update(neuves)
+        v["flous"], v["flous_oc"] = [x for x in a if x not in neuves], [y for y in b if y not in neuves.values()]
+        v["faits"] = int(v.get("faits") or 0) + len(neuves)
+        if isinstance(v.get("par_ici"), list):      # (absent d'un vieux relevé : déduit de ses paires)
+            v["par_ici"] += neuves
+        v["compares"] = [v["flous"], v["flous_oc"]]     # ce qui reste se ressemble trop : pas retéléchargé à chaque envoi
+        _ecrire(m["cle"], d)
+    print(f"[scripts] {m['cle']} dossier « {v.get('nom')} » : {len(neuves)} photo(s) de la même seconde reliée(s) par leur image, {len(v['flous'])} restent à part", flush=True)
+
+
 def _attente_refus(vu: Dict[str, Any]) -> float:
     """Avant de réessayer un dossier refusé : 2 min, puis 4, 8… jusqu'à une
     heure. Un refus qui ne passera pas (importé en plusieurs fois) faisait
@@ -2860,6 +2921,10 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
             _apparier_dossier(m, c, eux[0], frais=True)
             vu = lire(m["cle"])["apparies"].get(c["id"]) or {}
             proche = proche or bool(set(manque) & set(vu.get("ids") or []))
+        if set(manque) & set(vu.get("flous") or []):
+            _departager(m, c["id"])
+            manque = restent()
+            vu = lire(m["cle"])["apparies"].get(c["id"]) or {}
         n = sum(1 for i in manque if i in (vu.get("flous") or []))
         if vu.get("refus") and proche:
             pourquoi.append(f"« {c['nom']} » : {vu['refus']}")
