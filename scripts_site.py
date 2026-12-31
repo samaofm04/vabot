@@ -460,8 +460,14 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         # comparable » n'est pas « différent » : sur OnlyFans, où rien ne
         # s'apparie, chaque réunion rangeait les transitions dans « orphelins »
         # pour de bon. Mêmes messages, mêmes prix, autant de médias : ce sont
-        # les mêmes étapes.
-        memes = [[a, b, len(x)] for a, b, x in ici] == [[a, b, len(x)] for a, b, x in la]
+        # les mêmes étapes. Seul le média sans jumeau connu ne se compare pas :
+        # les autres se comparent toujours, et un média de MyPuls qui a déjà son
+        # jumeau ailleurs n'est pas celui-là (un seul « oc: » dans le script
+        # faisait passer deux médias connus et différents pour « les mêmes »,
+        # et le choix n'était pas proposé).
+        memes = len(ici) == len(la) and all(
+            a == p and b == q and len(x) == len(y) and all(i == j or (str(i).startswith("oc:") and j not in d["paires"]) for i, j in zip(x, y))
+            for (a, b, x), (p, q, y) in zip(ici, la))
     # Né de MyPuls (« Tout importer ») : ses lignes bleues en viennent déjà, et
     # on ne sait pas lesquelles il avait reçues. Une ligne de la copie qu'il n'a
     # pas a pu être retirée ou réécrite ici exprès : remise dans son étape, elle
@@ -470,17 +476,25 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     ne_la_bas = bool(s.get("mypuls"))
     sans_place = list(c.get("orphelins") or [])
     if memes:
-        # mêmes étapes : chacune est celle de MyPuls à la même place, ses transitions viennent aussi
-        for a, b in zip(s["etapes"], c["etapes"]):
+        # Mêmes étapes que MyPuls (`connu`), à la même place : chacune prend SON
+        # numéro, et les lignes bleues que la copie garde sous ce numéro. Pas
+        # par la place dans `c` : une copie déjà reliée a pu suivre OnlyChat
+        # (étape ajoutée, retirée ou déplacée là-bas), ses étapes ne sont alors
+        # plus celles de MyPuls une à une — la transition allait à la mauvaise
+        # étape, ou nulle part, et l'écran disait « pareil ».
+        par_mp = {e["mp_id"]: e for e in c["etapes"] if e.get("mp_id")}
+        for a, b in zip(s["etapes"], connu.get("etapes") or []):
             a["mp_id"] = b.get("mp_id") or ""
-            if ne_la_bas:
-                sans_place += b.get("entre") or []
-            else:
-                a["entre"] = (a.get("entre") or []) + [x for x in b.get("entre") or [] if x not in (a.get("entre") or [])]
-    else:
-        # pas les mêmes étapes : les transitions de la copie n'ont pas de place
-        # sûre ici. Rien de bleu ne se perd : elles attendent dans « orphelins ».
-        sans_place += [x for e in c["etapes"] for x in e.get("entre") or []]
+            sienne = par_mp.get(a["mp_id"]) or {}
+            for k in ("entre", "nego"):
+                if ne_la_bas:
+                    sans_place += sienne.get(k) or []
+                else:
+                    a[k] = (a.get(k) or []) + [x for x in sienne.get(k) or [] if x not in (a.get(k) or [])]
+    # Tout ce que la copie porte de bleu dans ses étapes : ce qui vient d'être
+    # posé est déjà connu (filtré plus bas), le reste — étapes différentes, ou
+    # étape que MyPuls n'a pas — attend dans « orphelins ». Rien de bleu ne se perd.
+    sans_place += [x for e in c["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])]
     for k in ("debut", "fin"):
         if ne_la_bas:
             sans_place += c.get(k) or []
@@ -506,7 +520,7 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
 
 def _bleues(s: Dict[str, Any]) -> set:
     """Tous les messages pour les chatteurs qu'un script porte, où qu'ils soient."""
-    return ({x for e in s["etapes"] for x in e.get("entre") or []} | set(s.get("orphelins") or [])
+    return ({x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])} | set(s.get("orphelins") or [])
             | set(s.get("debut") or []) | set(s.get("fin") or []))
 
 
@@ -682,6 +696,12 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
     return n
 
 
+#: Ce que l'appariement a répondu pour une copie à la dernière relecture
+#: entière : (model, script) -> raisons. En mémoire : la copie jamais comparée
+#: est réessayée à chaque relecture entière, qui le refait.
+_POURQUOI: Dict[Tuple[str, str], List[str]] = {}
+
+
 def _lire_onlychat(m: Dict[str, Any], leger: bool = False) -> Dict[str, int]:
     """`leger` : après un bouton de la liste (allumer, premier, ranger). Seuls
     les réglages ont pu bouger, et ils sont dans la ligne de list_scripts
@@ -729,15 +749,21 @@ def _lire_onlychat(m: Dict[str, Any], leger: bool = False) -> Dict[str, int]:
                 attente.add(_cle_nom(s["nom"]))     # pas d'appariement dans la requête d'un clic : au prochain tour
                 continue
             try:
-                _apparier(m, [x["id"] for e in s["etapes"] for x in e["medias"] if x["src"] == "mym"],
-                          [sans_marque(s["nom"])], [s.get("vault") or ""])
+                # (sa réponse est gardée pour la fenêtre du choix : « pas encore
+                # importé », « plusieurs dossiers de ce nom », « déposés à la même
+                # seconde » ne sont notés nulle part dans la fiche, et la copie
+                # restait en « deux versions » sans que l'écran dise pourquoi)
+                _POURQUOI[(m["cle"], s["cle"])] = _apparier(m, [x["id"] for e in s["etapes"] for x in e["medias"] if x["src"] == "mym"],
+                                                             [sans_marque(s["nom"])], [s.get("vault") or ""])
             except Refus as ex:
                 # MyPuls n'a pas su lister le dossier : sans ses paires, la copie
                 # passerait pour différente du script d'OnlyChat. Ce script-là
                 # attend le prochain tour ; les autres sont rangés.
                 if libre:
                     attente.add(_cle_nom(s["nom"]))
-                print(f"[scripts] {m['cle']} « {s['nom']} » : médias pas encore appariés ({ex}), "
+                dit = _ADRESSE.sub("<adresse>", str(ex))[:300]
+                _POURQUOI[(m["cle"], s["cle"])] = [dit]
+                print(f"[scripts] {m['cle']} « {s['nom']} » : médias pas encore appariés ({dit}), "
                       f"{'relié' if libre else 'comparé'} au prochain tour", flush=True)
     relies = {s.get("oc_id") for s in ici.values()}
     n = recevoir(m["cle"], [r for r in distants if r["oc_id"] in relies or _cle_nom(r["nom"]) not in attente],
@@ -853,9 +879,12 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
             if (c["cle"] not in repris and (c.get("mp_id") or "") not in la_bas and c["message"].strip() == em["message"].strip()
                     and round(float(c["prix"]), 2) == round(float(em["prix"]), 2) and du_vault(c) == [x["id"] for x in em["medias"]]):
                 v = c
-                # (`base` la connaît sous son ancien numéro : sans ça ses lignes
-                # passaient pour neuves, et celle réécrite ici revenait à côté)
-                connu = c.get("mp_id") or connu
+                # (`base` la connaît sous son ancien numéro — quand elle le connaît :
+                # sans ça ses lignes passaient pour neuves, et celle réécrite ici
+                # revenait à côté. Un script né de « Tout importer » puis réuni à sa
+                # copie ONLYCHAT garde les numéros d'un AUTRE script de MyPuls :
+                # `base` tient alors ces lignes sous le numéro neuf.)
+                connu = c["mp_id"] if c.get("mp_id") in avant else connu
                 v["mp_id"] = em.get("mp_id") or ""
         if v is None or v["cle"] in repris:
             neuves.append(copy.deepcopy(em))
@@ -2128,6 +2157,8 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
             # des dossiers, gardée 10 min, et la même liste était lue deux fois)
             l = medias_onlychat(m, f["id"], force=True)
         B = [{"id": y["id"], "genre": _genre(y["type"]), "duree": _secondes(y["duree"]), "quand": _instant(y.get("cree"))} for y in l]
+    # les dossiers qui existent là-bas en ce moment : pour savoir si celui d'avant vit toujours
+    vivants = {x["id"] for x in dossiers_medias(m)}
     with _VERROU:
         d = lire(m["cle"])
         paires, neuves = d["paires"], {}
@@ -2135,9 +2166,16 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
         flous_oc: List[str] = []
         vieux = d["apparies"].get(c["id"]) or {}
         refait: Optional[Tuple[Dict[str, str], List[str], List[str]]] = None
-        # ce dossier a-t-il fait lui-même des paires ? (un relevé d'avant ce champ :
-        # oui s'il en comptait sans refus)
-        siens = bool(vieux.get("par_ici") or (vieux.get("faits") and not vieux.get("refus")))
+        # Ce dossier a-t-il fait lui-même des paires ? Un relevé d'avant ce champ :
+        # oui s'il en comptait, sauf si son refus disait déjà que leurs jumeaux ne
+        # sont pas ici. Tout autre refus n'est posé que lorsqu'ils y étaient tous :
+        # « pas de refus » en plus, et le dossier à qui le site avait demandé un
+        # réimport (« importé en plusieurs fois », « déposé après l'import »)
+        # n'était jamais refait, refusé pour toujours avec ses paires mortes.
+        if "par_ici" in vieux:
+            siens = bool(vieux["par_ici"])
+        else:
+            siens = bool(vieux.get("faits")) and "leur jumeau dans ce dossier" not in str(vieux.get("refus") or "")
         if not refus:
             # Les médias laissés sans jumeau au passage d'avant (déposés à la
             # même seconde) sont connus des deux côtés : mis à part, sinon ils
@@ -2152,7 +2190,15 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
             la_bas = {y["id"] for y in B}
             lies = [x["id"] for x in A if x["id"] in paires]
             partis = sum(1 for i in lies if paires[i] not in la_bas) + sum(1 for i in flous_oc if i not in la_bas)
-            if siens and partis and B and partis == len(lies) + len(flous_oc):
+            tout_parti = bool(partis and B and partis == len(lies) + len(flous_oc))
+            # Le dossier d'en face est-il bien celui d'avant ? Le même numéro, ou
+            # celui d'avant n'existe plus là-bas (effacé, puis réimporté sous un
+            # autre numéro). Un dossier du vault RENOMMÉ se retrouve face à un
+            # autre dossier d'OnlyChat, où aucun de ses jumeaux ne vit : pris pour
+            # un réimport, ses paires justes étaient jetées et refaites au rang
+            # avec les fiches d'un autre — des paires fausses, sans un mot.
+            meme = not vieux.get("oc") or vieux["oc"] == f["id"] or vieux["oc"] not in vivants
+            if tout_parti and not (la_bas & pris) and (not lies or (siens and meme)):
                 # Plus AUCUN jumeau connu dans ce dossier : il a été effacé puis
                 # réimporté en entier là-bas (ce que demandent les refus « importé
                 # en plusieurs fois » et « déposé après l'import »). Ses paires ne
@@ -2160,14 +2206,14 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                 # d'un premier appariement. Avant : refusé pour toujours (« remets
                 # la fiche dans ce dossier », alors qu'elle n'existe plus).
                 # (Seulement si ces paires ont été faites ICI : un média rangé
-                # dans deux dossiers du vault garde le jumeau trouvé par l'autre.)
+                # dans deux dossiers du vault garde le jumeau trouvé par l'autre.
+                # Et seulement si aucune fiche d'ici n'est déjà la jumelle d'un
+                # média d'ailleurs : ce ne serait pas un dossier tout neuf.
+                # Sans aucune paire à lui — toutes ses photos déposées à la même
+                # seconde — il n'a rien à perdre : il repart de zéro aussi.)
                 refait = ({i: paires.pop(i) for i in lies}, flous, flous_oc)
-                # (une fiche de ce dossier déjà reliée à un média d'un AUTRE dossier
-                # — déplacée là-bas — reste prise : sinon elle redevenait libre, et
-                # deux médias du vault menaient à la même fiche)
-                pris = set(paires.values())
                 flous, flous_oc, a_part, partis = [], [], True, 0
-                ra, rb = list(A), [y for y in B if y["id"] not in pris]
+                ra, rb = list(A), list(B)
             if partis:
                 # Un média effacé puis réimporté sur OnlyChat revient sous un
                 # autre numéro, en tête de liste : pris pour un nouveau, il était
@@ -2175,6 +2221,12 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                 # Dès qu'un jumeau connu manque, l'ordre du dossier ne prouve plus rien.
                 refus = (f"{partis} média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat : l'ordre n'y est pas sûr. "
                          "Si une fiche a été déplacée là-bas, remets-la dans ce dossier")
+                if tout_parti and lies and siens:
+                    # (aucun n'y est plus, et ce n'est pas un réimport : un autre
+                    # dossier en face, ou des fiches d'ailleurs dedans)
+                    refus = (f"{partis} média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat, et ce n'est plus le dossier d'avant "
+                             "(renommé dans le vault ? des fiches d'un autre dossier mises dedans ?) : leurs paires restent. "
+                             "Redonne son nom au dossier du vault, ou remets les fiches à leur place")
             elif (len(ra) < len(A) or len(rb) < len(B)) and (ra != A[len(A) - len(ra):] or rb != B[:len(rb)]):
                 # déjà apparié en partie : seuls des médias arrivés après, des
                 # deux côtés, peuvent encore l'être
@@ -2530,8 +2582,12 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
                 # et pourquoi il n'est pas apparié — sans ça la fenêtre montrait
                 # « deux versions » sans rien dire de leur cause.
                 sans = {z["id"] for e in s["etapes"] for z in e["medias"] if z["src"] == "mym" and z["id"] not in d["paires"]}
-                x["pourquoi"] = [f"« {v.get('nom')} » : {v['refus']}" for v in d["apparies"].values()
-                                 if v.get("refus") and sans & set(v.get("ids") or [])]
+                notes = [f"« {v.get('nom')} » : {v['refus']}" for v in d["apparies"].values()
+                         if v.get("refus") and sans & set(v.get("ids") or [])]
+                # … et ce que l'appariement sait sans le noter comme un refus dans
+                # la fiche : dossier pas encore importé là-bas, plusieurs dossiers
+                # du même nom, photos déposées à la même seconde, MyPuls muet
+                x["pourquoi"] = list(dict.fromkeys(notes + (_POURQUOI.get((m["cle"], s["cle"])) or []))) if sans else []
         mp = s.get("mp")
         if mp:
             # la copie de MyPuls : son interrupteur se lit ici, il ne se règle que là-bas

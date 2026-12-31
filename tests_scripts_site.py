@@ -1923,7 +1923,7 @@ p_ = sc.lire("emma")["paires"]
 ok("dossier refait où une fiche d'un autre dossier a été glissée : elle reste à son média, aucun autre ne la prend, et rien n'est refait à moitié",
    (p0_.get("9570"), p0_.get("9571"), p0_.get("9580"), p0_.get("9581")) == ("oc_n0", "oc_n1", "oc_o0", "oc_o1")
    and p_.get("9571") == "oc_n1" and "9582" not in p_ and (p_.get("9580"), p_.get("9581")) == ("oc_o0", "oc_o1")
-   and any("93. REFAIT AVEC UNE VOISINE" in q and "plus leur jumeau" in q for q in r))
+   and any("93. REFAIT AVEC UNE VOISINE" in q and "leur jumeau dans ce dossier" in q and "plus le dossier d'avant" in q for q in r))
 # un média rangé dans deux dossiers du vault : le jumeau trouvé par l'autre dossier n'est pas oublié
 MP_DOSSIERS["956"] = ("91. PARTAGE", [("9500", "", 0)])
 F.medias["dQ"] = [F.fiche("oc_q0", 0, 1, jour="2026-12-26")]
@@ -1976,6 +1976,257 @@ sc._CACHE.clear()
 r = sc._apparier(m_, ["9550"], ["CANAPE ROUGE"])
 ok("dossier du même nom déposé à la main sur OnlyChat, rangé sous un autre nom que le script : sa raison est dite, rien n'est apparié",
    len(r) == 1 and "4. CANAPE" in r[0] and "ne vient pas du vault MYM" in r[0] and "9550" not in sc.lire("emma")["paires"])
+
+# --- cinquième relecture : la réunion d'un script relié et de sa copie de MyPuls
+# la copie reliée avait suivi OnlyChat (deux étapes ajoutées là-bas) ; le script y est effacé puis refait comme sur MyPuls, et son reflet retouché
+a_zero()
+MP_SCRIPTS[16760] = {"name": "83. SUIVI · ONLYCHAT", "steps": [pas_mp(601, "un", 0, "77000000"), pas_mp(602, "TRANSITION DE MYPULS"), pas_mp(603, "deux", 9, "77000001")]}
+o = F.pose({"name": "83. SUIVI", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}, {"message": "deux", "price": 900, "mediaIds": ["oc1"]}]})
+x = seul(relire(), nom="83. SUIVI · ONLYCHAT")
+F.pose({"name": "83. SUIVI", "steps": [{"message": "intro", "price": 0, "mediaIds": ["oc2"]}, {"message": "intro 2", "price": 0, "mediaIds": ["oc2"]},
+                                         {"id": o["steps"][0]["id"], "message": "un", "price": 0, "mediaIds": ["oc0"]},
+                                         {"id": o["steps"][1]["id"], "message": "deux", "price": 900, "mediaIds": ["oc1"]}]}, o)      # deux étapes ajoutées en tête là-bas
+suivi = seul(relire(), nom="83. SUIVI · ONLYCHAT")
+del F.scripts[o["id"]]
+o2 = F.pose({"name": "83. SUIVI", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}, {"message": "deux", "price": 900, "mediaIds": ["oc1"]}]})     # effacé et refait là-bas, comme sur MyPuls
+reflet = seul(relire(), nom="83. SUIVI")
+reflet["debut"] = ["BLEU DU REFLET"]
+post("enregistrer", m="emma", cle=reflet["cle"], script=reflet)
+y = seul(relire(), nom="83. SUIVI · ONLYCHAT")
+ok("copie qui avait suivi OnlyChat, script refait là-bas, reflet retouché : chaque étape prend le numéro et la transition de SON étape de MyPuls, rien de bleu ne se perd",
+   bool(x) and x["oc_id"] == o["id"] and bool(suivi) and [e["message"] for e in suivi["etapes"]] == ["intro", "intro 2", "un", "deux"]
+   and bool(y) and y["oc_id"] == o2["id"] and y["debut"] == ["BLEU DU REFLET"] and [e["mp_id"] for e in y["etapes"]] == ["601", "603"]
+   and y["etapes"][0]["entre"] == ["TRANSITION DE MYPULS"] and y["etapes"][1]["entre"] == [] and y["orphelins"] == [])
+# né de « Tout importer » : ses étapes portent les numéros du script d'origine. Réuni à une copie ONLYCHAT au prix changé, puis MyPuls repris
+a_zero()
+d = sc.lire("emma")
+imp = {**sc._vide("84. SOIR"), "mypuls": "16761", "debut": ["intro de MyPuls"], "fin": ["fin de MyPuls"],
+       "etapes": [{**sc._etape("bonsoir", 0, ["77000001"], ["transition de MyPuls"]), "mp_id": "612"}, {**sc._etape("regarde", 9, ["77000002"]), "mp_id": "614"}]}
+d["scripts"][imp["cle"]], d["importes"] = imp, ["mypuls:16761"]
+sc._ecrire("emma", d)
+MP_SCRIPTS[16761] = {"name": "84. SOIR", "steps": [pas_mp(611, "intro de MyPuls"), pas_mp(612, "bonsoir", 0, "77000001"), pas_mp(613, "transition de MyPuls"),
+                                                  pas_mp(614, "regarde", 9, "77000002"), pas_mp(615, "fin de MyPuls")]}
+x = seul(etat(), cle=imp["cle"])
+x["debut"], x["etapes"][0]["entre"] = [], ["transition réécrite ici"]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
+MP_SCRIPTS[16762] = {"name": "84. SOIR · ONLYCHAT", "steps": [pas_mp(621, "intro de MyPuls"), pas_mp(622, "bonsoir", 0, "77000001"), pas_mp(623, "transition de MyPuls"),
+                                                             pas_mp(624, "regarde", 12, "77000002"), pas_mp(625, "fin de MyPuls")]}      # dupliqué là-bas, un prix changé
+x = seul(relire(), cle=imp["cle"])
+avant_ = bool(x) and (x["mp"]["etat"], x["etapes"][0]["entre"], x["orphelins"])
+post("agir", m="emma", action="garder_mp", cle=imp["cle"], val="mypuls")
+x = seul(etat(), cle=imp["cle"])
+ok("né de « Tout importer » (étapes aux numéros de l'ancien script), réuni à une copie au prix changé, puis MyPuls repris : la transition réécrite ici ne revient pas à côté de sa version réécrite",
+   s_ == 200 and bool(r.get("envoye")) and avant_ == ("conflit", ["transition réécrite ici"], ["transition de MyPuls", "intro de MyPuls"])
+   and x["etapes"][1]["prix"] == 12 and x["etapes"][0]["entre"] == ["transition réécrite ici"] and x["debut"] == []
+   and x["orphelins"] == ["transition de MyPuls", "intro de MyPuls"] and x["mp"]["etat"] == "pareil")
+# un seul média sans jumeau connu ne rend pas tout le script « pas comparable »
+a_zero()
+F.pose({"name": "41. MIXTE", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc1"]}, {"message": "deux", "price": 900, "mediaIds": ["ox9"]}]})
+mixte = seul(relire(), nom="41. MIXTE")
+mixte["debut"] = ["BLEU DU REFLET"]
+post("enregistrer", m="emma", cle=mixte["cle"], script=mixte)
+MP_SCRIPTS[16763] = {"name": "41. MIXTE · ONLYCHAT", "steps": [pas_mp(631, "un", 0, "77000002"), pas_mp(632, "TRANSITION BLEUE"), pas_mp(633, "deux", 9, "88000001")]}
+x = seul(relire(), nom="41. MIXTE · ONLYCHAT")
+ok("un média sans jumeau dans une étape, un média connu et DIFFÉRENT dans une autre : ce ne sont pas « les mêmes étapes », le choix est proposé et la transition attend à part",
+   bool(x) and x["cle"] == mixte["cle"] and x["debut"] == ["BLEU DU REFLET"] and x["mp"]["etat"] == "conflit" and sc.lire("emma")["paires"].get("77000002") == "oc2"
+   and any(z["ou"] == 1 and z["quoi"] == "medias" for z in x.get("choix_mp") or []) and x["orphelins"] == ["TRANSITION BLEUE"])
+# né de « Tout importer », une ligne de MyPuls rangée ici dans « Négociation » : la réunion ne la redonne pas « à replacer »
+a_zero()
+d = sc.lire("emma")
+imp = {**sc._vide("85. NEGO"), "mypuls": "16764", "etapes": [sc._etape("bonsoir", 0, ["77000001"], ["allez, fais-toi plaisir"]), sc._etape("regarde", 9, ["77000002"])]}
+d["scripts"][imp["cle"]], d["importes"] = imp, ["mypuls:16764"]
+sc._ecrire("emma", d)
+MP_SCRIPTS[16764] = {"name": "85. NEGO", "steps": [pas_mp(641, "bonsoir", 0, "77000001"), pas_mp(642, "allez, fais-toi plaisir"), pas_mp(643, "regarde", 9, "77000002")]}
+x = seul(etat(), cle=imp["cle"])
+x["etapes"][0]["entre"], x["etapes"][1]["nego"] = [], ["allez, fais-toi plaisir"]      # la ligne de MyPuls, déplacée dans la négociation de l'étape payante
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
+MP_SCRIPTS[16765] = {"name": "85. NEGO · ONLYCHAT", "steps": [pas_mp(651, "bonsoir", 0, "77000001"), pas_mp(652, "allez, fais-toi plaisir"), pas_mp(653, "regarde", 9, "77000002")]}
+x = seul(relire(), cle=imp["cle"])
+ok("né de « Tout importer », une ligne de MyPuls rangée ici dans « Négociation » : réuni, elle n'est pas redonnée « à replacer » alors que le script la porte déjà",
+   s_ == 200 and bool(r.get("envoye")) and bool(x) and x["nom"] == "85. NEGO · ONLYCHAT" and x["etapes"][1]["nego"] == ["allez, fais-toi plaisir"] and x["orphelins"] == [])
+
+
+# la copie porte une ligne de négociation écrite ici (écrire du bleu n'est pas « avoir touché ») : réunie, la ligne ne part pas à la corbeille avec la copie
+def reunis_(prix_la):
+    sm = sc._vide("86. NEGO COPIE · ONLYCHAT")
+    sm["etapes"] = [{**sc._etape("bonsoir", 0, ["77000001"]), "mp_id": "701"}, {**sc._etape("regarde", prix_la, ["77000002"]), "mp_id": "702"}]
+    c_ = copy.deepcopy(sm)
+    c_["mp"] = {"id": "16770", "titre": sm["nom"], "base": sc._vu(sm)}
+    c_["etapes"][1]["nego"] = ["allez, pour toi"]
+    s_ = {**sc._vide("86. NEGO COPIE"), "oc_id": "scX", "touche": 1, "debut": ["BLEU ICI"],
+          "etapes": [sc._etape("bonsoir", 0, ["77000001"]), sc._etape("regarde", 9, ["77000002"])]}
+    d_ = sc.lire("emma")
+    d_["scripts"] = {s_["cle"]: s_, c_["cle"]: c_}
+    sc._reunir(d_, s_, c_)
+    return d_, s_
+
+
+a_zero()
+d_, s_ = reunis_(9)
+ok("la copie portait une ligne de négociation : mêmes étapes, elle suit son étape (pas la corbeille avec la copie)",
+   list(d_["scripts"]) == [s_["cle"]] and [e["mp_id"] for e in s_["etapes"]] == ["701", "702"] and s_["etapes"][1]["nego"] == ["allez, pour toi"]
+   and s_["etapes"][0]["nego"] == [] and s_["orphelins"] == [] and s_["debut"] == ["BLEU ICI"] and not s_["mp"].get("conflit"))
+d_, s_ = reunis_(12)
+ok("… étapes différentes : elle attend dans « Messages à replacer », et le choix est proposé",
+   s_["etapes"][1]["nego"] == [] and s_["orphelins"] == ["allez, pour toi"] and bool(s_["mp"].get("conflit")))
+# la copie reliée jamais comparée : l'écran dit aussi ce que l'appariement sait sans le noter comme un refus dans la fiche
+a_zero()
+MP_DOSSIERS["968"] = ("94. MEME SECONDE", [("9680", "", 7), ("9681", "", 7)])          # deux photos déposées à la même seconde
+F.medias["dMS"] = [F.fiche(f"oc_ms{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "dMS", "name": "94. MEME SECONDE", "mediaCount": 2, "fromMym": True})
+MP_SCRIPTS[16767] = {"name": "94. MEME SECONDE · ONLYCHAT", "steps": [pas_mp(661, "coucou", 0, "9680", "9681")]}
+F.pose({"name": "94. MEME SECONDE", "steps": [{"message": "coucou", "price": 0, "mediaIds": ["oc_ms0", "oc_ms1"]}]})
+sc._CACHE.clear()
+x = seul(relire(), nom="94. MEME SECONDE · ONLYCHAT")
+ok("copie reliée dont les photos ont été déposées à la même seconde : deux versions, et l'écran dit pourquoi elles n'ont pas pu être comparées",
+   bool(x) and x["etat"] == "conflit" and any("94. MEME SECONDE" in q and "même seconde" in q for q in x.get("pourquoi") or []))
+a_zero()
+MP_DOSSIERS["967"] = ("95. PAS IMPORTE", [("9670", "", 0), ("9671", "", 1)])            # aucun dossier de ce nom sur OnlyChat
+MP_SCRIPTS[16766] = {"name": "95. PAS IMPORTE · ONLYCHAT", "steps": [pas_mp(671, "coucou", 0, "9670", "9671")]}
+F.pose({"name": "95. PAS IMPORTE", "steps": [{"message": "coucou", "price": 0, "mediaIds": ["oc0", "oc1"]}]})
+sc._CACHE.clear()
+x = seul(relire(), nom="95. PAS IMPORTE · ONLYCHAT")
+ok("… et quand son dossier n'est pas encore importé sur OnlyChat",
+   bool(x) and x["etat"] == "conflit" and any("95. PAS IMPORTE" in q and "pas encore importé" in q for q in x.get("pourquoi") or []))
+m_ = sc.model("emma")
+sc._CACHE.clear()
+MP_PANNE.append(("list_media_collections", "MyPuls ne répond pas https://cdn.exemple.invalid/liste?signature=abc123"))
+sc._lire_onlychat(m_)
+del MP_PANNE[:]
+x = seul(etat(), nom="95. PAS IMPORTE · ONLYCHAT")
+ok("… ou que MyPuls ne répond pas au moment de comparer (dit sans l'adresse de son message)",
+   bool(x) and x["etat"] == "conflit" and any("MyPuls ne répond pas" in q for q in x.get("pourquoi") or []) and not any("signature" in q for q in x.get("pourquoi") or []))
+sc._CACHE.clear()
+
+# --- cinquième relecture : un dossier « refait » seulement quand c'est bien le même, réimporté
+# un dossier du vault renommé au nom d'un AUTRE dossier d'OnlyChat (ici deux noms échangés) : ce n'est pas un réimport
+a_zero()
+m_ = sc.model("emma")
+MP_DOSSIERS["960"] = ("93. BAIN", [("9600", "", 0), ("9601", "", 1)])
+MP_DOSSIERS["961"] = ("94. SALON", [("9610", "", 0), ("9611", "", 1)])
+F.medias["d60"] = [F.fiche(f"x60_{i}", i, 2) for i in range(2)]
+F.medias["d61"] = [F.fiche(f"x61_{i}", i, 2) for i in range(2)]
+F.dossiers_medias += [{"id": "d60", "name": "93. BAIN", "mediaCount": 2, "fromMym": True},
+                      {"id": "d61", "name": "94. SALON", "mediaCount": 2, "fromMym": True}]
+sc._CACHE.clear()
+sc._apparier(m_, ["9600", "9610"], ["93. BAIN", "94. SALON"])
+avant_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["960"], MP_DOSSIERS["961"] = ("94. SALON", MP_DOSSIERS["960"][1]), ("93. BAIN", MP_DOSSIERS["961"][1])   # noms échangés dans le vault, rien n'a bougé sur OnlyChat
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9999"], ["94. SALON", "93. BAIN"])       # un média sans jumeau : les dossiers sont regardés de nouveau
+p_ = sc.lire("emma")["paires"]
+ok("dossier du vault renommé au nom d'un autre dossier d'OnlyChat : pas pris pour un réimport, les paires justes restent, et c'est dit",
+   avant_ == {"9600": "x60_0", "9601": "x60_1", "9610": "x61_0", "9611": "x61_1"} and {k: p_.get(k) for k in avant_} == avant_
+   and len([q for q in r if "leur jumeau dans ce dossier" in q and "plus le dossier d'avant" in q]) == 2)
+# … même quand le dossier d'en face n'a encore aucune fiche reliée (un dossier n'est apparié que lorsqu'un script en a besoin)
+a_zero()
+MP_DOSSIERS["964"] = ("97. CHAMBRE", [("9640", "", 0), ("9641", "", 1)])
+MP_DOSSIERS["965"] = ("98. CUISINE", [("9650", "", 0), ("9651", "", 1)])
+F.medias["d64"] = [F.fiche(f"x64_{i}", i, 2) for i in range(2)]
+F.medias["d65"] = [F.fiche(f"x65_{i}", i, 2) for i in range(2)]
+F.dossiers_medias += [{"id": "d64", "name": "97. CHAMBRE", "mediaCount": 2, "fromMym": True},
+                      {"id": "d65", "name": "98. CUISINE", "mediaCount": 2, "fromMym": True}]
+sc._CACHE.clear()
+sc._apparier(m_, ["9640"], ["97. CHAMBRE"])                    # seul « 97. CHAMBRE » est apparié ; « 98. CUISINE » ne l'a jamais été
+avant_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["964"], MP_DOSSIERS["965"] = ("98. CUISINE", MP_DOSSIERS["964"][1]), ("97. ANCIENNE CUISINE", MP_DOSSIERS["965"][1])   # renommés dans le vault
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9999"], ["98. CUISINE"])
+p_ = sc.lire("emma")["paires"]
+ok("… et quand les fiches d'en face ne sont reliées à rien : l'ancien dossier vit toujours là-bas, ce n'est pas un réimport, aucune paire fausse",
+   avant_ == {"9640": "x64_0", "9641": "x64_1"} and {k: v for k, v in p_.items() if k.startswith("964")} == avant_
+   and not [v for v in p_.values() if v.startswith("x65_")] and len([q for q in r if "98. CUISINE" in q and "plus le dossier d'avant" in q]) == 1)
+# le vrai réimport sous un AUTRE numéro : le dossier d'OnlyChat est effacé, un neuf du même nom le remplace
+a_zero()
+MP_DOSSIERS["966"] = ("99. TERRASSE", [("9660", "", 0), ("9661", "", 1)])
+F.medias["d66"] = [F.fiche(f"x66_{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "d66", "name": "99. TERRASSE", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9660"], ["99. TERRASSE"])
+avant_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["966"][1].append(("9662", "", 2))
+F.dossiers_medias[:] = [f for f in F.dossiers_medias if f["id"] != "d66"]
+F.medias["d66b"] = [F.fiche(f"y66_{i}", i, 3, jour="2026-12-25") for i in range(3)]     # effacé là-bas, réimporté d'un coup dans un dossier neuf
+F.dossiers_medias.append({"id": "d66b", "name": "99. TERRASSE", "mediaCount": 3, "fromMym": True})
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9662"], ["99. TERRASSE"])
+p_ = sc.lire("emma")["paires"]
+ok("dossier effacé sur OnlyChat et réimporté dans un dossier neuf (autre numéro) : ses paires sont refaites",
+   avant_ == {"9660": "x66_0", "9661": "x66_1"} and r == [] and [p_.get(f"966{i}") for i in range(3)] == [f"y66_{i}" for i in range(3)])
+# un relevé d'avant « par_ici » qui portait déjà un refus, puis le dossier réimporté en entier sur OnlyChat
+a_zero()
+MP_DOSSIERS["962"] = ("95. ANCIEN", [("9620", "", 0), ("9621", "", 1)])
+F.medias["d62"] = [F.fiche(f"x62_{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "d62", "name": "95. ANCIEN", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9620"], ["95. ANCIEN"])
+MP_DOSSIERS["962"][1].append(("9622", "", 0, "2026-12-23"))
+sc._CACHE.clear()
+r0_ = sc._apparier(m_, ["9622"], ["95. ANCIEN"])            # refusé : un média de plus dans le vault
+d_ = sc.lire("emma")
+d_["apparies"]["962"].pop("par_ici")                        # tel que l'écrivait le code d'avant : des paires, un refus, pas de « par_ici »
+sc._ecrire("emma", d_)
+F.medias["d62"] = [F.fiche(f"y62_{i}", i, 3, jour="2026-12-25") for i in range(3)]      # tout effacé puis réimporté d'un coup là-bas
+next(f for f in F.dossiers_medias if f["id"] == "d62")["mediaCount"] = 3
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9622"], ["95. ANCIEN"])
+p_ = sc.lire("emma")["paires"]
+ok("relevé d'avant « par_ici » déjà refusé, dossier réimporté en entier : ses paires sont refaites aussi, pas refusées sans fin",
+   len(r0_) == 1 and "95. ANCIEN" in r0_[0] and "leur jumeau dans ce dossier" not in r0_[0] and r == []
+   and [p_.get(f"962{i}") for i in range(3)] == [f"y62_{i}" for i in range(3)])
+# … mais pas le relevé d'avant dont le refus disait déjà que ses jumeaux ne sont pas ici (un média rangé dans deux dossiers)
+d_ = sc.lire("emma")
+d_["apparies"]["962"].pop("par_ici")
+d_["apparies"]["962"]["refus"] = "1 média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat : l'ordre n'y est pas sûr."
+sc._ecrire("emma", d_)
+F.medias["d62"] = [F.fiche(f"z62_{i}", i, 3, jour="2026-12-27") for i in range(3)]
+sc._CACHE.clear()
+vieillir("962", 4000)
+r = sc._apparier(m_, ["9999", "9620"], ["95. ANCIEN"])
+p_ = sc.lire("emma")["paires"]
+ok("… un relevé d'avant qui disait déjà « pas leur jumeau ici » n'est pas refait d'office : ses paires restent, et c'est dit",
+   [p_.get(f"962{i}") for i in range(3)] == [f"y62_{i}" for i in range(3)] and any("leur jumeau dans ce dossier" in q for q in r))
+# un dossier sans aucune paire (deux photos déposées à la même seconde), réimporté en entier avec une photo de plus
+a_zero()
+MP_DOSSIERS["963"] = ("96. ENSEMBLE", [("9630", "", 5), ("9631", "", 5)])
+F.medias["d63"] = [F.fiche(f"x63_{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "d63", "name": "96. ENSEMBLE", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9630"], ["96. ENSEMBLE"])
+v_ = sc.lire("emma")["apparies"]["963"]
+MP_DOSSIERS["963"][1].append(("9632", "", 0, "2026-12-23"))
+F.medias["d63"] = [F.fiche(f"y63_{i}", i, 3, jour="2026-12-25") for i in range(3)]      # tout effacé puis réimporté d'un coup là-bas
+next(f for f in F.dossiers_medias if f["id"] == "d63")["mediaCount"] = 3
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9632"], ["96. ENSEMBLE"])
+p_, w_ = sc.lire("emma")["paires"], sc.lire("emma")["apparies"]["963"]
+ok("dossier sans aucune paire (photos déposées à la même seconde) réimporté en entier : le nouveau média est apparié, pas refusé sans fin",
+   v_["flous_oc"] == ["x63_0", "x63_1"] and not v_["faits"] and r == [] and p_.get("9632") == "y63_2" and not w_["refus"]
+   and w_["flous"] == ["9630", "9631"] and w_["flous_oc"] == ["y63_0", "y63_1"])
+
+# tant qu'une fiche connue du dossier y est encore, ce n'est pas un réimport complet : rien n'est refait
+a_zero()
+MP_DOSSIERS["969"] = ("100. LOT", [("9690", "", 0), ("9691", "", 1), ("9692", "", 5), ("9693", "", 5)])     # deux photos, puis deux déposées à la même seconde
+F.medias["d69"] = [F.fiche(f"x69_{i}", i, 4) for i in range(4)]
+F.dossiers_medias.append({"id": "d69", "name": "100. LOT", "mediaCount": 4, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9690"], ["100. LOT"])
+avant_, v_ = dict(sc.lire("emma")["paires"]), sc.lire("emma")["apparies"]["969"]
+MP_DOSSIERS["969"][1].append(("9694", "", 6))
+# là-bas : les deux jumeaux connus ont disparu, mais une des deux fiches « à la même seconde » est toujours là, au milieu de fiches neuves
+F.medias["d69"] = [F.fiche("y69_0", 0, 5, jour="2026-12-25"), F.fiche("y69_1", 1, 5, jour="2026-12-25"), F.fiche("x69_2", 2, 5, jour="2026-12-25"),
+                   F.fiche("y69_3", 3, 5, jour="2026-12-25"), F.fiche("y69_4", 4, 5, jour="2026-12-25")]
+next(f for f in F.dossiers_medias if f["id"] == "d69")["mediaCount"] = 5
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9694"], ["100. LOT"])
+p_ = sc.lire("emma")["paires"]
+ok("une fiche connue du dossier y est encore (les autres ont disparu) : pas un réimport complet, rien n'est refait, les paires restent, et c'est dit",
+   avant_ == {"9690": "x69_0", "9691": "x69_1"} and v_["flous_oc"] == ["x69_2", "x69_3"] and {k: v for k, v in p_.items() if k.startswith("969")} == avant_
+   and len(r) == 1 and "leur jumeau dans ce dossier" in r[0])
 
 # --- après un bouton de la liste, la relecture est légère
 a_zero()
