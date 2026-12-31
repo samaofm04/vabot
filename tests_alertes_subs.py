@@ -336,6 +336,46 @@ except RuntimeError:
     leve = True
 als.safe_json.write = ecrire
 verifier("etat non ecrit : aucun envoi", leve and len(POSTES) == k)
+print("— l'interrupteur")
+# La copie de secours (.prev) dit « en_ligne », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+
+
+def config(contenu, copie):
+    for _ in range(2):
+        als.safe_json.write(als.CONFIG_FICHIER, copie)
+    als.CONFIG_FICHIER.unlink() if contenu is None else als.CONFIG_FICHIER.write_text(contenu, encoding="utf-8")
+
+
+CASSES = (("efface", None), ("abime", '{"mode": "en_ligne"'), ("vide", ""), ("liste", '["en_ligne"]'),
+          ("mode d'un autre type", '{"mode": ["en_ligne"]}'), ("mot inconnu", '{"mode": "Reel"}'))
+for cas, contenu in CASSES:
+    config(contenu, {"mode": "en_ligne"})
+    lus = [als.mode() for _ in range(2)]
+    verifier(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+    # le choix du fan est lu a chaque tour, dans le MEME fichier : il ne doit rien rallumer
+    config(contenu, {"mode": "en_ligne"})
+    als.fans_montres()
+    verifier(f"... et lire le choix du fan ne reecrit rien ({cas})", als.mode() == "essai" and (
+        not als.CONFIG_FICHIER.exists() if contenu is None else als.CONFIG_FICHIER.read_text(encoding="utf-8") == contenu))
+    config(contenu, {"mode": "en_ligne"})
+    als.montrer_fans(False)
+    verifier(f"... et changer ce choix non plus ({cas})", als.mode() == "essai" and not als.fans_montres())
+config(None, {"mode": "en_ligne", "fans": False})
+verifier("efface : le choix du fan, lui, est repris de la copie", not als.fans_montres() and als.mode() == "essai")
+k, j = len(POSTES), len(als._etat()["journal"])
+b = als.tour()                      # le sub que l'essai precedent n'a pas pu ecrire
+verifier("efface : un tour entier avec un nouveau sub n'envoie rien", b["ok"] and b["subs"] == 1 and len(POSTES) == k
+         and als._etat()["journal"][-1]["mode"] == "essai" and not als.CONFIG_FICHIER.exists(), (b, len(POSTES) - k))
+for mot, attendu in (("en_ligne", "en_ligne"), ("reel", "en_ligne"), ("essai", "essai")):
+    config(json.dumps({"mode": mot}), {"mode": "essai" if attendu == "en_ligne" else "en_ligne"})
+    verifier(f"fichier sain qui dit {mot} : {attendu}", als.mode() == attendu, als.mode())
+config('{"mode": "reel", "fans": false}', {"mode": "essai"})
+k = len(POSTES)
+compteur(20, n20 + 2, "Instagram VA 120 @nouveau")
+als.tour()
+verifier("avec le mot reel, le sub suivant part", len(POSTES) == k + 1, len(POSTES) - k)
+
 verifier("aucun revenu dans les messages", all("revenu" not in p[1]["content"] and "net" not in p[1]["content"] for p in POSTES))
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")

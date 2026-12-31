@@ -29,7 +29,7 @@ quinzaine), jamais le revenu de l'agence.
 
 DEUX MODES (data/alertes_subs_config.json, {"mode": …}) : « essai », le defaut,
 suit les compteurs et note ce qui serait parti, sans rien envoyer ;
-« en_ligne » envoie. Dans un fichier a part : la boucle reecrit son etat en
+« en_ligne » (ou « reel ») envoie. Efface ou abime : essai. Dans un fichier a part : la boucle reecrit son etat en
 continu, un mode change a cote aurait ete efface.
 """
 from __future__ import annotations
@@ -66,9 +66,18 @@ def _dire(cle: str, texte: str) -> None:
             print(f"[alertes-subs] {texte}", flush=True)
 
 
+def _config() -> Dict[str, Any]:
+    """Le reglage, pour TOUS ses lecteurs. Le mode ne vient jamais de la copie
+    .prev : elle disait encore « en_ligne », et effacer le fichier pour couper
+    rallumait les messages aux VA. Une seule lecture par safe_json.load (celle
+    du fan, a chaque tour) suffisait a remettre la copie sur le disque."""
+    d = safe_json.load_reglages(CONFIG_FICHIER)
+    return d if isinstance(d, dict) else {}
+
+
 def mode() -> str:
-    d = safe_json.load(CONFIG_FICHIER, default=None)
-    return "en_ligne" if isinstance(d, dict) and d.get("mode") == "en_ligne" else "essai"
+    """« reel » allume aussi : c'est le mot des autres fonctions en essai."""
+    return "en_ligne" if _config().get("mode") in ("en_ligne", "reel") else "essai"
 
 
 def ouvrir(m: str = "en_ligne") -> str:
@@ -79,15 +88,13 @@ def ouvrir(m: str = "en_ligne") -> str:
 
 
 def _regler(**kw: Any) -> None:
-    d = safe_json.load(CONFIG_FICHIER, default=None)
-    safe_json.write(CONFIG_FICHIER, {**(d if isinstance(d, dict) else {}), **kw})
+    safe_json.write(CONFIG_FICHIER, {**_config(), **kw})
 
 
 def fans_montres() -> bool:
     """La ligne « 👤 Fan : @… » dans le salon du VA. Allumee : « Oui, les VA
     aussi » (proprietaire, 22/12/2026) ; montrer_fans(False) l'eteint."""
-    d = safe_json.load(CONFIG_FICHIER, default=None)
-    return not (isinstance(d, dict) and d.get("fans") is False)
+    return _config().get("fans") is not False
 
 
 def montrer_fans(oui: bool = True) -> bool:
