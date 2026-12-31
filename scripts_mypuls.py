@@ -347,6 +347,7 @@ def _retrouver(m: Dict[str, Any], s: Dict[str, Any], manquent: List[str]) -> Non
                 continue                        # relié à un autre dossier du vault, renommé depuis
             if reste & {x["id"] for x in ss.medias_onlychat(m, f["id"])}:
                 ss._apparier_dossier(m, c, f, frais=True)
+                ss._departager(m, c["id"])      # (déposées à la même seconde : par leur image)
                 reste -= set(ss.lire(m["cle"])["paires"].values())
     except (ss.Refus, ss.oc.Erreur) as e:
         print(f"[scripts] {m['cle']} « {s['nom']} » : médias d'OnlyChat pas cherchés dans le vault MYM ({ss._sans_adresse(e)})", flush=True)
@@ -735,6 +736,12 @@ def reglage(cle: str, creer: Optional[bool] = None) -> Dict[str, Any]:
         return {"creer": (d.get(cle) or {}).get("creer") is True, "ici": ACTIF}
 
 
+def _part_seul(s: Dict[str, Any], creer: bool) -> bool:
+    """Ce script se copie sans qu'on le demande : le réglage est allumé pour la
+    model, et OnlyChat a déjà cette version-là."""
+    return bool(creer and ss.marque(s["nom"]) and not s.get("prive") and ss.etat_de(s) == "pareil")
+
+
 def _a_faire(cle: str, d: Dict[str, Any]) -> List[str]:
     creer, inverse, out = reglage(cle)["creer"], {b: a for a, b in d["paires"].items()}, []
     for sid, s in d["scripts"].items():
@@ -750,8 +757,7 @@ def _a_faire(cle: str, d: Dict[str, Any]) -> List[str]:
         # le même refus de MyPuls, sur la même fiche, n'est pas redemandé à chaque relecture
         if p.get("genre") in ("refus", "allume") and p.get("v") == s.get("v", 1) and time.time() - float(p.get("le") or 0) < REFUS_S:
             continue
-        tout_seul = creer and ss.marque(s["nom"]) and not s.get("prive") and ss.etat_de(s) == "pareil" and not (mp and _porte_tout(s, inverse))
-        if p.get("demande") or tout_seul:
+        if p.get("demande") or (_part_seul(s, creer) and not (mp and _porte_tout(s, inverse))):
             out.append(sid)
     return out
 
@@ -887,7 +893,9 @@ def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, only
     mp, p = s.get("mp") or {}, s.get("porte") or {}
 
     def dire(e: str, raison: str = "") -> Dict[str, Any]:
-        return {"etat": e, "raison": raison, "le": p.get("le") or 0}
+        # `attend` : son tour vient sans rien cliquer ; l'écran suit, au lieu de demander de l'envoyer
+        attend = ACTIF and e in ("a_porter", "sans_copie") and bool(p.get("demande") or (_part_seul(s, creer) and p.get("genre") != "arret"))
+        return {"etat": e, "raison": raison, "le": p.get("le") or 0, "attend": attend}
     dite = str(p.get("raison") or "") if p.get("v") in (None, s.get("v", 1)) else ""
     if mp.get("absent"):
         return dire("absent", "effacé sur MyPuls : le site ne le refait pas tout seul")
@@ -951,11 +959,11 @@ def voir(cle: str) -> None:
         setattr(safe_json, nom, interdit)
     ss._ecrire = interdit
 
-    def nu(p: Any, defaut: Any = None) -> Any:      # (safe_json.load répare un fichier abîmé : il écrirait)
+    def nu(p: Any, default: Any = None, **_k: Any) -> Any:      # (safe_json.load répare un fichier abîmé : il écrirait)
         try:
             return json.loads(open(p, encoding="utf-8").read())
         except (OSError, ValueError):
-            return defaut
+            return default
     safe_json.load = safe_json.load_cached = nu
 
     def lit(outil: str, a: Dict[str, Any]) -> Dict[str, Any]:

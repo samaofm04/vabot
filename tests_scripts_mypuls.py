@@ -770,6 +770,17 @@ M.dossiers["901"], M.dossiers["902"] = ("AUTRE", ["80", "81"]), ("AUTRE", ["90",
 edite(sid, lambda s: s.update(fin=["x"]))
 porte(sid)
 ok("deux dossiers de ce nom : le site ne choisit pas", not M.ecritures() and "Étape 2" in etat(sid)["raison"])
+# (31/12/2026 : 7 photos du DÉCEMBRE d'Emma, choisies chez OnlyChat ; 5 étapes ne partaient pas)
+zero(paires={})
+M.dossiers, F.dossiers = {"900": ("50. NUIT", ["70", "71", "72"])}, {"dA": ("50. NUIT", ["x70", "x72", "x71"])}
+_liste, _image = M.f_list_media, ss._empreinte
+M.f_list_media = lambda a: {**_liste(a), "media": [{**x, "posted_at": "2026-12-19T21:00:01+01:00"} if x["id"] > 70 else x for x in _liste(a)["media"]]}
+ss._empreinte = lambda m, src, k: [float(k[-1])] * 4
+i, sid = lie(etapes=[("un", 0, ["70"])])
+edite(sid, lambda s: s["etapes"][0].update(medias=[{"src": "oc", "id": "x72"}, {"src": "oc", "id": "x71"}]))
+porte(sid)
+ok("des photos déposées à la même seconde, rangées autrement chez OnlyChat : leur image dit laquelle est laquelle", M.flat(i)[0][2] == ["72", "71"] and etat(sid)["etat"] == "pareil")
+ss._empreinte = _image
 
 # --- une étape que le site n'a jamais eue ne part pas sans confirmer
 zero()
@@ -950,6 +961,36 @@ ss.models, ss._createurs, ss.photo, ss.remplir, _m = (lambda cs=None: [dict(MODE
 e = muet(ss.etat, "emma", True)
 ok("l'écran reçoit l'état de chaque copie et le réglage de la model", {"etat", "raison", "le"} <= set(e["scripts"][0]["porte"]) and e["mypuls"] == {"creer": False, "ici": True})
 ss.models = _m
+
+# --- `attend` : son tour vient tout seul, l'écran ne propose pas de l'envoyer
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0].update(message="écrit ici"))
+vus_ = [etat(sid)["attend"]]
+_sur_place, smp._lancer = smp._lancer, lambda f, nom: None       # (le fil n'a pas encore commencé)
+porte(sid)
+vus_.append(etat(sid)["attend"])
+smp._lancer = _sur_place
+redemarre()
+relit()
+vus_.append((etat(sid)["attend"], etat(sid)["etat"]))
+ok("changé ici : personne ne l'attend ; demandé : son tour vient ; porté : plus rien", vus_ == [False, True, (False, "pareil")])
+zero()
+sid = fiche("50. NUIT · ONLYCHAT", TROIS)
+envoie(sid)
+vus_ = [etat(sid)["attend"]]
+smp._lancer = lambda f, nom: None
+smp.reglage("emma", True)
+vus_.append(etat(sid)["attend"])
+smp.ACTIF = False
+vus_.append(etat(sid)["attend"])
+smp.ACTIF = True
+d = ss.lire("emma")
+d["scripts"][sid].setdefault("porte", {})["genre"] = "arret"
+ss._ecrire("emma", d)
+vus_.append(etat(sid)["attend"])
+smp._lancer = _sur_place
+ok("… sans rien demander quand la copie est allumée pour la model, sauf sur une copie du projet ou après un arrêt", vus_ == [False, True, False, False])
 
 # --- en fond : la page répond pendant que MyPuls est lent
 zero()
@@ -1215,9 +1256,10 @@ def mcp(o, a):
     return {"scripts": [{k: v for k, v in x.items() if k != "steps"} for x in LA]} if o == "list_scripts" else {"script": LA[0], "steps": LA[0]["steps"]}
 LA = json.loads(sys.argv[2])
 sys.modules["acces_mypuls"] = types.SimpleNamespace(mcp=mcp, comptes=lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}})
-import scripts_site as ss, scripts_mypuls as smp
+import safe_json, scripts_site as ss, scripts_mypuls as smp
 ss.DOSSIER = pathlib.Path(sys.argv[1])
-ss.models = lambda cs=None: [{"cle": "emma", "nom": "Emma", "compte": "Emmabrn", "mypuls": 1733, "plateforme": "mym", "oc": "", "onlychat": True}]
+# (sur le serveur, la liste des models lit ses réglages par load(…, default={}) : « voir » s'arrêtait là)
+ss.models = lambda cs=None: safe_json.load("rien.json", default={}) == {} and [{"cle": "emma", "nom": "Emma", "compte": "Emmabrn", "mypuls": 1733, "plateforme": "mym", "oc": "", "onlychat": True}]
 smp.main(["voir", "emma"])
 print("APPELS", sorted(set(appels)))
 """

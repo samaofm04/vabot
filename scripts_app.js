@@ -16,6 +16,9 @@
     pareil: 'Comme sur OnlyChat', a_envoyer: 'Changé ici, à envoyer sur OnlyChat', conflit: 'Pas pareil sur OnlyChat : à choisir', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
     mp_pareil: 'Comme sur MyPuls', mp_different: 'Pas pareil que MyPuls', mp_conflit: 'Pas pareil sur MyPuls : à choisir', mp_absent: 'Effacé sur MyPuls',
     mpAllume: 'MyPuls : allumé', mpEteint: 'MyPuls : éteint', mpLecture: 'L’interrupteur de MyPuls se règle sur MyPuls. Ici, il se lit seulement.',
+    po_pareil: 'Comme sur MyPuls', po_a_porter: 'Changé ici, à envoyer sur MyPuls', po_en_cours: 'Part sur MyPuls…', po_refus: 'Pas parti sur MyPuls', po_conflit: 'Pas pareil sur MyPuls : à choisir', po_absent: 'Effacé sur MyPuls', po_sans_copie: 'Pas encore sur MyPuls', po_allume: 'Allumé sur MyPuls : à confirmer',
+    mpCreer: 'Copier aussi sur MyPuls', mpCreerAide: 'Un script envoyé à OnlyChat se crée et se met à jour tout seul sur MyPuls, éteint. Rien n’y est effacé.', mpCreerOui: 'Copier aussi sur MyPuls ?', mpVont: 'Partent tout de suite, éteints ({n}) : {l}. S’il manque quelque chose à l’un d’eux, il ne part pas et le site dit pourquoi.', mpVa: 'Rien à envoyer pour l’instant. Les prochains scripts partiront tout seuls après leur envoi à OnlyChat.', mpCreerNon: 'Ne plus créer sur MyPuls ?', mpCreerNonTexte: 'Les scripts déjà copiés continuent de suivre quand tu les envoies. Les nouveaux n’y seront plus créés.', activer: 'Activer', couper: 'Couper',
+    envoyerPartout: 'Enregistrer et envoyer partout', envoyerPartoutAide: 'Sur OnlyChat et sur MyPuls', garderIci: 'Enregistrer ici seulement', envoyePartout: 'Envoyé sur OnlyChat. La copie MyPuls se fait toute seule.', memeChoseMp: 'OnlyChat a déjà cette version. MyPuls se met à jour.', mpDeja: 'MyPuls a déjà cette version.', mpParti: 'C’est parti sur MyPuls.', mpCeQuiPart: 'Ce qui change sur MyPuls', mpActif: 'Ce script est allumé sur MyPuls : il sert déjà avec les fans, il change pendant l’envoi.', mpEnvoyer: 'Envoyer sur MyPuls', mpReessayer: 'Réessayer', mpVoir: 'Voir et envoyer', bleues: 'Messages pour les chatteurs', ordre: 'Ordre des messages', nMessages: '{n} messages',
     regle: 'Seulement les scripts qui ont ONLYCHAT dans leur titre sur MyPuls. Ils arrivent ici tout seuls.', duAu: 'Du {a} au {b}', duAuAide: 'Changer l’ordre de la liste',
     rienMarque: 'Aucun script avec ONLYCHAT dans le titre. Ajoute ONLYCHAT au titre d’un script sur MyPuls : il arrive ici tout seul.',
     sansMarque: '{n} scripts sans ONLYCHAT dans le titre', sansMarque1: '1 script sans ONLYCHAT dans le titre', sansMarque0: 'Aucun script sans ONLYCHAT dans le titre', dontAllumes: 'dont {n} allumés sur OnlyChat', dontAllume1: 'dont 1 allumé sur OnlyChat', lesVoir: 'Les voir', lesCacher: 'Les cacher', voirVault: 'Voir le vault',
@@ -61,6 +64,9 @@
     pareil: 'Same as OnlyChat', a_envoyer: 'Changed here, send it to OnlyChat', conflit: 'Different on OnlyChat: choose one', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
     mp_pareil: 'Same as MyPuls', mp_different: 'Not the same as MyPuls', mp_conflit: 'Different on MyPuls: choose one', mp_absent: 'Deleted on MyPuls',
     mpAllume: 'MyPuls: on', mpEteint: 'MyPuls: off', mpLecture: 'The MyPuls switch is set on MyPuls. Here it is read only.',
+    po_pareil: 'Same as MyPuls', po_a_porter: 'Changed here, to send to MyPuls', po_en_cours: 'Going to MyPuls…', po_refus: 'Not sent to MyPuls', po_conflit: 'Different on MyPuls: choose one', po_absent: 'Deleted on MyPuls', po_sans_copie: 'Not on MyPuls yet', po_allume: 'On at MyPuls: to confirm',
+    mpCreer: 'Copy to MyPuls too', mpCreerAide: 'A script sent to OnlyChat is created and kept up to date on MyPuls on its own, turned off. Nothing is deleted there.', mpCreerOui: 'Copy to MyPuls too?', mpVont: 'Going right away, turned off ({n}): {l}. If one of them misses something, it stays here and the site says why.', mpVa: 'Nothing to send for now. The next scripts will go on their own once sent to OnlyChat.', mpCreerNon: 'Stop creating on MyPuls?', mpCreerNonTexte: 'The scripts already copied keep following when you send them. New ones will no longer be created there.', activer: 'Turn on', couper: 'Turn off',
+    envoyerPartout: 'Save and send everywhere', envoyerPartoutAide: 'To OnlyChat and MyPuls', garderIci: 'Save here only', envoyePartout: 'Sent to OnlyChat. The MyPuls copy is on its way.', memeChoseMp: 'OnlyChat already has this version. MyPuls is being updated.', mpDeja: 'MyPuls already has this version.', mpParti: 'On its way to MyPuls.', mpCeQuiPart: 'What changes on MyPuls', mpActif: 'This script is on at MyPuls: it is already used with fans, and it changes while it is sent.', mpEnvoyer: 'Send to MyPuls', mpReessayer: 'Try again', mpVoir: 'See and send', bleues: 'Messages for the chatters', ordre: 'Order of the messages', nMessages: '{n} messages',
     regle: 'Only the scripts with ONLYCHAT in their MyPuls title. They arrive here on their own.', duAu: '{a} to {b}', duAuAide: 'Change the order of the list',
     rienMarque: 'No script with ONLYCHAT in its title. Add ONLYCHAT to the title of a script on MyPuls: it shows up here on its own.',
     sansMarque: '{n} scripts without ONLYCHAT in their title', sansMarque1: '1 script without ONLYCHAT in its title', sansMarque0: 'No script without ONLYCHAT in its title', dontAllumes: '{n} of them turned on at OnlyChat', dontAllume1: '1 of them turned on at OnlyChat', lesVoir: 'Show them', lesCacher: 'Hide them', voirVault: 'Show the vault',
@@ -313,18 +319,40 @@
   // où en est le script : sur OnlyChat, puis par rapport à sa copie de MyPuls
   function pastilles(s) {
     if (!D.admin) { return ''; }
-    return (s.etat !== 'pareil' || !horsOC() ? '<span class="es ' + s.etat + '">' + (s.etat === 'site' && D.synchro.premiere ? T.litCourt : T[s.etat]) + '</span>' : '') + (s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : '');
+    return (s.etat !== 'pareil' || !horsOC() ? '<span class="es ' + s.etat + '">' + (s.etat === 'site' && D.synchro.premiere ? T.litCourt : T[s.etat]) + '</span>' : '') + pastilleMp(s);
+  }
+  // sa copie MyPuls (scripts_mypuls.etat) : une copie qui n'existe pas n'est dite que si le site les crée pour cette model
+  function pastilleMp(s) {
+    var p = s.porte;
+    if (!p || horsOC()) { return s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : ''; }
+    var e = p.attend ? 'en_cours' : p.etat;             // (dans la file : rien à cliquer)
+    return e === 'sans_copie' && !versMp(s) ? '' : '<span class="es ' + e + '"' + (p.raison ? ' title="' + h(p.raison) + '"' : '') + '>' + T['po_' + e] + '</span>';
+  }
+  // ce script part-il aussi sur MyPuls ? (`ici` : seul le site en ligne y écrit)
+  function versMp(s) { return !!(D.mypuls && D.mypuls.ici && !horsOC() && s.marque && !s.prive && (s.mp || D.mypuls.creer)); }
+  function allumeMp(s) { return !!(s.mp && s.mp.actif) || !!(s.porte && s.porte.etat === 'allume'); }
+  // la copie est faite, en route ou dans la file. Sinon (refusée, à choisir, effacée) l'écran dit pourquoi : pas de « c'est parti »
+  function mpPart(p) { return !!p && (p.attend || p.etat === 'en_cours' || p.etat === 'pareil'); }
+  function mpEnRoute() { return D.scripts.some(function (s) { return s.porte && (s.porte.etat === 'en_cours' || s.porte.attend); }); }
+  function interMp(s) { return s.mp ? '<small class="mpa' + (s.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (s.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : ''; }
+  // la copie MyPuls attend quelque chose de la personne : quoi, et le bouton
+  function attenteMp(s) {
+    var p = s.porte;
+    if (!p || p.attend || !versMp(s) || !s.oc_id || ['refus', 'allume', 'a_porter'].indexOf(p.etat) < 0) { return ''; }
+    // (OnlyChat n'a pas encore cette version : le bouton du bas envoie aux deux)
+    if (p.etat === 'a_porter' && s.etat !== 'pareil') { return ''; }
+    return '<div class="info choix"><b>' + (p.etat === 'a_porter' ? T.mypuls : T['po_' + p.etat]) + '</b> ' + h(p.etat === 'allume' ? '' : p.raison) + ' <button class="bt" data-a="porter">' + (p.etat === 'refus' ? T.mpReessayer : p.etat === 'allume' ? T.mpVoir : T.mpEnvoyer) + '</button></div>';
   }
   // l'interrupteur est celui d'OnlyChat ; celui de MyPuls se lit seulement
   function allume(s) {
     var la = s.oc_id && s.etat !== 'absent';
     return '<div class="al">' + (!la ? '<span class="rien" title="' + T.site + '">—</span>' : (D.admin ? inter(s.actif, 'actif', 'data-k="' + s.cle + '"', T.actifOC) : '<span class="pt' + (s.actif ? ' on' : '') + '"></span>') + '<span>OnlyChat</span>') +
-      (s.mp ? '<small class="mpa' + (s.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (s.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : '') + '</div>';
+      interMp(s) + '</div>';
   }
   function ligne(s) {
     var la = s.oc_id && s.etat !== 'absent', ad = D.admin, p = pastilles(s);
     return '<div class="l' + (horsOC() ? ' us' : '') + '" data-n="' + h(norme(s.nom)) + '"' + (la && ad && D.dossiers.length ? ' draggable="true" data-range="' + s.cle + '"' : '') + '>' + (horsOC() ? '' : allume(s)) +
-      '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (p ? '<span class="pas">' + p + '</span>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
+      '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (p ? '<span class="pas">' + p + '</span>' : '') + (ad && s.porte && s.porte.etat === 'refus' && versMp(s) ? '<small class="de mal">MyPuls : ' + h(s.porte.raison) + '</small>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
       '<div class="ps">' + puces(s) + '</div>' +
       '<div class="ac"><button class="cr" data-a="lire" data-k="' + s.cle + '" title="' + T.lecture + '" aria-label="' + T.lecture + '">' + ic('oeil') + '</button>' + (ad ?
         '<button class="cr" data-a="ouvrir" data-k="' + s.cle + '" title="' + T.modifier + '" aria-label="' + T.modifier + '">' + ic('crayon') + '</button><button class="cr" data-a="copier" data-k="' + s.cle + '" title="' + T.copier + '" aria-label="' + T.copier + '">' + ic('copie') + '</button>' +
@@ -382,7 +410,7 @@
     var tout = ad ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' : '';
     t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '">' + boutonOrdre(vus) + '<span class="sp"></span>' + (ad ? (tri ? '' : tout) + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
     t.push('<div class="caches" data-rien hidden><span></span><button class="lien" data-a="tout-revoir">' + T.toutRevoir + '</button></div>');
-    if (tri) { t.push('<p class="ai regle">' + T.regle + '</p>'); }
+    if (tri) { t.push('<div class="regle"><p class="ai">' + T.regle + '</p>' + (ad && D.mypuls && D.mypuls.ici ? '<span class="mpr" title="' + T.mpCreerAide + '">' + T.mpCreer + inter(D.mypuls.creer, 'mp-creer', '', T.mpCreer) + '</span>' : '') + '</div>'); }
     // (jamais un écran blanc : une model sans aucun script marqué, dont les dossiers OnlyChat ne tiennent que des cachés)
     t.push(cartes(vus, false) || '<div class="carte tab"><div class="videl">' + rienVu() + '</div></div>');
     if (!tri) { if (ad && surMp()) { t.push(vault()); } return t.join(''); }
@@ -445,9 +473,10 @@
   }
   function edition() {
     var n = E.etapes.length, neuf = !E.oc_id;
-    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span>' + (E.mp && E.mp.etat ? '<span class="es ' + E.mp.etat + '">' + T['mp_' + E.mp.etat] + '</span><small class="mpa' + (E.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (E.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : '') + '<span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span>' + '<span class="pas" data-mp>' + pastilleMp(E) + interMp(E) + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
       (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
       (E.choix_mp ? '<div class="info choix"><b>' + T.choixMpTitre + '</b> ' + T.choixMpTexte + ' <button class="bt" data-a="choix-mp">' + T.voirChoix + '</button></div>' : '') +
+      '<div data-mpa>' + attenteMp(E) + '</div>' +
       '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
       [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.bleuPour, T.bleuVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
       '<label><span>' + T.nom + '</span><input class="ch" maxlength="200" data-p="nom" value="' + h(E.nom) + '"></label>' + (horsOC() ? '' : E.marque ? '<p class="ai">' + T.gardeMarque + '</p>' : SEULS ? '<p class="ai">' + T.ajouteMarque + '</p>' : '') +
@@ -459,7 +488,7 @@
       E.etapes.map(function (e, i) { return etape(e, i) + entre(e, i, n); }).join('') +
       '<button class="bt aj" data-a="etape">' + ic('plus') + T.ajoutEtape + '</button>' + bleu(T.bleuFin, 'fin', E.fin) + ((E.orphelins || []).length ? bleu(T.orphelins, 'orphelins', E.orphelins) : '') +
       '<div class="pied"><span class="nm" data-nm>' + (touche ? T.nonEnregistre : '') + '</span><span class="sp"></span>' + (neuf || E.etat === 'absent' ? '<button class="bt" data-a="prive">' + (E.prive ? T.gardePlus : T.gardeIci) + '</button>' : '') +
-      '<button class="bt" data-a="modele">' + ic('copie') + T.modele + '</button><button class="bt" data-a="garder">' + T.garder + '</button>' + (D.cle && plat().relie && !E.prive && E.etat !== 'absent' ? '<button class="bt p" data-a="envoyer">' + T.envoyer + '</button>' : '') + '</div>';
+      '<button class="bt" data-a="modele">' + ic('copie') + T.modele + '</button><button class="bt" data-a="garder">' + (versMp(E) ? T.garderIci : T.garder) + '</button>' + (D.cle && plat().relie && !E.prive && E.etat !== 'absent' ? '<button class="bt p" data-a="envoyer"' + (versMp(E) ? ' title="' + T.envoyerPartoutAide + '">' + T.envoyerPartout : '>' + T.envoyer) + '</button>' : '') + '</div>';
   }
   function heures(x) { return String(x).replace('.', EN ? '.' : ',') + ' h'; }
 
@@ -786,9 +815,23 @@
     clearTimeout(minuteur);
     minuteur = setTimeout(function () {
       if (!document.contains(root)) { return; }
-      if (root.offsetParent === null || document.hidden || touche || occupe || vue !== 'liste' || root.querySelector('dialog[open]')) { veiller(); return; }
+      var cache = root.offsetParent === null || document.hidden || occupe || root.querySelector('dialog[open]');
+      if (!cache && vue === 'edition' && E && mpEnRoute()) { suivreMp().then(veiller, veiller); return; }
+      if (cache || touche || vue !== 'liste') { veiller(); return; }
       etat().catch(veiller);
-    }, D && D.synchro.en_cours ? 3000 : 60000);
+    }, !D ? 60000 : D.synchro.en_cours ? 3000 : mpEnRoute() ? 5000 : 60000);
+  }
+  // l'éditeur ouvert pendant que la copie MyPuls part : seules sa pastille et sa raison changent, jamais ce qu'on écrit
+  function suivreMp() {
+    var k = E.cle;
+    return api('etat?' + q({ m: D.model })).then(function (d) {
+      if (!E || E.cle !== k || d.model !== D.model || vue !== 'edition') { return; }
+      D.scripts = d.scripts; D.mypuls = d.mypuls;
+      var s = trouver(k);
+      if (!s) { return; }
+      E.porte = s.porte; E.mp = s.mp;
+      root.querySelector('[data-mp]').innerHTML = pastilleMp(E) + interMp(E); root.querySelector('[data-mpa]').innerHTML = attenteMp(E);
+    });
   }
   function memoire() { try { return localStorage.getItem('sco-model') || ''; } catch (e) { return ''; } }
   /* le drapeau du haut du site (marketSet : localStorage vault_market, le même
@@ -817,11 +860,12 @@
   function sortir(suite) { if (touche) { demander(T.quitter, '', T.oui).then(function () { touche = false; suite(); }); } else { suite(); } }
 
   function lignesDiff(l) {
-    var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres };
-    function val(k, v) { return v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : k === 'medias' && typeof v === 'number' ? dit(T.nMedias, { n: v }) : String(v).slice(0, 220); }
+    var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres, bleues: T.bleues, ordre: T.ordre };
+    function val(k, v) { return k === 'bleues' ? dit(T.nMessages, { n: v }) : v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : k === 'medias' && typeof v === 'number' ? dit(T.nMedias, { n: v }) : String(v).slice(0, 220); }
     return '<div class="dfs">' + l.map(function (x) {
       var ou = x.ou ? T.etape + ' ' + x.ou : T.leScript;
       if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h((x.avant || x.apres).slice(0, 220)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
+      if (x.quoi === 'ordre') { return '<div class="df"><b>' + ou + ' · ' + T.ordre + '</b></div>'; }
       return '<div class="df"><b>' + ou + ' · ' + nomme[x.quoi] + '</b><del>' + h(val(x.quoi, x.avant)) + '</del><ins>' + h(val(x.quoi, x.apres)) + '</ins></div>';
     }).join('') + '</div>';
   }
@@ -837,7 +881,8 @@
       if (r.souci) { fenetre('<h2>' + T.ceQuiPart + '</h2><ul>' + r.souci.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button></div>'); return; }
       if (r.conflit) { return etat().then(function () { ouvrir(E.cle); choix(); }); }
       if (r.manquent) { manque(r); return; }
-      if (!r.changes.length) { mot(T.memeChose); return etat(); }
+      // rien de neuf pour OnlyChat : les messages des chatteurs, eux, vont sur MyPuls
+      if (!r.changes.length) { return versMp(E) ? porter(T.memeChoseMp, T.memeChose) : (mot(T.memeChose), etat()); }
       var f = fenetre('<h2>' + T.ceQuiPart + '</h2>' + (r.nouveau ? '<p>' + T.nouveauInactif + '</p>' : r.actif ? '<p class="att">' + T.actifAttention + '</p>' : '') + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.envoyerOui + '</button></div>', true);
       f.querySelector('[data-ok]').onclick = function () {
         f.close();
@@ -845,9 +890,32 @@
           return api('envoyer', { m: D.model, cle: E.cle, v: E.v, essai: false }).then(function (x) {
             if (x.manquent) { manque(x); }
             if (x.conflit || x.souci || x.manquent) { return etat(); }
-            mot(T.envoye); return etat();
+            mot(T.envoye);
+            return etat().then(function () {
+              if (!E || !versMp(E)) { return; }
+              // allumé sur MyPuls : rien n'y part sans avoir montré ce qui change
+              if (allumeMp(E)) { return porter(); }
+              if (mpPart(E.porte)) { mot(T.envoyePartout); }
+            });
           }, function (e) { faux(e); return etat(); });
         });
+      };
+    });
+  }
+  /* La copie MyPuls, demandée à la main. Éteinte là-bas, elle part sans autre
+     question ; allumée, la fenêtre montre d'abord ce qui change, et ne vaut que
+     pour cette version (`v`). `dit1`, `dit0` : quoi dire si elle part, ou s'il
+     n'y a rien à envoyer. */
+  function porter(dit1, dit0) {
+    return garder().then(function () { return agir('porter', E.cle, { essai: true }); }).then(function (r) {
+      if (r.porte.etat === 'pareil') { mot(dit0 || T.mpDeja); return etat(); }
+      if (r.porte.etat === 'conflit' || r.porte.etat === 'absent') { return etat().then(function () { mot(T['po_' + r.porte.etat], true); if (E && E.choix_mp) { choixMp(); } }); }
+      function parti(x) { if (mpPart(x.porte)) { mot(dit1 || T.mpParti); } else { mot(T['po_' + x.porte.etat], true); } return etat(); }
+      if (!allumeMp({ mp: E.mp, porte: r.porte }) || !r.changes.length) { return agir('porter', E.cle, { v: r.v }).then(parti); }
+      var f = fenetre('<h2>' + T.mpCeQuiPart + '</h2><p class="att">' + T.mpActif + '</p>' + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.mpEnvoyer + '</button></div>', true);
+      f.querySelector('[data-ok]').onclick = function () {
+        f.close();
+        seul(function () { return agir('porter', E.cle, { confirme: true, v: r.v }).then(parti, function (e) { faux(e); return etat(); }); });
       };
     });
   }
@@ -926,6 +994,14 @@
     envoyer: function () { seul(envoyer); },
     choix: choix,
     'choix-mp': choixMp,
+    porter: function () { seul(function () { return porter(); }); },
+    // la copie automatique sur MyPuls, model par model : d'abord ce qui partira
+    'mp-creer': function () {
+      var oui = !D.mypuls.creer, l = D.scripts.filter(function (s) { return s.marque && s.oc_id && s.etat === 'pareil' && s.porte && ['sans_copie', 'a_porter'].indexOf(s.porte.etat) >= 0; });
+      demander(oui ? T.mpCreerOui : T.mpCreerNon, !oui ? T.mpCreerNonTexte : T.mpCreerAide + ' ' + (l.length ? dit(T.mpVont, { n: l.length, l: enOrdre(l).map(function (s) { return s.nom; }).join(', ') }) : T.mpVa), oui ? T.activer : T.couper).then(function () {
+        seul(function () { return agir('reglage_mypuls', '', oui).then(function () { return etat(); }); });
+      });
+    },
     prive: function () { seul(function () { return garder().then(function () { return agir('prive', E.cle, !E.prive); }).then(function () { return etat(); }); }); },
     modele: function () { seul(function () { return garder().then(function () { return agir('copier', E.cle); }).then(function (r) { return agir('prive', r.cle, true); }).then(function () { mot(T.enregistre); return etat(); }); }); },
     decrire: function () { seul(function () {

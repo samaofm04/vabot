@@ -3992,6 +3992,7 @@ function ouvre(s, x, model) { debut(x, [s2, s9, main], model); var o = { src: da
     # l'envoi réel refusé : la page revenait à la fiche sans un mot
     r_ = subprocess.run(["node", "-e", "var T = { ceQuiPart: 'CE QUI PART', manquent: '{n} MANQUENT', envoye: 'PARTI', fermer: 'F', importer: 'I' }, D = { model: 'emma' }, E = { cle: 's', v: 1 }, dits = [], bouton = {}, tours = 0;\n"
                          + fonctions_("dit", "envoyer", "manque") + """
+function versMp() { return false; }
 function garder() { return Promise.resolve(); } function seul(f) { return Promise.resolve().then(f); } function etat() { tours++; return Promise.resolve(); } function lignesDiff() { return ''; }
 function mot(t) { dits.push(t); } function faux(e) { dits.push(e.message); } function demander(t, x, b) { dits.push([x, b].join('|')); return new Promise(function () {}); }
 function fenetre() { return { close: function () {}, querySelector: function () { return bouton; } }; }
@@ -4000,6 +4001,72 @@ envoyer().then(function () { bouton.onclick(); return new Promise(function (f) {
                         capture_output=True, text=True)
     ok("envoi refusé après « Ce qui part » : le nombre et chaque raison se voient, et la fiche se relit",
        r_.stdout.strip() and json.loads(r_.stdout) == [["2 MANQUENT « LIT » : 5 dans le vault, 4 sur OnlyChat · autre|F", "PARTI"], 2])
+    # --- la copie MyPuls (31/12/2026) : ce que l'écran en dit, et ce qui part quand on clique
+    base_ = """var T = {}, D = { model: 'm0', models: [{ cle: 'm0', plateforme: 'mym', onlychat: true }, { cle: 'm1', plateforme: 'onlyfans', onlychat: false }], mypuls: { ici: true, creer: false }, scripts: [] };
+'po_pareil po_a_porter po_en_cours po_refus po_conflit po_absent po_sans_copie po_allume mp_pareil envoye envoyePartout memeChose memeChoseMp mpDeja mpParti mpReessayer mpVoir mpEnvoyer mpAllume mpEteint mypuls'.split(' ').forEach(function (k) { T[k] = k; });
+function s(porte, plus) { return Object.assign({ cle: 's', v: 7, nom: 'A', marque: true, oc_id: 'o', etat: 'pareil', mp: { id: '1', actif: false }, porte: Object.assign({ etat: 'pareil', raison: '', attend: false }, porte) }, plus); }
+""" + fonctions_("h", "dit", "plat", "horsOC", "pastilleMp", "versMp", "allumeMp", "mpPart", "mpEnRoute", "attenteMp", "envoyer", "porter", "manque")
+    r_ = subprocess.run(["node", "-e", base_ + """
+function lu(x) { return x.replace(/<button[^>]*>/g, '[').replace(/<.button>/g, ']').replace(/<[^>]*>/g, '').trim(); }
+var r = { past: [s({}), s({ etat: 'a_porter' }), s({ etat: 'a_porter', attend: true }), s({ etat: 'sans_copie' }, { mp: null }), s({ etat: 'refus', raison: 'dit "non"' })].map(pastilleMp).map(lu), titre: / title="dit &quot;non&quot;"/.test(pastilleMp(s({ etat: 'refus', raison: 'dit "non"' }))) };
+r.vers = [versMp(s({})), versMp(s({}, { mp: null })), versMp(s({}, { marque: false })), versMp(s({}, { prive: true }))];
+D.mypuls.creer = true; r.creer = [versMp(s({}, { mp: null })), lu(pastilleMp(s({ etat: 'sans_copie' }, { mp: null })))];
+r.bande = [s({ etat: 'refus', raison: 'Étape 2 : <b>' }), s({ etat: 'allume', raison: 'rien ne part' }), s({ etat: 'a_porter', raison: 'changé' }), s({ etat: 'a_porter' }, { etat: 'a_envoyer' }), s({ etat: 'a_porter', attend: true }), s({}), s({ etat: 'conflit' }), s({ etat: 'refus' }, { oc_id: '' })].map(attenteMp).map(lu);
+r.route = [[s({})], [s({}), s({ etat: 'en_cours' })], [s({ etat: 'sans_copie', attend: true })], [s({ etat: 'a_porter' })]].map(function (l) { D.scripts = l; return mpEnRoute(); });
+D.mypuls.ici = false; r.ailleurs = [versMp(s({})), attenteMp(s({ etat: 'refus' }))]; D.mypuls.ici = true;
+D.model = 'm1'; r.us = [versMp(s({})), lu(pastilleMp(s({}, { mp: { id: '1', etat: 'pareil' } })))];
+console.log(JSON.stringify(r));"""], capture_output=True, text=True)
+    vu_ = json.loads(r_.stdout or "{}")
+    ok("copie MyPuls : chaque état a sa pastille ; dans la file, elle part ; pas de copie et rien qui la crée, rien n'est dit",
+       vu_.get("past") == ["po_pareil", "po_a_porter", "po_en_cours", "", "po_refus"] and vu_.get("titre") is True and vu_.get("creer") == [True, "po_sans_copie"])
+    ok("… elle suit un script relié ou à créer, jamais un script sans la marque, gardé ici, d'une model hors d'OnlyChat, ni depuis un poste",
+       vu_.get("vers") == [True, False, False, False] and vu_.get("ailleurs") == [False, ""] and vu_.get("us") == [False, "mp_pareil"])
+    ok("… l'éditeur propose de l'envoyer seulement quand elle attend la personne",
+       vu_.get("bande") == ["po_refus Étape 2 : &lt;b&gt; [mpReessayer]", "po_allume  [mpVoir]", "mypuls changé [mpEnvoyer]", "", "", "", "", ""] and vu_.get("route") == [False, True, True, False])
+    r_ = subprocess.run(["node", "-e", base_ + """
+var E, dits, parts, fen, X, choisi;
+function garder() { return Promise.resolve(); } function seul(f) { return Promise.resolve().then(f); } function etat() { E = X.apres || E; return Promise.resolve(); } function lignesDiff(l) { return l.length; }
+function mot(t, mal) { dits.push((mal ? '!' : '') + t); } function faux(e) { dits.push('!' + e.message); } function choixMp() { choisi++; }
+function fenetre(x) { fen.push(/mpEnvoyer/.test(x) ? 'mp' : 'oc'); var b = {}; fenetre.b = b; return { close: function () {}, querySelector: function () { return b; } }; }
+function api(u, c) { return Promise.resolve(c.essai ? { changes: X.oc || [] } : { envoye: true }); }
+function agir(a, k, v) { if (v.essai) { return Promise.resolve({ porte: X.essai || E.porte, changes: X.mp || [], v: 7 }); } parts.push(v); return X.rate ? Promise.reject(new Error(X.rate)) : Promise.resolve({ porte: X.rendu || { etat: 'a_porter', attend: true } }); }
+function attends() { return new Promise(function (f) { setTimeout(f, 15); }); }
+async function joue(x, clics) {
+  X = x; E = x.avant; dits = []; parts = []; fen = []; choisi = 0;
+  await envoyer(); await attends();
+  for (var i = 0; i < clics; i++) { fenetre.b.onclick(); await attends(); }
+  return [fen.join(), dits.join(), JSON.stringify(parts), choisi];
+}
+(async function () {
+  var route = { etat: 'a_porter', attend: true }, on = { mp: { id: '1', actif: true } }, r = {};
+  r.eteint = await joue({ avant: s({}), oc: [1], apres: s(route) }, 1);
+  r.refuse = await joue({ avant: s({}), oc: [1], apres: s({ etat: 'refus', raison: 'x' }) }, 1);
+  r.seulOC = await joue({ avant: s({ etat: 'sans_copie' }, { mp: null }), oc: [1] }, 1);
+  r.allume0 = await joue({ avant: s({}, on), oc: [1], apres: s({ etat: 'allume' }, on), mp: [1] }, 1);
+  r.allumeEnRoute = await joue({ avant: s({}, on), oc: [1], apres: s({ etat: 'en_cours' }, on), mp: [1] }, 1);       // (le site regarde encore là-bas)
+  r.allume1 = await joue({ avant: s({}, on), oc: [1], apres: s({ etat: 'allume' }, on), mp: [1] }, 2);
+  r.vieux = await joue({ avant: s({}, on), oc: [1], apres: s({ etat: 'allume' }, on), mp: [1], rate: 'recharge' }, 2);
+  r.bleues = await joue({ avant: s({}), essai: { etat: 'a_porter' }, mp: [1] }, 0);
+  r.bleuesRefus = await joue({ avant: s({}), essai: { etat: 'a_porter' }, mp: [1], rendu: { etat: 'refus', raison: 'x' } }, 0);
+  r.rien = await joue({ avant: s({}) }, 0);
+  r.rienSeulOC = await joue({ avant: s({ etat: 'sans_copie' }, { mp: null }) }, 0);
+  r.conflit = await joue({ avant: s({ etat: 'conflit' }, { choix_mp: [1] }) }, 0);
+  r.efface = await joue({ avant: s({ etat: 'absent' }) }, 0);
+  r.allumePareil = await joue({ avant: s({ etat: 'refus' }, on), mp: [] }, 0);
+  console.log(JSON.stringify(r));
+})();"""], capture_output=True, text=True)
+    vu_ = json.loads(r_.stdout or "{}")
+    ok("enregistrer et envoyer partout : OnlyChat d'abord, la copie MyPuls ensuite sans autre question ; refusée, l'écran ne dit pas qu'elle part",
+       vu_.get("eteint") == ["oc", "envoye,envoyePartout", "[]", 0] and vu_.get("refuse") == ["oc", "envoye", "[]", 0] and vu_.get("seulOC") == ["oc", "envoye", "[]", 0])
+    ok("… allumé sur MyPuls : ce qui y change est montré, et rien n'y part avant le deuxième clic, qui ne vaut que pour cette version",
+       vu_.get("allume0") == vu_.get("allumeEnRoute") == ["oc,mp", "envoye", "[]", 0] and vu_.get("allume1") == ["oc,mp", "envoye,mpParti", '[{"confirme":true,"v":7}]', 0] and vu_.get("vieux") == ["oc,mp", "envoye,!recharge", '[{"confirme":true,"v":7}]', 0])
+    ok("… rien de neuf pour OnlyChat, mais une ligne bleue de plus : elle part sur MyPuls, ou l'écran dit que non",
+       vu_.get("bleues") == ["", "memeChoseMp", '[{"v":7}]', 0] and vu_.get("bleuesRefus") == ["", "!po_refus", '[{"v":7}]', 0]
+       and vu_.get("rien") == ["", "memeChose", "[]", 0] and vu_.get("rienSeulOC") == ["", "memeChose", "[]", 0])
+    ok("… deux versions, ou effacé là-bas : rien ne part, l'écran le dit et ouvre le choix",
+       vu_.get("conflit") == ["", "!po_conflit", "[]", 1] and vu_.get("efface") == ["", "!po_absent", "[]", 0] and vu_.get("allumePareil") == ["", "memeChoseMp", '[{"v":7}]', 0])
+    ok("les textes de la copie MyPuls existent dans les deux langues",
+       all(js_.count(f"{k_}: '") == 2 for k_ in "po_pareil po_a_porter po_en_cours po_refus po_conflit po_absent po_sans_copie po_allume mpCreer mpCreerAide mpCreerOui mpVont mpVa mpCreerNon mpCreerNonTexte envoyerPartout garderIci envoyePartout memeChoseMp mpDeja mpParti mpCeQuiPart mpActif mpEnvoyer mpReessayer mpVoir bleues ordre nMessages".split()))
 ok("le choix compare par jumeau partout (tuile, clic, ajout) ; ▶ ouvre la vidéo de l'onglet montré, dans les deux vaults",
    choix_.count("meme(") == 4 and "pris.push(x)" in choix_ and "y.src === x.src" not in choix_ and "grand(b.dataset.s, b.dataset.vl," in choix_ and "src === 'mym'" not in js_.split("function grand(src, id, vu)")[1].split("\n  }")[0])
 
