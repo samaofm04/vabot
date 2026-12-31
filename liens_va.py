@@ -200,8 +200,39 @@ def _etat() -> Dict[str, Any]:
 _ETAT_DU_DISQUE = _etat     # voir lien_de
 
 
+class RegistreNonEcrit(OSError):
+    """Le registre des liens n'a pas pu être écrit (disque plein, droits)."""
+
+
+# Un seul « lire, modifier, écrire » à la fois sur liens_va.json : il est
+# réécrit en entier, par la synchro, les reprises et les créations, chacune
+# dans son fil. Jamais tenu pendant un appel à GetMySocial ou à MyPuls.
+_REGISTRE_VERROU = __import__("threading").RLock()
+
+
+def _registre_sous_verrou(f):
+    def tenu(*a, **k):
+        with _REGISTRE_VERROU:
+            return f(*a, **k)
+    tenu.__name__, tenu.__doc__ = f.__name__, f.__doc__
+    return tenu
+
+
 def _ecrire(d: Dict[str, Any]) -> None:
-    safe_json.write_text(ETAT_FICHIER, json.dumps(d, ensure_ascii=False, indent=2))
+    # safe_json rend False sans lever : jeté, un lien créé pour de bon chez
+    # GetMySocial et MyPuls passait pour noté, puis se refaisait en double
+    if not safe_json.write_text(ETAT_FICHIER, json.dumps(d, ensure_ascii=False, indent=2)):
+        raise RegistreNonEcrit(f"{ETAT_FICHIER.name} non écrit")
+
+
+def _cree_mais_pas_note(url: str, tracking: str) -> Dict[str, Any]:
+    """Le lien existe, le registre ne le sait pas : le manager doit le lire,
+    avec l'adresse, sinon il reclique et en crée un second."""
+    print(f"[lien] ALERTE : {url} créé mais absent du registre ({ETAT_FICHIER.name} non écrit)",
+          flush=True)
+    return {"ok": False, "tracking": tracking,
+            "erreur": f"le lien {url} est créé, mais le site n'a pas pu le noter (disque plein ?). "
+                      "Ne reclique pas, ça en créerait un deuxième : préviens l'admin."}
 
 
 def mypuls_actif() -> bool:
@@ -894,17 +925,21 @@ def creer_pour(gid: str, uid: str, pseudo: str, par: str = "",
     if not pays.get("ok"):
         print(f"[lien] {g.get('shortcode')} : pays non filtrés ({pays.get('erreur')})", flush=True)
 
-    d = _etat()
-    (d.setdefault("liens", {}))[f"{gid}:{uid}"] = {
-        "pseudo": pseudo, "numero": n, "groupe": groupe, "manager": manager,
-        # garde l'identifiant GetMySocial : le deplacement s'en sert, et le
-        # retrouver par shortcode coute une liste entiere a chaque fois
-        "link_id": g.get("id", ""),
-        "public_url": g["url"], "shortcode": g["shortcode"],
-        "tracking": t["url"], "code": t["code"], "par": str(par),
-        "pays": bool(pays.get("ok")), "pays_erreur": str(pays.get("erreur") or ""),
-        "quand": int(_t.time())}
-    _ecrire(d)
+    try:
+        with _REGISTRE_VERROU:
+            d = _etat()
+            (d.setdefault("liens", {}))[f"{gid}:{uid}"] = {
+                "pseudo": pseudo, "numero": n, "groupe": groupe, "manager": manager,
+                # garde l'identifiant GetMySocial : le deplacement s'en sert, et le
+                # retrouver par shortcode coute une liste entiere a chaque fois
+                "link_id": g.get("id", ""),
+                "public_url": g["url"], "shortcode": g["shortcode"],
+                "tracking": t["url"], "code": t["code"], "par": str(par),
+                "pays": bool(pays.get("ok")), "pays_erreur": str(pays.get("erreur") or ""),
+                "quand": int(_t.time())}
+            _ecrire(d)
+    except RegistreNonEcrit:
+        return _cree_mais_pas_note(g["url"], t["url"])
     # le 50/50 APRES le lien : un echec ici laisse un lien qui marche (tout
     # chez la premiere modele), note dans la fiche et repris par
     # reprendre_variantes ; dans l'autre ordre, un echec GetMySocial aurait
@@ -990,6 +1025,10 @@ def poser_variante(gid: str, uid: str) -> Dict[str, Any]:
         f = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
         f["variante"] = dict(f.get("variante") or {}, **kw)
         _ecrire(d)
+
+    # pas de @ ni de « with » au-dessus : le patch local 99-threads-mypuls
+    # (VPS) s'accroche aux premières lignes de noter
+    noter = _registre_sous_verrou(noter)
 
     if not fv.get("tracking"):
         # le meme nom que le tracking Emy : le podium (registre, nom MyPuls)
@@ -1122,12 +1161,13 @@ def reprendre_variantes(gid: str = TWITTER_ID) -> Dict[str, Any]:
                     if rb.get("tracking"):
                         # le tracking Emy existe, la destination n'a pas suivi :
                         # le refaire en créerait un second, à vie
-                        d = _etat()
-                        f = (d.setdefault("liens", {})).setdefault(cle, {})
-                        f["variante"] = dict(f.get("variante") or {}, posee=False, a_verifier=True,
-                                             erreur=f'tracking Emy {rb["tracking"]} créé, '
-                                                    f'lien non rebranché : {rb.get("erreur")}')
-                        _ecrire(d)
+                        with _REGISTRE_VERROU:
+                            d = _etat()
+                            f = (d.setdefault("liens", {})).setdefault(cle, {})
+                            f["variante"] = dict(f.get("variante") or {}, posee=False, a_verifier=True,
+                                                 erreur=f'tracking Emy {rb["tracking"]} créé, '
+                                                        f'lien non rebranché : {rb.get("erreur")}')
+                            _ecrire(d)
                         bilan["a_verifier"].append(qui)
                     else:
                         bilan["rates"].append(f'{qui} : {rb.get("erreur")}')
@@ -1142,9 +1182,10 @@ def reprendre_variantes(gid: str = TWITTER_ID) -> Dict[str, Any]:
             (bilan["a_verifier"] if fv.get("a_verifier") else bilan["rates"]).append(
                 f'{qui} : {r.get("erreur")}')
             if r.get("cookie"):
-                d = _etat()
-                d["cookie_refuse"] = _empreinte(ck)
-                _ecrire(d)
+                with _REGISTRE_VERROU:
+                    d = _etat()
+                    d["cookie_refuse"] = _empreinte(ck)
+                    _ecrire(d)
                 bilan["cookie"] = True
                 break
             if "session MyPuls" in str(r.get("erreur")):
@@ -1274,24 +1315,26 @@ def reprendre_pays(gid: str) -> Dict[str, Any]:
             qui = f.get("shortcode") or cle
             if f.get("pays") is False:
                 r = poser_pays(str(f["link_id"]), equipe)
-                d = _etat()
-                x = d["liens"][cle]
-                n = int(x.get("pays_essais") or 0) + 1
-                x.update(pays=bool(r.get("ok")), pays_erreur=str(r.get("erreur") or ""),
-                         pays_essais=n, pays_a_verifier=not r.get("ok") and n >= ESSAIS_PAYS)
-                _ecrire(d)
+                with _REGISTRE_VERROU:
+                    d = _etat()
+                    x = d["liens"][cle]
+                    n = int(x.get("pays_essais") or 0) + 1
+                    x.update(pays=bool(r.get("ok")), pays_erreur=str(r.get("erreur") or ""),
+                             pays_essais=n, pays_a_verifier=not r.get("ok") and n >= ESSAIS_PAYS)
+                    _ecrire(d)
                 (bilan["poses"] if r.get("ok") else bilan["rates"]).append(
                     f'{qui}' + ("" if r.get("ok") else f' : {r.get("erreur")}'))
             fv = lien_de(gid, uid).get("variante") or {}
             if seren and fv.get("posee") and fv.get("pays") is False:
                 r = refiltrer_variante(gid, uid)
-                d = _etat()
-                x = d["liens"][cle]
-                n = int(fv.get("pays_essais") or 0) + (0 if r.get("cookie") else 1)
-                x["variante"] = dict(x.get("variante") or {}, pays=bool(r.get("ok")),
-                                     pays_erreur=str(r.get("erreur") or ""), pays_essais=n,
-                                     pays_a_verifier=not r.get("ok") and n >= ESSAIS_PAYS)
-                _ecrire(d)
+                with _REGISTRE_VERROU:
+                    d = _etat()
+                    x = d["liens"][cle]
+                    n = int(fv.get("pays_essais") or 0) + (0 if r.get("cookie") else 1)
+                    x["variante"] = dict(x.get("variante") or {}, pays=bool(r.get("ok")),
+                                         pays_erreur=str(r.get("erreur") or ""), pays_essais=n,
+                                         pays_a_verifier=not r.get("ok") and n >= ESSAIS_PAYS)
+                    _ecrire(d)
                 (bilan["poses"] if r.get("ok") else bilan["rates"]).append(
                     f'{qui} (Seren)' + ("" if r.get("ok") else f' : {r.get("erreur")}'))
                 if r.get("cookie"):
@@ -1373,6 +1416,8 @@ def rebrancher(gid: str, uid: str) -> Dict[str, Any]:
         return {"ok": False, "tracking": t["url"],
                 "erreur": f'GetMySocial : {str(r.get("error"))[:100]} — le tracking '
                           f'link {t["code"]} est cree, a rebrancher a la main.'}
+    # seule écriture du registre sans verrou : le patch local 99-threads-mypuls
+    # (VPS) s'accroche à ces lignes. Ne sert plus qu'aux vieux liens directs
     d = _etat()
     fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
     fiche["tracking"], fiche["code"], fiche["link_id"] = t["url"], t["code"], lid
@@ -1415,13 +1460,14 @@ def changer_adresse(gid: str, uid: str) -> Dict[str, Any]:
             # faire afficher au VA un lien qui n'existe pas
             if d and str(d.get("shortcode") or "") != sc:
                 return {"ok": False, "erreur": f"GetMySocial a gardé « {d.get('shortcode')} »"}
-            etat = _etat()
-            f = (etat.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
-            f["anciennes_adresses"] = list(f.get("anciennes_adresses") or []) + [ancienne]
-            f["shortcode"] = sc
-            f["public_url"] = gms.adresse_du_lien(lid, sc, d)
-            f["link_id"] = lid
-            _ecrire(etat)
+            with _REGISTRE_VERROU:
+                etat = _etat()
+                f = (etat.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
+                f["anciennes_adresses"] = list(f.get("anciennes_adresses") or []) + [ancienne]
+                f["shortcode"] = sc
+                f["public_url"] = gms.adresse_du_lien(lid, sc, d)
+                f["link_id"] = lid
+                _ecrire(etat)
             return {"ok": True, "public_url": f["public_url"], "ancienne": ancienne, "erreur": ""}
         # adresse prise (elles sont communes à tout GetMySocial) : la suivante
         if "shortcode" not in str(r.get("error") or "").lower():
@@ -1453,13 +1499,17 @@ def basculer(gid: str, uid: str, actif: bool) -> Dict[str, Any]:
     # un lien rallumé sans la règle des pays (coupé avant le 29/10/2026, ou
     # raté) la reçoit avant de recompter pour le VA
     pays = poser_pays(lid, equipe) if actif and l.get("pays") is not True else None
-    d = _etat()
-    fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
-    fiche["actif"] = bool(actif)
-    fiche["link_id"] = lid
-    if pays is not None:
-        fiche.update(pays=bool(pays.get("ok")), pays_erreur=str(pays.get("erreur") or ""))
-    _ecrire(d)
+    with _REGISTRE_VERROU:
+        d = _etat()
+        fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
+        fiche["actif"] = bool(actif)
+        fiche["link_id"] = lid
+        if pays is not None:
+            fiche.update(pays=bool(pays.get("ok")), pays_erreur=str(pays.get("erreur") or ""))
+        try:
+            _ecrire(d)
+        except RegistreNonEcrit as e:
+            return {"ok": False, "erreur": f"fait chez GetMySocial, mais pas noté sur le site ({e})"}
     return {"ok": True, "url": l.get("public_url", ""), "actif": bool(actif), "erreur": ""}
 
 
@@ -1490,9 +1540,10 @@ def supprimer(gid: str, uid: str) -> Dict[str, Any]:
         return {"ok": False, "erreur": f"{type(e).__name__}: {str(e)[:100]}"}
     if not r.get("ok"):
         return {"ok": False, "erreur": str(r.get("error") or "refus GetMySocial")[:140]}
-    d = _etat()
-    (d.get("liens") or {}).pop(f"{gid}:{uid}", None)
-    _ecrire(d)
+    with _REGISTRE_VERROU:
+        d = _etat()
+        (d.get("liens") or {}).pop(f"{gid}:{uid}", None)
+        _ecrire(d)
     return {"ok": True, "url": l.get("public_url", ""), "erreur": ""}
 
 
@@ -1566,7 +1617,7 @@ def synchroniser(gid: str) -> Dict[str, Any]:
     etat = _etat()
     liens = etat.setdefault("liens", {})
     fiches = (tk._etat().get("tickets") or {})
-    change = False
+    ranges: Dict[str, Tuple[str, str]] = {}
     for cle, l in liens.items():
         # un lien né dans OpenScale (sans_gms) n'a rien à ranger chez GetMySocial
         if not cle.startswith(f"{gid}:") or not l.get("shortcode") or l.get("sans_gms"):
@@ -1583,13 +1634,22 @@ def synchroniser(gid: str) -> Dict[str, Any]:
             bilan["rates"].append(f'{l.get("pseudo")} : lien introuvable chez GetMySocial')
             continue
         if ranger(equipe, lid, voulu):
-            l["groupe"], l["manager"], l["link_id"] = voulu, voulu, lid
+            ranges[cle] = (voulu, lid)
             bilan["deplaces"].append(f'{l.get("pseudo")} → {voulu}')
-            change = True
         else:
             bilan["rates"].append(f'{l.get("pseudo")} : rangement refusé')
-    if change:
-        _ecrire(etat)
+    if ranges:
+        # le registre RELU : ranger prend des secondes par lien, et réécrire la
+        # copie du début effaçait un lien créé pendant ce temps
+        with _REGISTRE_VERROU:
+            etat = _etat()
+            liens = etat.setdefault("liens", {})
+            for cle, (voulu, lid) in ranges.items():
+                l = liens.get(cle)
+                # supprimé ou refait entre-temps : ce n'est plus ce lien-là
+                if isinstance(l, dict) and str(l.get("link_id") or lid) == str(lid):
+                    l["groupe"], l["manager"], l["link_id"] = voulu, voulu, lid
+            _ecrire(etat)
     # 3. Threads : l'espace n'a que les groupes de ses managers
     if espace(gid).get("groupes_managers_seuls"):
         _seulement_les_managers(gid, equipe, categorie, parent, liens, fiches, bilan)
@@ -1892,14 +1952,16 @@ def _couper_lien(gid: str, equipe: str, lid: str, shortcode: str = "", nom: str 
         return r
     _noter_coupe(lid, fait=True, erreur="")
     if fiche:
-        d = _etat()
-        f = (d.get("liens") or {}).get(cle)
-        if isinstance(f, dict):
-            f["variante"] = dict(f.get("variante") or {}, coupee=int(_t.time()))
-            _ecrire(d)
+        with _REGISTRE_VERROU:
+            d = _etat()
+            f = (d.get("liens") or {}).get(cle)
+            if isinstance(f, dict):
+                f["variante"] = dict(f.get("variante") or {}, coupee=int(_t.time()))
+                _ecrire(d)
     return {"ok": True}
 
 
+@_registre_sous_verrou
 def _noter_eteints(gid: str, equipe: str, eteints: set) -> None:
     """Une fiche « posee » dont l'A/B est DÉJÀ éteint (à la main dans
     GetMySocial, ou bloomyy, l'essai du 21/10/2026) est marquée « coupee » elle
@@ -1996,6 +2058,7 @@ def remettre_seren(gid: str) -> Dict[str, Any]:
         _REPRISE.release()
 
 
+@_registre_sous_verrou
 def _remettre_seren(gid: str) -> Dict[str, Any]:
     d = _etat()
     n = 0
@@ -2385,6 +2448,7 @@ def _poser_bases(gid: str, uid: str, poser: bool = True,
     return {"ok": True, "base": pages["base_modele"], "erreur": ""}
 
 
+@_registre_sous_verrou
 def _noter_bases(gid: str, uid: str, r: Dict[str, Any]) -> None:
     """Le résultat de poser_bases dans la fiche du VA (variante.bases…), la
     fiche RELUE au moment de noter : une pose dure plusieurs secondes."""
@@ -2443,12 +2507,13 @@ def _bases_apres_variante(gid: str, uid: str) -> Dict[str, Any]:
         # coupées, clé « sans_tracking » mal écrite) gardait « bases » : true
         # d'avant la coupure — _remettre_seren ne retire que « coupee » — et la
         # reprise sautait ce lien pour toujours une fois la règle revenue
-        d = _etat()
-        f = (d.get("liens") or {}).get(f"{gid}:{uid}")
-        if (isinstance(f, dict) and isinstance(f.get("variante"), dict)
-                and any(k in f["variante"] for k in _CLES_BASES)):
-            f["variante"] = {k: x for k, x in f["variante"].items() if k not in _CLES_BASES}
-            _ecrire(d)
+        with _REGISTRE_VERROU:
+            d = _etat()
+            f = (d.get("liens") or {}).get(f"{gid}:{uid}")
+            if (isinstance(f, dict) and isinstance(f.get("variante"), dict)
+                    and any(k in f["variante"] for k in _CLES_BASES)):
+                f["variante"] = {k: x for k, x in f["variante"].items() if k not in _CLES_BASES}
+                _ecrire(d)
         try:
             if parts_sans_tracking() is None:
                 return {"ok": True, "coupe": True, "erreur": ""}
@@ -2562,9 +2627,10 @@ def reprendre_bases(gid: str) -> Dict[str, Any]:
             (bilan["a_verifier"] if fv.get("bases_a_verifier") else bilan["rates"]).append(
                 f'{qui} : {r.get("erreur")}')
             if r.get("cookie"):
-                d = _etat()
-                d["cookie_refuse"] = _empreinte(ck)
-                _ecrire(d)
+                with _REGISTRE_VERROU:
+                    d = _etat()
+                    d["cookie_refuse"] = _empreinte(ck)
+                    _ecrire(d)
                 bilan["cookie"] = True
                 break
     finally:
@@ -2678,26 +2744,27 @@ def passer_sur(gid: str, uid: str, creator_id: int, profil_of: str) -> Dict[str,
     # copie figée, garde l'ancienne base jusqu'à sa recopie : « pays » : false
     # dans sa fiche, reprendre_pays la refait
     pays = poser_pays(lid, equipe)
-    d = _etat()
-    fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
-    anc = anciens_trackings(fiche)
-    if ancien and ancien not in anc:
-        anc.append(ancien)
-    fiche.update(tracking=t["url"], code=str(t.get("code") or ""), anciens_trackings=anc,
-                 bascule={"vers": int(creator_id), "de": ancien, "quand": int(_t.time())},
-                 pays=bool(pays.get("ok")), pays_erreur=str(pays.get("erreur") or ""),
-                 pays_essais=0)
-    if ab_apres and (fiche.get("variante") or {}).get("posee") and not pays.get("coupe"):
-        fiche["variante"] = dict(fiche["variante"], pays=False, pays_essais=0)
-    # les pages de base (SANS_TRACKING) suivent aussi : « Base Emy » mènerait
-    # encore chez l'ancienne model, et « Base Seren » enverrait ses autres pays
-    # chez elle. « bases_pour » garde la page pour laquelle elles ont été
-    # faites (l'ancienne) : reprendre_bases les refait toutes deux
-    fv = fiche.get("variante") or {}
-    if fv.get("posee") and base_de(ancien):
-        fiche["variante"] = dict(fv, bases=False, bases_essais=0, bases_a_verifier=False,
-                                 bases_pour=str(fv.get("bases_pour") or base_de(ancien)))
-    _ecrire(d)
+    with _REGISTRE_VERROU:
+        d = _etat()
+        fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
+        anc = anciens_trackings(fiche)
+        if ancien and ancien not in anc:
+            anc.append(ancien)
+        fiche.update(tracking=t["url"], code=str(t.get("code") or ""), anciens_trackings=anc,
+                     bascule={"vers": int(creator_id), "de": ancien, "quand": int(_t.time())},
+                     pays=bool(pays.get("ok")), pays_erreur=str(pays.get("erreur") or ""),
+                     pays_essais=0)
+        if ab_apres and (fiche.get("variante") or {}).get("posee") and not pays.get("coupe"):
+            fiche["variante"] = dict(fiche["variante"], pays=False, pays_essais=0)
+        # les pages de base (SANS_TRACKING) suivent aussi : « Base Emy » mènerait
+        # encore chez l'ancienne model, et « Base Seren » enverrait ses autres pays
+        # chez elle. « bases_pour » garde la page pour laquelle elles ont été
+        # faites (l'ancienne) : reprendre_bases les refait toutes deux
+        fv = fiche.get("variante") or {}
+        if fv.get("posee") and base_de(ancien):
+            fiche["variante"] = dict(fv, bases=False, bases_essais=0, bases_a_verifier=False,
+                                     bases_pour=str(fv.get("bases_pour") or base_de(ancien)))
+        _ecrire(d)
     if ab_avant and not ab_apres:
         return {"ok": False, "tracking": t["url"], "ancien": ancien,
                 "erreur": "A/B perdu à la mise à jour : moitié Seren à reposer"}
@@ -2900,17 +2967,18 @@ def poser_base_seule(gid: str, uid: str) -> Dict[str, Any]:
     if not r.get("hors_sujet"):
         try:
             import time as _t
-            d = _etat()
-            f = (d.get("liens") or {}).get(f"{gid}:{uid}")
-            if isinstance(f, dict):
-                avant = f.get("base_seule") if isinstance(f.get("base_seule"), dict) else {}
-                n = 0 if r.get("ok") else int(avant.get("essais") or 0) + (0 if r.get("cookie") else 1)
-                f["base_seule"] = {"ok": bool(r.get("ok")), "pour": str(r.get("base") or ""),
-                                   "parts": lia_seule(gid),
-                                   "erreur": str(r.get("erreur") or ""), "essais": n,
-                                   "a_verifier": not r.get("ok") and n >= ESSAIS_BASES,
-                                   "quand": int(_t.time())}
-                _ecrire(d)
+            with _REGISTRE_VERROU:
+                d = _etat()
+                f = (d.get("liens") or {}).get(f"{gid}:{uid}")
+                if isinstance(f, dict):
+                    avant = f.get("base_seule") if isinstance(f.get("base_seule"), dict) else {}
+                    n = 0 if r.get("ok") else int(avant.get("essais") or 0) + (0 if r.get("cookie") else 1)
+                    f["base_seule"] = {"ok": bool(r.get("ok")), "pour": str(r.get("base") or ""),
+                                       "parts": lia_seule(gid),
+                                       "erreur": str(r.get("erreur") or ""), "essais": n,
+                                       "a_verifier": not r.get("ok") and n >= ESSAIS_BASES,
+                                       "quand": int(_t.time())}
+                    _ecrire(d)
         except Exception as ex:                              # noqa: BLE001
             print(f"[lien] page de base {gid}:{uid} non notée : {type(ex).__name__}: {ex}", flush=True)
     return r
@@ -3231,6 +3299,7 @@ def signature_pays_avant() -> str:
     return "" if c is None else ",".join(sorted(c))
 
 
+@_registre_sous_verrou
 def _marquer_liste_pays(gid: str) -> List[str]:
     """Les liens de ce serveur posés avec une AUTRE liste : « pays » à refaire
     (la reprise ci-dessous, ou le rallumage pour un lien coupé), une fois par
@@ -3264,6 +3333,7 @@ def _marquer_liste_pays(gid: str) -> List[str]:
     return marques
 
 
+@_registre_sous_verrou
 def _noter_liste_pays(gid: str) -> None:
     """Un lien reposé (pays vrai) note la liste qu'il porte désormais."""
     d = _etat()
@@ -3277,6 +3347,7 @@ def _noter_liste_pays(gid: str) -> None:
         _ecrire(d)
 
 
+@_registre_sous_verrou
 def _rendre_essais_passagers(gid: str) -> List[str]:
     """Une panne passagère de GetMySocial (quota, 429, session) ne compte pas
     comme un essai : la reprise d'origine compte tout, et cinq synchros de
@@ -3384,10 +3455,11 @@ def rebrancher(gid: str, uid: str) -> Dict[str, Any]:    # noqa: F811 — voir p
         return {"ok": False, "tracking": t["url"],
                 "erreur": f'GetMySocial : {str(pose.get("erreur"))[:100]} — le tracking '
                           f'link {t["code"]} est créé, à rebrancher à la main.'}
-    d = _etat()
-    fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
-    fiche["tracking"], fiche["code"], fiche["link_id"] = t["url"], t["code"], lid
-    _ecrire(d)
+    with _REGISTRE_VERROU:
+        d = _etat()
+        fiche = (d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {})
+        fiche["tracking"], fiche["code"], fiche["link_id"] = t["url"], t["code"], lid
+        _ecrire(d)
     return {"ok": True, "public_url": l.get("public_url", ""), "tracking": t["url"],
             "code": t["code"], "erreur": ""}
 
@@ -3562,9 +3634,13 @@ def creer_pour(gid: str, uid: str, pseudo: str, par: str = "",
         # le 70/30 : le service le pose sur la page d'après cette note
         fiche["base_seule"] = {"ok": True, "pour": page, "parts": parts, "erreur": "",
                                "essais": 0, "a_verifier": False, "quand": int(_t.time())}
-    d = _etat()
-    (d.setdefault("liens", {}))[f"{gid}:{uid}"] = fiche
-    _ecrire(d)
+    try:
+        with _REGISTRE_VERROU:
+            d = _etat()
+            (d.setdefault("liens", {}))[f"{gid}:{uid}"] = fiche
+            _ecrire(d)
+    except RegistreNonEcrit:
+        return _cree_mais_pas_note(url, t["url"])
     return {"ok": True, "numero": n, "public_url": url, "groupe": groupe,
             "shortcode": sc, "tracking": t["url"], "provisoire": False,
             "plateforme": e["plateforme"], "variante": None, "pays": True,
@@ -3598,7 +3674,11 @@ def basculer(gid: str, uid: str, actif: bool) -> Dict[str, Any]:    # noqa: F811
     if not l.get("sans_gms"):
         r = _basculer_chez_gms(gid, uid, actif)              # son ancien lien suit
         return {**r, "url": url} if r.get("ok") else r
-    d = _etat()
-    ((d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {}))["actif"] = bool(actif)
-    _ecrire(d)
+    with _REGISTRE_VERROU:
+        d = _etat()
+        ((d.setdefault("liens", {})).setdefault(f"{gid}:{uid}", {}))["actif"] = bool(actif)
+        try:
+            _ecrire(d)
+        except RegistreNonEcrit as e:
+            return {"ok": False, "erreur": f"fait chez OpenScale, mais pas noté sur le site ({e})"}
     return {"ok": True, "url": url, "actif": bool(actif), "erreur": ""}

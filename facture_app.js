@@ -247,6 +247,12 @@
       orphBar += '<div style="background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.35);border-radius:12px;padding:10px 16px;margin-bottom:16px;font-size:12.5px;color:#fcd34d">⚠ <b>' +
         partN + ' ligne(s) en % à base incomplète</b> : une partie seulement des revenus de base répond encore. Elles ne tombent PAS à 0 $ — leur montant est calculé sur les bases restantes, qui valent encore quelque chose, donc plus petit. Badge orange plus bas.</div>';
     }
+    if (d.crm_ecartees) {
+      /* Une facture que MyPuls montre et que le site n'a pas su lire manque au
+         total : sans ce bandeau, le seul symptôme était un montant trop bas. */
+      orphBar += '<div style="background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.35);border-radius:12px;padding:10px 16px;margin-bottom:16px;font-size:12.5px;color:#fcd34d">⚠ <b>' +
+        d.crm_ecartees + ' facture(s) MyPuls illisible(s)</b> : les frais CRM MyPuls affichés sont peut-être trop bas. Compare avec la page Factures de MyPuls.</div>';
+    }
     var monthOpts = d.months.map(function (m) {
       return '<option value="' + m + '"' + (m === S.month ? ' selected' : '') + '>' + esc(monthLabel(m)) + '</option>';
     }).join('');
