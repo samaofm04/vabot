@@ -131,6 +131,19 @@ check("une photo déjà dans le dossier ne repart pas", [n for _, _, n in mp.rec
 envoyer(dossier="7", photos=["id1"])
 passe()
 check("… mais peut aller dans un autre", mp.recu[-1][1:] == ("7", SRC["id1"]["nom"]))
+# en file (31/12/2026) : un envoi lancé pendant un autre attend son tour
+n = len(mp.recu)
+r1 = envoyer(nouveau="FILE A", photos=["id2"])
+fa = str(r1.json["dossier"]["id"])
+r2 = envoyer(dossier=fa, photos=["id2", "id3"])
+r3 = envoyer(dossier="7", photos=["id4"])
+d = c.get("/tenues/mypuls/etat?model=emma").json
+check("pendant un envoi, le suivant est accepté et attend en file",
+      [r2.status_code, r3.status_code] == [200, 200] and d["envoi"]["etat"] == "en_cours" and [x["dossier"] for x in d["file"]] == ["FILE A", "FEED"])
+c.post("/tenues/mypuls/agir", json={"model": "emma", "envoi": d["file"][1]["id"], "action": "arreter"})
+passe()
+check("la file part dans l'ordre, sans renvoyer ce que l'envoi d'avant a mis dans le dossier, ni ce qui a été retiré de la file",
+      [x[1:] for x in mp.recu[n:]] == [(fa, SRC["id2"]["nom"]), (fa, SRC["id3"]["nom"])])
 n = len(mp.recu)
 check("photo inconnue, aucune photo, dossier disparu : refusés",
       [envoyer(dossier="7", photos=p).status_code for p in (["idL"], [])] + [envoyer(dossier="99", photos=["id2"]).status_code] == [400] * 3)

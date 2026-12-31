@@ -681,10 +681,10 @@
       // il ne savait plus, après un rechargement, si l'envoi avait eu lieu
       arrive = false;
       var avant = JSON.stringify(etat);
-      etat = { envoi: d.envoi, envoyes: d.envoyes };
+      etat = { envoi: d.envoi, envoyes: d.envoyes, file: d.file || [] };
       retenir(m, d);
       if (JSON.stringify(etat) !== avant) { dessiner(); }
-      if (d.envoi && d.envoi.etat === 'en_cours') { timer = setTimeout(suivre, 1500); }
+      if (d.envoi && (d.envoi.etat === 'en_cours' || d.envoi.etat === 'file')) { timer = setTimeout(suivre, 1500); }
     }, function (e) {
       // une lecture ratée n'arrête pas l'envoi : on relit plus tard
       if (actif(etat && etat.envoi)) { timer = setTimeout(suivre, 5000); } else { erreur = e.message; dessiner(); }
@@ -736,7 +736,7 @@
     if (!fen || fen.id !== e.id || !fen.boite.isConnected) {
       fermer();
       fen = { id: e.id, lignes: {}, vue: '', titre: el('b'), bilan: el('span', { role: 'status' }), plein: el('i'),
-        boutons: el('div', { 'class': 'bt' }), mal: el('p', { 'class': 'mal' }), liste: el('div', { 'class': 'li' }) };
+        boutons: el('div', { 'class': 'bt' }), mal: el('p', { 'class': 'mal' }), liste: el('div', { 'class': 'li' }), file: el('div', { 'class': 'fi' }) };
       e.photos.forEach(function (p) {
         var v = el('img', { src: '/tenues/photo/' + e.model + '/' + encodeURIComponent(p.id) + '?vignette=1', alt: '', loading: 'lazy' });
         v.addEventListener('error', function () { v.style.visibility = 'hidden'; });
@@ -746,14 +746,14 @@
       });
       fen.fleche = el('button', { type: 'button', 'class': 'pli', clic: function () { reduite = !reduite; plier(); } });
       fen.boite = el('div', { 'class': 'tns-e' }, [el('div', { 'class': 'tt' }, [el('div', {}, [fen.titre, fen.bilan]), fen.fleche]),
-        el('i', { 'class': 'jauge' }, fen.plein), fen.mal, fen.boutons, fen.liste]);
+        el('i', { 'class': 'jauge' }, fen.plein), fen.mal, fen.boutons, fen.file, fen.liste]);
       root.appendChild(fen.boite);
       plier();
     }
     var n = {}, fini = !actif(e), arretee = stop === e.id;
     e.photos.forEach(function (p) { n[p.etat] = (n[p.etat] || 0) + 1; });
     var faites = n.fait || 0, deja = n.deja || 0, total = e.photos.length - deja - (n.laisse || 0), rien = deja === e.photos.length;
-    fen.titre.textContent = rien ? T.rien : !fini ? T.vers + e.dossier.nom : arretee ? T.arretee : T.fini;
+    fen.titre.textContent = rien ? T.rien : e.etat === 'file' ? T.qfile + ' · ' + e.dossier.nom : !fini ? T.vers + e.dossier.nom : arretee ? T.arretee : T.fini;
     var bilan = rien ? [deja + ' ' + (deja > 1 ? T.photos : T.photo) + ' ' + T.dejala + ' ' + e.dossier.nom]
       : [fini ? faites + ' ' + (faites > 1 ? T.envoyees : T.envoyee) + ' ' + T.dans + ' ' + e.dossier.nom
         // la photo EN COURS : « 2 sur 5 » pendant que la deuxième part
@@ -782,7 +782,13 @@
     fen.boutons.replaceChildren.apply(fen.boutons, fini
       ? [bouton(T.fermer, function () { etat.envoi = null; erreur = ''; dessiner(); })]
       : (e.etat === 'arrete' ? [bouton(T.reprendre, function () { agir('reprendre'); }, true), bouton(T.sauter, function () { agir('sauter'); })] : [])
-        .concat(arretee ? [] : [bouton(T.arreter, function () { arreter(model, e.id); })]));
+        .concat(arretee ? [] : [bouton(e.etat === 'file' ? T.qretirer : T.arreter, function () { arreter(model, e.id); })]));
+    // les envois suivants, chacun dans son dossier, partent après celui-ci (31/12/2026)
+    var q = (etat && etat.file) || [];
+    fen.file.replaceChildren.apply(fen.file, q.length ? [el('b', {}, T.qapres)].concat(q.map(function (x) {
+      return el('div', {}, [el('span', {}, x.dossier + ' · ' + x.photos + ' ' + (x.photos > 1 ? T.photos : T.photo)),
+        (function (b) { b.title = T.qretirer; b.setAttribute('aria-label', T.qretirer); return b; })(bouton('×', function () { arreter(model, x.id); }))]);
+    })) : []);
   }
   function plier() {
     fen.boite.classList.toggle('plie', reduite);
@@ -1125,8 +1131,8 @@
     var vieille = root.querySelector('.tns-b'), e = etat && etat.envoi, h = null, n = choix().length;
     if (vieille) { vieille.remove(); }
     // en haut à droite, l'envoi ; un envoi fini laisse la place dès qu'on recoche
-    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { fenetre(e); return; }
-    fermer();
+    // pendant un envoi, la barre du bas reste là : le suivant se met en file
+    if (actif(e) || (e && !n && window.TNS.vu !== e.id)) { fenetre(e); if (!n) { return; } } else { fermer(); }
     if (n) { h = choisir(n); }
     var note = notes();
     // ce qui s'enregistre encore : il voit que son geste est pris

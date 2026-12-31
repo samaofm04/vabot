@@ -181,14 +181,15 @@ def _refuser(d: Dict[str, Any], model: str, photos: List[str], connues: Dict[str
         raise Refus("Aucune photo cochée.")
     if len(set(photos)) > PHOTOS_MAX:
         raise Refus(f"{PHOTOS_MAX} photos au plus par envoi.")
-    bloque = next((e for e in d["envois"] if e["etat"] != "fini" and e["model"] == model), None)
-    if bloque and bloque["etat"] == "arrete":
+    bloque = next((e for e in d["envois"] if e["etat"] == "arrete" and e["model"] == model), None)
+    if bloque:
         # 30/12/2026 : « déjà en cours » s'affichait pour un envoi ARRÊTÉ (refusé
         # par la limite du jour d'OnlyFans) : il ne comprenait pas ce qui bloquait
         raise Refus(f"L'envoi vers « {bloque['dossier'].get('nom', '')} » est arrêté ({bloque.get('raison') or 'sans raison'}) : "
                     "reprends-le ou arrête-le avant d'en lancer un autre.")
-    if bloque:
-        raise Refus("Un envoi est déjà en cours pour cette model.")
+    # un envoi en cours n'empêche plus d'en préparer un autre : il attend son
+    # tour (propriétaire, 31/12/2026 : « si je sélectionne le lifestyle pour
+    # les sans tenue, après je prends un autre truc et je l'envoie sur feed »)
 
 
 def verifier(model: str, photos: List[str], connues: Dict[str, str]) -> None:
@@ -219,7 +220,9 @@ def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "
         e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par, "source": source,
              "quand": int(time.time()), "raison": "", **({"suite": suite} if suite else {}),
              **({"desactivees": int(desactivees)} if desactivees else {}),
-             "etat": "en_cours" if any(p["etat"] == "attente" for p in l) else "fini"}
+             "etat": "fini" if not any(p["etat"] == "attente" for p in l)
+             else "file" if any(x["etat"] in ("en_cours", "file") and x["model"] == model for x in d["envois"])
+             else "en_cours"}
         d["envois"] = (d["envois"] + [e])[-GARDES:]
         safe_json.write(FICHIER, d)
     _REVEIL.set()
@@ -259,13 +262,18 @@ def etat(model: str, source: str = "tenues") -> Dict[str, Any]:
     with _VERROU:
         d = _lire()
     l = [e for e in d["envois"] if e["model"] == model and e.get("source", "tenues") == source]
-    for p in (l[-1]["photos"] if l else []):
+    # montré : celui qui tourne (ou arrêté), sinon le premier en file, sinon le dernier
+    vu = next((e for e in l if e["etat"] in ("en_cours", "arrete")), None) or next((e for e in l if e["etat"] == "file"), None) \
+        or (l[-1] if l else None)
+    for p in (vu["photos"] if vu else []):
         if p["etat"] == "envoi":
             p["pct"] = 100 if p.get("media") else int(getattr(_ENVOYEUR, "avance", 0) or 0)
     # le nom de chaque dossier déjà servi, pour marquer une photo partie ailleurs
     # que dans le dossier choisi (31/12/2026)
     noms = {str(e["dossier"]["id"]): e["dossier"].get("nom", "") for e in d["envois"] if e["model"] == model}
-    return {"envoi": l[-1] if l else None,
+    return {"envoi": vu,
+            "file": [{"id": e["id"], "dossier": e["dossier"].get("nom", ""), "photos": sum(1 for p in e["photos"] if p["etat"] == "attente")}
+                     for e in l if e["etat"] == "file" and e is not vu],
             "envoyes": {k: sorted(v) for k, v in (d["envoyes"].get(model) or {}).items()},
             "noms": noms}
 
@@ -285,10 +293,19 @@ def arrives(model: str, source: str) -> List[Dict[str, Any]]:
 
 
 def _suivante(d: Dict[str, Any]):
+    """La photo à envoyer. Un envoi en file (« file ») passe quand sa model n'a
+    plus d'envoi en cours ni arrêté : un arrêt attend sa réponse, la file aussi.
+    Une photo arrivée entre-temps par un envoi d'avant dans le même dossier
+    n'est pas renvoyée : elle devient « déjà là »."""
     for e in d["envois"]:
+        if e["etat"] == "file" and not any(x["model"] == e["model"] and x["etat"] in ("en_cours", "arrete") for x in d["envois"]):
+            e["etat"] = "en_cours"
         if e["etat"] == "en_cours":
+            deja = _deja(d, e["model"], e["dossier"]["id"])
             for p in e["photos"]:
-                if p["etat"] == "attente":
+                if p["etat"] == "attente" and p["id"] in deja and not p.get("media"):
+                    p["etat"] = "deja"
+                elif p["etat"] == "attente":
                     return e, p
             e["etat"] = "fini"
     return None, None
