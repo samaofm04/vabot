@@ -73486,6 +73486,10 @@ def create_app():
                                                   notes=request.args.get("n") or ""),
                            mimetype="text/html"))
 
+    # /trust/liens/paie : qui est payé, reste à payer (la route est dans le module)
+    import paie_va_trust
+    paie_va_trust.installer(app, is_auth, _is_admin)
+
     # ==================================================================
     # Coffre d'adresses Outlook du proprietaire (admin seulement).
     # Une page À PART, comme /infloww : rien d'autre du site n'en depend.

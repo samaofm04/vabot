@@ -1066,6 +1066,8 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     titre = f"VA TRUST {_PAR_CODE[verrou][1].upper()} · clics et subs" if verrou else "VA TRUST · clics et subs"
     corps = (f'<h1>📊 {_e(titre)}</h1>'
              f'<p class="sous"><b>{_e(sv._titre_periode(du, au, jour))}</b></p>'
+             # la feuille de paie (paie_va_trust) : comme « Modifier », jamais avec une clé
+             + ('<nav class="raccourcis"><a href="/trust/liens/paie">💸 Paie des VA</a></nav>' if modifier else "")
              + lienmgr + _formulaire(cle_, s, du, au, tri, sens, jour)
              + f'<nav class="onglets" aria-label="Serveurs">{"".join(onglets)}</nav>'
              + f'<nav class="tris" aria-label="Tri"><span class="lib">Trier</span>{"".join(puces)}</nav>'
