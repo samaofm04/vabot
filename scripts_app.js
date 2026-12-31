@@ -128,7 +128,7 @@
   }
   function norme(t) { return String(t || '').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').toLowerCase(); }
   // « 19. LIT · ONLYCHAT » et le dossier « 19. LIT » du vault : le même nom
-  function nu(t) { return norme(t).replace(/onlychat(?![a-z])/g, ''); }
+  function nu(t) { return norme(String(t || '').replace(/only\s*chat(?![a-zà-öø-ÿ])/ig, ' ')); }
   function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })

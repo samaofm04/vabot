@@ -967,5 +967,90 @@ ok("MyPuls a refait ses étapes sous d'autres numéros : le message d'avant écr
    x["etapes"][0]["avant"] == "MESSAGE D'AVANT" and x["etapes"][0]["mp_id"] == "40" and x["etapes"][1]["message"] == "deux bis")
 ok("un texte seul réécrit sur MyPuls remplace l'ancien, au lieu de s'y ajouter", x["fin"] == ["coucou toi"])
 
+# --- seconde relecture (31/12)
+# un média déjà relié, effacé puis réimporté sur OnlyChat pendant qu'un nouveau attend dans le vault : pas de paire fausse
+a_zero()
+m_ = sc.model("emma")
+MP_DOSSIERS["925"] = ("63. REVENU", [("9250", "", 0), ("9251", "", 1), ("9252", "", 2)])
+F.medias["dI"] = [F.fiche(f"oc_i{i}", i, 3) for i in range(3)]
+F.dossiers_medias.append({"id": "dI", "name": "63. REVENU", "mediaCount": 3, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9250"], ["63. REVENU"])
+p_ = sc.lire("emma")["paires"]
+avant_ = (p_.get("9250"), p_.get("9251"), p_.get("9252"))
+MP_DOSSIERS["925"][1].append(("9253", "", 60))
+F.medias["dI"] = [F.fiche("oc_i1x", 0, 5, jour="2026-12-26")] + [y for y in F.medias["dI"] if y["id"] != "oc_i1"]
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9253"], ["63. REVENU"])
+p_ = sc.lire("emma")["paires"]
+ok("un média relié, effacé puis réimporté sur OnlyChat : le nouveau du vault n'est pas relié à lui, et c'est dit",
+   avant_ == ("oc_i0", "oc_i1", "oc_i2") and "9253" not in p_ and "oc_i1x" not in p_.values() and bool(r) and "leur jumeau dans ce dossier" in r[0])
+# … de même quand c'est une photo sans jumeau (déposée à la même seconde qu'une autre) qui a été réimportée
+MP_DOSSIERS["926"] = ("64. FLOUS", [("9260", "", 0), ("9261", "", 7), ("9262", "", 7), ("9263", "00:09", 9)])
+F.medias["dJ"] = [F.fiche(f"oc_j{i}", i, 4, 9 if i == 3 else None) for i in range(4)]
+F.dossiers_medias.append({"id": "dJ", "name": "64. FLOUS", "mediaCount": 4, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9260"], ["64. FLOUS"])
+v_ = sc.lire("emma")["apparies"]["926"]
+MP_DOSSIERS["926"][1].append(("9264", "", 60))
+F.medias["dJ"] = [F.fiche("oc_j1x", 0, 5, jour="2026-12-26")] + [y for y in F.medias["dJ"] if y["id"] != "oc_j1"]
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9264"], ["64. FLOUS"])
+p_ = sc.lire("emma")["paires"]
+ok("… de même quand c'est une photo sans jumeau qui a été réimportée",
+   v_["flous_oc"] == ["oc_j1", "oc_j2"] and not v_["refus"] and "9264" not in p_ and "oc_j1x" not in p_.values() and bool(r) and "leur jumeau dans ce dossier" in r[0])
+
+
+# un refus qui dure : les essais s'espacent, le dossier n'est plus relu toutes les 2 minutes
+def vieillir(k, s):
+    d_ = sc.lire("emma")
+    d_["apparies"][k]["le"] -= s
+    sc._ecrire("emma", d_)
+
+
+def relu(k):
+    MP_APPELS.clear()
+    sc._apparier(m_, ["9253"], ["63. REVENU"])
+    return bool([1 for n, a in MP_APPELS if n == "list_media" and a.get("collection_id") == k])
+
+
+v_ = sc.lire("emma")["apparies"]["925"]
+ok("un refus compte ses essais : 2 min, puis 4, 8… jusqu'à une heure",
+   v_["essais"] == 1 and sc._attente_refus(v_) == 120 and sc._attente_refus({"essais": 2}) == 240 and sc._attente_refus({"essais": 40}) == 3600 and sc._attente_refus({}) == 120)
+vieillir("925", 150)
+r1, e1 = relu("925"), sc.lire("emma")["apparies"]["925"]["essais"]
+vieillir("925", 150)
+r2 = relu("925")
+vieillir("925", 150)
+r3 = relu("925")
+ok("refusé deux fois de suite : l'essai suivant attend 4 minutes, pas 2", r1 and e1 == 2 and not r2 and r3 and sc.lire("emma")["apparies"]["925"]["essais"] == 3)
+
+# OnlyChat a déjà ce nom et la relecture échoue pendant l'envoi : « réessaie », pas « change son nom »
+a_zero()
+F.pose({"name": "65. PANNE", "steps": [{"message": "x", "price": 0, "mediaIds": ["oc0"]}]})
+relire()
+s_, r = post("ajouter", m="emma", nom="65. PANNE")
+x = seul(etat(), cle=r["cle"])
+x["etapes"] = [{"message": "autre", "prix": 0, "medias": [{"src": "oc", "id": "oc1"}], "apres": []}]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+v_ = seul(etat(), cle=x["cle"])["v"]
+F.appels.clear()
+# la première lecture (les noms d'OnlyChat) passe, puis OnlyChat ne répond plus : la relecture qui suit échoue
+F2, passes, dors = oc._poster, [0], oc.time.sleep
+
+
+def muet_ensuite(k, co):
+    passes[0] += 1
+    if passes[0] > 1:
+        raise TimeoutError()
+    return F2(k, co)
+
+
+oc._poster, oc.time.sleep = muet_ensuite, (lambda s: None)
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=v_, essai=False)
+oc._poster, oc.time.sleep = F2, dors
+ok("OnlyChat a déjà ce nom et la relecture échoue : « réessaie », pas « change son nom »",
+   s_ == 400 and "Réessaie" in r["erreur"] and "change son nom" not in r["erreur"] and not ecrits() and len(F.scripts) == 1)
+
 print(f"\n{OK} OK, {KO} ECHEC")
 sys.exit(1 if KO else 0)

@@ -1213,9 +1213,13 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         # relie plus par le nom : lui aussi partait en double.
         k = _cle_nom(s["nom"])
         if any(_cle_nom(x.get("name")) == k for x in oc.pages("list_scripts", qui, "scripts")):
-            synchroniser(cle, attendre=True, force=True, mypuls=False)
+            e = synchroniser(cle, attendre=True, force=True, mypuls=False)
             if (lire(cle)["scripts"].get(sid) or {}).get("oc_id"):
                 raise Refus("OnlyChat avait déjà ce script. Le site vient de le relier : regarde son état avant de l'envoyer.")
+            if e.get("en_cours") or e.get("erreur"):
+                # pas relu (une autre relecture dure, ou celle-ci a échoué) : le
+                # conseil « change son nom » ferait créer le doublon sous un autre nom
+                raise Refus("OnlyChat a déjà un script de ce nom, et le site n'a pas pu le relire à l'instant pour le relier. Réessaie dans une minute.")
             raise Refus("OnlyChat a déjà un script de ce nom, et le site ne l'a pas relié à celui-ci (regarde aussi derrière « Les voir »). "
                         "Pour envoyer celui-ci à part, change son nom.")
     manquent, pourquoi = _resoudre(m, s)
@@ -1472,6 +1476,7 @@ def medias_onlychat(m: Dict[str, Any], dossier: str, force: bool = False) -> Lis
 LOT_S = 20
 #: Au-delà, le refus d'apparier le dossier d'un script est réessayé.
 REFUS_S = 120
+REFUS_MAX_S = 3600
 
 
 def _secondes(v: Any) -> Optional[int]:
@@ -1591,11 +1596,11 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
         paires, neuves = d["paires"], {}
         flous: List[str] = []
         flous_oc: List[str] = []
+        vieux = d["apparies"].get(c["id"]) or {}
         if not refus:
             # Les médias laissés sans jumeau au passage d'avant (déposés à la
             # même seconde) sont connus des deux côtés : mis à part, sinon ils
             # passaient pour « ajoutés au milieu » et plus rien de neuf n'était apparié.
-            vieux = d["apparies"].get(c["id"]) or {}
             flous = [i for i in vieux.get("flous") or [] if i not in paires]
             flous_oc = list(vieux.get("flous_oc") or [])
             a_part = len(flous_oc) == len(flous)        # un relevé d'avant ce champ : rien à mettre à part
@@ -1603,7 +1608,15 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
             pris = set(paires.values())
             ra = [x for x in A if x["id"] not in paires and x["id"] not in ea]
             rb = [y for y in B if y["id"] not in pris and y["id"] not in eb]
-            if (len(ra) < len(A) or len(rb) < len(B)) and (ra != A[len(A) - len(ra):] or rb != B[:len(rb)]):
+            la_bas = {y["id"] for y in B}
+            partis = sum(1 for x in A if x["id"] in paires and paires[x["id"]] not in la_bas) + sum(1 for i in flous_oc if i not in la_bas)
+            if partis:
+                # Un média effacé puis réimporté sur OnlyChat revient sous un
+                # autre numéro, en tête de liste : pris pour un nouveau, il était
+                # relié au premier média du vault qui attendait — une paire fausse.
+                # Dès qu'un jumeau connu manque, l'ordre du dossier ne prouve plus rien.
+                refus = f"{partis} média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat : l'ordre n'y est pas sûr"
+            elif (len(ra) < len(A) or len(rb) < len(B)) and (ra != A[len(A) - len(ra):] or rb != B[:len(rb)]):
                 # déjà apparié en partie : seuls des médias arrivés après, des
                 # deux côtés, peuvent encore l'être
                 refus = "des médias ont été ajoutés ou retirés au milieu de ce dossier depuis son appariement"
@@ -1627,12 +1640,21 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
                         faits = set(neuves.values())
                         flous, flous_oc = flous + f2, flous_oc + [y["id"] for y in rb if y["id"] not in faits]
         paires.update(neuves)
+        # combien de fois de suite ce dossier, au même nombre de médias, a été refusé : _apparier espace ses essais
+        essais = 0 if not refus else int(vieux.get("essais") or 0) + 1 if vieux.get("refus") and vieux.get("vu") == [c["n"], f["n"]] else 1
         d["apparies"][c["id"]] = {"oc": f["id"], "nom": c["nom"], "vu": [c["n"], f["n"]], "n": len(A), "n_oc": len(B),
                                   "faits": sum(1 for x in A if x["id"] in paires), "flous": flous[:500], "flous_oc": flous_oc[:500],
-                                  "refus": refus, "le": time.time()}
+                                  "refus": refus, "essais": essais, "le": time.time()}
         _ecrire(m["cle"], d)
     if refus or flous:
         print(f"[scripts] {m['cle']} dossier « {c['nom']} » : {refus or f'{len(flous)} média(s) à la place incertaine, laissés sans jumeau'}", flush=True)
+
+
+def _attente_refus(vu: Dict[str, Any]) -> float:
+    """Avant de réessayer un dossier refusé : 2 min, puis 4, 8… jusqu'à une
+    heure. Un refus qui ne passera pas (importé en plusieurs fois) faisait
+    sinon relire le dossier entier chez MyPuls et OnlyChat toutes les 2 min."""
+    return min(REFUS_S * 2 ** min(max(int(vu.get("essais") or 1), 1) - 1, 5), REFUS_MAX_S)
 
 
 def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()) -> List[str]:
@@ -1677,7 +1699,7 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
             continue
         vu = lire(m["cle"])["apparies"].get(c["id"])
         connu = bool(vu and vu.get("oc") == eux[0]["id"] and vu.get("vu") == [c["n"], eux[0]["n"]])
-        if connu and proche and vu.get("refus") and time.time() - float(vu.get("le") or 0) > REFUS_S:
+        if connu and proche and vu.get("refus") and time.time() - float(vu.get("le") or 0) > _attente_refus(vu):
             # Un refus peut être passager (juste après l'import, une vidéo
             # encore sans durée, une liste incomplète) : gardé pour toujours, le
             # script restait « médias manquants » sans fin. Le dossier du script
