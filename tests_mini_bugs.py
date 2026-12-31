@@ -5,6 +5,9 @@ sont ceux de la suite d'origine.
   M-02  classeur des ventes (l'Excel, et le Google Sheet après un envoi à la
         main) : 1,14 et 0 % de commission pour tous. Le site calculait ça dans
         une copie où `mypuls` n'existait pas ; il n'y a plus qu'une fonction.
+  M-03  deux écritures JSON directes restaient hors du contrôle de tests_site
+        (alias `_j`, jailbreak.py exclu par son nom) : le fichier des
+        suppressions (jb_tombstones.json) et le backup d'avant /jailbreakreset.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -217,7 +220,66 @@ def bloc_m02():
             setattr(ventes_sheet, n, v)
 
 
+# ══ M-03 : plus d'écriture JSON directe ════════════════════════════════════
+def bloc_m03():
+    import jailbreak as jb
+
+    # 1) le fichier des suppressions : aller-retour, puis coupure simulée
+    garde = (jb.TOMB_FILE, jb.DATA_DIR)
+    jb.DATA_DIR = TMP / "jb"
+    jb.TOMB_FILE = jb.DATA_DIR / "jb_tombstones.json"
+    vrai_replace = os.replace
+
+    def coupure(source, cible, *a, **k):
+        # ce fichier seulement : des tâches de fond du site écrivent pendant la suite
+        if pathlib.Path(cible) == jb.TOMB_FILE:
+            raise OSError("coupure simulée")
+        return vrai_replace(source, cible, *a, **k)
+
+    try:
+        jb.tomb_add("accounts", "emma", "compte_un")
+        avant = jb.TOMB_FILE.read_text(encoding="utf-8")
+        check("suppressions : aller-retour", "emma|compte_un" in jb.tombstones()["accounts"], avant[:120])
+        check("… même texte qu'avant le correctif (JSON sur une ligne)",
+              avant == json.dumps(json.loads(avant), ensure_ascii=False), avant[:120])
+        check("… aucun fichier .tmp ni .prev laissé", [f.name for f in jb.DATA_DIR.iterdir()] == ["jb_tombstones.json"],
+              [f.name for f in jb.DATA_DIR.iterdir()])
+        os.replace = coupure
+        with journal():
+            jb.tomb_add("accounts", "emma", "compte_deux")
+        os.replace = vrai_replace
+        check("coupure au moment d'écrire : l'ancien fichier reste entier (avant : réécrit sur place)",
+              jb.TOMB_FILE.read_text(encoding="utf-8") == avant
+              and list(jb.tombstones()["accounts"]) == ["emma|compte_un"], jb.TOMB_FILE.read_text(encoding="utf-8")[:160])
+    finally:
+        os.replace = vrai_replace
+        jb.TOMB_FILE, jb.DATA_DIR = garde
+
+    # 2) plus aucune écriture JSON directe dans le code, QUEL QUE SOIT l'alias
+    #    de json et la forme de ce qui précède « .write_text » (attribut,
+    #    parenthèses). Le contrôle de tests_site ne connaît que quatre alias et
+    #    un nom simple devant le point, et il saute jailbreak.py en entier.
+    directe = re.compile(r"([\w.)\]\"']+)\.write_text\(\s*\w+\.dumps\(")
+    temporaire = ("tmp", "temp", "part")          # le motif atomique lui-même : .tmp puis replace
+    restants = []
+    for f in sorted(BOT.rglob("*.py")):
+        rel = f.relative_to(BOT)
+        # data/ et assets/ ne sont pas du code : les scripts rangés dans data/ y seraient accusés
+        if set(rel.parts) & {"__pycache__", "node_modules", "venv", "noctus", "data", "assets", TMP.name}:
+            continue
+        if rel.name.startswith("tests_") or rel.name == "safe_json.py" or "geelark" in rel.name:
+            continue          # jeux d'essai en dossier temporaire ; GeeLark exclu à la demande du propriétaire
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for m in directe.finditer(txt):
+            if any(t in m.group(1).lower() for t in temporaire):
+                continue
+            restants.append(f"{rel.as_posix()}:{txt[:m.start()].count(chr(10)) + 1}")
+    check("code du site et du bot : plus aucune écriture « .write_text(<json>.dumps(…)) » directe",
+          not restants, ", ".join(restants[:6]))
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
+bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

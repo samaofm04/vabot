@@ -364,8 +364,11 @@ class SheetsSync(commands.Cog):
             total_before, _ = _counts(data)
             backup = jb.DATA_DIR / f"jailbreak.backup.{int(_t.time())}.json"
             try:
+                # Atomique : ecrit d un trait, un backup coupe au milieu etait
+                # un JSON tronque, donc aucun backup, juste avant de supprimer.
+                import safe_json
                 jb.DATA_DIR.mkdir(parents=True, exist_ok=True)
-                backup.write_text(_j.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                safe_json.write(backup, data, backup=False)
             except Exception:
                 pass
             # Tombstones AVANT filtrage : sans elles le poller ré-importait

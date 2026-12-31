@@ -599,9 +599,15 @@ def _tomb_load() -> Dict[str, Dict[str, int]]:
 
 
 def _tomb_save(d: Dict[str, Dict[str, int]]):
+    # Ecriture atomique (safe_json). L ancienne ecriture directe (write_text
+    # d un json.dumps) vidait le fichier avant de le remplir : coupe au milieu
+    # (le service redemarre a chaque deploiement), il restait illisible,
+    # _tomb_load rendait {} et sept jours de suppressions etaient oublies — le
+    # Sheet pouvait alors re-importer les comptes et les VA retires.
     try:
+        import safe_json
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        TOMB_FILE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        safe_json.write(TOMB_FILE, d, indent=None, backup=False)
     except Exception:
         pass
 
