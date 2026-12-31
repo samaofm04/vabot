@@ -196,6 +196,8 @@ T = {
         "visage_copiee": "Commande copiée : colle-la dans le Terminal et appuie sur Entrée.",
         "visage_demande": "La machine « {nom} » demande à se brancher.",
         "visage_accepter": "✅ Accepter", "visage_refuser": "✖ Refuser",
+        "visage_deja": "Machine acceptée : {nom}. Si elle a été réinstallée, retire-la : elle redemandera à se brancher.",
+        "visage_retirer": "✖ Retirer",
         "visage_acceptee": "Machine acceptée : {nom}. Elle prend le travail dans les 10 s.",
     },
     "en": {
@@ -298,6 +300,8 @@ T = {
         "visage_copiee": "Command copied: paste it in the Terminal and press Enter.",
         "visage_demande": "Machine “{nom}” asks to connect.",
         "visage_accepter": "✅ Accept", "visage_refuser": "✖ Refuse",
+        "visage_deja": "Accepted machine: {nom}. If it was reinstalled, remove it: it will ask to connect again.",
+        "visage_retirer": "✖ Remove",
         "visage_acceptee": "Machine accepted: {nom}. It picks up the job within 10 s.",
     },
 }
@@ -1007,11 +1011,18 @@ def _ecrire_machines(d: Dict[str, Dict[str, Any]]) -> None:
 def demande_machine(nom: str, jeton: str) -> str:
     """Appairage : la machine arrive avec un jeton qu'elle a tiré elle-même
     (personne ne recopie rien). Elle attend qu'un admin l'accepte sur le
-    site. Renvoie son état : attente, acceptee ou refusee. Un nouveau jeton
-    sous un nom déjà accepté (réinstallation) redemande l'accord."""
+    site. Renvoie son état : attente, acceptee ou refusee.
+
+    La route est ouverte à tous : un nouveau jeton ne touche jamais une
+    machine acceptée. Avant, un seul envoi au même nom effaçait son jeton et
+    la coupait. Réinstallée, elle est d'abord retirée par l'admin."""
     nom = (nom or "").strip()[:40]
     jeton = (jeton or "").strip()
     if not nom or not (24 <= len(jeton) <= 128) or not re.match(r"^[A-Za-z0-9_-]+$", jeton):
+        return "refusee"
+    # un caractère invisible donnait, à l'écran, le nom exact de la vraie
+    # machine ; avec un « / », ni Accepter ni Refuser ne trouvaient la fiche
+    if not nom.isprintable() or "/" in nom:
         return "refusee"
     if hmac.compare_digest(jeton, jeton_machine()):
         return "acceptee"
@@ -1022,8 +1033,23 @@ def demande_machine(nom: str, jeton: str) -> str:
             m["vu_le"] = int(time.time())
             _ecrire_machines(d)
             return str(m.get("etat") or "attente")
-        if not m and len(d) >= 10:
+        # une demande encore vivante garde sa place aussi : sinon le jeton
+        # pouvait changer juste avant le clic « Accepter »
+        maintenant = int(time.time())
+        if m and (m.get("etat") == "acceptee" or maintenant - int(m.get("vu_le") or 0) < MACHINE_EN_LIGNE_S):
             return "refusee"
+        # Dix demandes au plus, hors machines acceptées. Pleine, la liste perd
+        # une muette, sinon la dernière arrivée, au lieu de refuser : dix
+        # fausses demandes fermaient la porte, alors qu'une vraie machine se
+        # représente toutes les 10 s. Jamais la plus ancienne encore vivante :
+        # dix fausses demandes la chassaient, puis l'inconnu prenait son nom.
+        attente = sorted((n for n, x in d.items() if x.get("etat") != "acceptee" and n != nom),
+                         key=lambda n: (maintenant - int(d[n].get("vu_le") or 0) >= MACHINE_EN_LIGNE_S,
+                                        int(d[n].get("cree_le") or 0)))
+        for i, n in enumerate(attente):
+            if i >= 9 or maintenant - int(d[n].get("vu_le") or 0) > 24 * 3600:
+                del d[n]
+                print(f"[studio-ia] visage : demande de « {n} » effacée (muette ou liste pleine)", flush=True)
         d[nom] = {"jeton": jeton, "etat": "attente", "cree_le": int(time.time()), "vu_le": int(time.time())}
         _ecrire_machines(d)
         print(f"[studio-ia] visage : la machine « {nom} » demande à se brancher", flush=True)

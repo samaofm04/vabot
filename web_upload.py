@@ -940,15 +940,21 @@ def _discord_du_chatteur(pseudo: str, fiche: dict = None, reseau: bool = False) 
     }
 
 
-def _relier_discord_du_chatteur(nom: str, saisi: str) -> dict:
-    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit."""
+def _relier_discord_du_chatteur(nom: str, saisi: str, deja: bool = False) -> dict:
+    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit.
+
+    `deja` : `saisi` vient de sa fiche (reverification), il n'est pas reecrit."""
     import mypuls
-    pseudo = mypuls.set_discord(nom, saisi)
+    pseudo = saisi if deja else mypuls.set_discord(nom, saisi)
     etat = _discord_du_chatteur(pseudo, None, reseau=True)
     if pseudo and (etat["trouve"] or etat["par_id"] or etat["verifiable"]):
         # Introuvable par identifiant : on retient AUSSI la verification (photo
         # vide), sinon la page reinterrogerait Discord a chaque ouverture.
-        mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
+        # Discord met des secondes a repondre : si un manager a change ce Discord
+        # entre-temps, ecrire ici remettait l'ancien.
+        with mypuls._CHATTERS_VERROU:
+            if mypuls.get_chatter_discord(nom) == pseudo:
+                mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
     return etat
 
 
@@ -981,7 +987,9 @@ def _rafraichir_discord_des_chatteurs(noms, limite: int = 10) -> dict:
             continue
         essais += 1
         avant = _discord_du_chatteur(fiche["discord"], fiche)
-        apres = _relier_discord_du_chatteur(nom, fiche["discord"])
+        apres = _relier_discord_du_chatteur(nom, fiche["discord"], deja=True)
+        if mypuls.get_chatter_discord(nom) != fiche["discord"]:
+            continue                    # change pendant la lecture : cette photo n'est plus la sienne
         if (apres["trouve"], apres["avatar"], apres["verifiable"]) != (avant["trouve"], avant["avatar"], avant["verifiable"]):
             changes[nom] = apres
     return changes
@@ -7536,8 +7544,8 @@ function scanTexteAfficher(rap){
     actives.forEach(function(x){
       var ex = (x.extraits || []).join(' · ');
       h += '<div style="padding:6px 0;border-top:1px solid #24242c">'
-         + '<code style="color:#f5c518">' + x.fichier + '</code>'
-         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + ex + ' »</div>') : '')
+         + '<code style="color:#f5c518">' + nxMEsc(x.fichier) + '</code>'
+         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + nxMEsc(ex) + ' »</div>') : '')
          + '</div>';
     });
     h += '</div>';
@@ -7673,9 +7681,12 @@ function lbCollectGallery(){
     if(!wrap) return;
     var oc = wrap.getAttribute('onclick') || '';
     var m = oc.match(/openLightbox\\("([^"]+)",(true|false),"([^"]*)",?"?([^"]*)"?,?"?([^"]*)"?\\)/);
+    // Un guillemet ou une apostrophe du nom arrive en \\u00XX (_js_attr) : sans
+    // ce decodage, le fileId ne retrouverait plus sa carte ni son fichier.
+    var lu = function(t){ try{ return JSON.parse('"' + (t || '') + '"'); }catch(e){ return t || ''; } };
     if(m) lbGallery.push({
-      url: m[1], isVideo: m[2]==='true', name: m[3],
-      fileId: m[4] || '', exampleUrl: m[5] || ''
+      url: lu(m[1]), isVideo: m[2]==='true', name: lu(m[3]),
+      fileId: lu(m[4]), exampleUrl: lu(m[5])
     });
   });
 }
@@ -14164,12 +14175,14 @@ window.__TAB_ALIAS = window.__TAB_ALIAS || {sfssetupof: 'sfssetupoffr'};
     var t = params.get('tab');
     // Revenus chatteurs : mémorise la tranche de dates choisie et la restaure si un reload l'a perdue
     if(t === 'revenus'){
-      if(params.get('mp_start') && params.get('mp_end')){
+      // Une vraie date seulement : un lien piege restait en memoire et revenait a chaque visite
+      var _jour = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+      if(_jour.test(params.get('mp_start')) && _jour.test(params.get('mp_end'))){
         try{ localStorage.setItem('mpRevenusPeriod', params.get('mp_start') + '|' + params.get('mp_end')); }catch(_e){}
       } else {
         var _sv = ''; try{ _sv = localStorage.getItem('mpRevenusPeriod') || ''; }catch(_e){}
         var _ab = _sv.split('|');
-        if(_ab[0] && _ab[1]){ location.replace('?tab=revenus&mp_start=' + encodeURIComponent(_ab[0]) + '&mp_end=' + encodeURIComponent(_ab[1])); return; }
+        if(_jour.test(_ab[0]) && _jour.test(_ab[1])){ location.replace('?tab=revenus&mp_start=' + encodeURIComponent(_ab[0]) + '&mp_end=' + encodeURIComponent(_ab[1])); return; }
       }
     }
     if(t && window.__TAB_ALIAS[t]) t = window.__TAB_ALIAS[t];
@@ -19501,7 +19514,7 @@ def _upgrade_password_hash(username: str, password: str):
         log.warning("re-hachage du mot de passe de %s impossible : %s", uname, e)
 
 
-def _check_web_login(username: str, password: str) -> bool:
+def _check_web_login(username: str, password: str, maitre: bool = True) -> bool:
     """Accepte 2 façons :
     1. username + password matchant un user enregistré dans web_admin_users.json
     2. password seul matchant WEB_PASSWORD (legacy, pour compat)
@@ -19532,7 +19545,7 @@ def _check_web_login(username: str, password: str) -> bool:
     # inconnu et l'administration entière : ce chemin doit disparaître AVANT
     # d'ouvrir /signup, pas après.
     import hmac as _hmac_cw
-    if hmac_compare_str(_hmac_cw, password, WEB_PASSWORD):
+    if maitre and hmac_compare_str(_hmac_cw, password, WEB_PASSWORD):
         return True
     return False
 
@@ -26336,6 +26349,18 @@ def _story_type_chips(total: int, n: dict) -> str:
             + html + "</div>" + _STORY_TYPE_JS)
 
 
+def _js_attr(texte) -> str:
+    """Un texte pose entre guillemets dans le JavaScript d'un attribut onclick.
+
+    Deux lecteurs se suivent : le navigateur decode d'abord les entites HTML,
+    puis lit le JavaScript. Echapper pour un seul des deux laissait un nom de
+    fichier du Drive (ou un pseudo) fermer la chaine et ajouter du code. On
+    echappe donc pour le JS (guillemets en \\u00XX, relus par JSON.parse dans
+    lbCollectGallery), puis pour le HTML. Un nom ordinaire ressort identique."""
+    js = json.dumps(str(texte or ""), ensure_ascii=False)[1:-1]
+    return html_escape(js.replace('\\"', "\\u0022").replace("'", "\\u0027"), quote=True)
+
+
 def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, file_id: str = "", example_url: str = "", deferred: bool = False, is_banger: bool = False, is_disabled: bool = False, is_va_ready: bool = False, can_montage: bool = None, a_approuver: bool = False, is_fav_brute: bool = False, is_flash_trend: bool = False, vues: int = None, a_verifier: str = "", is_trash_trend: bool = False, story_type: str = None) -> str:
     """Carte preview style propre : juste un badge date en haut à gauche + thumbnail
     en grand. Plus de nom de fichier ni de taille en dessous (visible au hover via title).
@@ -26407,10 +26432,11 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
                     + (" verif-haute" if a_verifier in ("haute", "copie") else "")
                     + (" verif-copie" if a_verifier == "copie" else ""))
     is_video_js = "true" if is_video else "false"
-    fid_safe = file_id.replace("'", "\\'") if file_id else ""
-    example_safe = example_url.replace("'", "\\'") if example_url else ""
+    fid_safe = _js_attr(file_id)
+    example_safe = _js_attr(example_url)
+    thumb_url = html_escape(thumb_url, quote=True)
     # Pour le montage : URL de la vidéo EXEMPLE (media_url = l'exemple quand un exemple existe)
-    montage_ex_safe = media_url.replace("'", "\\'") if example_url else ""
+    montage_ex_safe = _js_attr(media_url) if example_url else ""
     # Skeleton placeholder + lazy image fade-in
     if deferred:
         img_tag = (
@@ -26430,8 +26456,8 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
             f"style='width:100%;height:100%;object-fit:cover;display:block'>"
         )
     media_html = (
-        f"<div onclick='openLightbox(\"{media_url}\",{is_video_js},\"{name}\",\"{fid_safe}\",\"{example_safe}\")' "
-        f"title='{name}' class='vault-card-bg{_va_cls}' data-fid='{fid_safe}' "
+        f"<div onclick='openLightbox(\"{_js_attr(media_url)}\",{is_video_js},\"{_js_attr(name)}\",\"{fid_safe}\",\"{example_safe}\")' "
+        f"title='{html_escape(name)}' class='vault-card-bg{_va_cls}' data-fid='{html_escape(file_id or '')}' "
         f"style='cursor:pointer;position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden'>"
         f"{img_tag}"
         f"{play_badge}"
@@ -26571,7 +26597,7 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
             f"{disable_btn}"
             f"<label class='sel-circle-wrap' onclick='event.stopPropagation()' style='cursor:pointer;display:block'>"
             f"<input type='checkbox' class='sel-cb' "
-            f"onchange='toggleSelect(\"{file_id}\", this.checked)' "
+            f"onchange='toggleSelect(\"{fid_safe}\", this.checked)' "
             f"style='position:absolute;opacity:0;pointer-events:none'>"
             f"<span class='sel-circle'></span>"
             f"</label>"
@@ -28223,6 +28249,9 @@ def _render_cloud_content_html(subdir: str, exts, include_jb: bool = False,
     except Exception:
         pass
     if not selected or selected not in identities:
+        # Oubliee tout de suite : quand aucune identite n'a de fichier ici, la
+        # valeur du lien restait et partait telle quelle dans la page.
+        selected = ""
         last_up = ""
         try:
             from flask import session as _sess_cloud
@@ -28348,6 +28377,18 @@ def _render_cloud_content_html(subdir: str, exts, include_jb: bool = False,
         type_filter = (_req.args.get(f"cloud_{subdir}_type", "all") or "all").lower().strip()
     except Exception:
         sort_mode = "recent"
+    # Ces trois valeurs viennent de l'adresse et sont recopiees dans la page :
+    # un lien piege y glissait une balise. Illisible = pas de filtre.
+    if filter_date:
+        import datetime as _dt_fd
+        try:
+            filter_date = _dt_fd.date.fromisoformat(filter_date).isoformat()
+        except ValueError:
+            filter_date = ""
+    if type_filter not in ("all", "photo", "video"):
+        type_filter = "all"
+    if sort_mode not in ("all", "recent", "asc", "desc", "vues"):
+        sort_mode = "all"
 
     folder = IDENTITIES_DIR / selected / subdir
     files = []
@@ -31216,8 +31257,8 @@ def _render_cloud_drive_html(sections=_DRIVE_SECTIONS, tab: str = "clouddrive",
             cards.append(
                 f"<div class='cloud-card{' is-reel-off' if p.name in eteints else ''}' "
                 "style='background:transparent;border:0;border-radius:10px;position:relative'>"
-                f"<div onclick='openLightbox(\"{url}\",{is_video_js},\"{p.name}\",\"\",\"\")' "
-                f"title='{p.name}' class='vault-card-bg' "
+                f"<div onclick='openLightbox(\"{url}\",{is_video_js},\"{_js_attr(p.name)}\",\"\",\"\")' "
+                f"title='{html_escape(p.name)}' class='vault-card-bg' "
                 "style='cursor:pointer;position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden'>"
                 f"<img src='{thumb}' loading='lazy' style='width:100%;height:100%;object-fit:cover;display:block'>"
                 + (play_badge if is_video else "")
@@ -37146,6 +37187,14 @@ body.light .mypuls-bar{background:#e5e7eb}
     default_end = today.isoformat()
     start_str = flask_request.args.get("mp_start", default_start) if hasattr(flask_request, "args") else default_start
     end_str = flask_request.args.get("mp_end", default_end) if hasattr(flask_request, "args") else default_end
+    # Ces dates sont ecrites dans des <script> plus bas : sans ce controle, un
+    # lien piege faisait tourner son code chez l'admin qui l'ouvrait. Une seule
+    # illisible -> la periode par defaut entiere (sinon debut apres la fin).
+    try:
+        start_str = _dt.date.fromisoformat(start_str).isoformat()
+        end_str = _dt.date.fromisoformat(end_str).isoformat()
+    except ValueError:
+        start_str, end_str = default_start, default_end
 
     # MyPuls + les models lues chez Infloww (demande du proprietaire, le
     # 19/12/2026 : en OF US la page ne montrait que Lia). UNE porte pour la
@@ -37449,15 +37498,16 @@ body.light .mypuls-bar{background:#e5e7eb}
         })
         creator_id = creators_map.get(ds["label"])
         ds_label = ds["label"]
+        ds_label_esc = html_escape(ds_label, quote=True)
         ds_total = ds["total"]
         _photo_url = _photos_ifw.get(ds_label) or (
             f"/mypuls/avatar/{creator_id}?j={today.isoformat()}" if creator_id else "")
         if _photo_url:
             avatar_img = (
-                f"<img src='{_photo_url}' alt='{ds_label}' data-couleur='{color}' "
-                f"title='Clic pour activer / désactiver {ds_label}' "
-                f"onclick=\"mpToggleCreator('{ds_label.replace(chr(39), chr(92)+chr(39))}')\" "
-                f"data-mp-avatar='{ds_label}' "
+                f"<img src='{_photo_url}' alt='{ds_label_esc}' data-couleur='{color}' "
+                f"title='Clic pour activer / désactiver {ds_label_esc}' "
+                f"onclick=\"mpToggleCreator(this.dataset.mpAvatar)\" "
+                f"data-mp-avatar='{ds_label_esc}' "
                 f"style='width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid {color};margin-left:-8px;cursor:pointer;transition:filter .2s,opacity .2s' loading='lazy'>"
             )
             avatars_header.append(avatar_img)
@@ -37469,10 +37519,9 @@ body.light .mypuls-bar{background:#e5e7eb}
             )
         else:
             avatar_legend = f"<span style='width:8px;height:8px;background:{color};border-radius:50%;display:inline-block'></span>"
-        ds_label_safe = ds_label.replace("'", "\\'")
         legend_items.append(
-            f"<button type='button' onclick=\"mpToggleCreator('{ds_label_safe}')\" "
-            f"data-mp-legend='{ds_label}' aria-pressed='true' class='mp-revenue-model-filter' "
+            f"<button type='button' onclick=\"mpToggleCreator(this.dataset.mpLegend)\" "
+            f"data-mp-legend='{ds_label_esc}' aria-pressed='true' class='mp-revenue-model-filter' "
             # PAS DE COULEUR DE SERIE DANS LE STYLE EN LIGNE. Une regle generale
             # des themes repeint en couleur d'accent tout bouton dont le style
             # contient « background:#a855f7 » : la troisieme model de la
@@ -37480,7 +37529,7 @@ body.light .mypuls-bar{background:#e5e7eb}
             # rangee (vu le 18/11/2026). La couleur passe par une variable.
             f"style='--mp-series-color:{color}'>"
             f"{avatar_legend}"
-            f"{ds['label']} <span class='mp-revenue-model-total'>"
+            f"{ds_label_esc} <span class='mp-revenue-model-total'>"
             f"${ds['total'] * (1 if _devise_modele.get(ds['label']) == 'USD' else _taux_ca):,.0f}</span>"
             f"</button>"
         )
@@ -37513,10 +37562,11 @@ body.light .mypuls-bar{background:#e5e7eb}
         chart_init_js = ""
 
     # Helper pour insérer un nom comme arg JS dans un onclick="..." HTML.
-    # On utilise &quot; pour les guillemets pour pas casser le parsing HTML.
+    # html_escape, pas le seul &quot; : un nom qui contient deja « &quot; »
+    # redevenait un guillemet et sortait de la chaine.
     def _json_escape(s: str) -> str:
         import json as _js
-        return _js.dumps(s).replace('"', "&quot;")
+        return html_escape(_js.dumps(s), quote=True)
 
     # Récupérer le taux EUR -> USD (cache 24h)
     rate_info = mypuls.get_eur_usd_rate()
@@ -37540,7 +37590,7 @@ body.light .mypuls-bar{background:#e5e7eb}
     chatters_rows = []
     for i, c in enumerate(chatters):
         bar_pct = (c["ca_total"] / max_ca * 100) if max_ca else 0
-        name_esc = c["name"].replace("<", "&lt;").replace(">", "&gt;")
+        name_esc = html_escape(c["name"], quote=True)
 
         # « Indéterminé (Créatrice) » : MyPuls range ici les ventes qu'il n'a
         # rattachées à personne. Ce n'est pas un chatteur — pas de commission,
@@ -37592,7 +37642,7 @@ body.light .mypuls-bar{background:#e5e7eb}
         if est_momo:
             addr_short = crypto_address
 
-        name_url_safe = c["name"].replace(" ", "%20")
+        name_url_safe = html_escape(c["name"].replace(" ", "%20"), quote=True)
 
         # Thumbnail screenshot (preview direct dans la cellule + hover = enlarge)
         if has_screenshot:
@@ -37612,9 +37662,10 @@ body.light .mypuls-bar{background:#e5e7eb}
 
         # Info crypto (badge type + reseau + adresse + copier) ou bouton configurer
         if crypto_type:
-            addr_full_safe = crypto_address.replace("'", "\\'").replace('"', '\\"')
+            # L'adresse est ecrite par le chatteur : dans un attribut data-, pas
+            # dans le code du bouton (un guillemet y ajoutait un onmouseover).
             copy_btn = (
-                f"<button type='button' onclick=\"mpCopyAddr('{addr_full_safe}', this);event.stopPropagation()\" "
+                f"<button type='button' data-adresse='{html_escape(crypto_address, quote=True)}' onclick=\"mpCopyAddr(this.dataset.adresse, this);event.stopPropagation()\" "
                 f"title='Copier l\\'adresse complète' "
                 f"style='background:transparent;border:0;color:#888;cursor:pointer;padding:2px 4px;font-size:10px;display:inline-flex;align-items:center;gap:3px'>"
                 f"<svg viewBox='0 0 24 24' width='11' height='11' fill='none' stroke='currentColor' stroke-width='2'><rect x='9' y='9' width='13' height='13' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"
@@ -37624,11 +37675,11 @@ body.light .mypuls-bar{background:#e5e7eb}
                 f"<div style='display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;flex:1'>"
                 f"<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>"
                 f"<span style='background:{type_color};color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.04em'>{type_label}</span>"
-                + (f"<span style='font-size:10px;color:#888'>{crypto_network.split('(')[0].strip()}</span>" if crypto_network else "")
+                + (f"<span style='font-size:10px;color:#888'>{html_escape(crypto_network.split('(')[0].strip())}</span>" if crypto_network else "")
                 + "</div>"
                 + (
                     f"<div style='display:flex;align-items:center;gap:2px;max-width:140px'>"
-                    f"<span style='font-family:monospace;font-size:10px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>{addr_short}</span>"
+                    f"<span style='font-family:monospace;font-size:10px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>{html_escape(addr_short)}</span>"
                     f"{copy_btn}"
                     f"</div>"
                     if addr_short else ""
@@ -37651,9 +37702,8 @@ body.light .mypuls-bar{background:#e5e7eb}
             f"</div>"
         )
         # Construire le bloc edit inline (caché par défaut)
-        chatter_name_safe = c["name"].replace("'", "&#39;")
         edit_inline = (
-            f"<tr id='mp-edit-row-{i}' class='mp-edit-row' data-chatter='{chatter_name_safe}' style='display:none'>"
+            f"<tr id='mp-edit-row-{i}' class='mp-edit-row' data-chatter='{name_esc}' style='display:none'>"
             f"<td colspan='9' style='background:#0f1116;border-top:0;padding:18px 20px'>"
             f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:760px'>"
             # Colonne gauche : type + reseau + adresse
@@ -37670,14 +37720,14 @@ body.light .mypuls-bar{background:#e5e7eb}
             )
             + f"</select></div>"
             f"<div><label class='mp-edit-lab-net' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Opérateur' if est_momo else 'Blockchain'}</label>"
-            f"<select name='crypto_network' class='mp-edit-network' data-row='{i}' data-saved=\"{crypto_network.replace(chr(34), '&quot;')}\" style='margin-top:4px;width:100%'>"
+            f"<select name='crypto_network' class='mp-edit-network' data-row='{i}' data-saved=\"{html_escape(crypto_network, quote=True)}\" style='margin-top:4px;width:100%'>"
             f"<option value=''>Choisis d'abord un moyen de paiement</option>"
             f"</select></div>"
             f"<div><label class='mp-edit-lab-adr' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Numéro' if est_momo else 'Adresse'}</label>"
             f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
-            f"<input type='text' name='crypto_address' value='{crypto_address.replace(chr(39), '&#39;')}' placeholder='{'+261 34 12 345 67' if est_momo else '0x… / T… / …'}' style='flex:1;font-family:monospace;font-size:12px'>"
+            f"<input type='text' name='crypto_address' value='{html_escape(crypto_address, quote=True)}' placeholder='{'+261 34 12 345 67' if est_momo else '0x… / T… / …'}' style='flex:1;font-family:monospace;font-size:12px'>"
             + (
-                f"<button type='button' onclick=\"mpCopyAddr('{crypto_address.replace(chr(39), chr(92)+chr(39))}', this)\" "
+                f"<button type='button' data-adresse='{html_escape(crypto_address, quote=True)}' onclick=\"mpCopyAddr(this.dataset.adresse, this)\" "
                 f"style='background:transparent;border:1px solid #2a2a2a;color:#888;padding:0 10px;border-radius:6px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px' title='Copier'>"
                 f"<svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2'><rect x='9' y='9' width='13' height='13' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"
                 f"</button>"
@@ -37838,7 +37888,8 @@ body.light .mypuls-bar{background:#e5e7eb}
             "non_attribue": bool(c.get("non_attribue")),
         }
     networks_js = _json_mod.dumps(mypuls.CRYPTO_NETWORKS, ensure_ascii=False)
-    crypto_data_json = _json_mod.dumps(crypto_data_js, ensure_ascii=False)
+    crypto_data_json = (_json_mod.dumps(crypto_data_js, ensure_ascii=False)
+                        .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
 
     # Exposer les transactions à JS pour le filtre client-side par modèle
     def _tx_hour(ds):
@@ -37870,7 +37921,7 @@ body.light .mypuls-bar{background:#e5e7eb}
     chatters_base_js = _json_mod.dumps(
         [{"name": c["name"], "presence": c["presence"], "conv_rate": c["conv_rate"]} for c in chatters],
         ensure_ascii=False,
-    )
+    ).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     # CA de la TABLE DE PERFORMANCE, par chatteur. Indispensable au garde-fou
     # du recalcul navigateur : celui-ci n'a sous la main que le journal de
     # transactions, où « ca_eur + ca_usd » vaut « ca_total » PAR CONSTRUCTION.
@@ -37882,7 +37933,7 @@ body.light .mypuls-bar{background:#e5e7eb}
         {c["name"]: round(float(c.get("ca_total") or 0), 2)
          for c in chatters if not c.get("non_attribue")},
         ensure_ascii=False,
-    )
+    ).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
     # Le Discord relie a chaque chatteur, et sa photo si le bot le voit. Un
     # pseudo saisi que le bot ne trouve pas reste dans la liste, avec
@@ -37945,12 +37996,12 @@ body.light .mypuls-bar{background:#e5e7eb}
         }.get(t["type"], "#888")
         tx_rows.append(
             f"<tr>"
-            f"<td style='color:#888;font-size:11px;white-space:nowrap'>{t['date']}</td>"
-            f"<td style='font-weight:600'>{t['creator']}</td>"
-            f"<td style='color:#3b82f6'>{t['chatter']}</td>"
-            f"<td style='color:#888'>{t['fan']}</td>"
+            f"<td style='color:#888;font-size:11px;white-space:nowrap'>{html_escape(str(t['date']))}</td>"
+            f"<td style='font-weight:600'>{html_escape(str(t['creator']))}</td>"
+            f"<td style='color:#3b82f6'>{html_escape(str(t['chatter']))}</td>"
+            f"<td style='color:#888'>{html_escape(str(t['fan']))}</td>"
             f"<td style='font-weight:700;color:#22c55e'>+{t['amount']:.2f}€</td>"
-            f"<td><span class='mypuls-pill' style='background:rgba({251 if t['type']=='Pourboires' else 59},{191 if t['type']=='Pourboires' else 130},{36 if t['type']=='Pourboires' else 246},.15);color:{type_color}'>{t['type']}</span></td>"
+            f"<td><span class='mypuls-pill' style='background:rgba({251 if t['type']=='Pourboires' else 59},{191 if t['type']=='Pourboires' else 130},{36 if t['type']=='Pourboires' else 246},.15);color:{type_color}'>{html_escape(str(t['type']))}</span></td>"
             f"</tr>"
         )
     tx_empty = "<tr><td colspan='6' style='text-align:center;padding:30px;color:#888'>Aucune transaction</td></tr>"
@@ -42197,7 +42248,10 @@ def _render_jailbreak_html() -> str:
         row_extra_cls = " va-ig3-row-banned" if is_banned else ""
         row_extra_cls += " jb-row-not-scraped" if is_not_scraped else ""
 
-        a_json = json.dumps({
+        # Dans un data-*, jamais dans le onclick : le navigateur y rend les
+        # apostrophes AVANT de lire le JavaScript, et une note ecrite par un VA
+        # devenait du code dans la session de l'admin.
+        a_json = html_escape(json.dumps({
             "id": aid,
             "username": a.get("username", ""),
             "password": a.get("password", ""),
@@ -42206,19 +42260,20 @@ def _render_jailbreak_html() -> str:
             "two_fa_validated": bool(a.get("two_fa_validated")),
             "va": a.get("va", ""),
             "notes": a.get("notes", ""),
-        }, ensure_ascii=True).replace("'", "&#39;").replace('"', "&quot;")
+        }, ensure_ascii=True), quote=True)
         # Edit + delete groupes dans 1 cellule grid (.jb-row-actions)
         actions_html = (
             f"<div class='jb-row-actions'>"
             f"<button type='button' class='jb-row-btn' "
-            f"onclick=\"jbOpenEditModal('{html_escape(ident_lc_arg)}','{a_json}'); event.stopPropagation()\" "
+            f"data-compte='{a_json}' "
+            f"onclick=\"jbOpenEditModal('{_js_attr(ident_lc_arg)}',this.dataset.compte); event.stopPropagation()\" "
             f"title='Editer'>"
             f"<svg viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
             f"<path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/>"
             f"<path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z'/>"
             f"</svg></button>"
             f"<button type='button' class='jb-row-btn jb-row-btn-danger' "
-            f"onclick=\"jbRemoveAccount('{html_escape(ident_lc_arg)}',{aid},'{username}'); event.stopPropagation()\" "
+            f"onclick=\"jbRemoveAccount('{_js_attr(ident_lc_arg)}',{aid},'{_js_attr(raw_username)}'); event.stopPropagation()\" "
             f"title='Supprimer'>×</button>"
             f"</div>"
         )
@@ -42581,7 +42636,7 @@ def _render_jailbreak_html() -> str:
                     f"</div>"
                     f"<span class='jb-detail-count-badge'>{len(va_accts)} compte{'s' if len(va_accts)!=1 else ''}</span>"
                     f"<button type='button' class='jb-scrape-one' "
-                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{va_attr}')\" "
+                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{_js_attr(va_name)}')\" "
                     f"title='Scraper UNIQUEMENT les comptes de ce VA (bannis compris)'>"
                     f"↻ Scraper ce bloc</button>"
                     f"<button type='button' class='jb-detail-head-lien' "
@@ -42597,14 +42652,14 @@ def _render_jailbreak_html() -> str:
                     f"style='background:rgba(var(--ui-accent-rgb),.12);border:1px solid rgba(var(--ui-accent-rgb),.35);color:var(--ui-accent-text);"
                     f"width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:13px;flex-shrink:0;margin-right:6px'>✎</button>"
                     f"<button type='button' class='jb-detail-head-remove' "
-                    f"onclick=\"jbRemoveVa('{ident_safe}','{va_attr}')\" title='Retirer ce VA'>×</button>"
+                    f"onclick=\"jbRemoveVa('{ident_safe}','{_js_attr(va_name)}')\" title='Retirer ce VA'>×</button>"
                     f"</div>"
                     f"<div class='jb-detail-accounts'>{accounts_html}</div>"
                     f"<div class='jb-detail-actions'>"
                     f"<button type='button' class='jb-add-account-btn' "
-                    f"onclick=\"jbOpenAddModal('{ident_safe}','{va_attr}')\">+ Ajouter un compte sous {va_safe}</button>"
+                    f"onclick=\"jbOpenAddModal('{ident_safe}','{_js_attr(va_name)}')\">+ Ajouter un compte sous {va_safe}</button>"
                     f"<button type='button' class='jb-bulk-btn' "
-                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{va_attr}')\" title='Coller plusieurs usernames d un coup'>"
+                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{_js_attr(va_name)}')\" title='Coller plusieurs usernames d un coup'>"
                     f"<svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2'>"
                     f"<rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/>"
                     f"<rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/>"
@@ -43005,7 +43060,7 @@ def _render_jailbreak_html() -> str:
         "}"
         "function jbOpenEditModal(identity, dataJson){"
         "  try{"
-        "    var d = JSON.parse(dataJson.replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\"));"
+        "    var d = JSON.parse(dataJson);"
         "    document.getElementById('jb-modal-title').textContent = 'Edit compte @' + d.username;"
         "    document.getElementById('jb-modal-form').action = '/jailbreak/edit_account';"
         "    document.getElementById('jb-modal-identity').value = identity;"
@@ -47484,10 +47539,12 @@ def _render_vtg_html() -> str:
         "      return;"
         "    }"
         "    let html = '<div style=\"font-size:11px;color:#888;margin:6px 0;letter-spacing:.5px;text-transform:uppercase;font-weight:700\">'+j.chats.length+' chat(s) détecté(s) - clique pour sélectionner</div>';"
+        # Le titre d'un groupe est ecrit par n'importe qui sur Telegram.
+        "    const vtgTxt = s => String(s).replace(/[&<>\"']/g, x => '&#' + x.charCodeAt(0) + ';');"
         "    for(const c of j.chats){"
         "      const typeBadge = c.type==='supergroup'||c.type==='group' ? '👥 GROUPE' : (c.type==='channel' ? '📣 CANAL' : '👤 '+c.type.toUpperCase());"
         "      html += `<div onclick=\"document.getElementById('vtg-chatid').value='${c.id}';this.parentNode.querySelectorAll('.vtg-chat-item').forEach(e=>e.style.borderColor='#2a2a2a');this.style.borderColor='#3b82f6'\" class=\"vtg-chat-item\" style=\"cursor:pointer;padding:10px 12px;background:#0f0f0f;border:1.5px solid #2a2a2a;border-radius:8px;margin-bottom:6px;transition:border-color .15s\">`;"
-        "      html += `<div style=\"display:flex;align-items:center;gap:8px\"><span style=\"font-weight:700;color:#fff;font-size:13px\">${c.title||c.username||'?'}</span><span style=\"font-size:9px;color:#888;background:#1a1a1a;padding:2px 6px;border-radius:4px;letter-spacing:.5px\">${typeBadge}</span></div>`;"
+        "      html += `<div style=\"display:flex;align-items:center;gap:8px\"><span style=\"font-weight:700;color:#fff;font-size:13px\">${vtgTxt(c.title||c.username||'?')}</span><span style=\"font-size:9px;color:#888;background:#1a1a1a;padding:2px 6px;border-radius:4px;letter-spacing:.5px\">${typeBadge}</span></div>`;"
         "      html += `<div style=\"font-family:monospace;color:#3b82f6;font-size:11px;margin-top:3px\">${c.id}</div>`;"
         "      html += '</div>';"
         "    }"
@@ -54705,7 +54762,8 @@ def _render_chatplanning_html() -> str:
     # Renommer/Supprimer EDT actif
     edt_actions = (
         f"<form method='POST' action='/chatting/rename_edt' style='display:inline;margin:0' "
-        f"onsubmit=\"const n=prompt('Nouveau nom ?', '{active_edt['name']}'); if(!n) return false; this.querySelector('[name=new_name]').value=n;\">"
+        f"data-nom='{html_escape(active_edt['name'])}' "
+        f"onsubmit=\"const n=prompt('Nouveau nom ?', this.dataset.nom); if(!n) return false; this.querySelector('[name=new_name]').value=n;\">"
         f"<input type='hidden' name='edt_id' value='{active_edt['id']}'>"
         f"<input type='hidden' name='new_name' value=''>"
         f"<button type='submit' style='background:#18181b;border:1px solid #2a2a2f;color:#e4e4e7;font-size:13px;cursor:pointer;padding:7px 14px;margin-right:6px'>Renommer</button>"
@@ -54804,7 +54862,7 @@ def _render_chatplanning_html() -> str:
     def _input_cell(row_id, field, value, placeholder=""):
         return (
             f"<input type='text' class='chat-cell' data-row='{row_id}' data-field='{field}' "
-            f"value='{(value or '').replace(chr(39), chr(39)+chr(39))}' placeholder='{placeholder}' "
+            f"value='{html_escape(str(value or ''))}' placeholder='{placeholder}' "
             f"onchange='saveCell(this)' "
             f"style='background:#1a1a1a;color:#fff;border:1px solid #2a2a2a;padding:6px 8px;"
             f"border-radius:6px;font-size:12px;width:120px'>"
@@ -54886,7 +54944,7 @@ def _render_chatplanning_html() -> str:
             f"{pastille}"
             f"<input type='text' class='chat-cell' data-row='{r['id']}' "
             f"data-field='discord_username' "
-            f"value='{handle.replace(chr(39), chr(39) + chr(39))}' placeholder='@discord' "
+            f"value='{html_escape(handle)}' placeholder='@discord' "
             f"onchange='saveCell(this)' "
             f"{" list='dl-discord'" if _dl_opts else ""}"
             f"style='background:#1a1a1a;color:#fff;border:1px solid {bord};"
@@ -54999,7 +55057,7 @@ def _render_chatplanning_html() -> str:
             f"<td style='padding:4px 6px;position:relative'>"
             f"<button type='button' class='mod-trigger' data-row='{r['id']}' onclick='modelOpen(this)' "
             f"style='width:150px;background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;padding:6px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
-            f"{display} ▾</button>"
+            f"{html_escape(display)} ▾</button>"
             f"<div class='mod-pop' style='display:none;position:absolute;top:100%;left:6px;z-index:60;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:4px;min-width:160px;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-top:4px'>"
             f"{chips_html}"
             f"</div>"
@@ -55103,7 +55161,7 @@ def _render_chatplanning_html() -> str:
                 f"<td style='padding:4px 6px;position:relative'>"
                 f"<button type='button' class='mod-trigger' data-row='{r['id']}' onclick='modelOpen(this)' "
                 f"style='width:150px;background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;padding:6px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
-                f"{display} ▾</button>"
+                f"{html_escape(display)} ▾</button>"
                 f"<div class='mod-pop' style='display:none;position:absolute;top:100%;left:6px;z-index:60;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:4px;min-width:160px;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-top:4px'>"
                 f"{chips_html}"
                 f"</div>"
@@ -55872,7 +55930,7 @@ async function addChatRow(creneau){
         "<div style='max-width:1500px'>"
         "<h2 style='margin:0 0 6px;font-size:20px'>💬 Emploi du temps chatteurs</h2>"
         "<p style='margin:0 0 16px;color:#888;font-size:13px'>"
-        f"Planning <b>{active_edt['name']}</b> — clique sur n importe quelle cellule pour la modifier. "
+        f"Planning <b>{html_escape(active_edt['name'])}</b> — clique sur n importe quelle cellule pour la modifier. "
         f"Les pseudos / statuts / modeles restent fixes, la <b>presence change par semaine</b>."
         "</p>"
         # Tabs EDTs
@@ -60049,7 +60107,7 @@ function mtTest(btn){
           e2+='<div style=\"display:flex;gap:9px;align-items:baseline\">'
             + '<span style=\"color:'+c+'\">'+(x.reecrit?'reecrit':'NON reecrit')+'</span>'
             + '<span style=\"color:#6b7280\">'+quand+'</span>'
-            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+x.fichier+'</span>'
+            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+nxMEsc(x.fichier)+'</span>'
             + (x.raison?'<span style=\"color:#fb923c\">'+x.raison+'</span>':'')
             + '</div>';
         }
@@ -61210,7 +61268,9 @@ def _render_security_sessions_html() -> str:
         )
     rows = ["<div style='display:flex;flex-direction:column;gap:10px;margin-top:14px'>"]
     import datetime
-    for s in sessions[:20]:
+    # toutes : depuis que chacun a sa ligne, la 21e session ouverte sortait de
+    # la liste sans un mot et ne pouvait plus être déconnectée
+    for s in sessions:
         ts = s.get("last_seen", 0)
         try:
             last_seen = datetime.datetime.fromtimestamp(ts).strftime("%d/%m/%Y %H:%M")
@@ -62278,14 +62338,14 @@ function savePermissions(){
 def _web_password_status() -> str:
     if WEB_PASSWORD == "changeme":
         return "⚠️ DÉFAUT (changeme) — change-le tout de suite !"
-    return f"✓ Configuré ({len(WEB_PASSWORD)} caractères)"
+    return "✓ Configuré"        # jamais la longueur : elle aide à le deviner
 
 
 def _admin_token_status() -> str:
     """Resume du statut du token admin (sans jamais l'afficher en clair)."""
     val = os.environ.get("DISCORD_ADMIN_TOKEN")
     if val:
-        return f"✓ Configuré (token de {len(val)} caractères)"
+        return "✓ Configuré"
     # Re-check .env (au cas ou il a ete ajoute apres le start)
     for line in _read_env_lines():
         s = line.strip()
@@ -62703,8 +62763,9 @@ def _render_upload_inner(msg=None, error=None):
         .replace("{ident_opts}", opts)
         .replace("{pp_ident_opts}", pp_opts)
         .replace("{msg_html}", msg_html)
-        .replace("{admin_token_status}", _admin_token_status())
-        .replace("{web_password_status}", _web_password_status())
+        # Menus caches par script seulement : le HTML part a tous les roles.
+        .replace("{admin_token_status}", _admin_token_status() if allowed is None or "stoken" in allowed else "")
+        .replace("{web_password_status}", _web_password_status() if allowed is None else "")
         .replace("{va_list_html}", _lazy("valist"))
         .replace("{identity_stats_html}", _lazy("vastats"))
         .replace("{home_dashboard_html}", _g("home", _render_home_dashboard_html))
@@ -64786,6 +64847,50 @@ def create_app():
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=True,
     )
+    # Les en-têtes d'adresse IP ne valent que s'ils viennent du nginx local :
+    # le site écoute sur toutes les interfaces, et qui lui parle sans passer
+    # par nginx les écrivait à sa guise. Retirés ici, avant tout module
+    # (connexion, inscription, Watchdog, comptes X...) : chacun retombe alors
+    # sur l'adresse de la connexion. Ce que nginx laisse passer lui-même se
+    # règle dans SA configuration (location /), pas ici.
+    _wsgi_nu = app.wsgi_app
+
+    def _wsgi_ip_de_confiance(environ, start_response):
+        if environ.get("REMOTE_ADDR") not in ("127.0.0.1", "::1"):
+            for _h in ("HTTP_CF_CONNECTING_IP", "HTTP_X_FORWARDED_FOR",
+                       "HTTP_X_REAL_IP", "HTTP_CF_RAY"):
+                environ.pop(_h, None)
+        return _wsgi_nu(environ, start_response)
+    app.wsgi_app = _wsgi_ip_de_confiance
+
+    # Sans compte, un envoi est borné : /verif/, /studio-ia/visage/machine et
+    # d'autres décodent leur JSON avant tout contrôle, et un JSON décodé pèse
+    # une vingtaine de fois sa taille. Quelques gros envois épuisaient la
+    # mémoire du VPS, donc le site ET le bot. Le type annoncé ne compte pas :
+    # get_json(force=True) lit aussi un corps dit « multipart ».
+    # Une session du site n'est pas bornée (vidéos, ZIP, sauvegardes).
+    _CORPS_MAX_ANONYME = 8 * 1024 * 1024
+    # Ceux-là reçoivent un fichier sans compte du site, mais contrôlent un
+    # jeton ou une session « Mes revenus », et ne décodent aucun JSON.
+    _GROS_ENVOIS_SANS_COMPTE = ("/sync/push", "/studio-ia/visage/resultat/",
+                                "/mes-revenus/capture", "/rapport-managers/capture")
+
+    @app.before_request
+    def _borner_corps_anonyme():
+        taille = request.content_length
+        if (taille <= _CORPS_MAX_ANONYME if taille is not None
+                else not request.headers.get("Transfer-Encoding")):
+            return None
+        if request.path.startswith(_GROS_ENVOIS_SANS_COMPTE) or is_auth():
+            return None
+        if taille is None:                 # taille non annoncée : bornée à la lecture
+            request.max_content_length = _CORPS_MAX_ANONYME
+            return None
+        print(f"[secu] envoi trop gros sans compte : {taille} octets sur "
+              f"{request.path[:20]} ({_login_ip()})", flush=True)
+        # souvent une session finie pendant l'envoi d'une vidéo : dire quoi faire
+        return ("Envoi trop gros sans être connecté : reconnecte-toi, puis recommence.", 413)
+
     # trust-ofm.com (07/11/2026) ne sert que les pages des VA de TRUST :
     # sans cette garde, sa racine ouvrait la connexion du dashboard.
     import domaines
@@ -64798,17 +64903,129 @@ def create_app():
     _LOGIN_FAILS: dict = {}
     _LOGIN_MAX, _LOGIN_BLOCK_S = 8, 600
 
+    # Le mot de passe maître ouvre tout, quel que soit le nom saisi : ses essais
+    # ratés se comptent aussi tous visiteurs confondus, car l'adresse d'un
+    # visiteur s'invente en visant le VPS sans Cloudflare. Au-delà, LUI seul est
+    # en pause ; un compte entre toujours avec son propre mot de passe.
+    # Un navigateur déjà reconnu n'est pas concerné (_navigateur_reconnu).
+    _MAITRE_RATES: list = []
+    _MAITRE_MAX = 30
+
+    def _maitre_en_pause() -> int:
+        import time as _t_mp
+        maintenant = _t_mp.time()
+        _MAITRE_RATES[:] = [t for t in _MAITRE_RATES if maintenant - t < _LOGIN_BLOCK_S]
+        if len(_MAITRE_RATES) < _MAITRE_MAX:
+            return 0
+        return max(1, int(_LOGIN_BLOCK_S - (maintenant - _MAITRE_RATES[0])))
+
+    # Un inconnu qui insiste (un essai toutes les 20 secondes) tenait cette
+    # pause sans fin : le propriétaire restait dehors. Un navigateur qui a déjà
+    # ouvert le site avec un accès complet garde donc une preuve signée, et la
+    # pause des autres ne le touche plus. Elle n'ouvre rien : elle dit seulement
+    # de compter SES essais ratés à part. L'adresse ne pouvait pas servir de
+    # preuve, un visiteur peut encore se l'inventer (nginx, voir _login_ip).
+    _NAV_COOKIE, _NAV_DUREE_S = "navigateur_reconnu", 180 * 86400
+
+    def _nav_signeur():
+        import hashlib as _hl_nav
+        import hmac as _hm_nav
+        from itsdangerous import URLSafeTimedSerializer
+        # Le mot de passe du site entre dans la signature : le changer annule
+        # toutes les preuves, comme il coupe toutes les sessions.
+        cle = _hm_nav.new(str(app.secret_key).encode("utf-8"),
+                          b"navigateur-reconnu:" + WEB_PASSWORD.encode("utf-8"),
+                          _hl_nav.sha256).hexdigest()
+        return URLSafeTimedSerializer(cle, salt="navigateur-reconnu")
+
+    def _navigateur_reconnu(duree: int = _NAV_DUREE_S) -> str:
+        """Le nom du compte entré depuis ce navigateur, "" s'il est inconnu.
+
+        Le compte est relu à chaque fois : désactivé, rétrogradé, ou son mot de
+        passe changé depuis, sa preuve tombe avec ses sessions. Sinon un ancien
+        admin gardait six mois d'essais hors de la pause commune."""
+        from itsdangerous import BadData
+        brut = request.cookies.get(_NAV_COOKIE) or ""
+        if not brut:
+            return ""
+        try:
+            nom, quand = _nav_signeur().loads(brut, max_age=duree, return_timestamp=True)
+        except BadData:
+            return ""
+        if not isinstance(nom, str) or not nom:
+            return ""
+        fiche = _load_web_users().get(nom)
+        if isinstance(fiche, dict):
+            if (fiche.get("disabled") or fiche.get("actif") is False
+                    or _role_allowed_tabs(fiche.get("role") or "admin") is not None):
+                return ""
+        elif nom != "admin":       # « admin » : entré par le mot de passe du site seul
+            return ""
+        eps = _auth_epochs()
+        if quand.timestamp() < max(float(eps.get("*") or 0), float(eps.get(nom) or 0)):
+            return ""
+        return nom
+
+    @app.after_request
+    def _retenir_navigateur(response):
+        # À l'ouverture de l'accueil, pas à la connexion : un navigateur déjà
+        # connecté avant ce correctif reçoit sa preuve sans rien refaire. Accès
+        # complet seulement : un compte limité s'en servirait pour essayer le
+        # mot de passe du site. Refaite chaque semaine, elle ne finit que si on
+        # ne vient plus.
+        try:
+            if (request.method == "GET" and request.path == "/"
+                    and session.get("auth") is True
+                    and _navigateur_reconnu(7 * 86400) != (session.get("username") or "")
+                    and is_auth() and _is_admin()):
+                response.set_cookie(
+                    _NAV_COOKIE, _nav_signeur().dumps(session.get("username") or ""),
+                    max_age=_NAV_DUREE_S, httponly=True, samesite="Lax",
+                    secure=app.config["SESSION_COOKIE_SECURE"])
+        except Exception as e:
+            log.warning(f"navigateur non retenu pour la connexion: {e}")
+        return response
+
+    def _cle_reconnu(nom: str) -> str:
+        return f"navigateur reconnu de {nom}"
+
+    def _reconnu_pour_essai() -> str:
+        """Le navigateur reconnu, tant que son compte n'a pas épuisé ses essais.
+        Après 8 ratés il redevient un inconnu pendant 10 minutes, il n'est pas
+        refusé : le compteur est commun à tous les appareils du compte, une
+        preuve volée aurait sinon tenu le propriétaire dehors sur chacun."""
+        import time as _t_re
+        nom = _navigateur_reconnu()
+        n, dernier = _LOGIN_FAILS.get(_cle_reconnu(nom), (0, 0)) if nom else (0, 0)
+        if n >= _LOGIN_MAX:
+            if _t_re.time() - dernier < _LOGIN_BLOCK_S:
+                return ""
+            _LOGIN_FAILS.pop(_cle_reconnu(nom), None)
+        return nom
+
+    def _login_cle() -> str:
+        """À qui compter un essai raté : au compte pour un navigateur reconnu
+        (vider ses cookies ou en garder dix n'ajoute rien), sinon à l'adresse."""
+        nom = _reconnu_pour_essai()
+        return _cle_reconnu(nom) if nom else _login_ip()
+
     def _login_ip() -> str:
+        import ipaddress as _ipa
         try:
             fwd = (request.headers.get("CF-Connecting-IP")
                    or request.headers.get("X-Forwarded-For") or "")
-            return (fwd.split(",")[0].strip() or request.remote_addr or "?")[:45]
+            try:
+                # une vraie adresse, sinon rien : elle s'affiche telle quelle
+                # dans la liste des sessions
+                return str(_ipa.ip_address(fwd.split(",")[0].strip()))[:45]
+            except ValueError:
+                return (request.remote_addr or "?")[:45]
         except Exception:
             return "?"
 
     def _login_blocked() -> int:
         import time as _t_lb
-        rec = _LOGIN_FAILS.get(_login_ip())
+        rec = _LOGIN_FAILS.get(_login_cle())
         if not rec:
             return 0
         n, last = rec
@@ -64816,20 +65033,26 @@ def create_app():
             return 0
         left = int(_LOGIN_BLOCK_S - (_t_lb.time() - last))
         if left <= 0:
-            _LOGIN_FAILS.pop(_login_ip(), None)
+            _LOGIN_FAILS.pop(_login_cle(), None)
             return 0
         return left
 
-    def _login_note(ok: bool):
+    def _login_note(ok: bool, nom: str = ""):
         import time as _t_ln
-        ip = _login_ip()
+        cle = _login_cle()
         if ok:
-            _LOGIN_FAILS.pop(ip, None)
+            # Entrer avec un AUTRE compte n'efface pas les ratés du navigateur
+            # reconnu : sur un ordinateur partagé, un compte limité remettait le
+            # compteur à zéro et essayait le mot de passe du site sans fin.
+            reconnu = _navigateur_reconnu()
+            if reconnu and reconnu == (nom or session.get("username")):
+                _LOGIN_FAILS.pop(_cle_reconnu(reconnu), None)
+            _LOGIN_FAILS.pop(_login_ip(), None)
             return
-        n, _ = _LOGIN_FAILS.get(ip, (0, 0))
-        _LOGIN_FAILS[ip] = (n + 1, _t_ln.time())
+        n, _ = _LOGIN_FAILS.get(cle, (0, 0))
+        _LOGIN_FAILS[cle] = (n + 1, _t_ln.time())
         if n + 1 >= _LOGIN_MAX:
-            print(f"[secu] login bloqué {_LOGIN_BLOCK_S}s pour {ip} ({n+1} échecs)", flush=True)
+            print(f"[secu] login bloqué {_LOGIN_BLOCK_S}s pour {cle} ({n+1} échecs)", flush=True)
     # Demarre l'auto-scrape Instagram en background
     _start_auto_scrape_daemon()
     # Job quotidien "Activité VA" (scan comptes JB + pénalités)
@@ -65042,15 +65265,28 @@ def create_app():
             if not path.startswith("/static/"):
                 import time as _t_v2
                 _DERNIERE_REQUETE["t"] = _t_v2.time()
-            if any(path.startswith(p) for p in (
-                "/static/", "/identity/avatar/", "/sfs_proof/",
+            # « public » autorise Cloudflare, devant le site, a garder la
+            # reponse et a la resservir SANS repasser par is_auth() : reserve
+            # a /static/, que tout le monde peut lire. Le reste est « private » :
+            # le navigateur de la personne connectee garde l'image aussi longtemps.
+            _media_long = path.startswith((
+                "/identity/avatar/", "/sfs_proof/",
                 "/insta/proxy_video", "/insta/video/", "/profile_pic/",
-            )):
+            ))
+            if path.startswith("/static/"):
                 # 7 jours pour les medias (avatars, screenshots, etc.)
                 response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
-            elif path.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
-                               ".woff", ".woff2", ".ttf", ".css", ".js")):
-                response.headers.setdefault("Cache-Control", "public, max-age=86400")
+            elif _media_long or path.endswith((
+                    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+                    ".woff", ".woff2", ".ttf", ".css", ".js")):
+                if response.status_code >= 300 and response.status_code != 304:
+                    # Le renvoi d'un anonyme vers la connexion, garde a la
+                    # place de l'image, la cassait encore une fois connecte.
+                    response.headers.setdefault("Cache-Control", "no-store")
+                elif _media_long:
+                    response.headers.setdefault("Cache-Control", "private, max-age=604800, immutable")
+                else:
+                    response.headers.setdefault("Cache-Control", "private, max-age=86400")
             elif (response.content_type or "").startswith("text/html"):
                 # Les pages du dashboard ne disaient RIEN sur le cache. Sans
                 # consigne, le navigateur applique sa propre heuristique et
@@ -65609,6 +65845,9 @@ def create_app():
         # suffit à un visiteur SANS session, était refusée à qui l'ouvrait
         # depuis un navigateur connecté avec un rôle restreint.
         "/infloww/liens/paie",
+        # Créer ou couper le lien public d'un report de clics : les boutons
+        # sont dans la page « Cookies MyPuls ».
+        ("/clics/lien/", "smypuls"),
         # Studio IA : un rôle restreint qui a l'onglet peut lancer ses
         # générations (le module revérifie l'onglet lui-même).
         ("/studio-ia/", "studioia"),
@@ -65700,13 +65939,21 @@ def create_app():
         # role restreint (le chatter n'a que sa propre page revenus, servie
         # cote page ; ces GET-la exposaient le CA agence et les salaires VA).
         "/home/overview", "/paievas/",
+        # Copies gardées de l'accueil (route d'un patch local du VPS) : les
+        # mêmes blocs. Mappée à l'onglet « home » ci-dessous.
+        "/home/snapshots",
         # Diagnostics/API revenus MyPuls AGENCE (CA total, ventes par créateur/
         # chatteur). On NE bloque PAS "/mypuls/" en bloc (le rôle restreint a
-        # besoin de /mypuls/avatar/<id> et /mypuls/chatter/crypto/<name>) : on
+        # besoin de /mypuls/avatar/<id>) : on
         # liste les endpoints sensibles précis.
         "/mypuls/sales_window", "/mypuls/api_test", "/mypuls/api_stats_test",
         "/mypuls/api_probe", "/mypuls/calendar_probe",
         "/mypuls/pushs_refresh_probe", "/mypuls/refresh_pushs_now",
+        # tables_probe rend le CA total, probe_liens les abonnés par lien ;
+        # api_discover lance une trentaine d'appels (quota).
+        "/mypuls/tables_probe", "/mypuls/probe_liens", "/mypuls/api_discover",
+        # La capture de paiement d'un chatteur : seul l'onglet Revenus la montre.
+        "/mypuls/chatter/crypto/",
         # Diagnostics Instagram : aucune page ne les appelle, ils se lancent à
         # la main. Ils DÉPENSENT du quota payant (Apify, RapidAPI) et
         # /insta/debug_rapidapi renvoie le scrape brut de n'importe quel profil
@@ -65716,6 +65963,8 @@ def create_app():
         # chaque appel sans cache. C'est la page SFS Planning qui s'en sert :
         # mappé à son onglet ci-dessous, donc un rôle SFS légitime garde tout.
         "/sfssetup/mypuls_pushes",
+        # Les messages reçus des fans, même page.
+        "/sfssetup/sfs_inbox",
         # Même chose côté OnlyFans : la file d'attente (messages programmés des
         # modèles, liens de suivi SFS) lue via l'accès OF de MyPuls, et les
         # images des envois Mass DM (les photos des modèles).
@@ -65761,6 +66010,10 @@ def create_app():
         # Même page (SFS Planning, #form-sfs) : c'est elle qui remplit le
         # calendrier au chargement.
         "/sfssetup/mypuls_pushes": "sfs",
+        "/sfssetup/sfs_inbox": "sfs",
+        "/mypuls/api_discover": "smypuls",
+        "/mypuls/chatter/crypto/": "revenus",
+        "/home/snapshots": "home",
         "/sfssetup/of_queue": "sfs",
         "/sfssetup/of_media/": "sfs",
         # Bibliothèque captions : lisible par un rôle qui a l'onglet Caption
@@ -65840,7 +66093,8 @@ def create_app():
         # meme raison. La page est en LECTURE SEULE et son autorisation tient
         # dans l'adresse ; la gater sur la session la fermerait a ceux a qui
         # on l'envoie, qui n'ont pas de compte — c'est tout l'interet.
-        if path.startswith("/clics/"):
+        # Sauf /clics/lien/ : la creer ou la couper, ca, c'est la session.
+        if path.startswith("/clics/") and not path.startswith("/clics/lien/"):
             return None
         # Verification Discord : meme principe. Un chatteur connecte au
         # dashboard qui ouvrait son lien de verification dans le meme
@@ -65870,7 +66124,10 @@ def create_app():
             # LECTURE : bloquer uniquement les API de DONNÉES sensibles. Les
             # assets de code (.js/.css) ne portent aucune donnée -> jamais gatés
             # (sinon on casserait une page si elle référençait cet asset).
-            if path.endswith((".js", ".css", ".map", ".ico", ".png", ".svg", ".woff", ".woff2")):
+            # On regarde la ROUTE déclarée, pas l'adresse reçue : sur une route
+            # à morceau libre (/mypulslive/settings/<id>), « .js » au bout
+            # suffisait à lire des données réservées.
+            if str(request.url_rule or "").endswith((".js", ".css", ".map", ".ico", ".png", ".svg", ".woff", ".woff2")):
                 return None
             # LECTURE : trouver le préfixe sensible le PLUS LONG qui matche (pour
             # que "/mypuls/sales_window" l'emporte sur un préfixe court).
@@ -65988,7 +66245,10 @@ def create_app():
                     os_name = label
                     break
             ua_label = f"{ua_short} sur {os_name}"
-            ip = request.remote_addr or "?"
+            # remote_addr vaut 127.0.0.1 pour tout le monde derrière nginx : deux
+            # personnes au même navigateur partageaient la même session, et
+            # déconnecter l'une déconnectait l'autre.
+            ip = _login_ip()
             sessions = _load_active_sessions()
             now = int(time.time())
             # Cle de dedupe : (ip, ua_label). On cherche d abord une session existante
@@ -66025,8 +66285,8 @@ def create_app():
                 if key not in seen:
                     seen[key] = s
             sessions = list(seen.values())
-            # Garder seulement les 50 plus recentes
-            sessions = sorted(sessions, key=lambda s: s.get("last_seen", 0), reverse=True)[:50]
+            # Garder seulement les 300 plus recentes (une par personne et par adresse)
+            sessions = sorted(sessions, key=lambda s: s.get("last_seen", 0), reverse=True)[:300]
             safe_json.write_text(DATA_DIR / "active_sessions.json", json.dumps(sessions, indent=2, ensure_ascii=False))
         except Exception:
             pass
@@ -66041,8 +66301,16 @@ def create_app():
             if _blk:
                 return _render_login(
                     f"Trop de tentatives — réessaie dans {max(1, _blk // 60)} min.")
-            _ok_login = _check_web_login(username, password)
-            _login_note(_ok_login)
+            _reconnu = _reconnu_pour_essai()
+            _pause = 0 if _reconnu else _maitre_en_pause()
+            _ok_login = (_check_web_login(username, password, maitre=False) if _pause
+                         else _check_web_login(username, password))
+            _login_note(_ok_login, username or "admin")
+            if not _ok_login and not _pause and not _reconnu:
+                _MAITRE_RATES.append(time.time())
+                if len(_MAITRE_RATES) == _MAITRE_MAX:
+                    print(f"[secu] mot de passe du site en pause ({_MAITRE_MAX} échecs, "
+                          "tous visiteurs confondus)", flush=True)
             if _ok_login:
                 session["auth"] = True
                 session["username"] = username or "admin"
@@ -66072,6 +66340,12 @@ def create_app():
                     session.permanent = False
                 _track_session()
                 return redirect("/")
+            if _pause:
+                return _render_login(
+                    "Trop d'essais ratés sur le site : le mot de passe du site est en pause "
+                    f"{max(1, _pause // 60)} min, ou plus si ça continue. Pour entrer maintenant : "
+                    "ton nom de compte et son propre mot de passe, ou un navigateur où tu "
+                    "t'es déjà connecté.")
             return _render_login("Nom d'utilisateur ou mot de passe incorrect")
         if not is_auth():
             return _render_login()
@@ -66587,7 +66861,7 @@ def create_app():
             return "Not found", 404
         from flask import send_file
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=3600"
+        response.headers["Cache-Control"] = "private, max-age=3600"
         return response
 
     @app.route("/identity/upload_avatar", methods=["POST"])
@@ -66648,7 +66922,7 @@ def create_app():
             from flask import send_file
             if not is_video:
                 response = send_file(str(src))
-                response.headers["Cache-Control"] = "public, max-age=3600"
+                response.headers["Cache-Control"] = "private, max-age=3600"
                 return response
             # Video sans vignette : une image legere, et un en-tete qui NOMME
             # la cause plutot que de la taire (ffmpeg absent, le plus souvent).
@@ -66658,7 +66932,7 @@ def create_app():
             return response
         from flask import send_file
         response = send_file(str(thumb), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/veille/thumb/<rid>")
@@ -66685,7 +66959,7 @@ def create_app():
             if local.exists() and local.stat().st_size > 512:
                 from flask import send_file
                 rep = send_file(str(local), conditional=True)
-                rep.headers["Cache-Control"] = "public, max-age=604800"
+                rep.headers["Cache-Control"] = "private, max-age=604800"
                 return rep
             reel = _vlVt.get_reel(rid) or {}
             distant = (reel.get("thumb") or "").strip()
@@ -66695,7 +66969,7 @@ def create_app():
                 if _vlVt.copier_thumb(rid, distant):
                     from flask import send_file
                     rep = send_file(str(_vlVt.chemin_thumb(rid)), conditional=True)
-                    rep.headers["Cache-Control"] = "public, max-age=604800"
+                    rep.headers["Cache-Control"] = "private, max-age=604800"
                     return rep
                 # PAS de redirection vers le lien d origine : si ce lien
                 # valait encore, le rapatriement juste au-dessus aurait
@@ -66721,7 +66995,7 @@ def create_app():
                 if _okVt:
                     from flask import send_file
                     rep = send_file(str(local), conditional=True)
-                    rep.headers["Cache-Control"] = "public, max-age=604800"
+                    rep.headers["Cache-Control"] = "private, max-age=604800"
                     return rep
                 break
         except Exception:
@@ -66745,11 +67019,11 @@ def create_app():
         if thumb is None or not thumb.exists():
             from flask import send_file
             response = send_file(str(src))
-            response.headers["Cache-Control"] = "public, max-age=3600"
+            response.headers["Cache-Control"] = "private, max-age=3600"
             return response
         from flask import send_file
         response = send_file(str(thumb), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/cloud/file/<identity>/<subdir>/<path:filename>")
@@ -66763,7 +67037,7 @@ def create_app():
         from flask import send_file
         # conditional=True : 304 + Range requests (206) -> seek vidéo instantané.
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/cloud/send_banger", methods=["POST"])
@@ -66980,6 +67254,9 @@ def create_app():
         identity = (request.form.get("identity") or "").strip().lower()
         if not identity:
             return jsonify({"ok": False, "error": "identité manquante"})
+        # Le nom devient un chemin : « ../ » sortait de data/identities.
+        if identity not in _list_identities():
+            return jsonify({"ok": False, "error": "identité inconnue"})
         refaire = (request.form.get("refaire") or "") in ("1", "true", "on")
         lance, msg = _lancer_scan_texte(identity, refaire)
         return jsonify({"ok": bool(lance), "message": msg,
@@ -66993,7 +67270,9 @@ def create_app():
             return jsonify({"ok": False, "error": "unauth"}), 401
         identity = (request.args.get("identity") or "").strip().lower()
         out = {"ok": True, "etat": scan_texte_etat()}
-        if identity:
+        if identity and identity not in _list_identities():
+            out.update(ok=False, error="identité inconnue")
+        elif identity:
             out["rapport"] = rapport_texte_brutes(identity)
         return jsonify(out)
 
@@ -67155,7 +67434,7 @@ def create_app():
             return "Not found", 404
         from flask import send_file
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     def _parse_file_id(file_id: str):
@@ -68628,7 +68907,7 @@ def create_app():
                 # tout le HTML (les pages portent des donnees de session), ce
                 # qui annulait justement la duree de vie posee ici.
                 r404.mimetype = "text/plain"
-                r404.headers["Cache-Control"] = "public, max-age=3600"
+                r404.headers["Cache-Control"] = "private, max-age=3600"
                 return r404
             # La copie locale fait 320x320 — ce que rend Instagram — alors que la
             # pastille affichee mesure 30 a 46 px. Avec ~800 comptes le navigateur
@@ -68678,7 +68957,7 @@ def create_app():
                          "ancienne servie" if petite is not p else "original servi"),
                       flush=True)
             resp = send_file(str(petite), mimetype="image/jpeg", conditional=True)
-            resp.headers["Cache-Control"] = "public, max-age=86400"
+            resp.headers["Cache-Control"] = "private, max-age=86400"
             return resp
         except Exception:
             return "", 404
@@ -69916,6 +70195,17 @@ def create_app():
         import hmac as _hmac
         return bool(tok and sent and _hmac.compare_digest(sent, tok))
 
+    def _sync_ident(ident: str) -> str:
+        """Le dossier du Vault PRO designe par l'agent, toujours nettoye.
+
+        Un nom qui commencait deja par « v2_ » passait tel quel : avec
+        « v2_x/../lea », le jeton lisait et remplissait le dossier d'une model
+        hors du Vault PRO. Un dossier qui existe est pris sous son nom exact
+        (un renommage peut depasser les 26 caracteres)."""
+        if ident in _list_v2_identities():
+            return ident
+        return V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident.removeprefix(V2_PREFIX))[:26]
+
     @app.route("/sync/list")
     def sync_list():
         """Noms des fichiers d'une identité (jamais leur contenu)."""
@@ -69923,8 +70213,7 @@ def create_app():
         if not _sync_auth():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "posts").strip().lower()
         if kind not in _SYNC_SUBDIRS:
             return jsonify({"ok": False, "error": f"type inconnu : {kind}"}), 400
@@ -69945,8 +70234,7 @@ def create_app():
         if not _sync_auth():
             return abort(403)
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "posts").strip().lower()
         if kind not in _SYNC_SUBDIRS:
             return abort(404)
@@ -69967,8 +70255,7 @@ def create_app():
         if not _sync_auth():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "bios").strip().lower()
         out = []
         if kind in ("bios", "ctas", "names", "usernames"):
@@ -70008,8 +70295,7 @@ def create_app():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.form.get("identity") or "").strip().lower()
         kind = (request.form.get("kind") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         if kind not in _SYNC_SUBDIRS:
             return jsonify({"ok": False, "error": f"type inconnu : {kind}"}), 400
         sub, exts = _SYNC_SUBDIRS[kind]
@@ -70296,8 +70582,12 @@ def create_app():
     def gdrive_oauth_start():
         if not is_auth():
             return redirect("/")
+        if not _is_admin():
+            return _error("Réservé aux administrateurs.")
+        import secrets
         import gdrive_sync as _gd
-        url = _gd.oauth_auth_url(_gdrive_redirect_uri())
+        session["gdrive_state"] = secrets.token_urlsafe(16)
+        url = _gd.oauth_auth_url(_gdrive_redirect_uri(), session["gdrive_state"])
         if not url:
             return _error("Renseigne d'abord l'ID client OAuth", tab="clouddrive")
         return redirect(url)
@@ -70307,6 +70597,14 @@ def create_app():
         """Retour de Google : on échange le code contre un jeton durable."""
         if not is_auth():
             return redirect("/")
+        if not _is_admin():
+            return _error("Réservé aux administrateurs.")
+        # Le retour doit répondre à une demande partie d'ICI : sans ça, un lien
+        # préparé par un autre branchait le Drive du site sur SON compte.
+        attendu = session.pop("gdrive_state", "")
+        if not attendu or request.args.get("state") != attendu:
+            return _error("Connexion Google non reconnue : recommence avec « Connecter mon compte Google ».",
+                          tab="clouddrive")
         import gdrive_sync as _gd
         err = (request.args.get("error") or "").strip()
         if err:
@@ -71982,7 +72280,7 @@ def create_app():
         chemin = _identity_avatar_path(safe)
         if chemin:
             reponse = send_file(str(chemin), conditional=True)
-            reponse.headers["Cache-Control"] = "public, max-age=3600"
+            reponse.headers["Cache-Control"] = "private, max-age=3600"
             return reponse
 
         # Vault PRO : ces identites n'existent QUE sur le site, inutile
@@ -71997,7 +72295,7 @@ def create_app():
                         from flask import Response
                         r = Response(res["content"],
                                      mimetype=res.get("content_type", "image/jpeg"))
-                        r.headers["Cache-Control"] = "public, max-age=3600"
+                        r.headers["Cache-Control"] = "private, max-age=3600"
                         return r
                 except Exception:
                     pass
@@ -73767,7 +74065,39 @@ def create_app():
         Discord de la direction entre par son lien (mes_revenus.niveau_staff)."""
         if is_auth() and _role_allowed_tabs(_live_role()) is None:
             return "modifier"
-        return str(session.get("mr_staff") or "")
+        return _mr_niveau_relu()
+
+    def _mr_niveau_relu():
+        """Le niveau de la direction entree par son lien, relu dans la liste
+        (puis dans les roles MANAGER) a chaque demande. Audit du 31/12/2026 :
+        il etait cru dans le cookie, un mois et plus ; quelqu'un retire de la
+        liste changeait encore l'adresse de paiement de n'importe qui."""
+        from flask import g
+        if not session.get("mr_staff"):
+            return ""
+        if hasattr(g, "mr_niveau"):
+            return g.mr_niveau
+        import mes_revenus as _mr
+        pseudo = str(session.get("mr_discord") or "").lower()
+        niveau = _mr.niveau_staff(pseudo, str(session.get("mr_uid") or ""))
+        if not niveau:
+            if _membres_chatting_par_rest() is None or _roles_chatting_par_rest() is None:
+                # Discord ne repond pas : on ne sait pas si le role est encore
+                # la. Un manager deja entre continue de voir, sans modifier.
+                niveau = "voir" if session["mr_staff"] == "voir" else ""
+            elif pseudo in _rm_managers():
+                niveau = "voir"
+        if niveau != session["mr_staff"]:
+            print(f"[mes-revenus] @{pseudo} : niveau direction {session['mr_staff']} -> {niveau or 'aucun'}", flush=True)
+            session["mr_staff"] = niveau
+        g.mr_niveau = niveau
+        return niveau
+
+    @app.before_request
+    def _mr_relire_direction():
+        # Avant la route : le rapport journalier regarde mr_staff lui-meme.
+        if (request.path or "").startswith(("/mes-revenus", "/rapport-managers")):
+            _mr_niveau_relu()
 
     def _mr_ids(fiches):
         """{identifiant opaque: cle} : jamais la cle (l'e-mail) dans la page."""
@@ -73845,8 +74175,10 @@ def create_app():
             return ""
 
     def _mr_photos_anonymes():
-        """Sans connexion : les photos des chatteurs relies, rien d'autre (pas
-        de lecture MyPuls pour un visiteur anonyme)."""
+        """Les photos des chatteurs relies, rien d'autre (pas de lecture
+        MyPuls), pour la direction sans chatteur choisi. Sans connexion, seul
+        leur NOMBRE sort : l'adresse d'une photo contient l'identifiant
+        Discord de la personne."""
         try:
             import hashlib as _hl
             import mypuls as _mp
@@ -73905,7 +74237,7 @@ def create_app():
             for k in ("mr_fiches", "mr_discord", "mr_uid"):
                 session.pop(k, None)
             corps = _mr.page(connecte=False, message=message, message_ok=ok, aujourdhui=aujourdhui,
-                             css_paie=_mr_css_paie(), photos_autres=_mr_photos_anonymes())
+                             css_paie=_mr_css_paie(), photos_autres=[""] * len(_mr_photos_anonymes()))
         else:
             import mypuls as _mp
             import revenus_chatteurs as _rc
@@ -73981,8 +74313,10 @@ def create_app():
         refus = _mr.limite_atteinte(pseudo, ip or "?")
         if refus:
             return _rendu(refus, False, 429)
-        import studio_ia as _si
-        base = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/"
+        # Jamais l'adresse de la requete : elle suit l'en-tete Host, que
+        # l'appelant ecrit. Le bot envoyait alors le jeton vers SON site.
+        import domaines as _dom
+        base = _dom.site() + "/mes-revenus/entrer/"
         membres = _membres_chatting_par_rest()
         # La direction (proprietaire, mini-boss, managers) : tout voir, et
         # modifier pour certains. Le lien part a LEUR Discord, comme pour un
@@ -74105,12 +74439,20 @@ def create_app():
         if not adresse:
             return _mr_rendu("Écris ton adresse ou ton numéro.", False, 400)
         refus = _mp.erreur_paiement(t, adresse)
+        # Une adresse crypto n'a que des lettres et des chiffres (les 43
+        # enregistrees le 31/12/2026 aussi). Le reste est une faute de copie.
+        if not refus and t != _mp.MOBILE_MONEY and not re.fullmatch(r"[A-Za-z0-9]+", adresse):
+            refus = "Cette adresse n'est pas valable : seulement des lettres et des chiffres, sans espace ni symbole."
         if refus:
             return _mr_rendu(refus, False, 400)
         avant = _mp.get_chatter_meta(cles[0])
         for cle in cles:                                # ses fiches, et elles seules
             nom = (_f.get(cle) or {}).get("original_name") or cle
-            _mp.set_crypto_address(nom, t, reseau, adresse)
+            try:
+                _mp.set_crypto_address(nom, t, reseau, adresse)
+            except OSError as e:
+                print(f"[mes-revenus] paiement non enregistre : {e}", flush=True)
+                return _mr_rendu("Ton adresse n'a pas pu être enregistrée : réessaie, ou préviens ton manager.", False, 500)
         # Il l'a ecrite lui-meme, connecte par son Discord : elle est
         # confirmee par le chatteur (case « Adresse confirmee » de la paie).
         try:
@@ -74180,7 +74522,11 @@ def create_app():
             return _mr_rendu("Ce fichier n'est pas une image PNG, JPEG ou WEBP.", False, 400)
         for cle in cles:
             nom = (_f.get(cle) or {}).get("original_name") or cle
-            _mp.save_crypto_screenshot(nom, data, f.filename)
+            try:
+                _mp.save_crypto_screenshot(nom, data, f.filename)
+            except OSError as e:
+                print(f"[mes-revenus] capture non enregistree : {e}", flush=True)
+                return _mr_rendu("Ta capture n'a pas pu être enregistrée : réessaie, ou préviens ton manager.", False, 500)
             try:
                 import qr_lecture as _ql
                 _ql.remplir_depuis_capture(nom, data)
@@ -77846,7 +78192,11 @@ def create_app():
         if not st.get("running"):
             st["running"] = True
             import threading
-            threading.Thread(target=_ensure_video_worker, args=(sc, url),
+            # Jamais l'adresse recue : seul le code du reel compte. Avec
+            # « http://127.0.0.1:8795/convs#/p/abc », le serveur allait lire
+            # ses propres services internes et rangeait la reponse en video.
+            threading.Thread(target=_ensure_video_worker,
+                             args=(sc, f"https://www.instagram.com{m.group(0)}/"),
                              daemon=True).start()
         return jsonify({"ready": False, "downloading": True})
 
@@ -77956,11 +78306,57 @@ def create_app():
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)})
 
-    @app.route("/admin/backup_data")
+    _SAUVEGARDE_VERROU = threading.Lock()
+    _SAUVEGARDE_ETAT = {"erreur": ""}
+
+    def _page_sauvegarde(dest_dir):
+        """La page de /admin/backup_data : l'état, le bouton, les zips."""
+        en_cours = _SAUVEGARDE_VERROU.locked()
+        lignes = "".join(
+            f"<li>{html_escape(p.name)} · {p.stat().st_size / 1e6:.0f} Mo</li>"
+            for p in sorted(dest_dir.glob("checkpoint_*.zip"), reverse=True)[:20])
+        if en_cours:
+            action = ("<p><b>Sauvegarde en cours.</b> La page se met à jour "
+                      "toute seule.</p>")
+        else:
+            action = ('<form method="post" action="/admin/backup_data">'
+                      '<button type="submit">Lancer la sauvegarde</button></form>')
+            if _SAUVEGARDE_ETAT["erreur"]:
+                action = (f'<p style="color:#b91c1c">Dernière sauvegarde ratée : '
+                          f'{html_escape(_SAUVEGARDE_ETAT["erreur"])}</p>' + action)
+            elif any(dest_dir.glob("checkpoint_*.part")):
+                # Chaque mise en ligne redémarre le site, donc coupe le zip :
+                # sans ce mot, le morceau occupait le disque sans que rien ne
+                # le dise.
+                action = ('<p style="color:#b91c1c">La dernière sauvegarde a été '
+                          'coupée par un redémarrage. Son morceau prend encore de '
+                          'la place ; le prochain clic le retire.</p>' + action)
+        return (
+            '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            + ('<meta http-equiv="refresh" content="10">' if en_cours else "")
+            + '<title>Sauvegarde des données</title><style>'
+            'body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:32px auto;'
+            'padding:0 16px;color:#111;background:#fff}'
+            'button{font:inherit;font-weight:600;padding:12px 18px;border:0;'
+            'border-radius:10px;background:#111;color:#fff;cursor:pointer}'
+            'li{overflow-wrap:anywhere}</style></head><body>'
+            '<h1 style="font-size:22px">Sauvegarde des données</h1>'
+            + action + '<h2 style="font-size:17px">Déjà faites</h2>'
+            + (f"<ul>{lignes}</ul>" if lignes else "<p>Aucune.</p>")
+            + '</body></html>')
+
+    @app.route("/admin/backup_data", methods=["GET", "POST"])
     def admin_backup_data():
         """CHECKPOINT des données du VPS : zippe data/ (hors médias lourds
         régénérables) dans data_backups/checkpoint_<horodatage>.zip.
-        ?list=1 pour lister les sauvegardes existantes."""
+        ?list=1 pour lister les sauvegardes existantes.
+
+        Le GET ne fait que MONTRER la page et son bouton ; seul le POST lance.
+        En GET, un lien ouvert par un admin (le cookie Lax le suit) ou un
+        onglet rechargé lançait un zip à chaque fois : le 21/07, deux de
+        1,48 Go à dix secondes d'écart. POST réservé aux accès complets par
+        « /admin/ » dans _ADMIN_ONLY_WRITE."""
         from flask import jsonify
         if not is_auth():
             return jsonify({"ok": False}), 401
@@ -77973,19 +78369,28 @@ def create_app():
             return jsonify({"ok": True, "sauvegardes": [
                 {"fichier": p.name, "taille_mo": round(p.stat().st_size / 1e6, 2)}
                 for p in lst[:20]]})
+        if request.method != "POST":
+            return _page_sauvegarde(dest_dir)
+        # Une seule à la fois. Verrou en mémoire et non « un .part existe » :
+        # un redémarrage en plein zip laisse un .part, et le bouton serait
+        # resté bloqué pour toujours.
+        if not _SAUVEGARDE_VERROU.acquire(blocking=False):
+            return redirect("/admin/backup_data", code=303)
+        _SAUVEGARDE_ETAT["erreur"] = ""
         stamp = _dtb.datetime.now().strftime("%Y%m%d_%H%M%S")
         dest = dest_dir / f"checkpoint_{stamp}.zip"
-        import threading
 
         def _zip_bg():
             # EN FOND : le zip de data/ peut dépasser le timeout du proxy (502
             # observé) — la requête rend la main immédiatement, l'état se lit
-            # avec ?list=1 (le .part disparaît quand c'est fini)
+            # sur la page (ou ?list=1 ; le .part disparaît quand c'est fini)
             skip_parts = {"videos", "tg_tmp", "thumbs"}
             skip_ext = {".mp4", ".mov", ".zip"}
             n = 0
             part = dest.with_suffix(".part")
             try:
+                for vieux in dest_dir.glob("checkpoint_*.part"):
+                    vieux.unlink()         # coupé par un redémarrage
                 with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
                     for p in Path("data").rglob("*"):
                         if p.is_dir():
@@ -77994,6 +78399,11 @@ def create_app():
                         if (any(prt in skip_parts for prt in rel.parts)
                                 or p.suffix.lower() in skip_ext):
                             continue
+                        # data/ pèse autant que la place libre du VPS : un zip
+                        # qui remplit le disque empêche le site d'écrire.
+                        if shutil.disk_usage(dest_dir).free < 5e9:
+                            raise OSError("plus assez de place sur le disque "
+                                          "(il doit rester 5 Go)")
                         try:
                             z.write(p, str(rel))
                             n += 1
@@ -78004,16 +78414,20 @@ def create_app():
                       f"{dest.stat().st_size / 1e6:.1f} Mo", flush=True)
             except Exception as e:
                 print(f"[backup] échec : {type(e).__name__}: {e}", flush=True)
+                _SAUVEGARDE_ETAT["erreur"] = str(e) or type(e).__name__
                 try:
                     part.unlink()
                 except Exception:
                     pass
+            finally:
+                _SAUVEGARDE_VERROU.release()
 
-        threading.Thread(target=_zip_bg, daemon=True).start()
-        return jsonify({"ok": True, "lance": True, "fichier": str(dest),
-                        "note": "Sauvegarde lancée en arrière-plan (~1-2 min). "
-                                "Vérifie avec /admin/backup_data?list=1 : le zip "
-                                "apparaît quand c'est terminé."})
+        try:
+            threading.Thread(target=_zip_bg, daemon=True).start()
+        except Exception:
+            _SAUVEGARDE_VERROU.release()
+            raise
+        return redirect("/admin/backup_data", code=303)
 
     @app.route("/mypuls/pushs_refresh_probe")
     def mypuls_pushs_refresh_probe():
@@ -78635,7 +79049,10 @@ def create_app():
         paid = (request.form.get("paid") or "0") == "1"
         if not name or not period_id:
             return jsonify({"ok": False, "error": "name + period_id requis"})
-        ok = mypuls.set_chatter_paid(name, period_id, paid)
+        try:
+            ok = mypuls.set_chatter_paid(name, period_id, paid)
+        except OSError as e:                # pas ecrit : la page decoche et le dit
+            return jsonify({"ok": False, "error": str(e)})
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -78668,7 +79085,10 @@ def create_app():
             return _error("✕ % invalide")
         if not name:
             return _error("✕ Nom manquant")
-        mypuls.set_commission_pct(name, pct)
+        try:
+            mypuls.set_commission_pct(name, pct)
+        except OSError as e:
+            return _error(f"✕ {e}")
         # Le tableau Revenus est mis en cache 180 s -> sans ça, la nouvelle
         # valeur ne s'affiche qu'après expiration ("rien ne se passe").
         try:
@@ -78700,7 +79120,10 @@ def create_app():
         # personne : rien a relier, comme il n'y a rien a payer.
         if est_non_attribue(name):
             return jsonify({"ok": False, "error": "Ventes non attribuées : aucun chatteur à relier"})
-        etat = _relier_discord_du_chatteur(name, request.form.get("discord") or "")
+        try:
+            etat = _relier_discord_du_chatteur(name, request.form.get("discord") or "")
+        except OSError as e:
+            return jsonify({"ok": False, "error": str(e)})
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -79041,7 +79464,10 @@ def create_app():
                 print(f"[paie] reseau non verifie : {type(e).__name__}: {e}", flush=True)
         if refus:
             return _ko(refus)
-        mypuls.set_crypto_address(name, crypto_type, network, address)
+        try:
+            mypuls.set_crypto_address(name, crypto_type, network, address)
+        except OSError as e:
+            return _ko(str(e))
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -79196,7 +79622,10 @@ def create_app():
         name = (request.form.get("name") or "").strip()
         if not name:
             return _error("✕ Nom manquant")
-        ok = mypuls.delete_crypto_file(name)
+        try:
+            ok = mypuls.delete_crypto_file(name)
+        except OSError as e:
+            return _error(f"✕ {e}")
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -79221,7 +79650,7 @@ def create_app():
             return _vide
         from flask import Response
         resp = Response(res["content"], mimetype=res.get("content_type", "image/jpeg"))
-        resp.headers["Cache-Control"] = "public, max-age=86400"
+        resp.headers["Cache-Control"] = "private, max-age=86400"
         return resp
 
     @app.route("/infloww/avatar/<int:creator_id>")
@@ -83903,7 +84332,7 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
             if p.exists():
                 from flask import send_file
                 response = send_file(str(p), conditional=True)
-                response.headers["Cache-Control"] = "public, max-age=86400"
+                response.headers["Cache-Control"] = "private, max-age=86400"
                 return response
         return "Not found", 404
 
@@ -84593,7 +85022,8 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
                 import yt_dlp as _ytdl
                 with _ytdl.YoutubeDL({"quiet": True, "no_warnings": True,
                                       "skip_download": True, "cookiefile": _ck}) as _yd:
-                    _info = _yd.extract_info(url, download=False)
+                    # adresse refaite : celle recue pouvait viser un service interne
+                    _info = _yd.extract_info(f"https://www.instagram.com{m.group(0)}/", download=False)
                 _desc = (_info.get("description") or "").strip()
                 if _desc:
                     _remember(_desc)

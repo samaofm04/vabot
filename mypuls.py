@@ -15,6 +15,7 @@ Filtres URL supportés :
 Stockage : data/mypuls_cookies.json (gitignored).
 """
 from __future__ import annotations
+import functools
 import json
 import os
 import re
@@ -3420,6 +3421,9 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
     _save_rotated_cookies(s)
 
     invoices: List[Dict[str, Any]] = []
+    # Lignes illisibles : comptees, sinon le total de la
+    # Facture baisse sans que rien ne le dise.
+    ecartees = 0
     for headers, rows in _extract_tables(r.text):
         # la table des factures est celle dont un entête contient "facture"
         if not any("facture" in (h or "").lower() for h in headers):
@@ -3438,6 +3442,8 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
         besoin = max(i_date, i_crea, i_num, i_mont, i_stat) + 1
         for row in rows:
             if len(row) < besoin:
+                if any((c or "").strip() for c in row):
+                    ecartees += 1
                 continue
             d = (row[i_date] or "").strip()  # "07/07/2026 15:17"
             iso = ""
@@ -3447,6 +3453,13 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
                     iso = f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
             except Exception:
                 pass
+            montant = str(row[i_mont] or "")
+            # Assez de colonnes, mais une date ou un montant qui ne se lit pas :
+            # la facture manque au total tout autant (Statut et Montant echanges,
+            # 04/12/2026). Un vrai « 0,00 » n'est pas compte.
+            if not iso or (not _parse_amount(montant)
+                           and (re.search(r"[1-9]", montant) or not re.search(r"\d", montant))):
+                ecartees += 1
             invoices.append({
                 "date": d,
                 "date_iso": iso,
@@ -3457,7 +3470,9 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
             })
     if not invoices:
         return {"ok": False, "error": "Tableau des factures introuvable sur /profil"}
-    result = {"ok": True, "invoices": invoices}
+    if ecartees:
+        print(f"[mypuls] factures : {ecartees} ligne(s) illisible(s), total peut-etre trop bas", flush=True)
+    result = {"ok": True, "invoices": invoices, "ecartees": ecartees}
     _INVOICES_CACHE["ts"] = int(_t.time())
     _INVOICES_CACHE["data"] = result
     return result
@@ -3479,8 +3494,35 @@ def _load_chatters() -> dict:
         return {}
 
 
+# Un seul « lire, modifier, ecrire » a la fois sur les fiches des chatteurs.
+# Chaque reglage relit tout le fichier et le reecrit en entier : deux qui se
+# croisaient, et la coche « paye » de l'un effacait le % de l'autre. La page de
+# paie ecrit aussi toute seule (photos Discord), juste apres son ouverture.
+_CHATTERS_VERROU = _th.RLock()
+
+
+def _fiches_sous_verrou(f):
+    """Le reglage tient le verrou de sa lecture a son ecriture."""
+    @functools.wraps(f)
+    def tenu(*a, **k):
+        with _CHATTERS_VERROU:
+            return f(*a, **k)
+    return tenu
+
+
 def _save_chatters(data: dict):
+    """Leve OSError si rien n'est ecrit : safe_json rend False sans lever, et la
+    page affichait « paye » alors que rien n'etait sur le disque."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not _ecrire_fiches(data):
+        raise OSError(f"{CHATTERS_FILE.name} non écrit : rien n'est enregistré")
+
+
+def _ecrire_fiches(data: dict) -> bool:
+    # Le patch local chatter-crypto-display (VPS) s'accroche a la ligne qui
+    # suit et aux deux lignes vides d'apres : la changer le ferait tomber, et
+    # des adresses de paiement repasseraient « a renseigner ».
+    return \
     safe_json.write_text(CHATTERS_FILE, json.dumps(data, indent=2, ensure_ascii=False))
 
 
@@ -3535,6 +3577,7 @@ def is_chatter_paid(name: str, period_id: str) -> bool:
     return False
 
 
+@_fiches_sous_verrou
 def set_chatter_paid(name: str, period_id: str, paid: bool) -> bool:
     """Marque/demarque un chatteur paye pour une periode donnee.
     period_id format : 'YYYY-MM-DD_YYYY-MM-DD' (start_end)."""
@@ -3602,6 +3645,7 @@ def erreur_paiement(crypto_type: str, address: str) -> str:
     return ""
 
 
+@_fiches_sous_verrou
 def set_crypto_address(name: str, crypto_type: str, network: str, address: str):
     """Met à jour les infos crypto (type, réseau, adresse) d'un chatteur."""
     data = _load_chatters()
@@ -3662,6 +3706,7 @@ def discords_relies() -> dict:
             for f in _load_chatters().values() if isinstance(f, dict) and f.get("discord")}
 
 
+@_fiches_sous_verrou
 def set_discord(name: str, pseudo: str, avatar: str = None, nom: str = None) -> str:
     """Relie (ou delie, avec "") le Discord d'un chatteur. Rend ce qui est garde.
 
@@ -3683,6 +3728,7 @@ def set_discord(name: str, pseudo: str, avatar: str = None, nom: str = None) -> 
     if key not in data:
         data[key] = {}
     fiche = data[key]
+    avant = dict(fiche)
     if not pseudo or fiche.get("discord") != pseudo:
         # Un autre Discord (ou plus aucun) : la photo retenue n'est plus la sienne.
         for cle in ("discord_avatar", "discord_nom", "discord_maj"):
@@ -3696,10 +3742,12 @@ def set_discord(name: str, pseudo: str, avatar: str = None, nom: str = None) -> 
     else:
         fiche.pop("discord", None)
     fiche["original_name"] = name
-    _save_chatters(data)
+    if fiche != avant:              # rien de neuf : pas de reecriture
+        _save_chatters(data)
     return pseudo
 
 
+@_fiches_sous_verrou
 def set_commission_pct(name: str, pct: float):
     data = _load_chatters()
     key = (name or "").strip().lower()
@@ -3720,6 +3768,11 @@ def set_crypto_file(name: str, filename: str):
     data[key]["crypto_file"] = filename
     data[key]["original_name"] = name
     _save_chatters(data)
+
+
+# Pas de @ au-dessus de set_crypto_file : le meme patch local s'accroche a la
+# ligne vide qui la precede.
+set_crypto_file = _fiches_sous_verrou(set_crypto_file)
 
 
 def crypto_path_for(name: str) -> Optional[Path]:
@@ -3840,6 +3893,7 @@ def get_eur_usd_rate_for_date(iso_date: str) -> Dict[str, Any]:
     return {"rate": 0.0, "date": iso_date, "source": "error"}
 
 
+@_fiches_sous_verrou
 def delete_crypto_file(name: str) -> bool:
     p = crypto_path_for(name)
     if p:

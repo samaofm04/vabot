@@ -574,7 +574,16 @@ VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+#: Dit a la place de « ✅ » quand users.json n'a pas pu etre relu ou ecrit.
+_FICHES_NON_ECRITES = ("⚠️ Les fiches des VA n'ont **pas** pu être lues ou écrites : "
+                       "aucune n'a été modifiée. Le détail est au journal du bot.")
+
+
 def load_json(path, default):
+    if path == USERS_FILE:
+        # illisible n'est pas vide : save_json refusera d'ecrire par-dessus
+        from cogs.welcome import lire_fiches
+        return lire_fiches(path)
     if not path.exists():
         return default
     try:
@@ -584,27 +593,17 @@ def load_json(path, default):
 
 
 def save_json(path, data):
-    # Écriture atomique : on écrit dans un fichier temporaire puis os.replace.
-    # Évite qu'un kill/crash en plein flush laisse un JSON tronqué (ce qui
-    # réinitialiserait silencieusement l'état, ex. les blocs anti-doublon).
+    # Par safe_json : écriture atomique, copie .prev, et refus d'écraser un
+    # fichier que le bot n'a pas le droit de lire. La version d'ici écrivait
+    # users.json sans aucun de ces filets.
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(data, ensure_ascii=False, indent=2)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp_", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(payload)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except Exception:
-                pass
-            raise
-        return True
-    except Exception:
+        if path == USERS_FILE:
+            from cogs.welcome import refus_illisible
+            if refus_illisible(path, data):
+                return False
+        return safe_json.write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
+    except Exception as e:                                   # noqa: BLE001
+        log.error("ecriture de %s ratee : %s: %s", path.name, type(e).__name__, e)
         return False
 
 
@@ -7415,7 +7414,9 @@ class UserCog(commands.Cog):
                         _rnd.shuffle(pool)
                     data["identity"] = pool.pop()
                     changed += 1
-            save_json(USERS_FILE, users)
+            if not save_json(USERS_FILE, users):
+                await interaction.followup.send(_FICHES_NON_ECRITES, ephemeral=True)
+                return
             await interaction.followup.send(
                 f"✅ **{interaction.guild.name}** en mode **aléatoire** + **{changed}** VA(s) "
                 f"redistribué(s) au hasard sur : {', '.join(sorted(idents))}.", ephemeral=True)
@@ -7455,7 +7456,9 @@ class UserCog(commands.Cog):
                         data["identity"] = newid
                         changed += 1
                     counts[newid] = counts.get(newid, 0) + 1
-            save_json(USERS_FILE, users)
+            if not save_json(USERS_FILE, users):
+                await interaction.followup.send(_FICHES_NON_ECRITES, ephemeral=True)
+                return
             summary = ', '.join(f"{v} ×{c}" for v, c in sorted(counts.items()))
             if not summary:
                 summary = "— (aucun salon VA rangé dans une catégorie identité)"
@@ -7481,6 +7484,7 @@ class UserCog(commands.Cog):
                 if isinstance(data, dict) and data.get("channel_id"):
                     chan_to_key[data["channel_id"]] = k
             changed, notfound, counts = 0, 0, {}
+            trouvees = {}
             for ch in interaction.guild.text_channels:
                 if not _ch_handle_va(ch.name):
                     continue
@@ -7514,13 +7518,22 @@ class UserCog(commands.Cog):
                 except Exception:
                     pass
                 if first_ident:
-                    if users[key].get("identity") != first_ident:
-                        users[key]["identity"] = first_ident
-                        changed += 1
+                    trouvees[key] = first_ident
                     counts[first_ident] = counts.get(first_ident, 0) + 1
                 else:
                     notfound += 1
-            save_json(USERS_FILE, users)
+            # RELU ici : lire l'historique de chaque salon prend des minutes. La
+            # copie du debut effacait tout ce que les VA avaient enregistre
+            # pendant ce temps (paiement, comptes). On ne pose que l'identite.
+            users = load_json(USERS_FILE, {})
+            for key, first_ident in trouvees.items():
+                fiche = users.get(key)
+                if isinstance(fiche, dict) and fiche.get("identity") != first_ident:
+                    fiche["identity"] = first_ident
+                    changed += 1
+            if not save_json(USERS_FILE, users):
+                await interaction.followup.send(_FICHES_NON_ECRITES, ephemeral=True)
+                return
             gf.set_server_identity(interaction.guild, None)
             summary = ', '.join(f"{v} ×{c}" for v, c in sorted(counts.items())) or "—"
             await interaction.followup.send(
@@ -7655,7 +7668,9 @@ class UserCog(commands.Cog):
             if isinstance(data, dict) and data.get("channel_id") in chan_ids and data.get("identity") != ident:
                 data["identity"] = ident
                 changed += 1
-        save_json(USERS_FILE, users)
+        if not save_json(USERS_FILE, users):
+            await interaction.followup.send(_FICHES_NON_ECRITES, ephemeral=True)
+            return
         await interaction.followup.send(
             f"✅ Identité **{ident}** pour les nouveaux VAs de **{interaction.guild.name}** "
             f"+ **{changed}** VA(s) existant(s) réassigné(s).",
@@ -7690,7 +7705,8 @@ class UserCog(commands.Cog):
                 users[uid] = entry
             else:
                 users.pop(uid, None)
-            save_json(USERS_FILE, users)
+            if not save_json(USERS_FILE, users):
+                msg = _FICHES_NON_ECRITES
             await interaction.response.send_message(msg, ephemeral=True)
             return
         # Vérifie que l'identité existe (active ou non — on teste exprès une désactivée)
@@ -7707,7 +7723,9 @@ class UserCog(commands.Cog):
             entry["_test_prev_identity"] = entry["identity"]
         entry["identity"] = ident
         users[uid] = entry
-        save_json(USERS_FILE, users)
+        if not save_json(USERS_FILE, users):
+            await interaction.response.send_message(_FICHES_NON_ECRITES, ephemeral=True)
+            return
         await interaction.response.send_message(
             f"✅ Tu as maintenant l'identité **{ident}** (mode test).\n"
             f"Utilise `/menu`, `/reel`, `/username`, « Demander un lien »… → ça te sert le contenu de **{ident}** "
