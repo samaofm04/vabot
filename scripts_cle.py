@@ -67,6 +67,9 @@ PROPRIETAIRE = "samaali"
 INACTIF_S = 7 * 86400
 #: Et au plus tard après ce temps, même s'il travaille sans arrêt (avant, 4 h).
 MAX_S = 7 * 86400
+#: Retirer le verrou ou ajouter une clé vaut pour toujours : le doigt de
+#: maintenant, pas celui d'il y a six jours.
+FRAIS_S = 300
 #: Un défi non utilisé expire : il ne sert qu'à la fenêtre Touch ID ouverte.
 DEFI_S = 180
 #: Au-delà, les plus vieux défis en attente tombent (un onglet qui boucle ne
@@ -101,7 +104,9 @@ def _charger() -> None:
         if _CHARGES:
             return
         _CHARGES = True
-        d = safe_json.load(FICHIER_JETONS, {})
+        # fichier supprimé = tout refermer : safe_json remettait sa copie .prev,
+        # et avec elle les jetons d'avant
+        d = safe_json.load(FICHIER_JETONS, {}) if FICHIER_JETONS.exists() else {}
         now = time.time()
         for k, v in (d.items() if isinstance(d, dict) else []):
             try:
@@ -114,13 +119,14 @@ def _charger() -> None:
 
 
 def _sauver() -> None:
+    # écrit sous le verrou : deux ouvertures en même temps, la copie la plus
+    # ancienne passait parfois en dernier et un jeton manquait au redémarrage
     with _VERROU:
-        d = {k: dict(v) for k, v in _JETONS.items()}
-    try:
-        safe_json.write(FICHIER_JETONS, d)
-    except Exception as e:
-        # sans le fichier, le jeton marche encore jusqu'au prochain redémarrage
-        print(f"[scripts-cle] jetons non écrits : {e!r}", flush=True)
+        try:
+            safe_json.write(FICHIER_JETONS, {k: dict(v) for k, v in _JETONS.items()})
+        except Exception as e:
+            # sans le fichier, le jeton marche encore jusqu'au prochain redémarrage
+            print(f"[scripts-cle] jetons non écrits : {e!r}", flush=True)
 
 
 # --- base64url, comme WebAuthn les écrit (sans « = »)
@@ -292,6 +298,11 @@ class Verrou:
         u = self.proprio()
         return bool(u) and _jeton_valide(self._jeton(), u, self._sid(), toucher)
 
+    def _frais(self) -> bool:
+        """Le doigt vient d'être posé dans ce navigateur, verrou mis ou retiré."""
+        u, j = self.proprio(), self._jeton()
+        return bool(u) and _jeton_valide(j, u, self._sid(), False) and time.time() - _JETONS.get(_h(j), {"t0": 0})["t0"] <= FRAIS_S
+
     def etat(self) -> Dict[str, Any]:
         d, u = lire(), self.proprio()
         return {"actif": d["actif"], "proprio": bool(u), "cles": len(d["cles"]) if u else 0,
@@ -334,7 +345,7 @@ class Verrou:
         if quoi == "creer":
             # une deuxième clé ne s'ajoute qu'avec la première : sinon un mot
             # de passe volé suffirait à enregistrer SON empreinte à lui
-            if d["cles"] and not self.ouvert(toucher=False):
+            if d["cles"] and not self._frais():
                 raise Refus("Une empreinte est déjà enregistrée. Ouvre d'abord avec elle.")
         elif quoi == "ouvrir":
             if not [c for c in d["cles"] if c.get("rp") == rp]:
@@ -393,7 +404,7 @@ class Verrou:
     def enregistrer(self, r: Dict[str, Any]) -> Dict[str, Any]:
         u = self._exiger()
         d, rp = lire(), _rp(self._hote())
-        if d["cles"] and not self.ouvert(toucher=False):
+        if d["cles"] and not self._frais():
             raise Refus("Une empreinte est déjà enregistrée. Ouvre d'abord avec elle.")
         self._client(b64d(r.get("clientDataJSON")), "webauthn.create", "creer", u)
         att, _ = _cbor(b64d(r.get("attestationObject")))
@@ -449,7 +460,7 @@ class Verrou:
     def basculer(self, actif: bool) -> Dict[str, Any]:
         u = self._exiger()
         d = lire()
-        if not actif and d["actif"] and not self.ouvert(toucher=False):
+        if not actif and d["actif"] and not self._frais():
             # retirer le verrou demande le doigt : sinon le mot de passe seul
             # le retirait, et le verrou ne protégeait de rien
             raise Refus("Ouvre d'abord avec ton empreinte.")
@@ -457,7 +468,13 @@ class Verrou:
         d["change"] = {"par": u, "le": int(time.time()), "actif": d["actif"]}
         _ecrire(d)
         if actif:
+            # tous les navigateurs, pas seulement celui-ci : l'iPhone a la même
+            # passkey, il restait ouvert jusqu'à 7 jours
             self.fermer()
+            _charger()
+            with _VERROU:
+                _JETONS.clear()
+            _sauver()
         return {"actif": d["actif"]}
 
 

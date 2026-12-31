@@ -212,6 +212,7 @@ r = c.post("/scripts/cle/ouvrir", json=mac.signer(o), **H)
 pose = [x for x in r.headers.getlist("Set-Cookie") if x.startswith(sk.Verrou.COOKIE + "=")]
 ok("le jeton a son cookie : 7 jours, illisible par la page, https seulement", len(pose) == 1 and "HttpOnly" in pose[0] and "Secure" in pose[0]
    and "SameSite=Lax" in pose[0] and "Path=/" in pose[0] and f"Max-Age={7 * 86400}" in pose[0])
+ok("… et il ne part pas aux sous-domaines", "domain" not in pose[0].lower())
 with c.session_transaction(**H) as s:
     ok("… et rien dans la session", jeton() and jeton() not in json.dumps(dict(s)))
 c.set_cookie("session", avant, domain="youl4b.com")
@@ -361,6 +362,49 @@ ok("ouvert depuis un cadre posé sur une autre page : refusé", post("/scripts/c
 ok("hôte inventé (Host: localhost) : aucune clé, rien ne s'ouvre",
    c.post("/scripts/cle/defi", json={"quoi": "ouvrir"}, base_url="http://localhost").status_code == 400
    and c.post("/scripts/cle/defi", json={"quoi": "creer"}, base_url="http://localhost").status_code == 400)
+
+# --- 9 ter. pendant les 7 jours : ce qui dure au-delà veut le doigt de maintenant, et tout se referme d'un coup
+def chez(n, f, *a, **k):                    # la même chose dans un autre navigateur
+    global c
+    moi, c = c, n
+    try:
+        return f(*a, **k)
+    finally:
+        c = moi
+
+
+def ouvre():
+    return post("/scripts/cle/ouvrir", **mac.signer(defi("ouvrir")[1]))[0]
+
+
+def ferme():
+    return get("/scripts/etat?m=emma")[1].get("erreur") == "verrou"
+
+
+iphone = app.test_client()
+with iphone.session_transaction(**H) as s_:
+    s_["sid"] = "session-iphone"
+ouvre()
+QUI["proprio"] = False
+ok("autre compte dans ce navigateur, le jeton encore là : fermé", jeton() and ferme())
+QUI["proprio"] = True
+ok("… et chez lui, toujours ouvert", not ferme())
+for j in sk._JETONS.values():
+    j["t0"] -= 6 * 86400
+ok("doigt d'il y a 6 jours : ouvert, mais ni verrou retiré ni 2e clé", not ferme() and post("/scripts/cle/interrupteur", actif=False)[0] == 400
+   and defi("creer")[0] == 400 and sk.lire()["actif"])
+ouvre()
+chez(iphone, ouvre)
+post("/scripts/cle/interrupteur", actif=False)
+ok("verrou retiré : pas de 2e clé avec le mot de passe seul", chez(app.test_client(), defi, "creer")[0] == 400)
+post("/scripts/cle/interrupteur", actif=True)
+ok("verrou remis : tous les navigateurs redemandent le doigt", ferme() and chez(iphone, ferme))
+ouvre()
+chez(iphone, ouvre)
+sk.FICHIER_JETONS.unlink()
+sk._JETONS.clear()
+sk._CHARGES = False
+ok("fichier des jetons supprimé puis redémarrage : tout est refermé", ferme() and chez(iphone, ferme))
 
 bon = sk.FICHIER.read_bytes()
 sk.FICHIER.write_text("{tronqu")

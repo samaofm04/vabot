@@ -77,9 +77,9 @@
       return api('enregistrer', { id: b64e(c.rawId), clientDataJSON: b64e(c.response.clientDataJSON), attestationObject: b64e(c.response.attestationObject), appareil: navigator.platform || '' });
     });
   }
-  function ouvrir() {
-    return api('defi', { quoi: 'ouvrir' }).then(function (o) { return navigator.credentials.get(options(o)); }).then(function (c) {
-      return api('ouvrir', { id: b64e(c.rawId), clientDataJSON: b64e(c.response.clientDataJSON), authenticatorData: b64e(c.response.authenticatorData), signature: b64e(c.response.signature) });
+  function ouvrir(expres) {
+    return api('defi', { quoi: 'ouvrir' }).then(function (o) { return E.ouvert && !expres ? null : navigator.credentials.get(options(o)); }).then(function (c) {
+      return c && api('ouvrir', { id: b64e(c.rawId), clientDataJSON: b64e(c.response.clientDataJSON), authenticatorData: b64e(c.response.authenticatorData), signature: b64e(c.response.signature) });
     });
   }
 
@@ -108,10 +108,10 @@
     box.querySelector('[data-cle-bascule]').onclick = function () {
       if (E.actif && !window.confirm(T.retirerQ)) { return; }
       var remettre = !E.actif;
-      api('interrupteur', { actif: remettre }).then(function () {
+      (remettre ? Promise.resolve() : ouvrir(true)).then(function () { return api('interrupteur', { actif: remettre }); }).then(function () {
         // remis : l'écran déjà ouvert doit disparaître, l'empreinte revient
         if (remettre) { window.location.reload(); } else { barre(); }
-      }).catch(function (e) { window.alert(e.message); });
+      }).catch(function (e) { window.alert(mauvais(e)); });
     };
   }
 
@@ -163,7 +163,7 @@
     }
     return;
   }
-  var go = carte(T.ouvrir, T.ouvrirTexte, T.ouvrir, '', ouvrir);
+  var go = carte(T.ouvrir, T.ouvrirTexte, T.ouvrir, '', function () { return ouvrir(); });
   // Chrome ouvre Touch ID sans clic ; Safari veut un geste : il refuse, le
   // bouton reste là, sans message d'erreur pour un refus qu'il n'a pas fait.
   // Bouton éteint pendant l'essai : deux fenêtres Touch ID à la fois, le
