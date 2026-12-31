@@ -217,6 +217,12 @@ def test_galerie(app):
             check("cloud_stories_%s piege : rien dans la page" % champ, "PIEGE" not in h.upper(),
                   h.upper().count("PIEGE"))
             check("... et la galerie montre ses fichiers", "a.jpg" in h and "b.jpg" in h)
+        # Trouve a la relecture : une galerie VIDE gardait l'identite du lien.
+        for sous in ("templates", "stories"):
+            with app.test_request_context("/", query_string={"cloud_%s_ident" % sous: "'><img src=x onerror=alert('PIEGE')>"}):
+                h = w._render_cloud_content_html(sous, {".jpg"})
+            check("cloud_%s_ident piege : la premiere identite, rien du lien" % sous,
+                  "PIEGE" not in h.upper() and "data-vault-header-name" in h and ">@essai<" in h.lower(), h.upper().count("PIEGE"))
         import datetime
         jour = datetime.date.fromtimestamp(1760000000).isoformat()
         h = rendu(cloud_stories_date=jour, cloud_stories_type="photo", cloud_stories_sort="asc")

@@ -28199,6 +28199,9 @@ def _render_cloud_content_html(subdir: str, exts, include_jb: bool = False,
     except Exception:
         pass
     if not selected or selected not in identities:
+        # Oubliee tout de suite : quand aucune identite n'a de fichier ici, la
+        # valeur du lien restait et partait telle quelle dans la page.
+        selected = ""
         last_up = ""
         try:
             from flask import session as _sess_cloud
