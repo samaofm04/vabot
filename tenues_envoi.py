@@ -199,6 +199,24 @@ def verifier(model: str, photos: List[str], connues: Dict[str, str]) -> None:
         _refuser(_lire(), model, photos, connues)
 
 
+def _garder(envois: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Borne l'historique sans toucher à la file : seuls des envois FINIS
+    sortent, les plus anciens d'abord. La coupe aux 30 dernières lignes
+    emportait aussi un envoi en cours, en file ou arrêté : il disparaissait sans
+    un mot dès que 30 autres étaient déposés après lui (31/12/2026 : 11 scripts
+    d'Emma en attente dans une file qui comptait déjà 30 lignes)."""
+    trop = sum(1 for x in envois if x.get("etat") == "fini") - GARDES
+    if trop <= 0:
+        return envois
+    reste = []
+    for x in envois:
+        if trop > 0 and x.get("etat") == "fini":
+            trop -= 1
+        else:
+            reste.append(x)
+    return reste
+
+
 def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "",
             connues: Optional[Dict[str, str]] = None, source: str = "tenues",
             suite: Optional[Dict[str, Any]] = None, desactivees: int = 0) -> str:
@@ -223,7 +241,7 @@ def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "
              "etat": "fini" if not any(p["etat"] == "attente" for p in l)
              else "file" if any(x["etat"] in ("en_cours", "file") and x["model"] == model for x in d["envois"])
              else "en_cours"}
-        d["envois"] = (d["envois"] + [e])[-GARDES:]
+        d["envois"] = _garder(d["envois"] + [e])
         safe_json.write(FICHIER, d)
     _REVEIL.set()
     return e["id"]

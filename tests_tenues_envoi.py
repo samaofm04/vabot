@@ -322,5 +322,23 @@ check("toutes désactivées : refusé avec une phrase, aucun dossier créé, rie
 c.post("/tenues/desactiver", json={"model": "emma", "photos": ["id2"], "off": False})
 check("réactivée : de nouveau normale", 'class="tns-v off"' not in ts.rendu_html("fr", True) and json.loads(ts.DESACTIVEES.read_text())["emma"] == {})
 
+# l'historique est borné sans toucher à la file (31/12/2026) : la coupe aux 30
+# dernières lignes emportait un envoi qui attendait encore son tour
+d0 = json.loads(envoi.FICHIER.read_text())
+d0["envois"] = []
+d0["envoyes"].setdefault("lola", {})["777"] = {"idL": "m0"}       # déjà dans ce dossier : ces envois-là finissent au dépôt
+envoi.FICHIER.write_text(json.dumps(d0))
+att = envoi.deposer("emma", {"id": "900", "nom": "ATTEND"}, ["id1"], par="t", connues={"id1": "A1.jpg"})
+suiv = envoi.deposer("emma", {"id": "901", "nom": "ATTEND 2"}, ["id2"], par="t", connues={"id2": "A2.jpg"})
+for _ in range(envoi.GARDES + 5):
+    envoi.deposer("lola", {"id": "777", "nom": "PLEIN"}, ["idL"], par="t", connues={"idL": "L.jpg"})
+d1 = json.loads(envoi.FICHIER.read_text())["envois"]
+check("35 envois finis déposés après eux : l'envoi en cours et l'envoi en file sont toujours là",
+      [(x["id"], x["etat"]) for x in d1 if x["model"] == "emma"] == [(att, "en_cours"), (suiv, "file")])
+check("l'historique des envois finis, lui, reste borné", sum(x["etat"] == "fini" for x in d1) == envoi.GARDES)
+n = len(mp.recu)
+passe()
+check("… et ils partent ensuite, dans l'ordre", [x[1:] for x in mp.recu[n:]] == [("900", "A1.jpg"), ("901", "A2.jpg")])
+
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
