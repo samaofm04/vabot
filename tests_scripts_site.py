@@ -4339,6 +4339,24 @@ if shutil.which("node"):
     ok("un message : devant la fenêtre ouverte, et toujours là quand elle se ferme",
        json.loads(_r.stdout or "[]") == [["page", "a", 1], ["choix", "b", 1], ["video", "c", 1], ["choix", "c", 1], ["page", "c", 1]])
 
+# --- la recherche par nom ne vide plus la liste sans un mot (31/12/2026 : Chrome y écrivait son identifiant, « je ne vois aucun script »)
+_FILTRE = r"""
+const fs = require('fs'), js = fs.readFileSync(process.argv[2], 'utf8'), T = { rienTrouve: 'rien avec {t}', trouves: '{n}' };
+const bout = (a, b) => { const i = js.indexOf(a), j = js.indexOf(b, i); if (i < 0 || j < 0) { throw new Error('introuvable : ' + a); } return js.slice(i, j); };
+let filtre = '', caches = false, lignes; const D = { scripts: [] }, dit0 = { hidden: true, firstChild: { textContent: '' } };
+const root = { querySelectorAll: s => s === '[data-n]' ? lignes : [], querySelector: s => s === '[data-rien]' ? dit0 : null };
+eval(bout('  function norme(t)', '\n') + bout('  function dit(s, o)', '\n') + bout('  function filtrer()', '  /* glisser') + ';globalThis.filtrer = filtrer; globalThis.norme = norme;');
+const vois = (f, noms) => { filtre = f; lignes = noms.map(n => ({ hidden: false, dataset: { n: norme(n) } })); filtrer(); return [lignes.filter(l => !l.hidden).length, dit0.hidden ? '' : dit0.firstChild.textContent]; };
+const N = ['2. LIT BLEU', '3. BAIN']; console.log(JSON.stringify([vois('', N), vois('bleu', N), vois(' Jean.dupont ', N), vois('jean', []), vois('  ', N)]));
+"""
+if shutil.which("node"):
+    _f = TMP / "filtre.js"; _f.write_text(_FILTRE, encoding="utf-8")
+    _r = subprocess.run(["node", str(_f), str(Path(sc.__file__).with_name("scripts_app.js"))], capture_output=True, text=True)
+    ok("recherche par nom : rien ne correspond, la page le dit et propose d'effacer ; sinon elle se tait",
+       json.loads(_r.stdout or "[]") == [[2, ""], [1, ""], [0, "rien avec Jean.dupont"], [0, ""], [2, ""]]
+       and "'tout-revoir': function () { filtre = ''; dessiner(); }" in js_ and 'data-rien hidden><span></span><button class="lien" data-a="tout-revoir">' in js_
+       and js_.count("rienTrouve: '") == 2 and js_.count("toutRevoir: '") == 2)
+
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):
     r_ = subprocess.run(["node", "--check", str(Path(sc.__file__).with_name("scripts_app.js"))], capture_output=True, text=True)

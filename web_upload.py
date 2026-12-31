@@ -17954,10 +17954,17 @@ body.light .btn-partager:hover{background:rgba(147,51,234,.18);color:#6b21a8}
               style="border-color:#4a2a2a;color:#d98a8a"><svg viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' style='flex-shrink:0'><path d='M3 6h18'/><path d='M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2'/><path d='M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'/><path d='M10 11v6M14 11v6'/></svg> Retirer cette identit&eacute;&hellip;</button>
       <div id="ident-edit-danger" style="display:none;flex-direction:column;gap:7px">
         <div id="ident-edit-dangerquoi" class="ie-hint"></div>
-        <input id="ident-edit-dangernom" type="password" autocomplete="current-password"
-               placeholder="ton mot de passe admin, pour confirmer"
-               onkeydown="if(event.key==='Enter'){event.preventDefault();identEditRetirer();}"
-               style="background:#131316;border:1px solid #4a2a2a;color:#e6e6ea;border-radius:9px;padding:9px;font-size:13px;font-family:inherit;box-sizing:border-box">
+        <!-- Un formulaire a lui, avec son champ d'identifiant : c'etait le seul
+             mot de passe hors formulaire de la page, et Chrome ecrivait alors
+             l'identifiant enregistre dans le champ texte libre qui le precede,
+             « Filtrer par nom » de l'ecran Scripts. La liste paraissait vide. -->
+        <form onsubmit="return false" style="display:contents">
+          <input type="text" autocomplete="username" tabindex="-1" aria-hidden="true" style="display:none">
+          <input id="ident-edit-dangernom" type="password" autocomplete="current-password"
+                 placeholder="ton mot de passe admin, pour confirmer"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();identEditRetirer();}"
+                 style="background:#131316;border:1px solid #4a2a2a;color:#e6e6ea;border-radius:9px;padding:9px;font-size:13px;font-family:inherit;box-sizing:border-box">
+        </form>
         <div class="ie-duo">
           <button type="button" class="ie-btn" onclick="identEditRetirerFerme()">Annuler</button>
           <button type="button" id="ident-edit-dangergo" class="ie-btn" onclick="identEditRetirer()"

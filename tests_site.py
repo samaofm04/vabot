@@ -39797,6 +39797,58 @@ except Exception as _eCs0:
     check("cache stats : testable", False, (repr(_eCs0) + _tbCs.format_exc()[-500:])[:700])
 
 print("=" * 70)
+print("Champs de mot de passe : chacun dans son formulaire")
+print("=" * 70)
+# Un mot de passe hors formulaire suffit : Chrome lui cherche un identifiant
+# dans TOUTE la page et l ecrit dans le champ texte libre qui le precede. Le
+# 31/12 c etait « Filtrer par nom » de l ecran Scripts, a cause de la fenetre
+# « Retirer cette identite » : chaque script etait cache, la liste semblait
+# vide. autocomplete='off' sur le champ rempli n y change rien (essaye).
+try:
+    import html.parser as _hpMf
+    import web_upload as _wMf
+
+    class _PageMf(_hpMf.HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.pile, self.forms, self.seuls = [], [], []
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "form":
+                self.forms.append([])
+                self.pile.append(self.forms[-1])
+            elif tag == "input":
+                if self.pile:
+                    self.pile[-1].append(a)
+                elif a.get("type") == "password":
+                    self.seuls.append(a.get("id") or a.get("name") or "?")
+
+        def handle_endtag(self, tag):
+            if tag == "form" and self.pile:
+                self.pile.pop()
+
+    _cMf = _wMf.create_app().test_client()
+    with _cMf.session_transaction() as _sMf:
+        _sMf["auth"] = True; _sMf["username"] = "admin"
+        _sMf["legacy_owner"] = True; _sMf["role"] = "owner"
+    _vusMf = {}
+    for _uMf in ("/", "/?lazy=scripts", "/?lazy=gms", "/?lazy=linkscale",
+                 "/?lazy=revenus", "/?lazy=semp", "/?lazy=vtg"):
+        _pMf = _PageMf()
+        _rMf = _cMf.get(_uMf, headers={"X-Tab-Ajax": "1"} if "lazy" in _uMf else {})
+        _pMf.feed(_rMf.get_data(as_text=True))
+        _vusMf[_uMf] = _pMf
+    _seulsMf = {u: p.seuls for u, p in _vusMf.items() if p.seuls}
+    check("mots de passe : aucun hors formulaire, page et onglets a cle", not _seulsMf, str(_seulsMf)[:200])
+    _fMf = [f for f in _vusMf["/"].forms if any(a.get("id") == "ident-edit-dangernom" for a in f)]
+    check("mots de passe : « retirer une identite » a son champ d identifiant, cache, juste avant",
+          len(_fMf) == 1 and len(_fMf[0]) == 2 and _fMf[0][0].get("autocomplete") == "username"
+          and "display:none" in (_fMf[0][0].get("style") or ""), str(_fMf)[:200])
+except Exception as _eMf:
+    check("mots de passe : testable", False, repr(_eMf)[:200])
+
+print("=" * 70)
 print(f"RESULTAT : {len(OKS)} OK / {len(FAILS)} ECHEC(S)")
 if FAILS:
     print("ECHECS :")

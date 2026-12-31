@@ -12,7 +12,7 @@
     scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier OnlyChat', nouveau: 'Nouveau script',
     actif: 'Actif', allumeSur: 'Allumé ou éteint', actifOC: 'Allumé sur OnlyChat', nom: 'Nom', etapes: 'Étapes', sansDossier: 'Sans dossier', lesOC: 'Scripts ONLYCHAT', horsDossier: 'Pas dans un dossier OnlyChat',
     script: 'script', script_s: 'scripts', gratuit: 'Gratuit', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
-    effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.', trouves: '{n} avec ce nom', litCourt: 'Lecture…',
+    effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.', trouves: '{n} avec ce nom', rienTrouve: 'Aucun script avec « {t} » dans son nom.', toutRevoir: 'Effacer la recherche', litCourt: 'Lecture…',
     pareil: 'Comme sur OnlyChat', a_envoyer: 'Changé ici, à envoyer sur OnlyChat', conflit: 'Pas pareil sur OnlyChat : à choisir', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
     mp_pareil: 'Comme sur MyPuls', mp_different: 'Pas pareil que MyPuls', mp_conflit: 'Pas pareil sur MyPuls : à choisir', mp_absent: 'Effacé sur MyPuls',
     mpAllume: 'MyPuls : allumé', mpEteint: 'MyPuls : éteint', mpLecture: 'L’interrupteur de MyPuls se règle sur MyPuls. Ici, il se lit seulement.',
@@ -57,7 +57,7 @@
     scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New OnlyChat folder', nouveau: 'New script',
     actif: 'Active', allumeSur: 'On or off', actifOC: 'Turned on at OnlyChat', nom: 'Name', etapes: 'Steps', sansDossier: 'No folder', lesOC: 'ONLYCHAT scripts', horsDossier: 'Not in an OnlyChat folder',
     script: 'script', script_s: 'scripts', gratuit: 'Free', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
-    effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.', trouves: '{n} with this name', litCourt: 'Reading…',
+    effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.', trouves: '{n} with this name', rienTrouve: 'No script with “{t}” in its name.', toutRevoir: 'Clear the search', litCourt: 'Reading…',
     pareil: 'Same as OnlyChat', a_envoyer: 'Changed here, send it to OnlyChat', conflit: 'Different on OnlyChat: choose one', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
     mp_pareil: 'Same as MyPuls', mp_different: 'Not the same as MyPuls', mp_conflit: 'Different on MyPuls: choose one', mp_absent: 'Deleted on MyPuls',
     mpAllume: 'MyPuls: on', mpEteint: 'MyPuls: off', mpLecture: 'The MyPuls switch is set on MyPuls. Here it is read only.',
@@ -381,6 +381,7 @@
     var vus = D.scripts.filter(function (s) { return !tri || s.marque; }), reste = tri ? D.scripts.filter(function (s) { return !s.marque; }) : [];
     var tout = ad ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' : '';
     t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '">' + boutonOrdre(vus) + '<span class="sp"></span>' + (ad ? (tri ? '' : tout) + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
+    t.push('<div class="caches" data-rien hidden><span></span><button class="lien" data-a="tout-revoir">' + T.toutRevoir + '</button></div>');
     if (tri) { t.push('<p class="ai regle">' + T.regle + '</p>'); }
     // (jamais un écran blanc : une model sans aucun script marqué, dont les dossiers OnlyChat ne tiennent que des cachés)
     t.push(cartes(vus, false) || '<div class="carte tab"><div class="videl">' + rienVu() + '</div></div>');
@@ -942,6 +943,7 @@
     }); },
     plus: function () { charger(B, true).then(redis); dessiner(); },
     importer: function (b) { demander(T.importer, '', T.importer).then(function () { seul(function () { return api('importer', { m: D.model, dossier: b.dataset.k }).then(function () { mot(T.importe); }); }); }); },
+    'tout-revoir': function () { filtre = ''; dessiner(); },
     'dr-relire': function () { chargerDr(true); dessiner(); },
     'dr-tous': function () { G.tous = !G.tous; dessiner(); },
     'dr-ouvrir': function (b) { G.ouvert = b.dataset.k; viser(G); dessiner(); root.scrollIntoView({ block: 'start' }); },
@@ -1021,7 +1023,10 @@
     else if (t.matches('[data-sans]')) { B.sans = t.checked; dessiner(); }
     else if (t.matches('[data-desc]')) { garderDesc(t.dataset.s, t.dataset.k, t.value); }
   });
-  function filtrer() { var f = norme(filtre); root.querySelectorAll('[data-n]').forEach(function (l) { l.hidden = !!f && l.dataset.n.indexOf(f) < 0; });
+  function filtrer() { var f = norme(filtre), l = root.querySelectorAll('[data-n]'), vus = 0, r = root.querySelector('[data-rien]');
+    l.forEach(function (x) { x.hidden = !!f && x.dataset.n.indexOf(f) < 0; vus += x.hidden ? 0 : 1; });
+    // tout caché par la recherche : dit, avec de quoi l'effacer (31/12/2026 : Chrome y avait écrit son identifiant, la liste paraissait vide)
+    if (r) { r.hidden = !f || !l.length || vus > 0; r.firstChild.textContent = dit(T.rienTrouve, { t: filtre.trim() }); }
     // un script rangé derrière « Les voir » ne disparaît pas de la recherche en silence
     var c = root.querySelector('[data-trouves]'), n = f && !caches ? D.scripts.filter(function (s) { return !s.marque && norme(s.nom).indexOf(f) >= 0; }).length : 0;
     if (c) { c.textContent = n ? ' · ' + dit(T.trouves, { n: n }) : ''; } }
