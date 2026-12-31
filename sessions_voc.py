@@ -289,6 +289,7 @@ def ecrire_config(nouvelle: dict) -> dict:
     propre = _completer(nouvelle if isinstance(nouvelle, dict) else {})
     FICHIER_CFG.parent.mkdir(parents=True, exist_ok=True)
     safe_json.write(FICHIER_CFG, propre)
+    safe_json.garder_trace(FICHIER_CFG)
     _CACHE.update(sig=None, data=None)
     return propre
 

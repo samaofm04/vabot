@@ -103,6 +103,7 @@ def _set_auto(v: bool):
     try:
         _CFG_FILE.parent.mkdir(parents=True, exist_ok=True)
         safe_json.write_text(_CFG_FILE, json.dumps({"auto": bool(v)}))
+        safe_json.garder_trace(_CFG_FILE)
     except Exception:
         pass
 

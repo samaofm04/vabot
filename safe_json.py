@@ -310,6 +310,20 @@ def reglage_perdu(path) -> bool:
             return True
 
 
+def garder_trace(path) -> None:
+    """Apres le PREMIER enregistrement d'un reglage suivi par reglage_perdu() :
+    la copie `.prev` n'existe qu'a partir du deuxieme. Regle une seule fois puis
+    efface, il passait donc pour « jamais regle » et la fonction se rallumait."""
+    p = Path(path)
+    prev = p.with_suffix(p.suffix + ".prev")
+    with _lock_for(p):
+        if p.exists() and not prev.exists():
+            try:
+                write_text(prev, p.read_text(encoding="utf-8"), backup=False)
+            except OSError as e:
+                print(f"[safe_json] trace de {p.name} non gardee : {e}", flush=True)
+
+
 _LUS: dict = {}
 _LUS_GUARD = threading.Lock()
 

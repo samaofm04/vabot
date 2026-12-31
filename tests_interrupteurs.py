@@ -85,11 +85,40 @@ def parcourir(d, bilan, servs, k):
     proxeasy._tenir(d, "102", 2529, ["hote", "port", "nom", "mdp"])   # le salon suivant se poste
 
 
+PARCOURIR = proxeasy._parcourir
 proxeasy._parcourir = parcourir
 poser(json.dumps(P_ON), P_ON)
 proxeasy.synchroniser()
 verifier("proxeasy efface pendant un releve : la fin du releve ne rallume pas",
          VU == ["lu", "tous"] and proxeasy.etat()["mode"] == "arret", VU)
+
+
+def parcourir_vrai(couper):
+    """Trois salons ; le reglage est coupe pendant que le premier se poste."""
+    POSTS = []
+
+    def discord(m, c, j=None, **k):
+        if c.endswith("/roles"):
+            return []
+        if c.endswith(f"/guilds/{proxeasy.SERVEUR}/channels"):
+            return [{"id": str(200 + i), "type": 0, "name": f"proxyeasy-{i}-pe-{i}000"} for i in (1, 2, 3)]
+        if m == "POST":
+            POSTS.append(c)
+            if couper:
+                proxeasy.ETAT.unlink(missing_ok=True)
+        return {"id": str(900 + len(POSTS))}
+    proxeasy._discord = discord
+    poser(json.dumps({**P_ON, "salons": {}}), {**P_ON, "salons": {}})
+    proxeasy.synchroniser()
+    return {c.split("/")[2] for c in POSTS}
+
+
+proxeasy._parcourir, proxeasy._visibilite = PARCOURIR, lambda *a: (False, [])
+proxeasy._lisible, proxeasy.identifiants = lambda s: True, lambda sid, k: ["h", "p", "n", "m"]
+proxeasy.services = lambda k: [{"id": i * 1000, "status": "active"} for i in (1, 2, 3)]
+verifier("proxeasy jamais coupe : les trois salons sont servis", parcourir_vrai(False) == {"201", "202", "203"})
+servis = parcourir_vrai(True)
+verifier("proxeasy coupe pendant le releve : les salons suivants ne recoivent rien", servis == {"201"}, servis)
 
 # ─── recrutement_tg : reponses Telegram aux candidats, annonces a l'equipe ───
 import recrutement_tg as rt
@@ -162,6 +191,12 @@ ma.lire_direct = eteindre_pendant
 ma.tour(2000.0)
 verifier("multi_appareils efface pendant un tour : la fin du tour ne rallume pas", not ma.charger()["couper"])
 
+COUPES.clear()
+ma.lire_direct = lambda frais=False: ma.ETAT.unlink() or DEUX
+poser(json.dumps({**M_ON, "tolerances": {}}), M_ON)
+msgs = ma.tour(3000.0)
+verifier("multi_appareils efface pendant la lecture de MyPuls : personne n'est coupe", COUPES == [], COUPES)
+
 # ─── onboarding_discord : le plan d'arrivee, dans le salon des VA ───
 import onboarding_discord as od
 od.CONFIG_FICHIER, od.ETAT_FICHIER = TMP / "onb.json", TMP / "onb_etat.json"
@@ -192,6 +227,12 @@ from cogs import clickrecap as cr
 cr._CFG_FILE = TMP / "clickrecap.json"
 cas("clickrecap", cr._CFG_FILE, {"auto": True}, cr._auto_enabled, {"auto": False}, ({"auto": "false"},), sans=True)
 
+for f in (cr._CFG_FILE, cr._CFG_FILE.with_suffix(".json.prev")):
+    f.unlink(missing_ok=True)
+cr._set_auto(False)
+cr._CFG_FILE.unlink()
+verifier("clickrecap coupe UNE seule fois, puis efface : reste coupe", cr._auto_enabled() is False)
+
 # ─── sessions_voc : bilan et session en direct, dans leurs salons ───
 import sessions_voc as sv
 sv.FICHIER_CFG = TMP / "sessions_cfg.json"
@@ -208,6 +249,12 @@ poser = cas("sessions_voc", sv.FICHIER_CFG, S_ON, s_lire, {**S_ON, "direct_actif
             ({**S_ON, "direct_actif": "false", "resume_actif": "false"},), sans=True)
 poser(None, S_ON)
 verifier("sessions_voc efface : les autres reglages sont repris de la copie", not s_lire() and sv.config()["categorie"] == "vocal")
+
+for f in (sv.FICHIER_CFG, sv.FICHIER_CFG.with_suffix(".json.prev")):
+    f.unlink(missing_ok=True)
+sv.ecrire_config({**S_ON, "direct_actif": False, "resume_actif": False})
+sv.FICHIER_CFG.unlink()
+verifier("sessions_voc coupe UNE seule fois, puis efface : reste coupe", s_lire() is False)
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
