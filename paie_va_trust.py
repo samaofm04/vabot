@@ -81,9 +81,11 @@ def registre() -> Optional[Dict[str, Any]]:
         d = None
     if d is None and not f.exists():
         return {"quinzaines": {}, "journal": []}
-    if not isinstance(d, dict) or not isinstance(d.get("quinzaines"), dict):
+    if (not isinstance(d, dict) or not isinstance(d.get("quinzaines"), dict)
+            or not isinstance(d.setdefault("journal", []), list)
+            or not all(isinstance(q, dict) and all(isinstance(v, dict) for v in q.values())
+                       for q in d["quinzaines"].values())):
         return None
-    d.setdefault("journal", [])
     return d
 
 
@@ -106,8 +108,12 @@ def quinzaines(jour: dt.date) -> List[Tuple[str, str]]:
 
 
 def _lue_apres(lot: Mapping[str, Any], au: str) -> bool:
-    fin = sv._paris(lot.get("fin")) if lot.get("fin") else None
-    return bool(fin) and fin.date().isoformat() > au
+    """COMMENCÉE après la fin de la quinzaine : une lecture lancée à 23 h 55 et
+    finie à 0 h 05 a lu ses premiers VA avant minuit. Et CACHE_S de plus : la
+    liste MyPuls commune à tous est gardée ce temps-là."""
+    debut = lot.get("debut")
+    t = sv._paris(float(debut) - st.CACHE_S) if isinstance(debut, (int, float)) else None
+    return bool(t) and t.date().isoformat() > au
 
 
 def lecture(du: str, au: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -122,6 +128,19 @@ def lecture(du: str, au: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[s
 # ─── les lignes ──────────────────────────────────────────────────────────
 def _cents(v: Any) -> int:
     return int(round(float(v) * 100))
+
+
+def _sans_tracking(gid: str, uid: str) -> bool:
+    """Aucun tracking à lui : rien à payer au sub, et non un montant illisible
+    (la règle de stats_va.paie_au_sub). Threads est payé aux clics : non."""
+    if gid in sv.GRILLE_CLICS_ICI:
+        return False
+    try:
+        import subs_va
+        return not subs_va.trackings_du_va(gid, uid)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[paie-va] trackings illisibles : {type(e).__name__}: {e}", flush=True)
+        return False
 
 
 def lignes(lot: Mapping[str, Any], faits: Mapping[str, Mapping[str, Any]],
@@ -139,14 +158,16 @@ def lignes(lot: Mapping[str, Any], faits: Mapping[str, Mapping[str, Any]],
         vus.add(k)
         out.append({"k": k, "gid": x["gid"], "uid": x["uid"], "code": x["code"], "nom": x["nom"],
                     "pseudo": x["pseudo"], "subs": x["subs"], "cents": cents,
-                    "paiement": x["paiement"], "paye": faits.get(k)})
+                    "paiement": x["paiement"], "paye": faits.get(k),
+                    "sans_tracking": cents is None and k not in faits and _sans_tracking(x["gid"], x["uid"])})
     for k, f in faits.items():
         if k in vus:
             continue
         gid, _s, uid = k.partition(":")
         out.append({"k": k, "gid": gid, "uid": uid, "code": st._PAR_GID.get(gid, ("", ""))[0],
                     "nom": str(f.get("nom") or k), "pseudo": str(f.get("pseudo") or ""), "subs": None,
-                    "cents": None, "paiement": sv.paiement_de(adresses, gid, uid), "paye": f})
+                    "cents": None, "paiement": sv.paiement_de(adresses, gid, uid), "paye": f,
+                    "sans_tracking": False})
     return sorted(out, key=lambda x: -((x["cents"] if x["cents"] is not None
                                         else (x["paye"] or {}).get("cents")) or 0))
 
@@ -160,7 +181,8 @@ def resume(ls: List[Mapping[str, Any]]) -> Dict[str, Any]:
             "copiables": [x for x in reste if (x["paiement"] or {}).get("adresse")],
             # {} : on sait qu'il n'en a pas ; None : le fichier ne se lit pas
             "sans_adresse": [x for x in reste if x["paiement"] == {}],
-            "illisibles": [x for x in ls if not x["paye"] and x["cents"] is None],
+            "illisibles": [x for x in ls if not x["paye"] and x["cents"] is None and not x["sans_tracking"]],
+            "sans_tracking": [x for x in ls if x["sans_tracking"]],
             "ecarts": [x for x in faits if x["cents"] is not None
                        and x["cents"] != int(x["paye"].get("cents") or 0)]}
 
@@ -194,7 +216,9 @@ def partis_depuis(du: str, lot: Optional[Mapping[str, Any]], s: str) -> Tuple[in
     try:
         fiches = liens_va._etat().get("liens") or {}
         la = {f"{p['gid']}:{p['uid']}" for p in (lot or {}).get("gens") or []}
-        seuil = dt.datetime.fromisoformat(du).timestamp()
+        from zoneinfo import ZoneInfo
+        # minuit à Paris : le serveur est à l'heure UTC
+        seuil = dt.datetime.fromisoformat(du).replace(tzinfo=ZoneInfo("Europe/Paris")).timestamp()
         return sum(1 for g, c, _n in st.SERVEURS if s not in st._PAR_CODE or c == s
                    for u, quand in tk.partis(g).items()
                    if quand >= seuil and f"{g}:{u}" in fiches and f"{g}:{u}" not in la), True
@@ -204,24 +228,25 @@ def partis_depuis(du: str, lot: Optional[Mapping[str, Any]], s: str) -> Tuple[in
 
 
 # ─── cocher, décocher ────────────────────────────────────────────────────
-def _demandes(brut: Any) -> List[Tuple[str, Optional[int]]]:
+def _demandes(brut: Any) -> List[Tuple[str, Optional[int], str]]:
     try:
         d = json.loads(str(brut or ""))
-        out = [(str(k), None if c is None else int(c)) for k, c in d]
-    except (ValueError, TypeError):
+        out = [(str(k), None if c is None else int(c), str(a or "")) for k, c, a in d]
+    except (ValueError, TypeError, OverflowError):           # Infinity : OverflowError
         raise Refus("Demande illisible.")
     if not out or len(out) > 1000:
         raise Refus("Demande illisible.")
     return out
 
 
-def cocher(du: str, au: str, demandes: List[Tuple[str, Optional[int]]], paye: bool, par: str,
+def cocher(du: str, au: str, demandes: List[Tuple[str, Optional[int], str]], paye: bool, par: str,
            jour: dt.date) -> Dict[str, Any]:
     """Coche ou décoche des VA. Rend {faits: n, refus: [texte]}.
 
-    `demandes` : [(« gid:uid », montant VU en centimes)]. Le montant enregistré
-    est celui du serveur ; s'il a changé depuis l'affichage, la case est
-    refusée : il vient de payer un autre chiffre. Une case déjà cochée n'est
+    `demandes` : [(« gid:uid », montant VU en centimes, adresse VUE)]. Le
+    montant et l'adresse enregistrés sont ceux du serveur ; si l'un a changé
+    depuis l'affichage, la case est refusée : il vient de payer autre chose
+    (un VA change son adresse lui-même, dans son ticket). Une case déjà cochée n'est
     pas réécrite : la date et le montant du vrai versement restent."""
     if (du, au) not in quinzaines(jour):
         raise Refus("Cette quinzaine n'est pas finie, ou trop ancienne.")
@@ -236,10 +261,10 @@ def cocher(du: str, au: str, demandes: List[Tuple[str, Optional[int]]], paye: bo
             raise Refus("Le registre des paiements est illisible : rien n'a été changé.")
         q = d["quinzaines"].setdefault(f"{du}|{au}", {})
         par_cle = {x["k"]: x for x in lignes(lot or {}, q, adresses)}
-        for k, vu in demandes:
+        for k, vu, adresse_vue in demandes:
             x = par_cle.get(k)
             if x is None:
-                refus.append("VA introuvable")
+                refus.append(f"VA introuvable ({k[:60]})")
                 continue
             if not paye:
                 avant = q.pop(k, None)
@@ -257,6 +282,9 @@ def cocher(du: str, au: str, demandes: List[Tuple[str, Optional[int]]], paye: bo
                 refus.append(f"{x['nom']} : le montant a changé, {_montant(x['cents'])} $ maintenant")
                 continue
             a = x["paiement"] or {}
+            if adresses is not None and adresse_vue != (a.get("adresse") or ""):
+                refus.append(f"{x['nom']} : l'adresse a changé depuis l'affichage, vérifie où tu as payé")
+                continue
             q[k] = {"cents": x["cents"], "le": maintenant, "par": par, "nom": x["nom"], "pseudo": x["pseudo"],
                     "adresse": a.get("adresse") or "", "reseau": a.get("reseau") or ""}
             n += 1
@@ -328,7 +356,7 @@ _SCRIPT = """<script>
     var remettre=function(){c.checked=!c.checked;c.disabled=false;};
     if(!c.checked&&!confirm("Remettre ce VA dans le reste à payer ?")){remettre();return;}
     c.disabled=true;
-    envoyer([[c.getAttribute("data-k"),Number(c.getAttribute("data-c"))]],c.checked,remettre);
+    envoyer([[c.getAttribute("data-k"),Number(c.getAttribute("data-c")),c.getAttribute("data-a")]],c.checked,remettre);
   });
   document.addEventListener("click",function(ev){
     var b=ev.target&&ev.target.closest?ev.target.closest("button[data-geste]"):null;
@@ -384,7 +412,8 @@ def ligne_html(x: Mapping[str, Any]) -> str:
         montant, sous = st._argent(None if x["cents"] is None else x["cents"] / 100), ""
     # un montant illisible ne se coche pas : on ne saurait pas quoi noter
     case = "" if not f and x["cents"] is None else (
-        f'<input type="checkbox" data-k="{_e(x["k"])}" data-c="{x["cents"] or 0}"{" checked" if f else ""} '
+        f'<input type="checkbox" data-k="{_e(x["k"])}" data-c="{x["cents"] or 0}" '
+        f'data-a="{_e((x["paiement"] or {}).get("adresse") or "")}"{" checked" if f else ""} '
         f'aria-label="Payé : {_e(x["nom"])}">')
     return (f'<tr id="va-{_e(x["k"])}"{" class=paye" if f else ""}><td class="case">{case}</td>'
             f'<td class="nom">{qui}<span class="det">{_e(" · ".join(det))}</span></td>'
@@ -398,7 +427,7 @@ def haut_html(ls: List[Mapping[str, Any]], partis: Tuple[int, bool] = (0, True),
     quand une case bouge, en un seul morceau."""
     r = resume(ls)
     cop, sans = r["copiables"], r["sans_adresse"]
-    va = json.dumps([[x["k"], x["cents"]] for x in cop], separators=(",", ":"))
+    va = json.dumps([[x["k"], x["cents"], x["paiement"]["adresse"]] for x in cop], separators=(",", ":"))
     off = "" if cop else " disabled"
     alertes = []
     if not adresses_lues:
@@ -408,11 +437,13 @@ def haut_html(ls: List[Mapping[str, Any]], partis: Tuple[int, bool] = (0, True),
                        f"{st._argent(sum(x['cents'] for x in sans) / 100)} ({_noms(sans)})")
     if r["illisibles"]:
         alertes.append(f"{len(r['illisibles'])} montant(s) illisible(s) : {_noms(r['illisibles'])}")
+    if r["sans_tracking"]:
+        alertes.append(f"{len(r['sans_tracking'])} VA sans tracking : pas de subs comptés, rien à payer.")
     if r["ecarts"]:
         alertes.append(f"{len(r['ecarts'])} payé(s) avec un autre montant que celui d'aujourd'hui : "
                        f"{_noms(r['ecarts'])}")
     if partis[0]:
-        alertes.append(f"{partis[0]} VA parti(s) depuis le début de la quinzaine, pas dans ce compte.")
+        alertes.append(f"{partis[0]} VA parti(s) depuis le début de la quinzaine, pas dans ce compte : regarde s'il leur est dû quelque chose.")
     if not partis[1]:
         alertes.append("Départs illisibles : un VA parti peut manquer.")
     return ('<div class="compte">'
@@ -469,15 +500,20 @@ def page(args: Any, jour: Optional[dt.date] = None) -> str:
     else:
         toutes = lignes(lot, faits, adresses)
         ici = [x for x in toutes if s == "tous" or x["code"] == s]
-        montrees = [x for x in ici if vue == "tous" or bool(x["paye"]) == (vue == "payes")]
+        montrees = [x for x in ici if not x["sans_tracking"] and (vue == "tous" or bool(x["paye"]) == (vue == "payes"))]
         onglets = "".join(
             f'<a href="{_lien(du, au, c, vue)}"{" class=on" if c == s else ""}>{_e(nom)} '
-            f'<span>{sum(1 for x in toutes if c == "tous" or x["code"] == c)}</span></a>'
+            f'<span>{sum(1 for x in toutes if not x["sans_tracking"] and (c == "tous" or x["code"] == c))}</span></a>'
             for c, nom in [("tous", "Tous")] + [(c, nom) for _g, c, nom in st.SERVEURS])
         filtres = "".join(f'<a href="{_lien(du, au, s, v)}"{" class=on" if v == vue else ""}>{_e(lib)}</a>'
                           for v, lib in VUES)
         incomplet = ('<p class="alerte">Lecture incomplète : des VA peuvent manquer.</p>'
                      if lot.get("incomplet") else "")
+        # une source illisible rend zéro VA : sans ces lignes, la page disait
+        # « 0,00 $ reste à payer » comme si tout le monde était payé
+        if not lot.get("gens"):
+            incomplet += '<p class="alerte">Aucun VA lu : ne te fie pas à ce total.</p>'
+        incomplet += "".join(f'<p class="alerte">{_e(m)}</p>' for m in lot.get("remarques") or [])
         corps = (f'<nav class="onglets" aria-label="Serveurs">{onglets}</nav>{incomplet}'
                  f'<div id="paie" data-url="{_e(CHEMIN)}" data-q="{_e(du)}|{_e(au)}" data-s="{_e(s)}">'
                  f'<div id="haut">{haut_html(ici, partis_depuis(du, lot, s), adresses is not None)}</div>'
@@ -508,7 +544,7 @@ def repondre(form: Any, par: str, jour: Optional[dt.date] = None) -> Dict[str, A
     s = str(form.get("s") or "tous")
     toutes = lignes(lot or {}, payes(du, au) or {}, adresses)
     ici = [x for x in toutes if s not in st._PAR_CODE or x["code"] == s]
-    touches = {k for k, _c in demandes}
+    touches = {k for k, _c, _a in demandes}
     return {"ok": True, "refus": r["refus"],
             "dit": f"{r['faits']} VA " + ("marqués payés ✓" if form.get("paye") == "1" else "remis à payer"),
             "haut": haut_html(ici, partis_depuis(du, lot, s), adresses is not None),

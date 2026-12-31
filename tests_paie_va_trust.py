@@ -79,6 +79,9 @@ DEPART = dt.datetime(2026, 12, 10).timestamp()
 liens_va._etat = lambda: {"liens": {f"{TW}:7": {"numero": 7}, f"{TW}:8": {"numero": 8}}}
 tk.partis = lambda g: {"7": DEPART, "8": dt.datetime(2026, 10, 1).timestamp()} if g == TW else {}
 
+import subs_va                  # noqa: E402
+SANS = set()
+subs_va.trackings_du_va = lambda g, u: [] if f"{g}:{u}" in SANS else [("of", "https://onlyfans.com/x/c1")]
 A, B, C, D, Z = f"{TW}:1", f"{IG}:2", f"{TH}:3", f"{TW}:4", f"{IG}:5"
 
 
@@ -121,7 +124,12 @@ def client(role=None, nom="admin"):
     return c
 
 
+ADR = {A: SOL, C: ETH}
+
+
 def corps(va, paye=1, s="tous", q=QS):
+    if isinstance(va, list):         # l'adresse vue : la bonne, sauf dite
+        va = [x if len(x) == 3 else x + [ADR.get(x[0], "")] for x in va]
     return {"q": q, "s": s, "paye": str(paye), "va": va if isinstance(va, str) else json.dumps(va)}
 
 
@@ -209,7 +217,7 @@ check("décocher : remis à payer, le versement reste au journal", j["ok"] and A
       and d["journal"][-1]["quoi"] == "decoche" and d["journal"][-1]["avant"] == e, d["journal"][-1:])
 for lib, donnees in (("quinzaine en cours", corps([[A, 1400]], q="2026-12-16|2026-12-31")),
                      ("quinzaine inventée", corps([[A, 1400]], q="2026-12-02|2026-12-09")),
-                     ("JSON abîmé", corps("{")), ("un nombre", corps("5")), ("liste vide", corps("[]")),
+                     ("JSON abîmé", corps("{")), ("un nombre", corps("5")), ("infini", corps('[["x", Infinity, ""]]')), ("liste vide", corps("[]")),
                      ("sans « paye »", {"q": QS, "va": "[]"})):
     r = owner.post(URL, data=donnees)
     check(f"{lib} : refusé", r.status_code == 409 and not r.get_json()["ok"], r.status_code)
@@ -218,7 +226,45 @@ h = owner.get(URL + "?vue=payes").get_data(as_text=True)
 check("un VA payé puis parti reste dans « Payés »", f'id="va-{C}"' in h and "Threads VA 3" in h)
 poser_lot(GAGNES)
 
+suivi_va.poser_adresse(TH, "3", SOL2, "solana", par="3", strict=True)
+owner.post(URL, data=corps([[C, 0]], paye=0))
+j = owner.post(URL, data=corps([[C, 725, ETH]])).get_json()
+check("adresse changée depuis l'affichage : refusé et dit, la nouvelle est rendue",
+      len(j["refus"]) == 1 and "l'adresse a changé" in j["refus"][0] and SOL2 in j["lignes"][C]
+      and C not in lire(pv.REGISTRE_ESSAI)["quinzaines"][QS], j["refus"])
+ADR[C] = SOL2
+check("... et passe avec la nouvelle", owner.post(URL, data=corps([[C, 725]])).get_json()["dit"].startswith("1 VA"))
+SANS.update({D, C})
+poser_lot(dict(GAGNES, **{C: None}))
+owner.post(URL, data=corps([[C, 0]], paye=0))
+h = owner.get(URL).get_data(as_text=True)
+check("sans tracking : compté à part, ni ligne ni « illisible » ; Threads (payé aux clics) reste illisible",
+      "1 VA sans tracking" in h and f'id="va-{D}"' not in h and "1 montant(s) illisible(s) : Threads VA 3" in h)
+SANS.clear()
+poser_lot(GAGNES)
+h = owner.get(URL + "?vue=tous").get_data(as_text=True)
+lot_va = json.loads(_h.unescape(re.search(r'data-geste="payes" data-va="([^"]*)"', h).group(1)))
+check("« Marquer ces N VA payés » envoie ce que la route attend", lot_va
+      and owner.post(URL, data=corps(json.dumps(lot_va))).get_json()["refus"] == [], lot_va)
+owner.post(URL, data=corps(json.dumps(lot_va), paye=0))
+
 print("4. Les pannes")
+poser_lot({}, gens=[], remarques=["fiches des VA illisibles : OSError"])
+h = owner.get(URL).get_data(as_text=True)
+check("aucun VA lu : dit, avec la raison", "Aucun VA lu" in h and "fiches des VA illisibles" in h)
+poser_lot(GAGNES)
+bon = pv.REGISTRE_ESSAI.read_text(encoding="utf-8")
+for abime in ('{"quinzaines": {"%s": []}}' % QS, '{"quinzaines": {"%s": {"x": 1}}}' % QS, "[]"):
+    pv.REGISTRE_ESSAI.write_text(abime, encoding="utf-8")
+    check(f"registre d'une autre forme ({abime[:12]}…{abime[-9:]}) : illisible, pas vide",
+          "Registre des paiements illisible" in owner.get(URL).get_data(as_text=True))
+pv.REGISTRE_ESSAI.write_text(bon, encoding="utf-8")
+minuit = dt.datetime(2026, 12, 15, 23, tzinfo=dt.timezone.utc).timestamp()     # 0 h le 16 à Paris
+for lib, debut, vu in (("à cheval sur minuit", minuit - 300, False), ("5 min après, liste MyPuls d'avant", minuit + 300, False),
+                       ("11 min après minuit", minuit + 660, True)):
+    poser_lot(GAGNES, fin=minuit + 1800, debut=debut)
+    check(f"lecture {lib} : {'bonne' if vu else 'pas utilisée'}", (pv.lecture(*Q)[0] is not None) == vu)
+poser_lot(GAGNES)
 avant = pv.REGISTRE_ESSAI.read_text(encoding="utf-8")
 ecrire = safe_json.write
 safe_json.write = lambda *a, **k: False
