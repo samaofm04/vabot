@@ -19,6 +19,8 @@ sont ceux de la suite d'origine.
   M-10  l'icône des « Générateurs SMS » avait un tracé cassé (espace perdue).
   M-11  accueil en attente (« Actualisation… ») : fxApplyCur plantait sur des
         lignes sans montant, à chaque période pas encore calculée.
+  M-19  thème Claude : un bout de commentaire parmi les sélecteurs faisait jeter
+        toute la règle qui met les cartes en crème.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -899,6 +901,55 @@ def bloc_m11():
           and brut["parts"] == ["51,9 %", "24,0 %", "24,0 %"], brut)
 
 
+# ══ M-19 : thème Claude, une règle entière jetée par le navigateur ═════════
+def selecteurs_casses(page):
+    """Les sélecteurs qu'aucun navigateur ne lit, dans le CSS servi (pas celui des chaînes JavaScript)."""
+    css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", re.sub(r"<script\b.*?</script>", "", page, flags=re.S), re.S))
+    casses = []
+    for m in re.finditer(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+        prelude = m.group(1).strip()
+        if prelude.startswith("@") or re.fullmatch(r"(?:(?:from|to|[\d.]+%)\s*,?\s*)+", prelude):
+            continue                                          # @media, étapes d'une animation
+        for sel in _couper(prelude, ","):
+            parts = [x for x in _couper(re.sub(r"\s*([>+~])\s*(?![^\[]*\])", r" \1 ", " ".join(sel.split())), " ")
+                     if x and x not in (">", "+", "~")]
+            if not parts or any(_compose(x) is None for x in parts):
+                casses.append(" ".join(sel.split())[:120])
+    return casses
+
+
+def bloc_m19():
+    page = page_proprietaire()
+    casses = selecteurs_casses(page)
+    check("CSS servi : tous les sélecteurs se lisent (avant : un seul cassé, et 181 éléments sans leur règle)",
+          not casses, casses[:3])
+    regles, _ = regles_css(page)
+
+    def voir(propriete, classes="", style="", etats=(), theme=("light", "claude")):
+        return valeur_de(regles, [
+            {"balise": "body", "classes": set(theme), "id": None},
+            {"balise": "div", "classes": set(classes.split()), "id": None, "etats": set(etats),
+             "attrs": {"style": style, "class": classes}}], propriete, propriete == "color")
+
+    cartes = ("jb-section", "kpi", "up-card", "vault-gallery", "mpl-stat-num", "home-card", "va-section")
+    fonds = {c: voir("fond", c) for c in cartes}
+    check("thème Claude : les cartes sont crème, comme demandé le 11/09 (avant : blanches)",
+          set(fonds.values()) == {"#fffdf9"}, fonds)
+    # Les états et les cadres des médias gardent leur fond : la règle, réparée
+    # sans précaution, aurait mis du crème sous leur texte blanc.
+    for nom, classes, etats in (("pastille choisie", "vlm-pill active", ()), ("bouton survolé", "vim-open-btn", (":hover",))):
+        fond, texte = voir("fond", classes, etats=etats), voir("color", classes, etats=etats)
+        check("… %s : garde sa couleur et son texte lisible" % nom,
+              fond != "#fffdf9" and bool(teintes(fond)) and contraste(texte, fond) > 3, (fond, texte))
+    check("… carte choisie : garde son fond", voir("fond", "vt-card on") not in ("#fffdf9", voir("fond", "vt-card")),
+          voir("fond", "vt-card on"))
+    check("… cadre d'une vidéo : reste noir", voir("fond", style="background:#000;border-radius:8px") == "#000",
+          voir("fond", style="background:#000;border-radius:8px"))
+    check("… barre latérale : garde son dégradé", "gradient" in (voir("fond", "sidebar") or ""), voir("fond", "sidebar"))
+    autres = {t[-1]: voir("fond", "kpi", theme=t) for t in (("light",), ("light", "apple"), ("light", "inflowwlight"))}
+    check("… les autres thèmes clairs ne bougent pas", "#fffdf9" not in autres.values(), autres)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -907,6 +958,7 @@ bloc("M-06. Thème clair : la croix des toasts", bloc_m06)
 bloc("M-09. Listes déroulantes vides à l'écran", bloc_m09)
 bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
 bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
+bloc("M-19. Thème Claude : la règle des cartes, jetée en entier par le navigateur", bloc_m19)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])
