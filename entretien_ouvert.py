@@ -27,13 +27,21 @@ Les changements de salons se font une fois : chaque étape réussie est notée
 démarrage suivant. Le rôle, lui, est donné chaque minute aux arrivants.
 Discord refuse (403) à un bot de régler un droit qu'il n'a pas : ces bits-là
 sont gardés tels quels (journal_primes._permissions_du_bot).
+
+Du 19 au 31/12/2026, Discord a refusé CHAQUE rôle (403) : 40 demandes par
+minute, toujours aux mêmes membres, une ligne au journal, personne de prévenu,
+et plus une recrue comptée. Un refus vient du rôle, pas du membre : on s'arrête
+désormais au premier, on en cherche la cause (diagnostic), on la dit au staff
+(numgen.alerter_staff, une fois puis un rappel par jour) et on la garde dans
+l'état (roles_refus). La cause est relue à chaque tour : dès que le réglage est
+corrigé sur Discord, les rôles repartent tout seuls.
 """
 from __future__ import annotations
 
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import safe_json
 
@@ -43,6 +51,13 @@ FICHIER = DATA_DIR / "entretien_ouvert.json"
 PERIODE_S = 60
 #: au plus autant de rôles donnés par tour (un PUT chacun)
 ROLES_PAR_TOUR = 40
+#: tant que Discord refuse le rôle : une seule demande d'essai par ce délai
+#: (tout de suite si le réglage redevient bon)
+ESSAI_REFUS_S = 1800
+#: et le staff prévenu à ce rythme ; alerter_staff n'en poste qu'un par jour
+ALERTE_REFUS_S = 3600
+CLE_ALERTE = "entretien:role-verifie"
+GERER_ROLES, ADMINISTRATEUR = 1 << 28, 1 << 3
 VOIR, ECRIRE = 1024, 2048
 #: le rôle géré du bot (« TRUST Agency ») : il garde sa vue sur les salons
 #: cachés, sans elle le bot ne pourrait plus créer les liens perso sur
@@ -74,6 +89,8 @@ NOUVEL_INSTAGRAM = f"📷 Instagram : <#{INSTAGRAM}>"
 LOCK = threading.Lock()
 _DEMARRE = False
 _DIT: Dict[str, str] = {}
+#: {membre: heure de son dernier refus}
+_REFUSES: Dict[str, float] = {}
 
 
 def _dire(cle: str, texte: str) -> None:
@@ -247,40 +264,222 @@ def menage() -> Dict[str, str]:
     return out
 
 
-def verifier_tous() -> Dict[str, Any]:
-    """✅ Vérifié pour chaque membre qui ne l'a pas (bots exceptés)."""
-    import verif_discord as vd
-    role = str((vd.serveur(GID) or {}).get("role_verifie") or "")
-    bilan: Dict[str, Any] = {"donnes": 0, "refus": 0}
-    if not role:
-        _dire("role", "rôle ✅ Vérifié inconnu : rien donné")
-        return bilan
+def lire_membres() -> Optional[List[Dict[str, Any]]]:
+    """Tous les membres du serveur, None s'ils ne se lisent pas en entier."""
     membres: List[Dict[str, Any]] = []
     apres = ""
     for _ in range(20):
         code, page = _api("GET", f"/guilds/{GID}/members?limit=1000" + (f"&after={apres}" if apres else ""))
         if code != 200 or not isinstance(page, list):
             _dire("membres", f"membres illisibles (HTTP {code})")
-            return bilan
+            return None
         membres += page
         if len(page) < 1000:
             break
         apres = str(max(int(m["user"]["id"]) for m in page))
     _dire("membres", "")
-    sans = [m for m in membres if not (m.get("user") or {}).get("bot") and role not in (m.get("roles") or [])]
+    return membres
+
+
+def role_verifie() -> str:
+    import verif_discord as vd
+    return str((vd.serveur(GID) or {}).get("role_verifie") or "")
+
+
+def sans_role(membres: List[Dict[str, Any]], role: str) -> List[Dict[str, Any]]:
+    return [m for m in membres if not (m.get("user") or {}).get("bot") and role not in (m.get("roles") or [])]
+
+
+def poser_role(uid: str, role: str) -> Tuple[str, int, Dict[str, Any]]:
+    """(« ok » | « parti » | « refus », code HTTP, réponse de Discord)."""
+    code, corps = _api("PUT", f"/guilds/{GID}/members/{uid}/roles/{role}")
+    corps = corps if isinstance(corps, dict) else {}
+    if code in (200, 204):
+        return "ok", code, corps
+    if code == 404 and corps.get("code") in (10007, 10013):      # membre, compte inconnu
+        return "parti", code, corps
+    return "refus", code, corps
+
+
+def diagnostic(corps: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """Pourquoi Discord refuse de donner ✅ Vérifié : {cause, texte, geste}.
+    Lecture seule (les rôles du serveur, ceux du bot). cause « » : le réglage
+    est bon ; « illisible » : on n'a pas pu le savoir. `corps` : la réponse de
+    Discord au refus, si on l'a."""
+    import verif_discord as vd
+    if (corps or {}).get("code") == 60003:
+        return {"cause": "2fa", "texte": "le serveur exige la double authentification, et le propriétaire du bot ne l'a pas",
+                "geste": "activer la double authentification sur le compte Discord qui possède le bot"}
+    role = role_verifie()
+    bot = str(vd.bot_du_serveur(GID).get("app_id") or "")
+    code, roles = _api("GET", f"/guilds/{GID}/roles")
+    code_m, membre = _api("GET", f"/guilds/{GID}/members/{bot}")
+    if code != 200 or code_m != 200 or not isinstance(roles, list) or not isinstance(membre, dict):
+        return {"cause": "illisible", "texte": f"rôles illisibles (HTTP {code} et {code_m})",
+                "geste": "regarder la place et les droits du rôle du bot : Paramètres du serveur > Rôles"}
+    par_id = {str(r.get("id")): r for r in roles if isinstance(r, dict)}
+    siens = [par_id[i] for i in map(str, membre.get("roles") or []) if i in par_id]
+
+    def rang(r):                      # à place égale, le plus ancien est au-dessus
+        return int(r.get("position") or 0), -int(r["id"])
+    haut = max(siens, key=rang, default=None)
+    nom_bot = f"« {haut.get('name')} »" if haut else "du bot"
+    v = par_id.get(role)
+    if v is None:
+        return {"cause": "role-absent", "texte": "le rôle ✅ Vérifié que le bot connaît n'existe plus (supprimé, ou recréé)",
+                "geste": f"donner au développeur l'identifiant du nouveau rôle (l'ancien : {role})"}
+    nom = f"« {v.get('name')} »"
+    if v.get("managed"):
+        return {"cause": "role-gere", "texte": f"le rôle {nom} appartient à une application : personne ne peut le donner",
+                "geste": "refaire un rôle ordinaire et donner son identifiant au développeur"}
+    droits = 0
+    for r in siens + [par_id.get(GID) or {}]:
+        droits |= int(r.get("permissions") or 0)
+    if not droits & (GERER_ROLES | ADMINISTRATEUR):
+        return {"cause": "permission", "texte": "le bot n'a plus la permission « Gérer les rôles »",
+                "geste": f"Paramètres du serveur > Rôles > {nom_bot} > Permissions : activer « Gérer les rôles »"}
+    if haut is None or rang(v) >= rang(haut):
+        return {"cause": "hierarchie", "texte": f"le rôle {nom} est au-dessus du rôle {nom_bot} du bot",
+                "geste": f"Paramètres du serveur > Rôles : faire glisser {nom_bot} au-dessus de {nom}"}
+    return {"cause": "", "texte": "", "geste": ""}
+
+
+def recrues_bloquees(sans: List[Dict[str, Any]]) -> Optional[int]:
+    """Parmi ces membres, les recrues reliées à un parrain et pas encore
+    comptées. None sans le registre (entretien_parrainage, VPS)."""
+    try:
+        import entretien_parrainage as e
+        attente = set((e.lire().get("en_attente") or {}))
+    except Exception:                                        # noqa: BLE001
+        return None
+    return sum(1 for m in sans if str(m["user"]["id"]) in attente)
+
+
+def texte_alerte(r: Dict[str, Any]) -> str:
+    detail = f"HTTP {r.get('http')}" + (f", {r['message']}" if r.get("message") else "")
+    recrues = r.get("recrues")
+    return ("🚨 **TRUST Agency : le bot ne peut plus donner ✅ Vérifié aux arrivants**\n"
+            f"{r.get('en_attente', 0)} membre(s) l'attendent"
+            + (f", dont {recrues} recrue(s) pas comptée(s) à leur recruteur" if recrues else "") + ".\n"
+            f"Cause : {r.get('texte') or 'inconnue, le réglage paraît bon'} ({detail}).\n"
+            f"À faire : {r.get('geste') or 'montrer ce message au développeur'}.\n"
+            "Ensuite rien d'autre : les rôles et les recrues repartent tout seuls.")
+
+
+def _bloquer(etat: Dict[str, Any], sans: List[Dict[str, Any]], diag: Dict[str, str],
+             refus: Optional[Tuple[int, Dict[str, Any]]] = None) -> None:
+    """Garde le refus dans l'état, le dit au journal et au staff. Écrit
+    seulement à un nouvel essai, une nouvelle cause ou une alerte."""
+    now = int(time.time())
+    r = dict(etat)
+    if not r:
+        r = {"depuis": now, "essais": 0}
+    r.update(cause=diag["cause"], texte=diag["texte"], geste=diag["geste"], en_attente=len(sans))
+    if refus:
+        code, corps = refus
+        r.update(http=code, code=corps.get("code") or 0, message=str(corps.get("message") or "")[:200],
+                 dernier_essai=now, essais=int(r.get("essais") or 0) + 1)
+    _dire("roles", f"✅ Vérifié refusé par Discord (HTTP {r.get('http')} {r.get('message') or ''}) : "
+                   f"{r['texte'] or 'cause inconnue, le réglage paraît bon'}. {len(sans)} membre(s) en attente")
+    # Une panne de Discord (5xx, coupure, 429) passe seule : dite si elle dure.
+    code = int(r.get("http") or 0)
+    durable = (400 <= code < 500 and code != 429) or now - int(r["depuis"]) >= ALERTE_REFUS_S
+    if durable and now >= int(r.get("alerte_apres") or 0):
+        r["recrues"] = recrues_bloquees(sans)
+        try:
+            import numgen
+            r["alerte"] = numgen.alerter_staff(CLE_ALERTE, texte_alerte(r))
+        except Exception as e:                               # noqa: BLE001
+            r["alerte"] = f"{type(e).__name__}: {str(e)[:160]}"
+        parti = r["alerte"] in ("envoye", "deja", "hors production")
+        if not parti:
+            print(f"[entretien-ouvert] alerte staff NON envoyée : {r['alerte']}", flush=True)
+        r["alerte_apres"] = now + (ALERTE_REFUS_S if parti else 600)
+    if refus or r.get("alerte_apres") != etat.get("alerte_apres") or r["cause"] != etat.get("cause"):
+        with LOCK:
+            d = _etat()
+            d["roles_refus"] = r
+            safe_json.write(FICHIER, d)
+
+
+def _debloquer(etat: Dict[str, Any]) -> None:
+    with LOCK:
+        d = _etat()
+        d.pop("roles_refus", None)
+        safe_json.write(FICHIER, d)
+    _dire("roles", "")
+    print(f"[entretien-ouvert] ✅ Vérifié de nouveau accepté par Discord (refusé depuis "
+          f"{time.strftime('%d/%m', time.localtime(int(etat.get('depuis') or 0)))})", flush=True)
+    try:
+        import numgen
+        numgen.fin_alerte(CLE_ALERTE)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[entretien-ouvert] alerte staff non levée : {type(e).__name__}: {e}", flush=True)
+
+
+def verifier_tous() -> Dict[str, Any]:
+    """✅ Vérifié pour chaque membre qui ne l'a pas (bots exceptés). Au premier
+    refus le tour s'arrête : le suivant serait refusé pareil."""
+    role = role_verifie()
+    bilan: Dict[str, Any] = {"donnes": 0, "refus": 0, "partis": 0, "en_attente": 0}
+    if not role:
+        _dire("role", "rôle ✅ Vérifié inconnu : rien donné")
+        return bilan
+    membres = lire_membres()
+    if membres is None:
+        return bilan
+    sans = sans_role(membres, role)
+    bilan["en_attente"] = len(sans)
+    bloque = _etat().get("roles_refus") or {}
+    if not sans:
+        # le membre refusé est parti, ou servi à la main
+        if bloque and not diagnostic({"code": bloque.get("code")})["cause"]:
+            _debloquer(bloque)
+        return bilan
+    if bloque:
+        diag = diagnostic({"code": bloque.get("code")})
+        code = int(bloque.get("http") or 0)
+        # réglage redevenu bon, ou panne passagère de Discord : on réessaie
+        # sans attendre ; sinon une demande d'essai de temps en temps
+        reparti = not diag["cause"] and bool(bloque.get("cause"))
+        passager = code == 0 or code == 429 or code >= 500
+        # cause introuvable : le refus tient peut-être au seul membre essayé, un
+        # membre pas encore essayé n'attend pas
+        neuf = not diag["cause"] and any(str(m["user"]["id"]) not in _REFUSES for m in sans)
+        if not (reparti or passager or neuf or time.time() - int(bloque.get("dernier_essai") or 0) >= ESSAI_REFUS_S):
+            _bloquer(bloque, sans, diag)
+            bilan["bloque"] = diag["cause"] or "inconnue"
+            return bilan
+    # un membre déjà refusé passe après les autres : seul, il ne les retient pas
+    sans.sort(key=lambda m: _REFUSES.get(str(m["user"]["id"]), 0.0))
+    restants = list(sans)
     for m in sans[:ROLES_PAR_TOUR]:
         uid = str(m["user"]["id"])
-        code, _ = _api("PUT", f"/guilds/{GID}/members/{uid}/roles/{role}")
-        if code in (200, 204):
-            bilan["donnes"] += 1
-        else:
+        etat, code, corps = poser_role(uid, role)
+        if etat == "refus":
             bilan["refus"] += 1
-            _dire(f"role:{uid}", f"✅ Vérifié refusé à {uid} (HTTP {code})")
+            _REFUSES[uid] = time.time()
+            diag = diagnostic(corps)
+            _bloquer(bloque, restants, diag, (code, corps))
+            bilan["bloque"] = diag["cause"] or "inconnue"
+            break
+        restants.remove(m)
+        _REFUSES.pop(uid, None)
+        if etat == "parti":
+            bilan["partis"] += 1
+        else:
+            bilan["donnes"] += 1
+            # Cause introuvable et un membre déjà refusé attend encore : la
+            # panne est peut-être la sienne seule. La lever ici reposterait
+            # l'alerte à chaque arrivée.
+            if bloque and (bloque.get("cause") or not any(str(x["user"]["id"]) in _REFUSES for x in restants)):
+                _debloquer(bloque)
+                bloque = {}
         time.sleep(0.5)
+    bilan["en_attente"] = len(restants)
     if bilan["donnes"]:
         print(f"[entretien-ouvert] ✅ Vérifié donné à {bilan['donnes']} membre(s)"
-              + (f", {len(sans) - ROLES_PAR_TOUR} au tour suivant" if len(sans) > ROLES_PAR_TOUR else ""),
-              flush=True)
+              + (f", {len(restants)} encore en attente" if restants else ""), flush=True)
     return bilan
 
 
