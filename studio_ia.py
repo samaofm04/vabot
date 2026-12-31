@@ -1020,6 +1020,10 @@ def demande_machine(nom: str, jeton: str) -> str:
     jeton = (jeton or "").strip()
     if not nom or not (24 <= len(jeton) <= 128) or not re.match(r"^[A-Za-z0-9_-]+$", jeton):
         return "refusee"
+    # un caractère invisible donnait, à l'écran, le nom exact de la vraie
+    # machine ; avec un « / », ni Accepter ni Refuser ne trouvaient la fiche
+    if not nom.isprintable() or "/" in nom:
+        return "refusee"
     if hmac.compare_digest(jeton, jeton_machine()):
         return "acceptee"
     with _VERROU:
@@ -1035,10 +1039,13 @@ def demande_machine(nom: str, jeton: str) -> str:
         if m and (m.get("etat") == "acceptee" or maintenant - int(m.get("vu_le") or 0) < MACHINE_EN_LIGNE_S):
             return "refusee"
         # Dix demandes au plus, hors machines acceptées. Pleine, la liste perd
-        # la plus muette au lieu de refuser : dix fausses demandes fermaient la
-        # porte, alors qu'une vraie machine se représente toutes les 10 s.
+        # une muette, sinon la dernière arrivée, au lieu de refuser : dix
+        # fausses demandes fermaient la porte, alors qu'une vraie machine se
+        # représente toutes les 10 s. Jamais la plus ancienne encore vivante :
+        # dix fausses demandes la chassaient, puis l'inconnu prenait son nom.
         attente = sorted((n for n, x in d.items() if x.get("etat") != "acceptee" and n != nom),
-                         key=lambda n: int(d[n].get("vu_le") or 0), reverse=True)
+                         key=lambda n: (maintenant - int(d[n].get("vu_le") or 0) >= MACHINE_EN_LIGNE_S,
+                                        int(d[n].get("cree_le") or 0)))
         for i, n in enumerate(attente):
             if i >= 9 or maintenant - int(d[n].get("vu_le") or 0) > 24 * 3600:
                 del d[n]

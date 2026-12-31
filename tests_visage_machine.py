@@ -81,6 +81,10 @@ check("machine acceptée, autre jeton : refusé", demander("mac", INTRUS) == (40
 check("sa fiche n'a pas bougé d'un octet", sia._fichier_machines().read_bytes() == avant)
 check("la vraie machine travaille toujours, l'intrus non", travail("mac", VRAI) == 200 and travail("mac", INTRUS) == 401)
 check("aucune fausse demande à accepter", etat()["demandes"] == [] and etat()["acceptees"] == ["mac"])
+check("un sosie du nom (caractère invisible) ou un nom avec « / » n'entre pas dans la liste",
+      all(demander(n, INTRUS) == (400, "refusee") for n in ("mac\u200b", "m\u200bac", "mac\nx", "a/b")) and etat()["demandes"] == [])
+check("un nom avec accent, apostrophe, espace ou emoji passe toujours, et se refuse",
+      all(demander(n, NEUF) == (200, "attente") and agir(n, "refuser").status_code == 200 for n in ("Mac d'Été", "mac 😀")))
 vieillir("mac", 90 * 86400)
 check("même éteinte depuis trois mois, elle ne se remplace pas",
       demander("mac", INTRUS) == (400, "refusee") and travail("mac", VRAI) == 200)
@@ -118,6 +122,19 @@ check("30 fausses demandes : jamais plus de 10 gardées, la machine acceptée re
       len(etat()["demandes"]) == 10 and travail("mac", VRAI) == 200)
 check("une vraie nouvelle machine passe quand même", demander("mac-2", NEUF) == (200, "attente") and "mac-2" in etat()["demandes"])
 check("et l'admin peut l'accepter", agir("mac-2", "accepter").get_json()["ok"] and travail("mac-2", NEUF) == 200)
+vider()
+demander("mac", VRAI)
+vieillir("mac", 9)          # vue il y a 9 s : elle se représente toutes les 10 s
+for i in range(15):
+    demander(f"faux-{i}", f"{i:048d}")
+check("15 fausses demandes ne chassent pas la vraie demande : son nom reste pris",
+      demander("mac", INTRUS) == (400, "refusee") and agir("mac", "accepter").get_json()["ok"]
+      and travail("mac", VRAI) == 200 and travail("mac", INTRUS) == 401)
+demander("faux-20", INTRUS)     # la place laissée par « mac », acceptée
+vieillir("faux-0", 120)
+demander("mac-4", NEUF)
+check("liste pleine : la muette sort en premier, même ancienne",
+      "faux-0" not in etat()["demandes"] and "mac-4" in etat()["demandes"] and len(etat()["demandes"]) == 10)
 for n in etat()["demandes"]:
     vieillir(n, 2 * 86400)
 demander("mac-3", INTRUS)
