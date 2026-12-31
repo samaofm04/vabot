@@ -2886,7 +2886,8 @@ def raconter(cle: str, sid: str, finir: bool = False) -> Dict[str, Any]:
 
 def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
     """La description d'un média : gardée ici, et posée sur OnlyChat quand le
-    média y est (c'est ce que lit son IA). MyPuls n'est pas touché."""
+    média y est (c'est ce que lit son IA) ; depuis l'onglet Vault, seulement
+    s'il n'y en a pas encore là-bas. MyPuls n'est pas touché."""
     if src not in ("oc", "mym") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i):
         raise Refus("Média inconnu.")
     m, texte = model(cle), _texte(texte, 5000).strip()
@@ -2904,24 +2905,22 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
     if not (chez and oc.cles() and m["oc"]):
         return {"onlychat": False}
     if src == "mym":
-        # L'onglet Vault montre le texte du site ou celui de MyPuls, pas celui
-        # d'OnlyChat : le remplacer d'ici l'effacerait sans qu'il l'ait vu
-        # (relecture du 31/12/2026). Il se change dans l'onglet OnlyChat, où il
-        # se lit. On relit ce qui y est à cet instant : la dernière lecture du
-        # site peut dater. Sans réponse, rien ne part, le texte reste gardé ici.
+        # Depuis l'onglet Vault, on remplit un texte vide chez OnlyChat, on n'en
+        # remplace jamais un : cet onglet ne le montre pas, et un texte effacé
+        # là-bas ne se retrouve pas (relectures du 31/12/2026). Ni celui qui y
+        # est à cet instant (la dernière lecture du site peut dater), ni celui
+        # tapé ici pour OnlyChat pendant une panne, jamais parti. Il se change
+        # dans l'onglet OnlyChat. Sans réponse, rien ne part, le texte reste ici.
         la_bas = str(_connaitre(m, "oc", chez, frais=True).get("description") or "").strip()
-        autre = la_bas not in ("", texte, vu)
         with _VERROU:
             d = lire(cle)
+            autre = {la_bas, str(d["descriptions"].get(f"oc:{chez}") or "").strip()} - {"", texte}
             if not autre:
                 d["descriptions"][f"oc:{chez}"] = texte
-            elif d["descriptions"].get(f"oc:{chez}") != la_bas:
-                # changé là-bas depuis : son onglet montre ce qui y est vraiment
-                d["descriptions"].pop(f"oc:{chez}", None)
-            _ecrire(cle, d)
+                _ecrire(cle, d)
         if autre:
             for k in [k for k in _CACHE if k.startswith(f"ocm-{cle}-")]:
-                _CACHE.pop(k, None)
+                _CACHE.pop(k, None)     # l'onglet OnlyChat montrera le texte qui vient d'être lu
             return {"onlychat": False, "autre": True}
     oc.appeler("update_media", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaId": chez, "description": texte or None})
     return {"onlychat": True}
