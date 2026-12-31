@@ -40,6 +40,42 @@ COTE = 480
 #: La page demande ses vignettes toutes à la fois : quatre lectures du Drive en
 #: même temps, les autres attendent.
 _PLACES = threading.BoundedSemaphore(4)
+#: Combien de fils du site (16 en tout) peuvent rester à attendre une vignette
+#: pas encore faite. Le 31/12/2026, 194 vignettes neuves de Scripts > Drive les
+#: prenaient tous : jusqu'à 133 pages et boutons Discord faisaient la queue.
+_GUICHETS = threading.BoundedSemaphore(4)
+#: Les autres reçoivent un 503 tout de suite. Une balise image ne réessaie
+#: jamais : ce script redemande, quatre à la fois, sans que l'écran voie
+#: l'erreur (Scripts retire l'image dès qu'elle échoue). Son cookie dit au
+#: serveur que la page sait réessayer ; sans lui, elle attend comme avant.
+_PATIENTE = """<script>(function(){
+if(window.__vignettes){return;}
+window.__vignettes=1;
+document.cookie='vignettes=1;path=/;samesite=lax';
+var file=[],n=0;
+function essai(x){
+  var i=x[0],u=x[1];
+  function fin(){n--;i.style.opacity='';suivant();}
+  if(!i.isConnected||i.src!==u){fin();return;}
+  fetch(u,{credentials:'same-origin'}).then(function(r){
+    return r.status===503?'attendre':r.blob().then(function(){return r.ok;});
+  }).catch(function(){return false;}).then(function(ok){
+    if(ok==='attendre'){setTimeout(function(){essai(x);},1000);return;}
+    if(i.src===u){i.__vignette=u;if(ok){i.src=u;}else{i.dispatchEvent(new Event('error'));}}
+    fin();
+  });
+}
+function suivant(){while(n<4&&file.length){n++;essai(file.shift());}}
+window.addEventListener('error',function(e){
+  var i=e.target;
+  if(!i||i.tagName!=='IMG'||i.__vignette===i.src){return;}
+  if(!/^[/](tenues[/]photo[/].+[?]vignette=1|scripts[/]drive[/]vignette[/].+)$/.test(i.getAttribute('src')||'')){return;}
+  e.stopImmediatePropagation();
+  i.style.opacity='0';
+  file.push([i,i.src]);
+  suivant();
+},true);
+})();</script>"""
 #: Ce qui parle à MyPuls, posé par register(). None : le bouton dit quoi faire.
 _MYPULS = None
 
@@ -514,7 +550,7 @@ def rendu_html(langue: str = "fr", admin: bool = False) -> str:
     # la règle « le n-ième bouton ouvre le n-ième bloc » sert aux deux rangées
     regles = "".join(f".tns>input:nth-of-type({k + 1}):checked~div:nth-of-type({k + 1}){{display:block}}"
                      for k in range(max(len(models), len(td.CATEGORIES) + 1)))
-    h = [f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
+    h = [_PATIENTE, f'<style>{_CSS}{regles}</style><div class="tns tns-m">']
     for m in models:
         cache = "" if m in montrees else ' style="display:none"'
         h.append(f'<input type="radio" name="tns-model" id="tns-m-{ouvert(m)}"{" checked" if m == ouverte else ""}>'
@@ -585,7 +621,7 @@ def register(app, deps: Dict[str, Any]) -> None:
     """`deps` : is_auth, is_admin, onglets (-> set des onglets du rôle, None =
     tout), mypuls (ce qui parle à la médiathèque MyPuls ; absent : pas d'envoi),
     mypuls_code (MyPuls attend-il son code par e-mail ?)."""
-    from flask import abort, jsonify, request, send_file
+    from flask import abort, g, jsonify, make_response, request, send_file
     global _MYPULS
     _MYPULS = deps.get("mypuls")
 
@@ -847,6 +883,40 @@ def register(app, deps: Dict[str, Any]) -> None:
         r.headers["Cache-Control"] = "no-store"
         return r
 
+    @app.before_request
+    def tenues_guichet():
+        """Une vignette pas encore faite prend un guichet, ou repart aussitôt.
+        Avant la route : celle de Scripts rend un 404 sur toute erreur."""
+        v = request.view_args or {}
+        if request.endpoint == "tenues_photo" and request.args.get("vignette"):
+            i = v["source"]
+        elif request.endpoint == "scripts_drive_vignette":
+            i = v["i"]
+        else:
+            return None
+        if not request.cookies.get("vignettes") or (CACHE / (i + "-v.jpg")).is_file():
+            return None
+        if _GUICHETS.acquire(blocking=False):
+            g.tenues_guichet = True
+            return None
+        if not deps["is_auth"]():
+            return None                 # la route refuse, sans rien attendre
+        r = make_response("", 503)
+        r.headers["Retry-After"], r.headers["Cache-Control"] = "1", "no-store"
+        return r
+
+    @app.teardown_request
+    def tenues_guichet_rendu(_e=None):
+        if g.pop("tenues_guichet", False):
+            _GUICHETS.release()
+
+    @app.after_request
+    def tenues_patiente(r):
+        """L'écran Scripts montre les mêmes vignettes : il reçoit le même script."""
+        if request.args.get("lazy") == "scripts" and r.status_code == 200 and r.mimetype == "text/html":
+            r.set_data(_PATIENTE + r.get_data(as_text=True))
+        return r
+
     @app.route("/tenues/photo/<model>/<source>")
     def tenues_photo(model, source):
         if not deps["is_auth"]():
@@ -856,7 +926,10 @@ def register(app, deps: Dict[str, Any]) -> None:
             abort(403)
         # le registre dit ce qui est montrable : sans ça, l'adresse servirait
         # n'importe quel fichier du Drive de l'agence
-        s = ((td._lire_registre().get(model) or {}).get("sources") or {}).get(source)
+        # gardé en mémoire tant que le fichier ne change pas : 2,2 Mo étaient
+        # redécodés à chaque image. Illisible : _lire_registre le dit.
+        reg = safe_json.load_cached(td.REGISTRE) or td._lire_registre()
+        s = ((reg.get(model) or {}).get("sources") or {}).get(source)
         if not s or not s.get("nom"):
             abort(404)
         try:
