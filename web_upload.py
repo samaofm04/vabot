@@ -940,15 +940,21 @@ def _discord_du_chatteur(pseudo: str, fiche: dict = None, reseau: bool = False) 
     }
 
 
-def _relier_discord_du_chatteur(nom: str, saisi: str) -> dict:
-    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit."""
+def _relier_discord_du_chatteur(nom: str, saisi: str, deja: bool = False) -> dict:
+    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit.
+
+    `deja` : `saisi` vient de sa fiche (reverification), il n'est pas reecrit."""
     import mypuls
-    pseudo = mypuls.set_discord(nom, saisi)
+    pseudo = saisi if deja else mypuls.set_discord(nom, saisi)
     etat = _discord_du_chatteur(pseudo, None, reseau=True)
     if pseudo and (etat["trouve"] or etat["par_id"] or etat["verifiable"]):
         # Introuvable par identifiant : on retient AUSSI la verification (photo
         # vide), sinon la page reinterrogerait Discord a chaque ouverture.
-        mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
+        # Discord met des secondes a repondre : si un manager a change ce Discord
+        # entre-temps, ecrire ici remettait l'ancien.
+        with mypuls._CHATTERS_VERROU:
+            if mypuls.get_chatter_discord(nom) == pseudo:
+                mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
     return etat
 
 
@@ -981,7 +987,9 @@ def _rafraichir_discord_des_chatteurs(noms, limite: int = 10) -> dict:
             continue
         essais += 1
         avant = _discord_du_chatteur(fiche["discord"], fiche)
-        apres = _relier_discord_du_chatteur(nom, fiche["discord"])
+        apres = _relier_discord_du_chatteur(nom, fiche["discord"], deja=True)
+        if mypuls.get_chatter_discord(nom) != fiche["discord"]:
+            continue                    # change pendant la lecture : cette photo n'est plus la sienne
         if (apres["trouve"], apres["avatar"], apres["verifiable"]) != (avant["trouve"], avant["avatar"], avant["verifiable"]):
             changes[nom] = apres
     return changes
@@ -74279,7 +74287,11 @@ def create_app():
         avant = _mp.get_chatter_meta(cles[0])
         for cle in cles:                                # ses fiches, et elles seules
             nom = (_f.get(cle) or {}).get("original_name") or cle
-            _mp.set_crypto_address(nom, t, reseau, adresse)
+            try:
+                _mp.set_crypto_address(nom, t, reseau, adresse)
+            except OSError as e:
+                print(f"[mes-revenus] paiement non enregistre : {e}", flush=True)
+                return _mr_rendu("Ton adresse n'a pas pu être enregistrée : réessaie, ou préviens ton manager.", False, 500)
         # Il l'a ecrite lui-meme, connecte par son Discord : elle est
         # confirmee par le chatteur (case « Adresse confirmee » de la paie).
         try:
@@ -74349,7 +74361,11 @@ def create_app():
             return _mr_rendu("Ce fichier n'est pas une image PNG, JPEG ou WEBP.", False, 400)
         for cle in cles:
             nom = (_f.get(cle) or {}).get("original_name") or cle
-            _mp.save_crypto_screenshot(nom, data, f.filename)
+            try:
+                _mp.save_crypto_screenshot(nom, data, f.filename)
+            except OSError as e:
+                print(f"[mes-revenus] capture non enregistree : {e}", flush=True)
+                return _mr_rendu("Ta capture n'a pas pu être enregistrée : réessaie, ou préviens ton manager.", False, 500)
             try:
                 import qr_lecture as _ql
                 _ql.remplir_depuis_capture(nom, data)
@@ -78858,7 +78874,10 @@ def create_app():
         paid = (request.form.get("paid") or "0") == "1"
         if not name or not period_id:
             return jsonify({"ok": False, "error": "name + period_id requis"})
-        ok = mypuls.set_chatter_paid(name, period_id, paid)
+        try:
+            ok = mypuls.set_chatter_paid(name, period_id, paid)
+        except OSError as e:                # pas ecrit : la page decoche et le dit
+            return jsonify({"ok": False, "error": str(e)})
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -78891,7 +78910,10 @@ def create_app():
             return _error("✕ % invalide")
         if not name:
             return _error("✕ Nom manquant")
-        mypuls.set_commission_pct(name, pct)
+        try:
+            mypuls.set_commission_pct(name, pct)
+        except OSError as e:
+            return _error(f"✕ {e}")
         # Le tableau Revenus est mis en cache 180 s -> sans ça, la nouvelle
         # valeur ne s'affiche qu'après expiration ("rien ne se passe").
         try:
@@ -78923,7 +78945,10 @@ def create_app():
         # personne : rien a relier, comme il n'y a rien a payer.
         if est_non_attribue(name):
             return jsonify({"ok": False, "error": "Ventes non attribuées : aucun chatteur à relier"})
-        etat = _relier_discord_du_chatteur(name, request.form.get("discord") or "")
+        try:
+            etat = _relier_discord_du_chatteur(name, request.form.get("discord") or "")
+        except OSError as e:
+            return jsonify({"ok": False, "error": str(e)})
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -79264,7 +79289,10 @@ def create_app():
                 print(f"[paie] reseau non verifie : {type(e).__name__}: {e}", flush=True)
         if refus:
             return _ko(refus)
-        mypuls.set_crypto_address(name, crypto_type, network, address)
+        try:
+            mypuls.set_crypto_address(name, crypto_type, network, address)
+        except OSError as e:
+            return _ko(str(e))
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:
@@ -79419,7 +79447,10 @@ def create_app():
         name = (request.form.get("name") or "").strip()
         if not name:
             return _error("✕ Nom manquant")
-        ok = mypuls.delete_crypto_file(name)
+        try:
+            ok = mypuls.delete_crypto_file(name)
+        except OSError as e:
+            return _error(f"✕ {e}")
         try:
             _render_mypuls_section_html.invalidate()
         except Exception:

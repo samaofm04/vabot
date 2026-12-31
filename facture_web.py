@@ -592,6 +592,16 @@ def _mypuls_crm_fees(month: str) -> float:
         return 0.0
 
 
+def _mypuls_crm_ecartees() -> int:
+    """Combien de lignes de la table des factures MyPuls n'ont pas pu être lues
+    (dernière lecture). Pas de nouvel appel à MyPuls : le total vient d'être lu."""
+    try:
+        import mypuls
+        return int((mypuls._INVOICES_CACHE.get("data") or {}).get("ecartees") or 0)
+    except Exception:
+        return 0
+
+
 def _mypuls_crm_detail(month: str) -> list:
     """Les factures CRM MyPuls du mois, compte par compte : [{"compte",
     "eur", "n"}], du plus cher au moins cher (propriétaire, 04/12/2026 :
@@ -1404,6 +1414,7 @@ def compute_state(month: str) -> dict:
         "month": month,
         "months": months,
         "cur_month": cur,
+        "crm_ecartees": _mypuls_crm_ecartees(),
         "settings": settings,
         "lines": out_lines,
         "totals": {
