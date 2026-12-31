@@ -366,5 +366,56 @@ run(w.Welcome.on_member_remove(wcog, types.SimpleNamespace(id=7, name="s", bot=F
 check("départs illisibles : un nouveau départ n'écrase pas les autres",
       PEND.read_text(encoding="utf-8") == '{"1": {"gar')
 
+# ── 6. ajoute a la relecture ──────────────────────────────────────────────
+huit = types.SimpleNamespace(id=8, name="huit", mention="@huit")
+
+
+def annuler():
+    inter = Interaction(Guilde())
+    run(w.Welcome.canceldeletion.callback(wcog, inter, huit))
+    return inter.dits[-1]
+
+
+check("départs illisibles : /canceldeletion dit que rien n'est annulé", "pas** annulée" in annuler())
+poser({"8": prevu(80), "9": prevu(90)}, PEND)
+check("/canceldeletion, cas normal : annulée, les autres départs gardés",
+      "✅" in annuler() and list(lire(PEND)) == ["9"], lire(PEND))
+check("/canceldeletion sans départ noté : même réponse qu'avant", "Aucune suppression" in annuler())
+poser({"8": prevu(80)}, PEND)
+_ecrire = w.safe_json.write_text
+w.safe_json.write_text = lambda *a, **k: False
+check("disque en panne : /canceldeletion ne dit pas « ✅ »", "✅" not in annuler())
+w.safe_json.write_text = _ecrire
+
+# le fichier s'abime PENDANT la creation du salon
+poser({"1": {"identity": "emma"}})
+PENDANT[0] = lambda: USERS.write_text('{"1": {"iden', encoding="utf-8")
+JOURNAL.clear()
+ch, err = run(w.setup_va_ticket(Guilde(), arrivant))
+PENDANT[0] = None
+check("fiches abîmées pendant la création : rien d'écrasé, le salon non noté est au journal",
+      USERS.read_text(encoding="utf-8") == '{"1": {"iden'
+      and any("709" in x and "PAS note" in x for x in JOURNAL), JOURNAL)
+
+# les trois autres modes de /setidentite : refus dit, puis cas normal
+w.list_active_identities = lambda *a, **k: ["lola"]
+for mode in ("random", "category", "lola"):
+    for casse in (True, False):
+        poser({"1": {"identity": "emma", "channel_id": 11, "payment": {"address": "a"}}})
+        if casse:
+            USERS.write_text('{"1": {"iden', encoding="utf-8")
+        sal = SalonVA(11, "va-un")
+        sal.category = types.SimpleNamespace(name="lola")
+        inter = Interaction(Guilde([sal]))
+        run(setid.callback(ucog, inter, identity=mode, reassigner=mode != "category"))
+        if casse:
+            check(f"/setidentite {mode}, fiches illisibles : rien d'écrit, pas de « ✅ »",
+                  USERS.read_text(encoding="utf-8") == '{"1": {"iden'
+                  and "✅" not in inter.dits[-1], inter.dits)
+        else:
+            check(f"/setidentite {mode}, cas normal : identité posée, paiement gardé",
+                  lire()["1"]["identity"] == "lola" and "payment" in lire()["1"]
+                  and "✅" in inter.dits[-1], (lire(), inter.dits))
+
 print(f"\n{len(OKS)} OK / {len(FAILS)} ECHEC(S)")
 sys.exit(1 if FAILS else 0)

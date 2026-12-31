@@ -2960,7 +2960,10 @@ async def setup_va_ticket(guild, member, bot=None, isoler=True):
     _entry.update({"identity": identity, "channel_id": channel.id})
     _entry.setdefault("auto_post", True)
     users[str(member.id)] = _entry
-    save_users(users)
+    if not save_users(users):
+        # le salon existe deja sur Discord : dire lequel, sinon il reste orphelin
+        log.error("setup_va_ticket : salon %s cree pour %s mais PAS note dans sa fiche",
+                  channel.id, member.id)
     # role de marche pose des l'assignation, sinon il faudrait y penser
     try:
         await appliquer_roles_marche(guild, member)
@@ -4275,13 +4278,22 @@ class Welcome(commands.Cog):
         if not await self.require_admin(interaction):
             return
         pending = load_pending()
+        # « Aucune suppression planifiée » serait faux : le salon partirait une
+        # fois le fichier repare
+        non_annulee = (f"⚠️ La liste des départs n'a pas pu être lue ou écrite : la suppression "
+                       f"du salon de {user.mention} n'est **pas** annulée. Le détail est au journal du bot.")
+        if isinstance(pending, FichierIllisible):
+            await interaction.response.send_message(non_annulee, ephemeral=True)
+            return
         if str(user.id) not in pending:
             await interaction.response.send_message(
                 f"Aucune suppression planifiée pour {user.mention}.", ephemeral=True
             )
             return
         del pending[str(user.id)]
-        save_pending(pending)
+        if not save_pending(pending):
+            await interaction.response.send_message(non_annulee, ephemeral=True)
+            return
         await interaction.response.send_message(
             f"✅ Suppression annulée pour {user.mention}. Son salon est conservé.",
             ephemeral=True,
