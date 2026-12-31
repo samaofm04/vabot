@@ -155,7 +155,11 @@ class Faux:
         if len(a["mediaIds"]) > 20 or self.sans_lot:
             raise ValueError()
         return [x for l in self.medias.values() for x in l if x["id"] in a["mediaIds"]]
-    def f_update_media(self, a): self.descriptions[a["mediaId"]] = a["description"]; return {}
+    def f_update_media(self, a):
+        self.descriptions[a["mediaId"]] = a["description"]
+        for x in [x for l in self.medias.values() for x in l if x["id"] == a["mediaId"]]:
+            x["description"] = a["description"]
+        return {}
     def f_list_vault_lists(self, a): return {"collections": [{"id": "900", "name": "SCRIPT BED VERT", "synced": False}]}
     def f_sync_media(self, a): return {}
     def f_generate_script_description(self, a): return {"description": "Texte de l'IA"}
@@ -472,6 +476,15 @@ ok("… et le texte tapé est gardé ici", next(m for m in c.get("/scripts/media
 ok("vault : champ vidé, celui d'OnlyChat reste aussi", post("decrire", m="emma", src="mym", id="77000002", texte="")[1].get("autre") and "oc2" not in F.descriptions)
 ok("dans l'onglet OnlyChat, où il se lit, il se change", post("decrire", m="emma", src="oc", id="oc2", texte="nouveau")[1]["onlychat"] and F.descriptions["oc2"] == "nouveau")
 ok("vault : un texte posé par le site se retouche d'ici", post("decrire", m="emma", src="mym", id="77000001", texte="robe verte claire")[1]["onlychat"] and F.descriptions["oc1"] == "robe verte claire")
+# … même écrit après la dernière lecture du site, ou par-dessus un texte du site : relu à l'instant d'écrire
+F.medias["dA"][1]["description"] = "retravaillé chez OnlyChat"
+ok("vault : un texte changé là-bas, jamais lu par le site, reste là-bas", post("decrire", m="emma", src="mym", id="77000001", texte="robe bleue")[1].get("autre") and F.descriptions["oc1"] == "robe verte claire")
+ok("… et l'onglet OnlyChat montre ce qui y est vraiment", next(m for m in c.get("/scripts/medias?m=emma&src=oc&dossier=dA").get_json()["medias"] if m["id"] == "oc1")["description"] == "retravaillé chez OnlyChat")
+F2, oc._poster, dors, oc.time.sleep = oc._poster, lambda k, co: (_ for _ in ()).throw(TimeoutError()), oc.time.sleep, lambda s: None
+s_, r = post("decrire", m="emma", src="mym", id="77000001", texte="robe rouge")
+oc._poster, oc.time.sleep = F2, dors
+ok("vault : OnlyChat muet, rien ne part, le texte tapé reste ici", s_ == 400 and "ne répond pas" in r["erreur"] and "peut-être" not in r["erreur"] and F.descriptions["oc1"] == "robe verte claire" and sc.lire("emma")["descriptions"]["mym:77000001"] == "robe rouge")
+F.medias["dA"][1]["description"] = "robe rouge"
 post("decrire", m="emma", src="mym", id="77000001", texte="robe verte"); F.descriptions.pop("oc2"); F.medias["dA"][2].pop("description", None)
 _d = sc.lire("emma"); _d["paires"].pop("77000002"); [_d["descriptions"].pop(k, None) for k in ("mym:77000002", "oc:oc2")]; (_d["medias"].get("oc:oc2") or {}).pop("description", None); sc._ecrire("emma", _d); sc._CACHE.clear()
 r = c.get("/scripts/vignette/emma/mym/77000001")
