@@ -221,7 +221,8 @@
       if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
       if (D.admin && horsOC()) { t.push('<div class="info">' + T.horsOC + '</div>'); }
       else if (D.admin && !D.cle) { t.push('<div class="carte relier"><div><b>' + T.cleTitre + '</b><p>' + T.cleTexte + '</p></div><button class="bt p" data-a="cle">' + ic('cle') + T.cleBouton + '</button></div>'); }
-      else if (D.admin && !m.relie) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
+      // (en panne, on ne sait pas si elle y est : le bandeau rouge suffit)
+      else if (D.admin && !m.relie && !D.synchro.erreur) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
       t.push(vue === 'liste' ? liste() : vue === 'drive' ? drive() : biblio());
     } else { t.push(vue === 'edition' ? edition() : lecture()); }
     var garde = [].slice.call(root.querySelectorAll('dialog,.sco-mot')), f = document.activeElement, fp = f && root.contains(f) && f.getAttribute('data-p');
