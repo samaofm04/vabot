@@ -24,6 +24,7 @@ fichier par jour. Ce journal sert aussi de mémoire du « une seule fois ».
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from datetime import datetime, timedelta
@@ -87,6 +88,19 @@ def _ecrire(jour: str, rappels: Dict[str, Dict[str, Any]]) -> bool:
 
 # ─── ce qu'on sait du shift ──────────────────────────────────────────────────
 
+def _verifier_lisibles(jour: str) -> None:
+    """Un journal du pointage abîmé se lit comme vide : tout le monde semblait
+    n'avoir pas cliqué, et aurait reçu le rappel. Pareil pour les absences.
+    Un fichier qui n'existe pas encore est normal (premier clic du jour)."""
+    import absences_chatteurs
+    import pointage_discord as pt
+    j = datetime.fromisoformat(jour).date()
+    for p in [Path(absences_chatteurs.FICHIER_ETAT)] + [
+            pt.DOSSIER_JOURNAL / f"{j + timedelta(days=k)}.json" for k in (-1, 0, 1)]:
+        if p.exists() and not isinstance(safe_json.load(str(p), default=None), dict):
+            raise RuntimeError(f"{p.name} illisible, aucun rappel préparé")
+
+
 def _derniers(jour: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
     """{(marché, uid): son dernier clic}, d'après le journal du pointage."""
     import pointage_discord as pt
@@ -120,17 +134,21 @@ def _depart_oublie(jour: str, now: datetime) -> Dict[str, Tuple[str, str, Dict[s
 
 def _attendus(jour: str, marche: str, shift: str) -> List[Dict[str, Any]]:
     """Ceux qui devraient avoir cliqué : ni repos, ni absence ou retard déjà
-    annoncé (validé ou à valider). Un refus ne couvre pas."""
+    annoncé (validé ou à valider). Un refus ne couvre pas. Tous marchés
+    confondus : le formulaire n'en fait choisir qu'un, et celui qui travaille
+    sur les deux recevait quand même le rappel de l'autre."""
     import absences_chatteurs
+    import pointage_discord as pt
     import suivi_shifts as sv
-    demandes = absences_chatteurs.du_shift(jour, marche, shift)
+    prevenus = {uid for m in pt.MARCHES for uid, x in absences_chatteurs.du_shift(jour, m, shift).items()
+                if x["statut"] != "non"}
     res, inconnus = [], []
     for c in (sv.etat()["shifts"].get(f"{jour}|{marche}|{shift}") or {}).get("attendus") or []:
         if c.get("repos"):
             continue
         if not c.get("did"):
             inconnus.append(str(c.get("nom") or "?"))
-        elif (demandes.get(c["did"]) or {}).get("statut", "non") == "non":
+        elif c["did"] not in prevenus:
             res.append(c)
     if inconnus:
         dire(f"sans-discord {marche} {shift}", f"{marche} {shift} : pas de Discord au planning pour {', '.join(inconnus)}")
@@ -243,18 +261,21 @@ def _rappels_arrivee(debut: datetime, le_mode: str) -> List[Dict[str, Any]]:
             if r.get("etape") == "arrivee" and r.get("shift") == shift and r.get("mode") == le_mode]
 
 
-def _envoyer(r: Dict[str, Any]) -> str:
+def _envoyer(r: Dict[str, Any], cle: str) -> str:
     """Mode réel seulement. Rend ce que Discord en a fait."""
     import pointage_discord as pt
+    # Réponse perdue en route (code 0) : on retente, alors que le message est
+    # peut-être arrivé. Avec le même nonce, Discord ne le poste pas deux fois.
+    unique = {"nonce": hashlib.md5(cle.encode()).hexdigest()[:24], "enforce_nonce": True}
     if r["etape"] == "manager":
         role = pt._id_role(pt.MARCHES[r["marche"]]["manager"])
         code, _ = pt._api("POST", f"/channels/{pt.etat()['salons'].get('suivi_' + r['marche'])}/messages", json={
-            "content": (f"<@&{role}> " if role else "") + r["texte"],
+            **unique, "content": (f"<@&{role}> " if role else "") + r["texte"],
             "allowed_mentions": {"parse": [], "roles": [role] if role else []}})
         return ("envoyé" if role else "envoyé, rôle introuvable") if code in (200, 201) else f"refusé ({code})"
     code, canal = pt._api("POST", "/users/@me/channels", json={"recipient_id": r["uid"]})
     if code in (200, 201) and isinstance(canal, dict):
-        code, _ = pt._api("POST", f"/channels/{canal['id']}/messages", json={"content": r["texte"]})
+        code, _ = pt._api("POST", f"/channels/{canal['id']}/messages", json={**unique, "content": r["texte"]})
     return "envoyé" if code in (200, 201) else "messages privés fermés" if code == 403 else f"refusé ({code})"
 
 
@@ -279,6 +300,7 @@ def un_tour(maintenant: Optional[datetime] = None) -> List[Dict[str, Any]]:
 
 
 def _un_shift(jour: str, marche: str, shift: str, now: datetime, le_mode: str) -> List[Dict[str, Any]]:
+    _verifier_lisibles(jour)
     dits = journal(jour)
     # Refusé par une panne de Discord : on retente, trois fois en tout.
     a_retenter = {k for k, r in dits.items() if str(r.get("resultat")).startswith("refusé") and r["essais"] < ESSAIS_MAX}
@@ -294,7 +316,7 @@ def _un_shift(jour: str, marche: str, shift: str, now: datetime, le_mode: str) -
         if not _ecrire(jour, dits):
             raise RuntimeError("journal des rappels impossible à écrire, rien n'est envoyé")
         if le_mode == "reel":
-            r["resultat"] = _envoyer(r)
+            r["resultat"] = _envoyer(r, f"{jour}|{cle}")
             _ecrire(jour, dits)
         faits.append(r)
     return faits

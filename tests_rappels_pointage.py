@@ -7,7 +7,7 @@ Aucun appel a Discord : l'API est simulee et tout vit dans un dossier temporaire
 """
 import sys
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import absences_chatteurs as ab
@@ -116,6 +116,22 @@ d["shifts"][f"{J}|MYM|14-20"] = {"attendus": [c("Ana", "1")]}
 safe_json.write(str(sv.ETAT), d)
 check("attendue sur OF et MYM : un seul message", qui(tour(5)) == [("arrivee", "1")])
 
+neuf([c("Ana", "1")], demandes=[{"uid": "1", "type": "absent", "statut": "ok"}])
+d = sv.etat()
+d["shifts"][f"{J}|MYM|14-20"] = {"attendus": [c("Ana", "1")]}
+safe_json.write(str(sv.ETAT), d)
+check("absence annoncee sur OF : rien non plus sur MYM", tour(5) == [] and tour(15) == [])
+
+tmp = neuf([c("Ana", "1")])
+clic("arrivee", "1", 0)
+(tmp / "pointage" / f"{J}.json").write_text("{casse")
+check("journal du pointage abime : aucun rappel, au lieu d'accuser tout le monde", tour(5) == [] and "illisible" in rp._DIT["OF 14-20"])
+tmp = neuf([c("Ana", "1")], demandes=[{"uid": "1", "type": "absent", "statut": "ok"}])
+(tmp / "abs.json").write_text("{casse")
+check("absences abimees : aucun rappel", tour(5) == [])
+check("heure de Paris, meme si le serveur est en UTC",
+      bool(neuf([c("Ana", "1")])) and [r["heure"] for r in rp.un_tour((H + timedelta(minutes=5)).astimezone(timezone.utc))] == ["14h05"])
+
 # ─── les managers ────────────────────────────────────────────────────────────
 neuf([c("Ana", "1"), c("Bob", "2"), c("Vue", "3"), c("Tard", "4"), c("Inconnu", "5")], vus=["3"], relies=["1", "2", "3", "4"])
 check("5 min : quatre qui manquent plus celle vue", len(tour(5)) == 5)
@@ -191,6 +207,12 @@ check("les managers le savent", "messages privés fermés, pas prévenu" in tour
 neuf([c("Ana", "1")], reel=True)
 REPONSES["/users/@me/channels"] = 500
 check("panne de Discord : trois essais, pas plus", [len(tour(m)) for m in (5, 6, 7, 8)] == [1, 1, 1, 0])
+neuf([c("Ana", "1")], reel=True)
+REPONSES["/channels/dm1/messages"] = 0
+tour(5), tour(6)
+n = [a[2] for a in APPELS if a[1] == "/channels/dm1/messages"]
+check("reponse perdue : le second essai porte le meme nonce, Discord ne double pas",
+      len(n) == 2 and n[0]["nonce"] == n[1]["nonce"] and len(n[0]["nonce"]) <= 25 and n[0]["enforce_nonce"] is True)
 neuf([c("Ana", "1")], reel=True)
 vrai, rp._ecrire = rp._ecrire, lambda *a: False
 check("journal impossible a ecrire : rien ne part", tour(5) == [] and APPELS == [])
