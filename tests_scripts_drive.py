@@ -169,17 +169,6 @@ ok("pas relu à chaque ouverture", Drive.lus == n)
 c.get("/scripts/drive?m=emma&force=1")
 ok("relu sur demande", Drive.lus > n)
 
-# les personnes sur chaque média (personnes_photos.py), avant l'envoi au vault
-import personnes_photos as pp
-pp.FICHIER = TMP / "personnes.json"
-pp._CACHE = {"p2": {"v": pp.VERSION, "md5": FICHIERS["p2"].get("md5Checksum", ""), "n": 3}}
-r = c.get("/scripts/drive/personnes?m=emma&g=" + g["☀️ SCRIPT DUCHA 🚿"]["id"]).get_json()
-ok("personnes : les médias du dossier ouvert, seulement eux", r["ok"] and set(r["p"]) == {"p2", "p10", "v1", "fin"} and r["alerte"] == 2)
-ok("personnes : 3 sur p2, les autres pas encore comptés (jamais 1 d'office)", r["p"]["p2"] == 3 and not any(isinstance(r["p"][i], int) for i in ("p10", "v1", "fin")))
-ok("personnes : les siens passent en tête de la file, dans leur ordre, rien ne tourne sur une copie", list(pp._FILE)[:3] == ["p10", "v1", "fin"] and pp._FIL is None)
-ok("chaque média porte son md5 (un fichier remplacé est recompté)", all("md5" in m for x in d["groupes"] for p in x["parts"] for m in p["medias"]))
-pp._FILE.clear()
-
 FICHIERS["r3"]["name"] = "Contenus"
 r = c.get("/scripts/drive?m=emma&force=1")
 ok("dossier 03 disparu : dit, jamais une liste vide", r.status_code == 400 and "03 —" in r.get_json()["erreur"])

@@ -149,6 +149,10 @@ def _parcourir(cle: str) -> Dict[str, Any]:
         g, part = places[p]
         g["parts"].setdefault(part, []).append(
             {"id": f["id"], "nom": td.nom_lisible(f["name"]), "type": "video" if genre == "video" else "photo", "taille": int(f.get("size") or 0),
+             # md5 : reconnaître le même fichier ailleurs. Pas de compte de
+             # personnes ici (propriétaire, 31/12/2026 : « dans les scripts,
+             # elle est tout le temps toute seule ») : l'alerte laissait des
+             # médias de côté à « Tout » et cassait l'ordre du script.
              "md5": f.get("md5Checksum") or "",
              "duree": int((f.get("videoMediaMetadata") or {}).get("durationMillis") or 0) // 1000})
     pleins = [g for g in groupes.values() if g["parts"]]
@@ -174,29 +178,7 @@ def index(cle: str, force: bool = False) -> Dict[str, Any]:
         if d is None or (t < demande if force else time.time() - t > FRAIS_S):
             d = _parcourir(cle)
             _CACHE[cle] = (time.time(), d)
-            try:
-                # compter les personnes d'avance, photos d'abord (plus rapides)
-                import personnes_photos
-                personnes_photos.demander([x[:3] for x in sorted(a_compter(d), key=lambda x: x[3])])
-            except Exception as e:                                # noqa: BLE001
-                print(f"[scripts] personnes de {cle} : {type(e).__name__} {e}"[:200], flush=True)
     return {**d, "lu": int(_CACHE[cle][0])}
-
-
-def a_compter(d: Dict[str, Any], groupe: str = "") -> List[tuple]:
-    """Pour personnes_photos.py : (id, md5, lecture, vidéo ?), d'un dossier ou de tous."""
-    import personnes_photos
-    return [(m["id"], m.get("md5") or "", personnes_photos.lire_drive(m["id"], m["type"] == "video", m.get("duree") or 0), m["type"] == "video")
-            for g in d["groupes"] if not groupe or g["id"] == groupe for p in g["parts"] for m in p["medias"]]
-
-
-def personnes(cle: str, groupe: str) -> Dict[str, Any]:
-    """Les personnes vues sur les médias d'un dossier (tous si `groupe` est
-    vide) ; ceux qui attendent passent en tête de la file."""
-    import personnes_photos
-    l = a_compter(index(cle), groupe)
-    personnes_photos.demander([x[:3] for x in l], devant=True)   # ce qui est déjà compté n'y va pas
-    return {"p": personnes_photos.etats((x[0], x[1]) for x in l), "alerte": personnes_photos.ALERTE}
 
 
 def _medias(cle: str) -> Dict[str, Dict[str, Any]]:

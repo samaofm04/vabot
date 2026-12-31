@@ -1528,10 +1528,6 @@ def register(app, deps: Dict[str, Any]) -> None:
         r.headers["Cache-Control"] = "private, max-age=86400"
         return r
 
-    @app.route("/scripts/drive/personnes")
-    def scripts_drive_personnes():
-        return _repondre(lambda: sd.personnes(_dk(model(_m())), str(request.args.get("g") or "")))
-
     @app.route("/scripts/drive/dossiers")
     def scripts_drive_dossiers():
         return _repondre(lambda: {"dossiers": sd.te.dossiers(_dk(model(_m())), _depot())})

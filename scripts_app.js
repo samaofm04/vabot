@@ -41,7 +41,7 @@
     choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'OnlyChat', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
     descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', tout: 'Tout importer', toutOui: 'Importer', toutTexte: 'Tous les scripts de MyPuls, avec leurs étapes, prix et messages, puis les dossiers de scripts du vault : {n}. Tout reste sur YouLab, rien ne part sur OnlyChat.', toutCours: '{m} ({i} sur {n})…', toutFini: 'C’est rangé', toutScripts: 'scripts MyPuls avec leurs étapes', toutDossiers: 'dossiers du vault, à répartir en étapes', toutMessages: 'listes de messages pour les chatteurs', toutDeja: 'déjà importés avant', toutDoubles: 'copies identiques laissées de côté', toutVides: 'vides, laissés de côté', msgPrets: 'Messages prêts pour les chatteurs', aFaire: 'À finir : textes, prix, étapes', montrer: 'Voir les images', cacher: 'Flouter', toucheVoir: 'Touche l’image pour la voir nette', decritMyPuls: 'MyPuls regarde les médias du script…', decritReste: 'Encore {n} médias à décrire…', decritOC: 'Description écrite. Relis-la avant d’enregistrer.', decritMP: 'Description faite avec celles de MyPuls. Relis-la avant d’enregistrer.', decritSans: '{n} médias n’ont pas de description.', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
     drive: 'Drive', drUn: 'média', drTitre: 'Scripts du Drive', drVides: '{n} dossiers de script sans média', drCopies: '{n} copies cachées', drAutres: '{n} fichiers ni photo ni vidéo', drRien: 'Aucun média dans ses dossiers de script.', drAbsent: 'Aucun dossier à son nom dans le Drive.', drRelire: 'Relire le Drive', drOuvrir: 'Ouvrir',
-    drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drRemplir: 'Remplir le script', drOuvrirScript: 'Ouvrir le script', drManquent: '{n} médias arrivés dans le vault, à mettre dans le script à la main', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias', ppN: '{n} personnes', ppC: 'consentement requis', ppAtt: 'analyse…', ppNon: 'non analysé', ppPris: '⚠️ {n} avec 2 personnes ou plus : consentement requis', ppLaisse: '{n} laissés de côté : 2 personnes ou plus, consentement requis', ppLaisseA: '{n} pas encore analysés, laissés de côté', ppUn: '⚠️ {n} personnes : consentement requis',
+    drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drRemplir: 'Remplir le script', drOuvrirScript: 'Ouvrir le script', drManquent: '{n} médias arrivés dans le vault, à mettre dans le script à la main', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias',
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: '{p} le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
   };
   var EN_T = {
@@ -77,7 +77,7 @@
     choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
     descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', tout: 'Import everything', toutOui: 'Import', toutTexte: 'All the MyPuls scripts, with their steps, prices and messages, then the script folders of the vault: {n}. Everything stays on YouLab, nothing goes to OnlyChat.', toutCours: '{m} ({i} of {n})…', toutFini: 'All set', toutScripts: 'MyPuls scripts with their steps', toutDossiers: 'vault folders, to split into steps', toutMessages: 'lists of messages for the chatters', toutDeja: 'already imported before', toutDoubles: 'identical copies left out', toutVides: 'empty, left out', msgPrets: 'Ready messages for the chatters', aFaire: 'To finish: texts, prices, steps', montrer: 'Show images', cacher: 'Blur', toucheVoir: 'Tap the image to see it clearly', decritMyPuls: 'MyPuls is looking at the medias…', decritReste: '{n} medias left to describe…', decritOC: 'Description written. Read it before saving.', decritMP: 'Description made from the MyPuls ones. Read it before saving.', decritSans: '{n} medias have no description.', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
     drive: 'Drive', drUn: 'media', drTitre: 'Drive scripts', drVides: '{n} script folders without media', drCopies: '{n} copies hidden', drAutres: '{n} files that are not photo or video', drRien: 'No media in her script folders.', drAbsent: 'No folder with her name on the Drive.', drRelire: 'Read the Drive again', drOuvrir: 'Open',
-    drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drRemplir: 'Fill the script', drOuvrirScript: 'Open the script', drManquent: '{n} medias arrived in the vault, to add to the script by hand', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias', ppN: '{n} people', ppC: 'consent required', ppAtt: 'analysing…', ppNon: 'not analysed', ppPris: '⚠️ {n} with 2 people or more: consent required', ppLaisse: '{n} left out: 2 people or more, consent required', ppLaisseA: '{n} not analysed yet, left out', ppUn: '⚠️ {n} people: consent required',
+    drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drRemplir: 'Fill the script', drOuvrirScript: 'Open the script', drManquent: '{n} medias arrived in the vault, to add to the script by hand', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias',
     drEnCours: 'Sending to {d}', drFini: 'Done sending to {d}', drArretE: 'Sending stopped', drSur: '{a} of {b}', drLaisse: '{n} not sent', drRange: '{p} is storing it…', drStop: 'Stop', drStopE: 'Stopping after this file', drReprendre: 'Try again', drSauter: 'Skip this one', drScript: 'Create the script'
   };
   var T = EN ? EN_T : FR_T;
@@ -323,7 +323,7 @@
   }
 
   /* --- le Drive de la model, et l'envoi un par un dans son vault */
-  var G = { pp: {}, ppA: 2, ppT: null, model: '', script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
+  var G = { model: '', script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
   function taille(o) { return o > 1e9 ? (o / 1e9).toFixed(1).replace('.', EN ? '.' : ',') + (EN ? ' GB' : ' Go') : Math.max(1, Math.round(o / 1e6)) + (EN ? ' MB' : ' Mo'); }
   function groupeDr() { return G.ix && G.ix.groupes.filter(function (g) { return g.id === G.ouvert; })[0]; }
   function mediasDr(g) { return g.parts.reduce(function (l, p) { return l.concat(p.medias); }, []); }
@@ -335,46 +335,13 @@
     return G.liste.map(function (i) { return par[i]; }).filter(Boolean);
   }
   function retenirDr() { try { localStorage.setItem('sco-dr-' + G.model, JSON.stringify({ l: G.liste, v: G.vers, n: G.neuf })); } catch (e) {} }
-  function vignDr(m) { return '<span class="v ' + (clair ? '' : 'flou') + '"><img loading="lazy" draggable="false" alt="" src="/scripts/drive/vignette/' + encodeURIComponent(G.model) + '/' + encodeURIComponent(m.id) + '" onerror="this.remove()">' + (m.type === 'video' ? '<i class="du">' + ic('cam') + (m.duree ? h(duree(m.duree)) : '') + '</i>' : '') + '<i class="pp" data-pp="' + h(m.id) + '">' + ppHtml(m.id) + '</i>'; }
-  /* Les personnes vues sur chaque média (personnes_photos.py) : un nombre,
-     null = pas encore analysé, un texte = non analysé et pourquoi.
-     Propriétaire, 30/12/2026 : personne dans le vault sans son consentement.
-     « ☑ Tout » laisse ceux à 2 personnes ou plus, et ceux pas encore
-     analysés ; il peut les prendre lui-même. Mis à jour SUR PLACE : refaire la
-     page à chaque lecture volerait le curseur du nom de dossier. */
-  function ppVal(i) { var x = G.pp[i]; return x === undefined ? null : x; }
-  function ppRisque(i) { var x = ppVal(i); return typeof x === 'number' && x >= G.ppA; }
-  function ppHtml(i) {
-    var x = ppVal(i);
-    if (ppRisque(i)) { return '<b title="' + h(dit(T.ppUn, { n: x })) + '">⚠️ ' + h(dit(T.ppN, { n: x })) + '</b><small>' + T.ppC + '</small>'; }
-    if (x === null) { return '<small>' + T.ppAtt + '</small>'; }
-    if (typeof x === 'string') { return '<small title="' + h(x) + '">' + T.ppNon + '</small>'; }
-    return '';
-  }
-  function ppNote() { var n = pris().filter(function (m) { return ppRisque(m.id); }).length; return n ? dit(T.ppPris, { n: n }) : ''; }
-  function ppMaj() {
-    root.querySelectorAll('[data-pp]').forEach(function (x) { var i = x.getAttribute('data-pp'); x.innerHTML = ppHtml(i); x.classList.toggle('deux', ppRisque(i)); x.closest('.v').classList.toggle('deux', ppRisque(i)); });
-    var n = root.querySelector('[data-pp-note]');
-    if (n) { n.textContent = ppNote(); }
-  }
-  function lirePPDr(g) {
-    clearTimeout(g.ppT);
-    var ouvert = g.ouvert;
-    api('drive/personnes?' + q({ m: g.model, g: ouvert })).then(function (d) {
-      if (g !== G) { return; }
-      g.ppA = d.alerte || 2;
-      var attente = false;
-      Object.keys(d.p).forEach(function (i) { g.pp[i] = d.p[i]; if (d.p[i] === null) { attente = true; } });
-      if (vue === 'drive') { ppMaj(); }
-      if (attente) { g.ppT = setTimeout(function () { lirePPDr(g); }, 4000); }
-    }, function () { if (g === G) { g.ppT = setTimeout(function () { lirePPDr(g); }, 15000); } });
-  }
+  function vignDr(m) { return '<span class="v ' + (clair ? '' : 'flou') + '"><img loading="lazy" draggable="false" alt="" src="/scripts/drive/vignette/' + encodeURIComponent(G.model) + '/' + encodeURIComponent(m.id) + '" onerror="this.remove()">' + (m.type === 'video' ? '<i class="du">' + ic('cam') + (m.duree ? h(duree(m.duree)) : '') + '</i>' : ''); }
   function barreDr() {
     var l = pris(), n = l.length, actif = G.env && G.env.envoi && G.env.envoi.etat !== 'fini';
     if (!n && !G.ouvert) { return ''; }
     return '<div class="pied">' + (n ? '<div class="drl">' + l.map(function (m, i) {
       return '<span class="md" draggable="true" data-z="dr" data-i="' + i + '" title="' + h(m.nom) + '">' + vignDr(m) + '<em>' + (i + 1) + '</em></span><button class="ox" data-a="dr-coche" data-k="' + h(m.id) + '" aria-label="' + T.enlever + '">×</button></span>';
-    }).join('') + '</div>' : '') + '<b class="dn">' + n + ' ' + (n > 1 ? T.medias.toLowerCase() : T.drUn) + '</b><span class="mal" data-pp-note>' + h(ppNote()) + '</span>' + (n ? '<button class="lien" data-a="dr-vider">' + T.drVider + '</button>' : '') + '<span class="sp"></span><label class="drs"><input type="checkbox" data-dr-script' + (G.script ? ' checked' : '') + '>' + T.drRemplir + '</label>' + (G.vaultErr ? '<span class="mal">' + h(G.vaultErr) + '</span>' : !G.vault ? '<small>' + T.charge + '</small>' :
+    }).join('') + '</div>' : '') + '<b class="dn">' + n + ' ' + (n > 1 ? T.medias.toLowerCase() : T.drUn) + '</b>' + (n ? '<button class="lien" data-a="dr-vider">' + T.drVider + '</button>' : '') + '<span class="sp"></span><label class="drs"><input type="checkbox" data-dr-script' + (G.script ? ' checked' : '') + '>' + T.drRemplir + '</label>' + (G.vaultErr ? '<span class="mal">' + h(G.vaultErr) + '</span>' : !G.vault ? '<small>' + T.charge + '</small>' :
       '<select class="ch dossier" data-dr-vers aria-label="' + T.drVers + '"><option value="">' + T.drNeuf + '</option>' + G.vault.map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === G.vers ? ' selected' : '') + '>' + h(d.nom) + '</option>'; }).join('') + '</select>' + (G.vers ? '' : '<input class="ch dossier" maxlength="60" data-dr-neuf aria-label="' + T.nomDossier + '" placeholder="' + T.nomDossier + '" value="' + h(G.neuf) + '">') +
       '<button class="bt p" data-a="dr-envoyer"' + (n && !actif ? '' : ' disabled') + '>' + T.drEnvoyer + '</button>') + '</div>';
   }
@@ -418,11 +385,11 @@
   }
   function chargerDr(force) {
     var m = D.model;
-    if (G.model !== m) { clearTimeout(G.t); clearTimeout(G.ppT); G = { pp: {}, ppA: 2, ppT: null, model: m, script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
+    if (G.model !== m) { clearTimeout(G.t); G = { model: m, script: true, ix: null, erreur: '', ouvert: '', tous: false, liste: [], vault: null, vaultErr: '', vers: '', neuf: '', env: null, stop: '', t: null };
       try { var s = JSON.parse(localStorage.getItem('sco-dr-' + m)) || {}; G.liste = s.l || []; if (G.liste.length) { G.vers = s.v || ''; G.neuf = s.n || ''; } } catch (e) {} }
     var g = G;
     if (force) { g.ix = null; } g.erreur = '';
-    if (!g.ix) { api('drive?' + q({ m: m, force: force ? 1 : 0 })).then(function (d) { g.ix = d; var n = g.liste.length; if (g === G) { g.liste = pris().map(function (x) { return x.id; }); if (n > g.liste.length) { mot(dit(T.drPartis, { n: n - g.liste.length }), true); retenirDr(); } lirePPDr(g); } }, function (e) { g.erreur = e.message; }).then(function () { redisDr(g); }); }
+    if (!g.ix) { api('drive?' + q({ m: m, force: force ? 1 : 0 })).then(function (d) { g.ix = d; var n = g.liste.length; if (g === G) { g.liste = pris().map(function (x) { return x.id; }); if (n > g.liste.length) { mot(dit(T.drPartis, { n: n - g.liste.length }), true); retenirDr(); } } }, function (e) { g.erreur = e.message; }).then(function () { redisDr(g); }); }
     if (!g.vault) { api('drive/dossiers?' + q({ m: m })).then(function (d) { g.vault = d.dossiers; g.vaultErr = ''; if (g.vers && !g.vault.some(function (x) { return x.id === g.vers; })) { g.vers = ''; } viser(g); }, function (e) { g.vaultErr = e.message; }).then(function () { redisDr(g); }); }
     suivreDr(g, true);
   }
@@ -737,18 +704,14 @@
     importer: function (b) { demander(T.importer, '', T.importer).then(function () { seul(function () { return api('importer', { m: D.model, dossier: b.dataset.k }).then(function () { mot(T.importe); }); }); }); },
     'dr-relire': function () { chargerDr(true); dessiner(); },
     'dr-tous': function () { G.tous = !G.tous; dessiner(); },
-    'dr-ouvrir': function (b) { G.ouvert = b.dataset.k; viser(G); dessiner(); root.scrollIntoView({ block: 'start' }); lirePPDr(G); },
+    'dr-ouvrir': function (b) { G.ouvert = b.dataset.k; viser(G); dessiner(); root.scrollIntoView({ block: 'start' }); },
     'dr-ferme': function () { G.ouvert = ''; dessiner(); },
-    'dr-coche': function (b) { var i = G.liste.indexOf(b.dataset.k); if (i < 0) { G.liste.push(b.dataset.k); } else { G.liste.splice(i, 1); } retenirDr(); dessiner(); if (i < 0) { auBout(); if (ppRisque(b.dataset.k)) { mot(dit(T.ppUn, { n: ppVal(b.dataset.k) }), true); } } },
+    'dr-coche': function (b) { var i = G.liste.indexOf(b.dataset.k); if (i < 0) { G.liste.push(b.dataset.k); } else { G.liste.splice(i, 1); } retenirDr(); dessiner(); if (i < 0) { auBout(); } },
     'dr-vider': function () { G.liste = []; retenirDr(); viser(G); dessiner(); },
     'dr-tout': function (b) {
-      var g = groupeDr(), l = b.dataset.k === '' ? mediasDr(g) : g.parts[b.dataset.k].medias, tous = l.map(function (m) { return m.id; });
-      var ids = tous.filter(function (i) { return !ppRisque(i) && ppVal(i) !== null; }), plein = ids.length > 0 && ids.every(function (i) { return G.liste.indexOf(i) >= 0; });
-      G.liste = plein ? G.liste.filter(function (i) { return tous.indexOf(i) < 0; }) : G.liste.concat(ids.filter(function (i) { return G.liste.indexOf(i) < 0; }));
+      var g = groupeDr(), l = b.dataset.k === '' ? mediasDr(g) : g.parts[b.dataset.k].medias, ids = l.map(function (m) { return m.id; }), plein = ids.every(function (i) { return G.liste.indexOf(i) >= 0; });
+      G.liste = plein ? G.liste.filter(function (i) { return ids.indexOf(i) < 0; }) : G.liste.concat(ids.filter(function (i) { return G.liste.indexOf(i) < 0; }));
       retenirDr(); dessiner(); if (!plein) { auBout(); }
-      var deux = 0, att = 0;
-      if (!plein) { tous.forEach(function (i) { if (G.liste.indexOf(i) < 0) { if (ppRisque(i)) { deux++; } else if (ppVal(i) === null) { att++; } } }); }
-      if (deux || att) { mot([deux ? dit(T.ppLaisse, { n: deux }) : '', att ? dit(T.ppLaisseA, { n: att }) : ''].filter(Boolean).join(' · '), true); }
     },
     'dr-envoyer': function () {
       var g = G, l = pris().map(function (m) { return m.id; });
