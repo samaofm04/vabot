@@ -21,6 +21,15 @@ compte ET à la session de connexion (son « sid ») : recopié ailleurs, il ne
 vaut rien. Pour tout refermer d'un coup : supprimer ce fichier sur le VPS
 puis redémarrer, ou basculer l'interrupteur.
 
+Le 31/12/2026, l'empreinte était encore redemandée à chaque page (« à chaque
+fois je dois le mettre »), pour deux raisons. Dessiner l'onglet refermait le
+verrou, et il se redessine après chaque rechargement de la page. Et le jeton
+vivait dans la session Flask, que le site renvoie en entier à CHAQUE
+réponse (« se souvenir de moi ») : une demande partie avant le doigt et
+arrivée après remettait la session d'avant, sans lui (dix jetons sur disque
+pour deux sessions). Il a maintenant son cookie à lui, que seuls « ouvrir » et
+« fermer » écrivent.
+
 Gardé dans data/scripts_cle.json : l'interrupteur et la clé PUBLIQUE de
 chaque passkey enregistrée. Rien de secret : la clé privée ne quitte jamais
 l'appareil.
@@ -251,13 +260,15 @@ def _nettoyer() -> None:
 
 
 class Verrou:
-    """Branché sur la session Flask par register() de scripts_site. `compte`
-    rend le nom du compte connecté si c'est le propriétaire, sinon ""."""
+    """Branché sur Flask par register() de scripts_site. `compte` rend le nom du
+    compte connecté si c'est le propriétaire, sinon "". `jeton()` rend celui du
+    navigateur, `jeton(j)` le lui remet, `jeton("")` le lui reprend."""
 
-    CLE_SESSION = "scripts_jeton"
+    #: Le cookie du jeton : à lui seul, pas dans la session (voir en tête).
+    COOKIE = "scripts_jeton"
 
-    def __init__(self, compte, session, hote):
-        self._compte, self._session, self._hote = compte, session, hote
+    def __init__(self, compte, session, hote, jeton):
+        self._compte, self._session, self._hote, self._jeton = compte, session, hote, jeton
 
     # -- l'état
 
@@ -279,7 +290,7 @@ class Verrou:
         if not self.actif():
             return True
         u = self.proprio()
-        return bool(u) and _jeton_valide(self._session().get(self.CLE_SESSION), u, self._sid(), toucher)
+        return bool(u) and _jeton_valide(self._jeton(), u, self._sid(), toucher)
 
     def etat(self) -> Dict[str, Any]:
         d, u = lire(), self.proprio()
@@ -287,8 +298,9 @@ class Verrou:
                 "ouvert": self.ouvert(toucher=False), "inactif_min": INACTIF_S // 60}
 
     def fermer(self) -> None:
-        j = self._session().pop(self.CLE_SESSION, None)
-        if isinstance(j, str) and j:
+        j = self._jeton()
+        if j:
+            self._jeton("")
             _charger()
             with _VERROU:
                 parti = _JETONS.pop(_h(j), None) is not None
@@ -303,7 +315,7 @@ class Verrou:
         with _VERROU:
             _JETONS[_h(j)] = {"u": u, "sid": self._sid(), "t0": now, "vu": now}
         _sauver()
-        self._session()[self.CLE_SESSION] = j
+        self._jeton(j)
 
     def _exiger(self) -> str:
         u = self.proprio()

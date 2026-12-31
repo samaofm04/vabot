@@ -120,18 +120,23 @@ def defi(quoi):
     return post("/scripts/cle/defi", quoi=quoi)
 
 
+@app.route("/")
+def accueil():                              # le site dessine l'onglet Scripts dans chaque page
+    return sc.rendu_html()
+
+
 def rendu():
-    with app.test_request_context("/", **H):
-        with c.session_transaction(**H) as s:
-            flask.session.update(s)
-        h = sc.rendu_html()
-        jeton = flask.session.get(sk.Verrou.CLE_SESSION)
-    with c.session_transaction(**H) as s:
-        if jeton:
-            s[sk.Verrou.CLE_SESSION] = jeton
-        else:
-            s.pop(sk.Verrou.CLE_SESSION, None)
-    return h
+    return c.get("/", **H).get_data(as_text=True)
+
+
+def jeton():
+    k = c.get_cookie(sk.Verrou.COOKIE, domain="youl4b.com")
+    return k.value if k else ""
+
+
+def oublie():                               # le navigateur n'a plus le jeton
+    if jeton():
+        c.delete_cookie(sk.Verrou.COOKIE, domain="youl4b.com")
 
 
 # --- 1. mis en ligne : verrou mis, aucune empreinte
@@ -169,9 +174,13 @@ f = json.loads(sk.FICHIER.read_text())
 ok("le fichier : la clé publique seulement", f["cles"][0]["cle"].startswith("-----BEGIN PUBLIC KEY") and "PRIVATE" not in sk.FICHIER.read_text())
 ok("ouvert juste après l'enregistrement", get("/scripts/etat?m=emma")[0] != 403)
 
-# --- 4. chaque ouverture de l'onglet referme
-rendu()
-ok("onglet rouvert : l'empreinte est redemandée", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+# --- 4. recharger la page ne redemande pas le doigt (« je veux que mon empreinte dure pendant 7 jours », 30/12 ;
+#        « à chaque fois je dois le mettre », 31/12) ; ouvert ou fermé, la page le dit au verrou
+h = rendu()
+ok("page rechargée, trois fois : toujours ouvert, et la page le sait", '&quot;ouvert&quot;: true' in h and '&quot;ouvert&quot;: true' in rendu() and '&quot;ouvert&quot;: true' in rendu()
+   and get("/scripts/etat?m=emma")[1].get("erreur") != "verrou")
+oublie()
+ok("navigateur sans le jeton : l'empreinte est demandée", '&quot;ouvert&quot;: false' in rendu() and get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 ok("deuxième clé sans la première : refusée", defi("creer")[0] == 400)
 voleur = Mac()
 st, o = defi("ouvrir")
@@ -185,7 +194,38 @@ st, o = defi("ouvrir")
 r = mac.signer(o)
 ok("signature valide : ouvert", post("/scripts/cle/ouvrir", **r)[0] == 200 and get("/scripts/etat?m=emma")[0] != 403)
 ok("rejouer la même signature : refusé", post("/scripts/cle/ouvrir", **r)[0] == 400)
-rendu()
+ancien = jeton()
+st, d = post("/scripts/cle/fermer")
+ok("« fermer » referme, et reprend le jeton au navigateur", st == 200 and not d["etat"]["ouvert"] and ancien and not jeton()
+   and get("/scripts/etat?m=emma")[1].get("erreur") == "verrou" and sk._h(ancien) not in sk.FICHIER_JETONS.read_text())
+c.set_cookie(sk.Verrou.COOKIE, ancien, domain="youl4b.com")
+ok("… et l'ancien jeton, recopié après, ne rouvre rien", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+oublie()
+
+# --- 5 bis. une réponse en retard n'efface pas le jeton : le site renvoie la session entière à chaque réponse
+#            (« se souvenir de moi »), donc celle d'une demande partie avant le doigt remet la session d'avant
+with c.session_transaction(**H) as s:
+    s["sid"], s.permanent = "session-R", True
+avant = c.get_cookie("session", domain="youl4b.com").value
+st, o = defi("ouvrir")
+r = c.post("/scripts/cle/ouvrir", json=mac.signer(o), **H)
+pose = [x for x in r.headers.getlist("Set-Cookie") if x.startswith(sk.Verrou.COOKIE + "=")]
+ok("le jeton a son cookie : 7 jours, illisible par la page, https seulement", len(pose) == 1 and "HttpOnly" in pose[0] and "Secure" in pose[0]
+   and "SameSite=Lax" in pose[0] and "Path=/" in pose[0] and f"Max-Age={7 * 86400}" in pose[0])
+with c.session_transaction(**H) as s:
+    ok("… et rien dans la session", jeton() and jeton() not in json.dumps(dict(s)))
+c.set_cookie("session", avant, domain="youl4b.com")
+ok("session d'avant remise par une réponse en retard : toujours ouvert", get("/scripts/etat?m=emma")[1].get("erreur") != "verrou")
+r = c.get("/", **H)
+ok("une page ordinaire renvoie la session, jamais le jeton", any(x.startswith("session=") for x in r.headers.getlist("Set-Cookie"))
+   and not any(x.startswith(sk.Verrou.COOKIE) for x in r.headers.getlist("Set-Cookie")))
+st, o = defi("ouvrir")
+ancien = jeton()
+post("/scripts/cle/ouvrir", **mac.signer(o))
+ok("rouvert : l'ancien jeton ne vaut plus rien", jeton() != ancien and sk._h(jeton()) in sk.FICHIER_JETONS.read_text() and sk._h(ancien) not in sk.FICHIER_JETONS.read_text())
+with c.session_transaction(**H) as s:
+    s.pop("sid", None)
+oublie()
 
 st, o = defi("ouvrir")
 faux = dict(mac.signer(o))
@@ -227,22 +267,19 @@ for j in sk._JETONS.values():
 ok("7 jours au plus, même en travaillant : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 st, o = defi("ouvrir")
 post("/scripts/cle/ouvrir", **mac.signer(o))
-with c.session_transaction(**H) as s:
-    jeton = s[sk.Verrou.CLE_SESSION]
 sk._JETONS.clear()
 sk._CHARGES = False
 ok("site redémarré : reste ouvert (7 jours voulus, 30/12)", get("/scripts/etat?m=emma")[0] == 200
    and get("/scripts/etat?m=emma")[1].get("erreur") != "verrou")
-ok("sur disque : l'empreinte du jeton, jamais le jeton", jeton not in sk.FICHIER_JETONS.read_text()
-   and sk._h(jeton) in sk.FICHIER_JETONS.read_text())
+ok("sur disque : l'empreinte du jeton, jamais le jeton", jeton() and jeton() not in sk.FICHIER_JETONS.read_text()
+   and sk._h(jeton()) in sk.FICHIER_JETONS.read_text())
 ok("7 jours, pas 30 min", sk.INACTIF_S == sk.MAX_S == 7 * 86400)
 sk.FICHIER_JETONS.write_text("{}")
 sk._JETONS.clear()
 sk._CHARGES = False
 ok("fichier des jetons vidé puis redémarrage : refermé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
-with c.session_transaction(**H) as s:
-    s[sk.Verrou.CLE_SESSION] = "un-jeton-invente"
-ok("jeton inventé dans la session : refusé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
+c.set_cookie(sk.Verrou.COOKIE, "un-jeton-invente", domain="youl4b.com")
+ok("jeton inventé dans le cookie : refusé", get("/scripts/etat?m=emma")[1].get("erreur") == "verrou")
 
 # --- 7. l'interrupteur
 ok("retirer le verrou sans le doigt : refusé", post("/scripts/cle/interrupteur", actif=False)[0] == 400 and sk.lire()["actif"])
@@ -274,9 +311,8 @@ r = c.post("/scripts/cle/ouvrir", json=www.signer(r), base_url="https://www.youl
 ok("www.youl4b.com : la même clé ouvre", r.status_code == 200)
 
 # --- 9 bis. audit : aucune route /scripts/* ne sert sans le doigt
-rendu()                                     # referme
-with c.session_transaction(**H) as s_:
-    s_.pop(sk.Verrou.CLE_SESSION, None)
+post("/scripts/cle/fermer")
+oublie()
 fuites = []
 for r_ in app.url_map.iter_rules():
     ch = r_.rule
