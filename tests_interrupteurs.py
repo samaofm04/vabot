@@ -170,6 +170,12 @@ poser = cas("onboarding_discord", od.CONFIG_FICHIER, O_ON, od.actif, {**O_ON, "a
 poser(None, O_ON)
 verifier("onboarding_discord efface : rien n'est publie", od.publier()["rates"] == ["pont désactivé (data/onboarding_discord.json)"])
 
+# ─── infloww_liens : le tableau des liens, dans son salon Discord ───
+import infloww_liens as il
+il.CONFIG_FICHIER, il.ETAT_FICHIER = TMP / "il.json", TMP / "il_etat.json"
+I_ON = {"discord_actif": True}
+cas("infloww_liens", il.CONFIG_FICHIER, I_ON, il.discord_actif, {"discord_actif": False}, ({"discord_actif": "true"},), sans=False)
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
