@@ -2193,6 +2193,7 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
     """Les boutons de la liste. Chacun fait une chose, sur un clic."""
     if action == "synchroniser":
         _oublier(cle)                   # « relire » : un dossier importé là-bas à l'instant se voit tout de suite
+        lire_descriptions(cle, tout=True)
         return {"synchro": dict(synchroniser(cle, force=True, entier=True))}
     if action in ("prive", "corbeille", "garder", "garder_mp", "copier"):
         return _agir_ici(cle, action, sid, val)
@@ -2391,6 +2392,79 @@ def _retenir(m: Dict[str, Any], src: str, l: List[Dict[str, Any]]) -> List[Dict[
         desc = d["descriptions"]
     return [{"src": src, "id": x["id"], "type": x["type"], "duree": x["duree"],
              "description": desc.get(f"{src}:{x['id']}", x.get("description") or "")} for x in l]
+
+
+# --- la description des médias chez OnlyChat : tout ce que son IA sait d'une photo
+#
+# Une description écrite là-bas (à la main, ou par « Describe with AI », la
+# nuit) ne change ni le script ni sa date : aucune relecture ne la voyait. Le
+# 31/12/2026 la fiche d'Emma en comptait 133 quand OnlyChat en avait 300. Elles
+# se relisent donc à part, en fond, quand quelqu'un regarde la page : celles qui
+# manquent toutes les cinq minutes, les autres une fois par jour.
+SANS_DESC_S, DESC_S = 300, 86400
+_DESC_LUES: Dict[str, Dict[str, float]] = {}    # model -> média d'OnlyChat -> quand sa description a été lue (ou écrite) là-bas
+_DESC_FILS: set = set()
+
+
+def _medias_poses(s: Dict[str, Any]) -> List[Dict[str, str]]:
+    return [x for e in s["etapes"] for l in (e["medias"], *(p["medias"] for p in e["apres"])) for x in l]
+
+
+def _jumeau_oc(d: Dict[str, Any], x: Dict[str, str]) -> str:
+    """Le numéro OnlyChat d'un média d'un script ; "" s'il n'y a pas (encore) son jumeau."""
+    return x["id"] if x["src"] == "oc" else str(d["paires"].get(x["id"]) or "")
+
+
+def _decrit(d: Dict[str, Any], i: str) -> bool:
+    return bool(str((d["medias"].get("oc:" + i) or {}).get("description") or "").strip())
+
+
+def decrits(d: Dict[str, Any], s: Dict[str, Any]) -> List[int]:
+    """[médias décrits chez OnlyChat, médias] d'un script, chacun compté une
+    fois. Un média du vault sans jumeau là-bas compte, et n'est pas décrit."""
+    tous = {_jumeau_oc(d, x) or "mym:" + x["id"] for x in _medias_poses(s)}
+    return [sum(1 for i in tous if _decrit(d, i)), len(tous)]
+
+
+def lire_descriptions(cle: str, tout: bool = False) -> None:
+    """Relit en fond, une seule fois à la fois, la description des médias posés
+    dans les scripts d'une model. `tout` : même celles lues il y a peu (⟳).
+    Une panne ne dit rien à l'écran : le compte d'avant reste, et le prochain
+    passage reprend où celui-ci s'est arrêté."""
+    with _VERROU:
+        if cle in _DESC_FILS:
+            return
+        d, lues, t0 = lire(cle), _DESC_LUES.setdefault(cle, {}), time.time()
+        # les scripts montrés d'abord : ce sont eux qu'il regarde
+        ids = dict.fromkeys(i for s in sorted(d["scripts"].values(), key=lambda s: not marque(s["nom"])) for i in (_jumeau_oc(d, x) for x in _medias_poses(s)) if i)
+        ids = [i for i in ids if tout or t0 - lues.get(i, 0) > (DESC_S if _decrit(d, i) else SANS_DESC_S)]
+        if not ids and d.get("lu_desc"):
+            return
+        _DESC_FILS.add(cle)
+
+    def faire():
+        try:
+            m = model(cle)
+            if not (m["oc"] and m["onlychat"] and oc.cles()):
+                return
+            for k in range(0, len(ids), LOT_MEDIAS):
+                lot, quand = ids[k:k + LOT_MEDIAS], time.time()
+                r = oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": lot})
+                # (un texte écrit d'ici pendant cette lecture est plus frais qu'elle)
+                _retenir(m, "oc", [y for y in (oc.media(x) for x in oc.liste(r, "medias", "media")) if y["id"] and lues.get(y["id"], 0) < quand])
+                for i in lot:
+                    lues[i] = max(lues.get(i, 0), quand)
+            with _VERROU:
+                d = lire(cle)
+                if not d.get("lu_desc"):
+                    d["lu_desc"] = time.time()          # avant, le compte de la fiche est faux : l'écran attend
+                    _ecrire(cle, d)
+        except Exception as ex:                                    # noqa: BLE001
+            print(f"[scripts] {cle} : descriptions pas encore toutes relues ({_sans_adresse(ex)})", flush=True)
+        finally:
+            with _VERROU:
+                _DESC_FILS.discard(cle)
+    threading.Thread(target=faire, daemon=True, name=f"descriptions-{cle}").start()
 
 
 def medias_vault(m: Dict[str, Any], dossier: str, suite: str = "") -> Dict[str, Any]:
@@ -3113,7 +3187,17 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
                 _CACHE.pop(k, None)     # l'onglet OnlyChat montrera le texte qui vient d'être lu
             return {"onlychat": False, "autre": True}
     oc.appeler("update_media", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaId": chez, "description": texte or None})
-    return {"onlychat": True}
+    with _VERROU:
+        d = lire(cle)
+        x = d["medias"].get(f"oc:{chez}")
+        if x is not None:               # (jamais vu : une fiche sans type ferait d'une vidéo une photo)
+            x.pop("description", None)
+            if texte:
+                x["description"] = texte
+            _DESC_LUES.setdefault(cle, {})[chez] = time.time()
+            _ecrire(cle, d)
+    # les comptes de la colonne « Descriptions » : la liste les a déjà à l'écran
+    return {"onlychat": True, "decrits": {k: decrits(d, s) for k, s in d["scripts"].items() if any(_jumeau_oc(d, y) == chez for y in _medias_poses(s))}}
 
 
 def importer_dossier(cle: str, dossier: str) -> Dict[str, Any]:
@@ -3169,6 +3253,10 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
     # d'avant : la page cessait de redemander et gardait l'ancienne liste (vu
     # aux essais : une copie de MyPuls affichée sans son lien OnlyChat).
     y = dict(_SYNCHRO.get(m["cle"]) or {})
+    if admin and m["oc"] and m["onlychat"] and oc.cles():
+        lire_descriptions(m["cle"])
+    # (relevé avant la fiche, comme la relecture)
+    descs = m["cle"] in _DESC_FILS
     d = lire(m["cle"])
     scripts, inverse = [], {v: k for k, v in d["paires"].items()}
     for s in d["scripts"].values():
@@ -3177,6 +3265,7 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
         # sur le marché d'OnlyChat, l'écran ne montre que les titres qui
         # portent ONLYCHAT ; les autres sont comptés et rangés derrière un lien
         x["marque"] = marque(s["nom"])
+        x["decrits"] = decrits(d, s) if m["oc"] and m["onlychat"] else None
         if s.get("conflit"):
             x["choix"] = differences(s, s["conflit"])
             if s.get("mp") and not s.get("base"):
@@ -3225,6 +3314,8 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
                        for k, v in d["medias"].items() if k in vus},
             "cle": bool(oc.cles()),
+            # `lu` : la première lecture des descriptions n'est pas finie, le compte de la fiche ne vaut rien
+            "descs": {"lu": bool(d.get("lu_desc")), "en_cours": descs},
             # `premiere` : aucune lecture finie depuis le démarrage du site. Tant
             # qu'elle tourne, « pas encore sur OnlyChat » n'est pas su.
             "synchro": {"en_cours": bool(y.get("en_cours")), "premiere": bool(admin and y.get("en_cours") and not y.get("fait")),

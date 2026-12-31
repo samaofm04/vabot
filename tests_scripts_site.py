@@ -172,6 +172,8 @@ class Faux:
 
 F = Faux()
 oc._poster = F
+# les descriptions se relisent en fond dès qu'on ouvre la page : pas pendant les autres essais, qui comptent les appels
+vraies_desc, sc.lire_descriptions = sc.lire_descriptions, lambda *a, **k: None
 
 
 QUOTA, DECRITS = [99], set()
@@ -4001,7 +4003,7 @@ envoyer().then(function () { bouton.onclick(); return new Promise(function (f) {
     ok("envoi refusé après « Ce qui part » : le nombre et chaque raison se voient, et la fiche se relit",
        r_.stdout.strip() and json.loads(r_.stdout) == [["2 MANQUENT « LIT » : 5 dans le vault, 4 sur OnlyChat · autre|F", "PARTI"], 2])
 ok("le choix compare par jumeau partout (tuile, clic, ajout) ; ▶ ouvre la vidéo de l'onglet montré, dans les deux vaults",
-   choix_.count("meme(") == 4 and "pris.push(x)" in choix_ and "y.src === x.src" not in choix_ and "grand(b.dataset.s, b.dataset.vl," in choix_ and "src === 'mym'" not in js_.split("function grand(src, id, vu)")[1].split("\n  }")[0])
+   choix_.count("meme(") == 5 and "pris.push(x)" in choix_ and "y.src === x.src" not in choix_ and "grand(b.dataset.s, b.dataset.vl," in choix_ and "src === 'mym'" not in js_.split("function grand(src, id, vu)")[1].split("\n  }")[0])
 
 # --- les deux vaults, côté serveur : des lectures seulement (l'envoi n'est pas touché ici)
 QUI.update(auth=True, admin=True, onglets=None)
@@ -4356,6 +4358,143 @@ if shutil.which("node"):
        json.loads(_r.stdout or "[]") == [[2, ""], [1, ""], [0, "rien avec Jean.dupont"], [0, ""], [2, ""]]
        and "'tout-revoir': function () { filtre = ''; dessiner(); }" in js_ and 'data-rien hidden><span></span><button class="lien" data-a="tout-revoir">' in js_
        and js_.count("rienTrouve: '") == 2 and js_.count("toutRevoir: '") == 2)
+
+# --- la colonne « Descriptions » : combien de médias d'un script sont décrits chez OnlyChat (01/01/2027 : « un petit truc
+#     qui me dit […] comme ça je peux comprendre directement »). Le compte vient d'OnlyChat, pas de la fiche du site, en retard.
+print("descriptions")
+a_zero()
+sc._DESC_LUES.clear()
+
+
+def compte_(sid_, m="emma"):
+    return next(s for s in c.get(f"/scripts/etat?m={m}").get_json()["scripts"] if s["cle"] == sid_)["decrits"]
+
+
+def lues_():
+    """Les médias demandés à OnlyChat, lot par lot, puis plus rien en route."""
+    for _ in range(400):
+        if not sc._DESC_FILS:
+            break
+        time.sleep(.01)
+    r_ = [a["mediaIds"] for n, a in F.appels if n == "get_media_batch"]
+    F.appels.clear()
+    return r_
+
+
+pose_(n=46)
+sid_d = script_([f"oc:ov{i}" for i in range(45)] + ["mym:9100"], nom="196. 🌛 LIT VERT · ONLYCHAT")
+d_ = sc.lire("emma")
+d_["scripts"][sid_d]["etapes"][0]["medias"].append({"src": "oc", "id": "ov0"})           # deux fois le même : compté une fois
+d_["scripts"][sid_d]["etapes"][0]["apres"] = [{"texte": "après", "delai": 7, "medias": [{"src": "oc", "id": "ov45"}]}]
+d_["paires"].update({"9100": "ov1"})                                                         # le même média, pris dans l'autre vault
+sc._ecrire("emma", d_)
+ok("médias comptés une fois, message d'après compris, un média du vault compté par son jumeau", compte_(sid_d) == [0, 46])
+sc._ecrire("emma", {**sc.lire("emma"), "paires": {}})
+ok("… sans jumeau connu là-bas : il compte, pas décrit", compte_(sid_d) == [0, 47])
+sc._ecrire("emma", {**sc.lire("emma"), "paires": {"9100": "ov1"}})
+sc.lire_descriptions = vraies_desc
+for x in F.medias["d196"][:5]:
+    x["description"] = "A photo."
+F.medias["d196"][5]["description"] = "   "
+F.appels.clear()
+r_ = c.get("/scripts/etat?m=emma").get_json()
+ok("première ouverture : rien n'est affirmé avant d'avoir lu OnlyChat, et l'écran sait que ça vient", r_["descs"] == {"lu": False, "en_cours": True})
+l_ = lues_()
+r_ = c.get("/scripts/etat?m=emma").get_json()
+ok("lu par lots de 20 (OnlyChat refuse au-delà sur OnlyFans), chacun une fois ; un texte vide n'est pas une description",
+   [len(x) for x in l_][:3] == [20, 20, 6] and len({i for x in l_ for i in x}) == sum(map(len, l_)) and compte_(sid_d) == [5, 46] and r_["descs"]["lu"] is True)
+ok("la minute d'après : rien n'est redemandé", lues_() == [] and not c.get("/scripts/etat?m=emma").get_json()["descs"]["en_cours"] and lues_() == [])
+for x in F.medias["d196"]:
+    x["description"] = "A photo."
+for i_ in sc._DESC_LUES["emma"]:
+    sc._DESC_LUES["emma"][i_] -= sc.SANS_DESC_S + 1
+c.get("/scripts/etat?m=emma")
+l_ = [i for x in lues_() for i in x]
+ok("cinq minutes après : seulement celles qui manquaient, et la coche peut venir", not {f"ov{i}" for i in range(5)} & set(l_) and {f"ov{i}" for i in range(5, 46)} <= set(l_) and compte_(sid_d) == [46, 46])
+F.medias["d196"][0]["description"] = None
+for i_ in sc._DESC_LUES["emma"]:
+    sc._DESC_LUES["emma"][i_] = time.time()
+post("agir", m="emma", action="synchroniser")
+l_ = [i for x in lues_() for i in x]
+etat()
+ok("⟳ : tout est relu, une description effacée là-bas aussi", "ov0" in l_ and "ov45" in l_ and compte_(sid_d) == [45, 46])
+lues_()
+r_ = post("decrire", m="emma", src="oc", id="ov0", texte="A mirror selfie.")[1]
+ok("écrite d'ici : la réponse porte déjà le nouveau compte, et la page aussi", r_["onlychat"] is True and r_["decrits"][sid_d] == [46, 46] and compte_(sid_d) == [46, 46] and lues_() == [])
+r_ = post("decrire", m="emma", src="mym", id="9100", texte="")[1]
+r_ = post("decrire", m="emma", src="oc", id="ov1", texte="")[1]
+ok("… vidée d'ici : elle ne compte plus", r_["decrits"][sid_d] == [45, 46] and compte_(sid_d) == [45, 46])
+
+
+def pendant_(cle, corps):
+    # quelqu'un écrit la description de ov1 pendant qu'OnlyChat répond avec l'ancienne
+    r_ = F(cle, corps)
+    if corps["params"]["name"] == "get_media_batch" and "ov1" in corps["params"]["arguments"]["mediaIds"] and not pendant_.fait:
+        pendant_.fait = True
+        sc.decrire("emma", "oc", "ov1", "Written meanwhile.")
+    return r_
+
+
+pendant_.fait, oc._poster = False, pendant_
+time.sleep(.01)
+sc.lire_descriptions("emma", tout=True)
+lues_()
+oc._poster = F
+ok("écrite pendant une lecture : la réponse d'avant ne l'efface pas", pendant_.fait and compte_(sid_d) == [46, 46])
+lues_()
+for i_ in sc._DESC_LUES["emma"]:
+    sc._DESC_LUES["emma"][i_] = 0
+
+
+def muet_desc_(cle, corps):
+    if corps["params"]["name"] == "get_media_batch":
+        raise TimeoutError()
+    return F(cle, corps)
+
+
+oc._poster = muet_desc_
+with contextlib.redirect_stdout(io.StringIO()) as dit_:
+    sc.lire_descriptions("emma")
+    lues_()
+oc._poster = F
+r_ = c.get("/scripts/etat?m=emma").get_json()
+ok("OnlyChat ne répond pas : le compte d'avant reste, la page ne montre pas d'erreur, et c'est au journal",
+   next(s for s in r_["scripts"] if s["cle"] == sid_d)["decrits"] == [46, 46] and not r_["synchro"]["erreur"] and "descriptions pas encore toutes relues" in dit_.getvalue())
+ok("… et le passage suivant recommence", "ov0" in [i for x in lues_() for i in x] and sc._DESC_LUES["emma"]["ov0"] > 0)
+sc._ecrire("emma", {**sc.lire("emma"), "lu_desc": 0})
+QUI.update(admin=False)
+ok("un chatteur qui ouvre la page ne fait rien lire", c.get("/scripts/etat?m=emma").get_json()["descs"]["en_cours"] is False and lues_() == [])
+QUI.update(admin=True)
+r_ = c.get("/scripts/etat?m=mia-of").get_json()
+ok("une model qui n'est pas chez OnlyChat : aucune lecture", r_["model"] == "mia-of" and r_["descs"] == {"lu": False, "en_cours": False} and lues_() == [])
+sc.lire_descriptions = lambda *a, **k: None
+
+if shutil.which("node"):
+    r_ = subprocess.run(["node", "-e", fonctions_("decrits", "dit", "h") + """
+      var T = { descs: 'D', descsTout: 'tout', descsN: '{n} sur {t}', descs1: '1 sur {t}', descs0: 'rien sur {t}', descsLit: 'lit', descsPas: 'pas', descsVide: 'vide' }, D = { descs: { lu: true } };
+      function v(l, lu) { D.descs.lu = lu !== false; var x = /dsc([^"]*)" title="([^"]*)".*>([^<]*)<[/]span>/.exec(decrits({ decrits: l })); return [x[1], x[2], x[3]]; }
+      console.log(JSON.stringify([v([46, 46]), v([5, 46]), v([1, 46]), v([0, 18]), v([0, 0]), v(null), v([5, 46], false)]));"""], capture_output=True, text=True)
+    ok("écran : ✓ vert, 5/46 orange, 0/18 gris, … tant qu'OnlyChat n'est pas lu, — sans média ou pas sur OnlyChat, et la phrase au survol",
+       json.loads(r_.stdout or "[]") == [[" ok", "tout", "✓"], [" en", "5 sur 46", "5/46"], [" en", "1 sur 46", "1/46"], [" nul", "rien sur 18", "0/18"], ["", "vide", "—"], ["", "pas", "—"], ["", "lit", "…"]])
+    # --- les médias déjà placés sont grisés dans « Choisir les médias » (01/01/2027 : « comme ça je ne mets pas les doublons »)
+    r_ = subprocess.run(["node", "-e", fonctions_("dejaPlaces", "dejaOu", "enOrdre", "numero") + """
+      var sens = 1, us = false; function horsOC() { return us; } function m(s, i) { return { src: s, id: i }; }
+      function e(l, a) { return { medias: l, apres: (a || []).map(function (x) { return { medias: x }; }) }; }
+      var E = { cle: 'moi', etapes: [e([m('oc', '1')]), e([m('mym', '900'), m('oc', '1')], [[m('oc', '3')]]), { medias: [m('oc', '7')] }] };
+      var D = { scripts: [{ cle: 'moi', nom: '2. A', marque: true, etapes: [e([m('oc', '99')])] }, { cle: 'b', nom: '14. B', marque: true, etapes: [e([m('oc', '1'), m('oc', '5')])] },
+        { cle: 'c', nom: '9. C', marque: true, etapes: [e([m('oc', '5'), m('mym', '906')])] }, { cle: 'd', nom: '3. ancien', marque: false, etapes: [e([m('oc', '8')])] }, { cle: 'f', nom: 'Bikini Script ete', marque: true, etapes: [e([m('oc', '5')])] }] };
+      function v(x) { var y = dejaOu(dejaPlaces(), x); return y && [y.e, y.s]; }
+      var o = [v(m('oc', '1')), v({ src: 'oc', id: '2', jumeau: '900' }), v({ src: 'mym', id: '903', jumeau: '3' }), v(m('oc', '7')), v(m('oc', '5')), v({ src: 'oc', id: '6', jumeau: '906' }), v(m('oc', '8')), v(m('oc', '99')), v(m('mym', '1'))];
+      us = true; o.push(v(m('oc', '8'))); console.log(JSON.stringify(o));"""], capture_output=True, text=True)
+    ok("déjà placé : les étapes du script ouvert (telles qu'à l'écran, pas encore enregistrées), puis les autres scripts par numéro, par jumeau aussi",
+       json.loads(r_.stdout or "[]") == [[[1, 2], [14]], [[2], []], [[2], []], [[3], []], [[], [9, 14, "« Bikini Script  »"]], [[], [9]], None, None, None, [[], [3]]])
+choix_ = js_.split("  function choisir(chemin)")[1].split("\n  }\n")[0]
+ok("… relevé à l'ouverture de la fenêtre ; celui de cette étape ne se reprend pas, les autres si, et la vidéo se lit toujours",
+   "places = dejaPlaces(), ici = lire(chemin)" in choix_ and "(la ? ' disabled' : '')" in choix_ and choix_.index("disabled") < choix_.index('class="vl"') and "pris.push(x)" in choix_)
+css_ = Path(sc.__file__).with_name("scripts_app.css").read_text(encoding="utf-8")
+ok("… le gris n'enlève pas le flou des photos (posé sur le cadre, jamais sur l'image)", ".ckv.pl .v{filter:grayscale" in css_ and not re.search(r"\.pl2?[^{,]* img[^{]*\{[^}]*filter", css_))
+ok("les textes de la colonne et du gris existent dans les deux langues",
+   all(js_.count(f"{k_}: '") == 2 for k_ in "descs descsAide descsTout descsN descs1 descs0 descsLit descsPas descsVide dejaEtape dejaScript dejaLa dejaIci".split()))
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):
