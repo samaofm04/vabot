@@ -678,6 +678,14 @@ try:
         ss.pull_and_merge()
     check("en retard : le mot de passe corrigé sur le site n'est pas écrasé",
           comptes(_JB)["u1"]["password"] == "CORRIGE_SUR_LE_SITE", comptes(_JB)["u1"])
+    # Depuis qu'une case vidée n'efface plus rien, c'est sur le site qu'on efface
+    # un mot de passe, et le message le dit : le Sheet ne doit pas le remettre.
+    _JB.state["lola"]["accounts"][0]["password"] = ""
+    with contextlib.redirect_stdout(io.StringIO()):
+        ss.pull_and_merge()
+    check("en retard : le mot de passe EFFACÉ sur le site n'est pas remis par l'ancien Sheet",
+          comptes(_JB)["u1"]["password"] == "", comptes(_JB)["u1"])
+    _JB.state["lola"]["accounts"][0]["password"] = "CORRIGE_SUR_LE_SITE"
     _buf = io.StringIO()
     with contextlib.redirect_stdout(_buf):
         ss._pull_all_folder()
@@ -825,6 +833,13 @@ try:
           "Lola  Andry": _feuille(_VUE(["u1", "", "a@x.io", "2FA1", "", "n1", ""]), _VUE(_U2), entete=_VUE(_ENT8))})
     check("onglet écrit avec une majuscule ou deux espaces : réécrit quand même",
           sorted(ss._last_hash) == ["emma", "lola Bo7"], dict(ss._last_hash))
+
+    _depart8()
+    _JB.state["lola"]["accounts"][0]["password"] = ""
+    res = pull({"lola": _feuille([_U1[0], ""] + _U1[2:], _U2)})
+    check("mot de passe effacé sur le site, puis écrit vide dans le Sheet : il reste effacé, rien à dire",
+          _acces("u1") == ("", "a@x.io", "2FA1") and not res.compteurs.get("vides") and not _ENVOIS
+          and res.outcome == ss.PULL_RIEN, (_acces("u1"), res.compteurs, res.outcome, _ENVOIS))
 
     _depart8()
     res = pull({"lola": _feuille(["u1", "NEUF", "a@x.io", "2FA1", "Andry", ""], _U2)})
