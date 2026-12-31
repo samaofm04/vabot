@@ -128,7 +128,7 @@
   }
   function norme(t) { return String(t || '').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').toLowerCase(); }
   // « 19. LIT · ONLYCHAT » et le dossier « 19. LIT » du vault : le même nom
-  function nu(t) { return norme(t).replace(/onlychat/g, ''); }
+  function nu(t) { return norme(t).replace(/onlychat(?![a-z])/g, ''); }
   function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })
@@ -257,9 +257,10 @@
     var t = [], par = {}, us = horsOC();
     scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
     [{ id: '', nom: T.sansDossier }].concat(D.dossiers, par['~f'] ? [{ id: '~f', nom: T.aFaire }] : [], par['~'] ? [{ id: '~', nom: T.msgPrets }] : []).forEach(function (d) {
-      var l = par[d.id] || [], k = (cache ? 'h' : 'd') + d.id, fer = ouverts[k] === false, vrai = d.id && d.id[0] !== '~' && !cache;
+      var l = par[d.id] || [], k = (cache ? 'h' : 'd') + d.id, fer = ouverts[k] === false, depot = d.id[0] !== '~' && !cache, vrai = d.id && depot;
       if (!l.length && (cache || (!d.id && D.dossiers.length))) { return; }
-      t.push('<div class="carte tab"' + (vrai ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + '</small></button><span class="sp"></span>' +
+      // « Sans dossier » reçoit aussi un script qu'on y glisse (data-dos vide) ; le crayon et l'interrupteur, eux, demandent un vrai dossier
+      t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + '</small></button><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
         t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : T.rienMarque) + '</div>');
@@ -656,7 +657,9 @@
       if (r.conflit) { return etat().then(function () { ouvrir(E.cle); choix(); }); }
       if (r.manquent) {
         // le pourquoi de chaque dossier : pas le même nombre des deux côtés, déposés à la même seconde…
-        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }) + ' ' + ((r.pourquoi || []).length ? r.pourquoi.join(' · ') : r.dossier ? T.manquentDossier : ''), r.dossier ? T.importer : T.fermer).then(function () { if (r.dossier) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
+        // importer le dossier n'aide que s'il n'est pas encore sur OnlyChat : le serveur le dit
+        var imp = r.dossier && r.importer !== false;
+        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }) + ' ' + ((r.pourquoi || []).length ? r.pourquoi.join(' · ') : r.dossier ? T.manquentDossier : ''), imp ? T.importer : T.fermer).then(function () { if (imp) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
         return;
       }
       if (!r.changes.length) { mot(T.memeChose); return etat(); }
@@ -701,7 +704,7 @@
     ouvrir: function (b) { ouvrir(b.dataset.k); },
     lire: function (b) { ouvrir(b.dataset.k, 'lecture'); },
     // un script sans ONLYCHAT qu'on vient de quitter : sa rangée est dépliée, sinon il semble perdu
-    retour: function () { sortir(function () { if (E && !horsOC() && !/only\s*chat/i.test(E.nom)) { caches = true; } E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
+    retour: function () { sortir(function () { if (E && !horsOC() && !/only\s*chat(?![a-zà-öø-ÿ])/i.test(E.nom)) { caches = true; } E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
     tout: function () {
       // ceux que MyPuls sert, du drapeau choisi : sous 🇺🇸, les créatrices US
       var l = montrees().filter(function (m) { return m.plateforme === 'mym' || m.onlychat === false; });
