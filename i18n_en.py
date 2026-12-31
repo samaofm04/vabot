@@ -1871,7 +1871,7 @@ MOTIFS_JS += [
     ('^Déc (\\d{4}) : net ([+−]?\\$[\\d,]+)$', 'Dec $1: net $2'),
     ('^(Chrome|Firefox|Safari|Edge|Opera|Unknown) sur (Windows|macOS|Linux|Android|iOS|Unknown)$', '$1 on $2'),
     ('^IP : (\\S+) · Dernière activité : (.+)$', 'IP: $1 · Last activity: $2'),
-    ('^✓ Configuré \\(token de (\\d+) caractères\\)$', '✓ Configured ($1-character token)'),
+    ('^✓ Configuré$', '✓ Configured'),
     ('^✅ RapidAPI activé \\(([^()]*)\\)((?: — ✅ Session cookie \\([^()]*\\))?)$', '✅ RapidAPI enabled ($1)$2'),
 ]
 
