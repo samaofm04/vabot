@@ -160,10 +160,14 @@ def _createurs(force: bool = False) -> List[Dict[str, Any]]:
     # Sans ça, douze vignettes demandées ensemble pendant une panne passaient
     # toutes le contrôle d'âge avant le premier échec (la remise en cache ne
     # venait qu'après) : 36 essais réseau, et autant de fils du site — il en
-    # a 16 pour tout youl4b.com — pendus à OnlyChat. Sans liste connue, ou sur
-    # un clic (`force`), on attend son tour.
-    if not _RELIT_CREATEURS.acquire(blocking=force or not c):
-        return c[1]
+    # a 16 pour tout youl4b.com — pendus à OnlyChat. Sans liste connue, la
+    # panne déjà notée est redite tout de suite ; sinon, ou sur un clic
+    # (`force`), on attend son tour.
+    p = _CACHE.get("createurs_panne")
+    if not _RELIT_CREATEURS.acquire(blocking=force or not (c or p)):
+        if c:
+            return c[1]
+        raise oc.Erreur(p[1], p[2])
     try:
         c = _CACHE.get("createurs")     # celui qui tenait le verrou vient peut-être de finir
         if c and not force and time.time() - c[0] < VAULT_S:
@@ -2893,7 +2897,9 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
         d["descriptions"][f"{src}:{i}"] = texte
         if src == "oc":
             for n in [k for k, v in d["paires"].items() if v == i]:
-                d["descriptions"][f"mym:{n}"] = texte
+                # un texte tapé dans l'onglet Vault, gardé ici seulement, reste
+                if str(d["descriptions"].get(f"mym:{n}") or "").strip() in ("", vu, texte):
+                    d["descriptions"][f"mym:{n}"] = texte
         _ecrire(cle, d)
     if not (chez and oc.cles() and m["oc"]):
         return {"onlychat": False}

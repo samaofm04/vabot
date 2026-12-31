@@ -480,10 +480,12 @@ ok("vault : un texte posé par le site se retouche d'ici", post("decrire", m="em
 F.medias["dA"][1]["description"] = "retravaillé chez OnlyChat"
 ok("vault : un texte changé là-bas, jamais lu par le site, reste là-bas", post("decrire", m="emma", src="mym", id="77000001", texte="robe bleue")[1].get("autre") and F.descriptions["oc1"] == "robe verte claire")
 ok("… et l'onglet OnlyChat montre ce qui y est vraiment", next(m for m in c.get("/scripts/medias?m=emma&src=oc&dossier=dA").get_json()["medias"] if m["id"] == "oc1")["description"] == "retravaillé chez OnlyChat")
+post("decrire", m="emma", src="oc", id="oc1", texte="corrigé dans son onglet")
+ok("… et là, il se corrige sans effacer le texte tapé dans le Vault, gardé ici seulement", F.descriptions["oc1"] == "corrigé dans son onglet" and sc.lire("emma")["descriptions"]["mym:77000001"] == "robe bleue")
 F2, oc._poster, dors, oc.time.sleep = oc._poster, lambda k, co: (_ for _ in ()).throw(TimeoutError()), oc.time.sleep, lambda s: None
 s_, r = post("decrire", m="emma", src="mym", id="77000001", texte="robe rouge")
 oc._poster, oc.time.sleep = F2, dors
-ok("vault : OnlyChat muet, rien ne part, le texte tapé reste ici", s_ == 400 and "ne répond pas" in r["erreur"] and "peut-être" not in r["erreur"] and F.descriptions["oc1"] == "robe verte claire" and sc.lire("emma")["descriptions"]["mym:77000001"] == "robe rouge")
+ok("vault : OnlyChat muet, rien ne part, le texte tapé reste ici", s_ == 400 and "ne répond pas" in r["erreur"] and "peut-être" not in r["erreur"] and F.descriptions["oc1"] == "corrigé dans son onglet" and sc.lire("emma")["descriptions"]["mym:77000001"] == "robe rouge")
 F.medias["dA"][1]["description"] = "robe rouge"
 post("decrire", m="emma", src="mym", id="77000001", texte="robe verte"); F.descriptions.pop("oc2"); F.medias["dA"][2].pop("description", None)
 _d = sc.lire("emma"); _d["paires"].pop("77000002"); [_d["descriptions"].pop(k, None) for k in ("mym:77000002", "oc:oc2")]; (_d["medias"].get("oc:oc2") or {}).pop("description", None); sc._ecrire("emma", _d); sc._CACHE.clear()
@@ -3672,6 +3674,25 @@ sc.safe_json.write = w_
 ok("OnlyChat a pris le clic, le site ne peut pas l'écrire : « fait, pas relu », jamais « rien n'est enregistré »",
    s_ == 200 and r.get("pas_relu") and "erreur" not in r and seul(relire(), cle=z["cle"])["actif"] is val_)
 post("agir", m="emma", action="actif", cle=z["cle"], val=not val_)
+
+# une panne déjà notée, sans liste gardée : redite tout de suite, sans attendre le fil qui retente (16 fils pour tout le site)
+gardes_, dit_ = {k: sc._CACHE.pop(k, None) for k in ("createurs", "createurs_panne")}, []
+sc._CACHE["createurs_panne"] = (0, "OnlyChat ne répond pas (essai).", 0)
+def panne_():
+    try:
+        sc._createurs()
+    except oc.Erreur as ex_:
+        dit_.append(str(ex_))
+sc._RELIT_CREATEURS.acquire()
+fil_ = threading.Thread(target=panne_, daemon=True)
+fil_.start()
+fil_.join(2)
+vite_ = list(dit_)
+sc._RELIT_CREATEURS.release()
+fil_.join(5)
+sc._CACHE.pop("createurs_panne", None)
+sc._CACHE.update({k: v for k, v in gardes_.items() if v is not None})
+ok("panne déjà notée, sans liste : redite sans attendre celui qui retente", vite_ == ["OnlyChat ne répond pas (essai)."])
 
 # --- la fenêtre « deux versions » dessine la raison envoyée par le serveur (sans elle, l'écran ne dit pas pourquoi)
 js_ = Path(sc.__file__).with_name("scripts_app.js").read_text(encoding="utf-8")

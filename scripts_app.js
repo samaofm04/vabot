@@ -150,11 +150,11 @@
 
   /* --- petit mot en bas, fenêtre au milieu */
   var motT = null;
-  function mot(t, mal) {
+  function mot(t, mal, lent) {
     var m = root.querySelector('.sco-mot');
     if (!m) { m = document.createElement('div'); m.className = 'sco-mot'; m.setAttribute('role', 'status'); root.appendChild(m); }
     m.textContent = t; m.className = 'sco-mot on' + (mal ? ' mal' : '');
-    clearTimeout(motT); motT = setTimeout(function () { m.className = 'sco-mot'; }, mal ? 9000 : 3500);
+    clearTimeout(motT); motT = setTimeout(function () { m.className = 'sco-mot'; }, mal || lent ? 9000 : 3500);
   }
   function faux(e) { mot(e.message, true); }
   function fenetre(html, large) {
@@ -520,7 +520,7 @@
     return api('decrire', { m: D.model, src: src, id: id, texte: texte }).then(function (r) {
       x.description = texte.trim();
       B.l.forEach(function (m) { if (m.src === src && m.id === id) { m.description = texte.trim(); } });
-      mot(r.autre ? T.descAutre : r.onlychat ? T.descOC : T.descGardee);
+      mot(r.autre ? T.descAutre : r.onlychat ? T.descOC : T.descGardee, false, r.autre);
     }).catch(faux);
   }
   function grand(src, id) {
