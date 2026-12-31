@@ -50,6 +50,8 @@ pose("e10", "Etapa 10 - final", "sA"); pose("e2", "Etapa 02 - videos", "sA"); po
 pose("p2", "img 2.jpg", "e0", "image/jpeg"); pose("p10", "img 10.jpg", "e0", "image/jpeg"); pose("v1", "clip.mov", "e2", "video/quicktime")
 pose("fin", "z.jpg", "e10", "image/jpeg"); pose("note", "lisez.txt", "e10", "text/plain")
 pose("scr", "Scripts", "emma"); pose("s3", "Script 3", "scr"); pose("q1", "a.png", "s3", "image/png")
+# le même fichier dans deux scripts (BAIN et DOUCHE d'Emma, 31/12/2026) : chacun le garde
+pose("q2", "z pareil.jpg", "s3", "image/jpeg", ("fin" * 50).encode())
 pose("feed", "Feed", "emma"); pose("f1", "feed 1.jpg", "feed", "image/jpeg")
 for i, s in (("w1", "2026-12-14 au 2026-12-20"), ("w2", "2026-12-21 au 2026-12-27")):
     pose(i, s, "emma"); pose(i + "R", "Reels", i); pose(i + "a", "Reel-1", i + "R"); pose(i + "b", "Reel-2", i + "R")
@@ -154,6 +156,8 @@ ok("étapes et fichiers dans l'ordre des numéros", [(p["nom"][:8], [m["id"] for
 ok("« Scripts / Script 3 » : le script est Script 3", "Script 3" in g and "Scripts" not in g and g["Script 3"]["ou"].endswith("Scripts"))
 ok("script vide compté, pas montré", d["vides"] >= 1 and "SCRIPT TAROT" not in g)
 ok("copie cachée et comptée, l'original gardé", d["copies"] == 1 and "Feed" in g and "Classé" not in g)
+ok("un média qu'un autre script a aussi reste dans le sien", "q2" in [m["id"] for p in g["Script 3"]["parts"] for m in p["medias"]]
+   and "fin" in [m["id"] for p in g["☀️ SCRIPT DUCHA 🚿"]["parts"] for m in p["medias"]])
 ok("le dossier 03 seul : rien du 01", "v01" not in str(d) and "SCRIPT DU 01" not in g)
 ok("fichier ni photo ni vidéo compté", d["autres"] == 1)
 reels = [x for x in d["groupes"] if x["nom"] == "Reels"]

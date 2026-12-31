@@ -142,11 +142,16 @@ def _parcourir(cle: str) -> Dict[str, Any]:
         if genre not in ("image", "video"):
             autres += 1
             continue
-        if f["id"] in vus or (f.get("md5Checksum") and f["md5Checksum"] in vus):
+        g, part = places[p]
+        # un script garde TOUS ses médias, même ceux qu'un autre script ou le Feed
+        # a aussi : comparés partout, BAIN (52) et DOUCHE (36) d'Emma, sortis du même
+        # dossier, n'en montraient plus que 39 et 25 (31/12/2026). Hors scripts,
+        # une copie n'est montrée qu'une fois.
+        zone = g["id"] if g["script"] else ""
+        if (zone, f["id"]) in vus or (f.get("md5Checksum") and (zone, f["md5Checksum"]) in vus):
             copies += 1
             continue
-        vus.update(x for x in (f["id"], f.get("md5Checksum")) if x)
-        g, part = places[p]
+        vus.update((zone, x) for x in (f["id"], f.get("md5Checksum")) if x)
         g["parts"].setdefault(part, []).append(
             {"id": f["id"], "nom": td.nom_lisible(f["name"]), "type": "video" if genre == "video" else "photo", "taille": int(f.get("size") or 0),
              # md5 : reconnaître le même fichier ailleurs. Pas de compte de
