@@ -246,6 +246,28 @@ dit = retirer("01_a.jpg")
 check("normal : la photo quitte la liste", "supprimee" in dit and [p.name for p in cw.list_intro_images()] == ["02_b.png"], dit)
 restes = list((data / "_corbeille_suppressions").rglob("01_a.jpg"))
 check("normal : elle est à la corbeille, intacte", len(restes) == 1 and restes[0].read_bytes() == b"photo a")
+
+
+async def pendant_un_rangement():
+    """Le rangement des doublons tient le verrou : le bot doit continuer à tourner."""
+    it = type("I", (), {})()
+    it.response = Rep()
+    it.followup = type("F", (), {"send": it.response.send_message})()
+    act = type("A", (), {"value": "remove"})()
+    dv._VERROU.acquire()
+    secours = threading.Timer(1.5, dv._VERROU.release)   # sans correctif, tout attend ici
+    secours.start()
+    debut = time.monotonic()
+    tache = asyncio.ensure_future(cw_remove(Moi(), it, act, None, "02_b.png"))
+    await asyncio.sleep(0.05)
+    attente = time.monotonic() - debut
+    await tache
+    return attente, " ".join(it.response.dits)
+
+
+attente, dit = asyncio.run(pendant_un_rangement())
+check("pendant un rangement des doublons, le bot ne se fige pas", attente < 1, round(attente, 2))
+check("puis la photo part bien", "supprimee" in dit and cw.list_intro_images() == [], dit)
 check("un nom absent : introuvable", "introuvable" in retirer("99_z.jpg"))
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")

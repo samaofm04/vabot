@@ -4822,16 +4822,19 @@ class Welcome(commands.Cog):
                     f"`{name}` introuvable.", ephemeral=True
                 )
                 return
+            await interaction.response.defer(ephemeral=True)
             try:
                 # A la corbeille, comme sur le site : jamais efface pour de bon.
+                # Dans un fil : la corbeille attend la fin du rangement des
+                # doublons (tout le vault relu), et tout le bot attendait avec.
                 import doublons_vault as _dv
-                rates = _dv.supprimer([target])["echecs"]
+                rates = (await asyncio.to_thread(_dv.supprimer, [target]))["echecs"]
                 if rates:
                     raise RuntimeError("; ".join(f"{n} : {r}" for n, r in rates)[:300])
             except Exception as e:
-                await interaction.response.send_message(f"Erreur: {e}", ephemeral=True)
+                await interaction.followup.send(f"Erreur: {e}", ephemeral=True)
                 return
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"✅ `{name}` supprimee.", ephemeral=True
             )
             return
