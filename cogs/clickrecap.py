@@ -89,10 +89,14 @@ _CFG_FILE = pathlib.Path(__file__).resolve().parent.parent / "data" / "clickreca
 
 
 def _auto_enabled() -> bool:
-    try:
-        return bool(json.loads(_CFG_FILE.read_text(encoding="utf-8")).get("auto", True))
-    except Exception:
-        return True
+    """Jamais réglé : allumé (voir plus haut). Réglé puis effacé ou abîmé :
+    coupé — « désactivé » se rallumait tout seul en perdant son fichier."""
+    if safe_json.reglage_perdu(_CFG_FILE):
+        print(f"[clickrecap] {_CFG_FILE.name} effacé ou illisible : récap automatique coupé "
+              f"(/recapclics_auto pour le rallumer)", flush=True)
+        return False
+    d = safe_json.load_reglages(_CFG_FILE, {})
+    return d.get("auto", True) in (True, 1)
 
 
 def _set_auto(v: bool):

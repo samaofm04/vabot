@@ -292,6 +292,24 @@ def load_reglages(path, default: Any = None, interrupteurs: tuple = ("mode",)) -
         return d
 
 
+def reglage_perdu(path) -> bool:
+    """Vrai si ce réglage a existé et ne se lit plus : fichier abîmé, vide, d'un
+    autre type, ou effacé en laissant sa copie `.prev`. Faux s'il n'a jamais été
+    réglé.
+
+    Pour les fonctions ALLUMÉES PAR DÉFAUT : chez elles, « rien à lire » veut
+    dire « allumé », et un réglage qui disait « coupé » se rallumait en se
+    perdant."""
+    p = Path(path)
+    with _lock_for(p):
+        try:
+            return not isinstance(json.loads(p.read_text(encoding="utf-8")), dict)
+        except FileNotFoundError:
+            return p.with_suffix(p.suffix + ".prev").exists()
+        except (OSError, ValueError):
+            return True
+
+
 _LUS: dict = {}
 _LUS_GUARD = threading.Lock()
 

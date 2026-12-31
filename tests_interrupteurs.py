@@ -187,6 +187,11 @@ verifier("noms_equipe efface : les noms et le salon sont repris de la copie", ne
 ne.noter_proposes({"6": "Paul"})
 verifier("noms_equipe : le bot reecrit le fichier, la liste reste coupee", not ne.etat()["pole"].get("ouvert") and ne.ETAT.exists())
 
+# ─── cogs/clickrecap : le recap des clics de chaque nuit, chez chaque VA ───
+from cogs import clickrecap as cr
+cr._CFG_FILE = TMP / "clickrecap.json"
+cas("clickrecap", cr._CFG_FILE, {"auto": True}, cr._auto_enabled, {"auto": False}, ({"auto": "false"},), sans=True)
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
