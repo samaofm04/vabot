@@ -2073,7 +2073,11 @@ def register(app, is_auth, is_admin, pp: Optional[Dict[str, Any]] = None):
         p = chemin_fichier(style_id, nom)
         if not p:
             return Response("Introuvable.", status=404, mimetype="text/plain")
-        return send_file(p, max_age=3600)
+        r = send_file(p)
+        # a la main : send_file(max_age) ecrit « public », et un cache partage
+        # (Cloudflare) resservirait la photo sans passer par la session
+        r.headers["Cache-Control"] = "private, max-age=3600"
+        return r
 
     @app.route("/pfp/zip/<style_id>")
     def pfp_zip(style_id):

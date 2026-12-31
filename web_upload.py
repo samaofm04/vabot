@@ -65098,15 +65098,28 @@ def create_app():
             if not path.startswith("/static/"):
                 import time as _t_v2
                 _DERNIERE_REQUETE["t"] = _t_v2.time()
-            if any(path.startswith(p) for p in (
-                "/static/", "/identity/avatar/", "/sfs_proof/",
+            # « public » autorise Cloudflare, devant le site, a garder la
+            # reponse et a la resservir SANS repasser par is_auth() : reserve
+            # a /static/, que tout le monde peut lire. Le reste est « private » :
+            # le navigateur de la personne connectee garde l'image aussi longtemps.
+            _media_long = path.startswith((
+                "/identity/avatar/", "/sfs_proof/",
                 "/insta/proxy_video", "/insta/video/", "/profile_pic/",
-            )):
+            ))
+            if path.startswith("/static/"):
                 # 7 jours pour les medias (avatars, screenshots, etc.)
                 response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
-            elif path.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
-                               ".woff", ".woff2", ".ttf", ".css", ".js")):
-                response.headers.setdefault("Cache-Control", "public, max-age=86400")
+            elif _media_long or path.endswith((
+                    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+                    ".woff", ".woff2", ".ttf", ".css", ".js")):
+                if response.status_code >= 300 and response.status_code != 304:
+                    # Le renvoi d'un anonyme vers la connexion, garde a la
+                    # place de l'image, la cassait encore une fois connecte.
+                    response.headers.setdefault("Cache-Control", "no-store")
+                elif _media_long:
+                    response.headers.setdefault("Cache-Control", "private, max-age=604800, immutable")
+                else:
+                    response.headers.setdefault("Cache-Control", "private, max-age=86400")
             elif (response.content_type or "").startswith("text/html"):
                 # Les pages du dashboard ne disaient RIEN sur le cache. Sans
                 # consigne, le navigateur applique sa propre heuristique et
@@ -66647,7 +66660,7 @@ def create_app():
             return "Not found", 404
         from flask import send_file
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=3600"
+        response.headers["Cache-Control"] = "private, max-age=3600"
         return response
 
     @app.route("/identity/upload_avatar", methods=["POST"])
@@ -66708,7 +66721,7 @@ def create_app():
             from flask import send_file
             if not is_video:
                 response = send_file(str(src))
-                response.headers["Cache-Control"] = "public, max-age=3600"
+                response.headers["Cache-Control"] = "private, max-age=3600"
                 return response
             # Video sans vignette : une image legere, et un en-tete qui NOMME
             # la cause plutot que de la taire (ffmpeg absent, le plus souvent).
@@ -66718,7 +66731,7 @@ def create_app():
             return response
         from flask import send_file
         response = send_file(str(thumb), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/veille/thumb/<rid>")
@@ -66745,7 +66758,7 @@ def create_app():
             if local.exists() and local.stat().st_size > 512:
                 from flask import send_file
                 rep = send_file(str(local), conditional=True)
-                rep.headers["Cache-Control"] = "public, max-age=604800"
+                rep.headers["Cache-Control"] = "private, max-age=604800"
                 return rep
             reel = _vlVt.get_reel(rid) or {}
             distant = (reel.get("thumb") or "").strip()
@@ -66755,7 +66768,7 @@ def create_app():
                 if _vlVt.copier_thumb(rid, distant):
                     from flask import send_file
                     rep = send_file(str(_vlVt.chemin_thumb(rid)), conditional=True)
-                    rep.headers["Cache-Control"] = "public, max-age=604800"
+                    rep.headers["Cache-Control"] = "private, max-age=604800"
                     return rep
                 # PAS de redirection vers le lien d origine : si ce lien
                 # valait encore, le rapatriement juste au-dessus aurait
@@ -66781,7 +66794,7 @@ def create_app():
                 if _okVt:
                     from flask import send_file
                     rep = send_file(str(local), conditional=True)
-                    rep.headers["Cache-Control"] = "public, max-age=604800"
+                    rep.headers["Cache-Control"] = "private, max-age=604800"
                     return rep
                 break
         except Exception:
@@ -66805,11 +66818,11 @@ def create_app():
         if thumb is None or not thumb.exists():
             from flask import send_file
             response = send_file(str(src))
-            response.headers["Cache-Control"] = "public, max-age=3600"
+            response.headers["Cache-Control"] = "private, max-age=3600"
             return response
         from flask import send_file
         response = send_file(str(thumb), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/cloud/file/<identity>/<subdir>/<path:filename>")
@@ -66823,7 +66836,7 @@ def create_app():
         from flask import send_file
         # conditional=True : 304 + Range requests (206) -> seek vidéo instantané.
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     @app.route("/cloud/send_banger", methods=["POST"])
@@ -67215,7 +67228,7 @@ def create_app():
             return "Not found", 404
         from flask import send_file
         response = send_file(str(path), conditional=True)
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "private, max-age=86400"
         return response
 
     def _parse_file_id(file_id: str):
@@ -68688,7 +68701,7 @@ def create_app():
                 # tout le HTML (les pages portent des donnees de session), ce
                 # qui annulait justement la duree de vie posee ici.
                 r404.mimetype = "text/plain"
-                r404.headers["Cache-Control"] = "public, max-age=3600"
+                r404.headers["Cache-Control"] = "private, max-age=3600"
                 return r404
             # La copie locale fait 320x320 — ce que rend Instagram — alors que la
             # pastille affichee mesure 30 a 46 px. Avec ~800 comptes le navigateur
@@ -68738,7 +68751,7 @@ def create_app():
                          "ancienne servie" if petite is not p else "original servi"),
                       flush=True)
             resp = send_file(str(petite), mimetype="image/jpeg", conditional=True)
-            resp.headers["Cache-Control"] = "public, max-age=86400"
+            resp.headers["Cache-Control"] = "private, max-age=86400"
             return resp
         except Exception:
             return "", 404
@@ -72060,7 +72073,7 @@ def create_app():
         chemin = _identity_avatar_path(safe)
         if chemin:
             reponse = send_file(str(chemin), conditional=True)
-            reponse.headers["Cache-Control"] = "public, max-age=3600"
+            reponse.headers["Cache-Control"] = "private, max-age=3600"
             return reponse
 
         # Vault PRO : ces identites n'existent QUE sur le site, inutile
@@ -72075,7 +72088,7 @@ def create_app():
                         from flask import Response
                         r = Response(res["content"],
                                      mimetype=res.get("content_type", "image/jpeg"))
-                        r.headers["Cache-Control"] = "public, max-age=3600"
+                        r.headers["Cache-Control"] = "private, max-age=3600"
                         return r
                 except Exception:
                     pass
@@ -79317,7 +79330,7 @@ def create_app():
             return _vide
         from flask import Response
         resp = Response(res["content"], mimetype=res.get("content_type", "image/jpeg"))
-        resp.headers["Cache-Control"] = "public, max-age=86400"
+        resp.headers["Cache-Control"] = "private, max-age=86400"
         return resp
 
     @app.route("/infloww/avatar/<int:creator_id>")
@@ -83991,7 +84004,7 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
             if p.exists():
                 from flask import send_file
                 response = send_file(str(p), conditional=True)
-                response.headers["Cache-Control"] = "public, max-age=86400"
+                response.headers["Cache-Control"] = "private, max-age=86400"
                 return response
         return "Not found", 404
 
