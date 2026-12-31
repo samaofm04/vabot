@@ -10,13 +10,20 @@
 
   var FR_T = {
     scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier', nouveau: 'Nouveau script',
-    actif: 'Actif', ordre: 'Ordre (IA)', nom: 'Nom', etapes: 'Étapes', cree: 'Créé le', groupe: 'Groupe', sansDossier: 'Sans dossier',
-    script: 'script', script_s: 'scripts', gratuit: 'Gratuit', ia: 'IA', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
+    actif: 'Actif', allumeSur: 'Allumé sur', actifOC: 'Allumé sur OnlyChat', nom: 'Nom', etapes: 'Étapes', sansDossier: 'Sans dossier',
+    script: 'script', script_s: 'scripts', gratuit: 'Gratuit', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
     effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.',
-    pareil: 'Comme sur OnlyChat', a_envoyer: 'À envoyer', conflit: 'Deux versions', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
+    pareil: 'Comme sur OnlyChat', a_envoyer: 'À envoyer sur OnlyChat', conflit: 'Deux versions avec OnlyChat', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
+    mp_pareil: 'Comme sur MyPuls', mp_different: 'Pas pareil que MyPuls', mp_conflit: 'Deux versions avec MyPuls', mp_absent: 'Effacé sur MyPuls',
+    mpAllume: 'MyPuls : allumé', mpEteint: 'MyPuls : éteint', mpLecture: 'L’interrupteur de MyPuls se règle sur MyPuls. Ici, il se lit seulement.',
+    regle: 'Cette liste montre les scripts de MyPuls dont le titre contient ONLYCHAT. Ils se copient ici tout seuls.',
+    rienMarque: 'Aucun script avec ONLYCHAT dans le titre. Ajoute ONLYCHAT au titre d’un script sur MyPuls : il arrive ici tout seul.',
+    sansMarque: '{n} scripts sans ONLYCHAT dans le titre', sansMarque1: '1 script sans ONLYCHAT dans le titre', sansMarque0: 'Aucun script sans ONLYCHAT dans le titre', dontAllumes: 'dont {n} allumés sur OnlyChat', dontAllume1: 'dont 1 allumé sur OnlyChat', lesVoir: 'Les voir', lesCacher: 'Les cacher', voirVault: 'Voir le vault',
+    nouveauAide: 'Avec ONLYCHAT dans le titre, il reste dans cette liste. Sans, il est rangé avec les autres.', gardeMarque: 'Garde ONLYCHAT dans le titre : sans lui, le script sort de cette liste.',
+    choixMpTitre: 'Changé ici et sur MyPuls', choixMpTexte: 'Ce script a changé ici et sur MyPuls. Laquelle garder ?', gardeMP: 'Prendre celle de MyPuls', mypuls: 'MyPuls', nMedias: '{n} médias',
     vault: 'Dans le vault, pas encore en script', ajouter: '+ Ajouter', photos: 'photos', videos: 'vidéos', autres: 'Voir les autres dossiers', moins: 'Seulement les scripts',
     cleTitre: 'Relier OnlyChat', cleTexte: 'La clé se crée dans OnlyChat, avec le compte du propriétaire : Account › API Keys. Elle commence par oc_live_.', cleBouton: 'Relier',
-    cles: 'Clés OnlyChat', lu: 'OnlyChat relu', jamais: 'jamais', relire: 'Relire OnlyChat', relit: 'Lecture d’OnlyChat…',
+    cles: 'Clés OnlyChat', lu: 'Relu', jamais: 'jamais', relire: 'Relire MyPuls et OnlyChat', relit: 'Lecture de MyPuls et d’OnlyChat…',
     pasRelie: 'Cette model n’est pas dans l’organisation OnlyChat de la clé.', horsOC: 'Marché US : pas branché sur OnlyChat. Les dossiers, les médias et les scripts viennent de MyPuls.', retour: 'Retour', editer: 'Modifier le script', guide: 'Guide des champs', guideSous: 'Chaque champ de cette page, expliqué.', lire: 'Lire le guide',
     description: 'Description', generer: 'Écrire avec l’IA', descAide: 'Quand l’envoyer, l’ambiance, ce que raconte le script, pour quel fan. C’est ce que l’IA d’OnlyChat lit pour choisir ce script.',
     qui: 'Qui peut recevoir ce script', tous: 'Tout le monde', depensiers: 'Dépensiers seulement', quiAide: 'Crée d’abord un palier de dépensiers dans OnlyChat, sinon personne ne le reçoit.',
@@ -34,7 +41,7 @@
     orphelins: 'Messages d’une étape effacée sur OnlyChat', enregistre: 'Enregistré', envoye: 'Envoyé sur OnlyChat', memeChose: 'OnlyChat a déjà cette version.', nonEnregistre: 'Modifications non enregistrées', quitter: 'Quitter sans enregistrer ?', oui: 'Oui', annuler: 'Annuler', fermer: 'Fermer',
     ceQuiPart: 'Ce qui part sur OnlyChat', actifAttention: 'Ce script est actif : l’IA l’utilise avec les fans tout de suite.', nouveauInactif: 'Le script sera créé éteint. Tu l’allumes ensuite.', envoyerOui: 'Envoyer',
     ajoutee: 'étape ajoutée', retiree: 'étape retirée', vide: '(vide)', leScript: 'Script',
-    manquent: '{n} médias ne sont pas encore sur OnlyChat. OnlyChat doit d’abord prendre ce dossier du vault.', importer: 'Importer le dossier dans OnlyChat', importe: 'C’est demandé. Réessaie d’envoyer dans une minute.',
+    manquent: '{n} médias de ce script n’ont pas de jumeau sur OnlyChat : rien n’est parti.', manquentDossier: 'OnlyChat doit d’abord prendre ce dossier du vault.', importer: 'Importer le dossier dans OnlyChat', importe: 'C’est demandé. Réessaie d’envoyer dans une minute.',
     choixTitre: 'Changé des deux côtés', choixTexte: 'Ce script a changé ici et sur OnlyChat. Laquelle garder ?', gardeSite: 'Garder celle de YouLab', gardeOC: 'Garder celle d’OnlyChat', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choisir',
     allumer: 'Allumer ce script ?', allumerTexte: 'L’IA l’utilisera tout de suite avec les vrais fans.', eteindre: 'Éteindre ce script ?', eteindreTexte: 'L’IA ne le proposera plus.', effacerTitre: 'Retirer ce script du site ?', effacerTexte: 'Il part dans la corbeille du site. OnlyChat n’est pas touché.',
     effacerOC: 'Ce script vit sur OnlyChat. Efface-le là-bas : il sera marqué effacé ici.', gardeIci: 'Garder seulement sur YouLab', gardePlus: 'Autoriser sur OnlyChat', nomDossier: 'Nom du dossier', renommer: 'Renommer', nomScript: 'Nom du script', creer: 'Créer', dossierToggle: 'Tout le dossier',
@@ -46,13 +53,20 @@
   };
   var EN_T = {
     scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New folder', nouveau: 'New script',
-    actif: 'Active', ordre: 'Order (AI)', nom: 'Name', etapes: 'Steps', cree: 'Created at', groupe: 'Group', sansDossier: 'No folder',
-    script: 'script', script_s: 'scripts', gratuit: 'Free', ia: 'AI', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
+    actif: 'Active', allumeSur: 'Turned on at', actifOC: 'Turned on at OnlyChat', nom: 'Name', etapes: 'Steps', sansDossier: 'No folder',
+    script: 'script', script_s: 'scripts', gratuit: 'Free', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
     effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.',
-    pareil: 'Same as OnlyChat', a_envoyer: 'To send', conflit: 'Two versions', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
+    pareil: 'Same as OnlyChat', a_envoyer: 'To send to OnlyChat', conflit: 'Two versions with OnlyChat', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
+    mp_pareil: 'Same as MyPuls', mp_different: 'Not the same as MyPuls', mp_conflit: 'Two versions with MyPuls', mp_absent: 'Deleted on MyPuls',
+    mpAllume: 'MyPuls: on', mpEteint: 'MyPuls: off', mpLecture: 'The MyPuls switch is set on MyPuls. Here it is read only.',
+    regle: 'This list shows the MyPuls scripts with ONLYCHAT in their title. They are copied here on their own.',
+    rienMarque: 'No script with ONLYCHAT in its title. Add ONLYCHAT to the title of a script on MyPuls: it shows up here on its own.',
+    sansMarque: '{n} scripts without ONLYCHAT in their title', sansMarque1: '1 script without ONLYCHAT in its title', sansMarque0: 'No script without ONLYCHAT in its title', dontAllumes: '{n} of them turned on at OnlyChat', dontAllume1: '1 of them turned on at OnlyChat', lesVoir: 'Show them', lesCacher: 'Hide them', voirVault: 'Show the vault',
+    nouveauAide: 'With ONLYCHAT in the title, it stays in this list. Without, it is stored with the others.', gardeMarque: 'Keep ONLYCHAT in the title: without it, the script leaves this list.',
+    choixMpTitre: 'Changed here and on MyPuls', choixMpTexte: 'This script changed here and on MyPuls. Which one to keep?', gardeMP: 'Take the MyPuls one', mypuls: 'MyPuls', nMedias: '{n} medias',
     vault: 'In the vault, not a script yet', ajouter: '+ Add', photos: 'photos', videos: 'videos', autres: 'Show the other folders', moins: 'Scripts only',
     cleTitre: 'Connect OnlyChat', cleTexte: 'Create the key in OnlyChat with the owner’s account: Account › API Keys. It starts with oc_live_.', cleBouton: 'Connect',
-    cles: 'OnlyChat keys', lu: 'OnlyChat read', jamais: 'never', relire: 'Read OnlyChat again', relit: 'Reading OnlyChat…',
+    cles: 'OnlyChat keys', lu: 'Read', jamais: 'never', relire: 'Read MyPuls and OnlyChat again', relit: 'Reading MyPuls and OnlyChat…',
     pasRelie: 'This model is not in the OnlyChat organization of the key.', horsOC: 'US market: not connected to OnlyChat. Folders, media and scripts come from MyPuls.', retour: 'Back', editer: 'Edit Script', guide: 'Field guide', guideSous: 'Every field on this page, explained: what it does, and what to put in it.', lire: 'Read the guide',
     description: 'Description', generer: 'Generate with AI', descAide: 'When to send it, the mood, what the script tells, for which fan. This is what the OnlyChat AI reads to pick this script.',
     qui: 'Who can get this script', tous: 'Everyone', depensiers: 'Spenders only', quiAide: 'Create a spender tier first in OnlyChat, otherwise no one gets it.',
@@ -70,7 +84,7 @@
     orphelins: 'Messages of a step deleted on OnlyChat', enregistre: 'Saved', envoye: 'Sent to OnlyChat', memeChose: 'OnlyChat already has this version.', nonEnregistre: 'Unsaved changes', quitter: 'Leave without saving?', oui: 'Yes', annuler: 'Cancel', fermer: 'Close',
     ceQuiPart: 'What goes to OnlyChat', actifAttention: 'This script is active: the AI uses it with fans right away.', nouveauInactif: 'The script is created turned off. You turn it on afterwards.', envoyerOui: 'Send',
     ajoutee: 'step added', retiree: 'step removed', vide: '(empty)', leScript: 'Script',
-    manquent: '{n} medias are not on OnlyChat yet. OnlyChat must take this vault folder first.', importer: 'Import the folder into OnlyChat', importe: 'Requested. Try sending again in a minute.',
+    manquent: '{n} medias of this script have no twin on OnlyChat: nothing was sent.', manquentDossier: 'OnlyChat must take this vault folder first.', importer: 'Import the folder into OnlyChat', importe: 'Requested. Try sending again in a minute.',
     choixTitre: 'Changed on both sides', choixTexte: 'This script changed here and on OnlyChat. Which one to keep?', gardeSite: 'Keep the YouLab one', gardeOC: 'Keep the OnlyChat one', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choose',
     allumer: 'Turn this script on?', allumerTexte: 'The AI will use it right away with real fans.', eteindre: 'Turn this script off?', eteindreTexte: 'The AI will stop offering it.', effacerTitre: 'Remove this script from the site?', effacerTexte: 'It goes to the site trash. OnlyChat is not touched.',
     effacerOC: 'This script lives on OnlyChat. Delete it there: it will be marked as deleted here.', gardeIci: 'Keep on YouLab only', gardePlus: 'Allow on OnlyChat', nomDossier: 'Folder name', renommer: 'Rename', nomScript: 'Script name', creer: 'Create', dossierToggle: 'Whole folder',
@@ -83,6 +97,9 @@
   var T = EN ? EN_T : FR_T;
 
   var D = null, E = null, vue = 'liste', filtre = '', V = null, tousDossiers = false, touche = false, occupe = false, minuteur = null, ouverts = {};
+  // marché d'OnlyChat : la liste ne montre que les titres qui portent ONLYCHAT ;
+  // `caches` : les autres sont dépliés. `vues` : les models déjà ouvertes dans cet onglet.
+  var caches = false, vues = {};
   var B = { src: 'mym', dossier: '', l: [], suite: '', dossiers: null, charge: false, sans: false };   // la bibliothèque de médias
   var clair = false;
   try { clair = localStorage.getItem('sco-nsfw') === '1'; } catch (e) {}
@@ -110,6 +127,8 @@
     return euro ? (EN ? '€' + t : t + ' €') : '$' + t;
   }
   function norme(t) { return String(t || '').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').toLowerCase(); }
+  // « 19. LIT · ONLYCHAT » et le dossier « 19. LIT » du vault : le même nom
+  function nu(t) { return norme(t).replace(/onlychat/g, ''); }
   function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })
@@ -174,11 +193,6 @@
       return e.prix ? '<span class="pc">' + sous(e.prix) + '</span>' + (e.promo ? '<span class="pc promo">↘ ' + (e.prix_promo ? sous(e.prix_promo) : T.gratuit) + '</span>' : '') : '<span class="pc gra">' + T.gratuit + '</span>';
     }).join('<i>›</i>');
   }
-  function date(s) {
-    var d = new Date(s);
-    if (!s || isNaN(d)) { return ''; }
-    return d.toLocaleDateString(EN ? 'en-GB' : 'fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) + '<small>' + d.toLocaleTimeString(EN ? 'en-GB' : 'fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</small>';
-  }
   function ilya(t) {
     if (!t) { return T.jamais; }
     var m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
@@ -194,9 +208,10 @@
     }).join('') + (D.plus || '') + '</div>');
     if (vue === 'liste' || vue === 'medias' || vue === 'drive') {
       t.push('<div class="barre">' + (D.admin ? '<div class="tabs"><button data-a="vue" data-k="liste" class="' + (vue === 'liste' ? 'on' : '') + '">' + T.scripts + '</button><button data-a="vue" data-k="medias" class="' + (vue === 'medias' ? 'on' : '') + '">' + T.medias + '</button>' + (plat().drive ? '<button data-a="vue" data-k="drive" class="' + (vue === 'drive' ? 'on' : '') + '">' + T.drive + '</button>' : '') + '</div>' : '') + '<span class="sp"></span>');
-      if (D.admin && D.cle && !horsOC()) {
-        t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : m.relie ? T.lu + ' ' + ilya(D.lu) : '') + '</span>' + (m.relie ? '<button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' : '') +
-          '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>');
+      if (D.admin && !horsOC()) {
+        // MyPuls se relit même sans clé OnlyChat : ses copies arrivent quand même
+        t.push('<span class="lu">' + (D.synchro.en_cours ? T.relit : D.lu ? T.lu + ' ' + ilya(D.lu) : '') + '</span><button class="cr" data-a="relire" title="' + T.relire + '" aria-label="' + T.relire + '">' + ic('tour') + '</button>' +
+          (D.cle ? '<button class="cr" data-a="cle" title="' + T.cles + '" aria-label="' + T.cles + '">' + ic('cle') + '</button>' : ''));
       }
       t.push('<button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw" aria-pressed="' + clair + '">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>');
       if (D.synchro.erreur) { t.push('<div class="info mal">' + h(D.synchro.erreur) + '</div>'); }
@@ -213,41 +228,68 @@
     window.scrollTo(0, y);
   }
 
+  // où en est le script : sur OnlyChat, puis par rapport à sa copie de MyPuls
+  function pastilles(s) {
+    if (!D.admin) { return ''; }
+    return (s.etat !== 'pareil' || !horsOC() ? '<span class="es ' + s.etat + '">' + T[s.etat] + '</span>' : '') + (s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : '');
+  }
+  // l'interrupteur est celui d'OnlyChat ; celui de MyPuls se lit seulement
+  function allume(s) {
+    var la = s.oc_id && s.etat !== 'absent';
+    return '<div class="al">' + (!la ? '<span class="rien" title="' + T.site + '">—</span>' : (D.admin ? inter(s.actif, 'actif', 'data-k="' + s.cle + '"', T.actifOC) : '<span class="pt' + (s.actif ? ' on' : '') + '"></span>') + '<span>OnlyChat</span>') +
+      (s.mp ? '<small class="mpa' + (s.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (s.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : '') + '</div>';
+  }
   function ligne(s) {
-    var la = s.oc_id && s.etat !== 'absent', ad = D.admin;
-    return '<div class="l" data-n="' + h(norme(s.nom)) + '"' + (la && ad && D.dossiers.length ? ' draggable="true" data-range="' + s.cle + '"' : '') + '>' +
-      '<div>' + (la && ad ? inter(s.actif, 'actif', 'data-k="' + s.cle + '"', T.actif) : '<span class="pt' + (s.actif ? ' on' : '') + '"></span>') + '</div>' +
-      '<div class="or">' + (la && ad ? '<button class="et' + (s.premier ? ' on' : '') + '" data-a="premier" data-k="' + s.cle + '" title="' + T.premier + '" aria-label="' + T.premier + '">' + ic('etoile') + '</button>' : '') + (s.ordre === null || s.ordre === undefined ? T.ia : Number(s.ordre) + 1) + '</div>' +
-      '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (s.etat !== 'pareil' && ad ? '<span class="es ' + s.etat + '">' + T[s.etat] + '</span>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
-      '<div class="ps">' + puces(s) + '</div><div class="dt">' + date(s.cree) + '</div><div class="gp">' + h(s.groupe ? s.groupe.slice(-6) : '—') + '</div>' +
+    var la = s.oc_id && s.etat !== 'absent', ad = D.admin, p = pastilles(s);
+    return '<div class="l' + (horsOC() ? ' us' : '') + '" data-n="' + h(norme(s.nom)) + '"' + (la && ad && D.dossiers.length ? ' draggable="true" data-range="' + s.cle + '"' : '') + '>' + (horsOC() ? '' : allume(s)) +
+      '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (p ? '<span class="pas">' + p + '</span>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
+      '<div class="ps">' + puces(s) + '</div>' +
       '<div class="ac"><button class="cr" data-a="lire" data-k="' + s.cle + '" title="' + T.lecture + '" aria-label="' + T.lecture + '">' + ic('oeil') + '</button>' + (ad ?
         '<button class="cr" data-a="ouvrir" data-k="' + s.cle + '" title="' + T.modifier + '" aria-label="' + T.modifier + '">' + ic('crayon') + '</button><button class="cr" data-a="copier" data-k="' + s.cle + '" title="' + T.copier + '" aria-label="' + T.copier + '">' + ic('copie') + '</button>' +
-        (la ? '<button class="cr" data-a="ranger" data-k="' + s.cle + '" title="' + T.ranger + '" aria-label="' + T.ranger + '">' + ic('dossier') + '</button>' : '') + '<button class="cr r" data-a="effacer" data-k="' + s.cle + '" title="' + T.effacer + '" aria-label="' + T.effacer + '">' + ic('corbeille') + '</button>' : '') + '</div></div>';
+        (la ? '<button class="cr" data-a="ranger" data-k="' + s.cle + '" title="' + T.ranger + '" aria-label="' + T.ranger + '">' + ic('dossier') + '</button><button class="cr et' + (s.premier ? ' on' : '') + '" data-a="premier" data-k="' + s.cle + '" title="' + T.premier + '" aria-label="' + T.premier + '" aria-pressed="' + !!s.premier + '">' + ic('etoile') + '</button>' : '') +
+        '<button class="cr r" data-a="effacer" data-k="' + s.cle + '" title="' + T.effacer + '" aria-label="' + T.effacer + '">' + ic('corbeille') + '</button>' : '') + '</div></div>';
   }
   // venu d'un dossier du vault : des médias, encore aucun texte ni prix
   function aFaire(s) { return !s.oc_id && s.vault && s.etapes.length && s.etapes.every(function (e) { return !e.message.trim() && !e.prix; }); }
-  function liste() {
-    var t = [], par = {}, relie = plat().relie && D.cle;
-    D.scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
-    t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '"><span class="sp"></span>' + (D.admin ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
+  // les scripts, rangés par dossier d'OnlyChat. `cache` : ceux sans ONLYCHAT
+  // dans le titre, dépliés à la demande (leurs dossiers vides ne se répètent pas).
+  function cartes(scripts, cache) {
+    var t = [], par = {}, us = horsOC();
+    scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
     [{ id: '', nom: T.sansDossier }].concat(D.dossiers, par['~f'] ? [{ id: '~f', nom: T.aFaire }] : [], par['~'] ? [{ id: '~', nom: T.msgPrets }] : []).forEach(function (d) {
-      var l = par[d.id] || [], fer = ouverts['d' + d.id] === false;
-      if (!l.length && !d.id && D.dossiers.length) { return; }
-      t.push('<div class="carte tab"' + (d.id[0] === '~' ? '' : ' data-dos="' + h(d.id) + '"') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="d' + h(d.id) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + '</small></button><span class="sp"></span>' +
-        (d.id && d.id[0] !== '~' && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
+      var l = par[d.id] || [], k = (cache ? 'h' : 'd') + d.id, fer = ouverts[k] === false, vrai = d.id && d.id[0] !== '~' && !cache;
+      if (!l.length && (cache || (!d.id && D.dossiers.length))) { return; }
+      t.push('<div class="carte tab"' + (vrai ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + '</small></button><span class="sp"></span>' +
+        (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
-        t.push(l.length ? '<div class="l h"><div>' + T.actif + '</div><div>' + T.ordre + '</div><div>' + T.nom + '</div><div>' + T.etapes + '</div><div>' + T.cree + '</div><div>' + T.groupe + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + T.rien + '</div>');
+        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : T.rienMarque) + '</div>');
       }
       t.push('</div>');
     });
-    if (D.admin && surMp()) { t.push(vault()); }
+    return t.join('');
+  }
+  function liste() {
+    var t = [], relie = plat().relie && D.cle, tri = !horsOC(), ad = D.admin;
+    var vus = D.scripts.filter(function (s) { return !tri || s.marque; }), reste = tri ? D.scripts.filter(function (s) { return !s.marque; }) : [];
+    var tout = ad ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' : '';
+    t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '"><span class="sp"></span>' + (ad ? (tri ? '' : tout) + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
+    if (tri) { t.push('<p class="ai regle">' + T.regle + '</p>'); }
+    t.push(cartes(vus, false));
+    if (!tri) { if (ad && surMp()) { t.push(vault()); } return t.join(''); }
+    // jamais écartés en silence : comptés, et à un clic
+    // un script caché peut être allumé sur OnlyChat (ceux d'avant la règle du titre) : dit sur la ligne, pas seulement derrière le clic
+    var n = reste.length, on = reste.filter(function (s) { return s.oc_id && s.etat !== 'absent' && s.actif; }).length;
+    if (n || ad) {
+      t.push('<div class="caches"><span>' + (n > 1 ? dit(T.sansMarque, { n: n }) : n ? T.sansMarque1 : T.sansMarque0) + (on ? ' · <b class="on">' + (on > 1 ? dit(T.dontAllumes, { n: on }) : T.dontAllume1) + '</b>' : '') + '</span><button class="lien" data-a="caches" aria-expanded="' + caches + '">' + (caches ? T.lesCacher : n ? T.lesVoir : T.voirVault) + '</button>' + (caches ? '<span class="sp"></span>' + tout : '') + '</div>');
+      if (caches) { t.push(cartes(reste, true)); if (ad && surMp()) { t.push(vault()); } }
+    }
     return t.join('');
   }
   function vault() {
     if (V === null) { return '<div class="carte tab"><div class="dos"><b>' + T.vault + '</b><small>' + T.charge + '</small></div></div>'; }
     if (V.erreur) { return '<div class="info mal">' + h(V.erreur) + '</div>'; }
     var la = {}, reste = V.dossiers.filter(function (c) {
-      return (c.script || tousDossiers) && !D.scripts.some(function (s) { return s.vault === c.id || norme(s.nom) === norme(c.nom); });
+      return (c.script || tousDossiers) && !D.scripts.some(function (s) { return s.vault === c.id || nu(s.nom) === nu(c.nom); });
     });
     la = V.dossiers.some(function (c) { return !c.script; });
     return '<div class="carte tab"><div class="dos"><b>' + T.vault + '</b><small>' + reste.length + '</small><span class="sp"></span>' + (la ? '<button class="lien" data-a="autres">' + (tousDossiers ? T.moins : T.autres) + '</button>' : '') + '</div><div class="vg">' + reste.map(function (c) {
@@ -293,11 +335,12 @@
   }
   function edition() {
     var n = E.etapes.length, neuf = !E.oc_id;
-    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
+    return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span>' + (E.mp && E.mp.etat ? '<span class="es ' + E.mp.etat + '">' + T['mp_' + E.mp.etat] + '</span><small class="mpa' + (E.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (E.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : '') + '<span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
       (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
+      (E.choix_mp ? '<div class="info choix"><b>' + T.choixMpTitre + '</b> ' + T.choixMpTexte + ' <button class="bt" data-a="choix-mp">' + T.voirChoix + '</button></div>' : '') +
       '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
       [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.bleuPour, T.bleuVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
-      '<label><span>' + T.nom + '</span><input class="ch" maxlength="200" data-p="nom" value="' + h(E.nom) + '"></label>' +
+      '<label><span>' + T.nom + '</span><input class="ch" maxlength="200" data-p="nom" value="' + h(E.nom) + '"></label>' + (E.marque && !horsOC() ? '<p class="ai">' + T.gardeMarque + '</p>' : '') +
       '<div class="ah"><span class="lab">' + T.description + '</span>' + (E.etapes.length ? '<button class="bt" data-a="decrire">' + ic('brille') + T.generer + '</button>' : '') + '</div><textarea class="ch desc" rows="4" maxlength="10000" data-p="description" placeholder="' + h(T.descAide) + '">' + h(E.description) + '</textarea>' +
       '<label><span>' + T.qui + '</span><select class="ch" data-p="depensiers" data-bool><option value="">' + T.tous + '</option><option value="1"' + (E.depensiers ? ' selected' : '') + '>' + T.depensiers + '</option></select></label><p class="ai">' + T.quiAide + '</p>' +
       '<div class="rg cadre"><div><b>' + T.strict + '</b><p class="ai">' + T.strictAide + '</p></div>' + inter(E.strict, 'bascule', 'data-c="strict"', T.strict) + '</div>' +
@@ -487,7 +530,7 @@
   function choisir(chemin) {
     var m = plat(), o = { src: surMp() ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];
     var f = fenetre('<h2>' + T.choisirMedias + '</h2><div class="barre"></div><div class="gri"></div><div class="fp"><span class="nm"></span><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok></button></div>', true);
-    if (o.src === 'mym' && !o.dossier && V && V.dossiers) { var c = V.dossiers.filter(function (d) { return norme(d.nom) === norme(E.nom); })[0]; if (c) { o.dossier = c.id; } }
+    if (o.src === 'mym' && !o.dossier && V && V.dossiers) { var c = V.dossiers.filter(function (d) { return nu(d.nom) === nu(E.nom); })[0]; if (c) { o.dossier = c.id; } }
     function refais() {
       f.querySelector('.barre').innerHTML = sources(o) + '<select class="ch dossier" aria-label="' + T.dossier + '">' + options(o) + '</select>';
       f.querySelector('.gri').innerHTML = (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : '') + o.l.map(function (x) {
@@ -551,8 +594,12 @@
     Promise.resolve().then(faire).catch(faux).then(function () { occupe = false; root.classList.remove('occ'); });
   }
   function etat(model, garde) {
-    var voulu = model || (D && D.model) || memoire();
-    return api('etat?' + q({ m: voulu })).then(function (d) {
+    var voulu = model || (D && D.model) || memoire(), o = { m: voulu };
+    // première vue d'une model dans cet onglet : MyPuls relu en entier (une
+    // étape retouchée là-bas ne change pas la date de son script)
+    if (!vues[voulu]) { o.ouvre = 1; }
+    return api('etat?' + q(o)).then(function (d) {
+      vues[d.model] = vues[voulu] = 1;
       if (D && !model && D.model !== voulu) { return; }              // parti sur une autre model entre-temps
       if (D && D.model === d.model) { Object.keys(D.medias).forEach(function (k) { if (!d.medias[k]) { d.medias[k] = D.medias[k]; } }); }
       D = d;
@@ -596,7 +643,7 @@
 
   function lignesDiff(l) {
     var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres };
-    function val(k, v) { return v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : String(v).slice(0, 220); }
+    function val(k, v) { return v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : k === 'medias' && typeof v === 'number' ? dit(T.nMedias, { n: v }) : String(v).slice(0, 220); }
     return '<div class="dfs">' + l.map(function (x) {
       var ou = x.ou ? T.etape + ' ' + x.ou : T.leScript;
       if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h((x.avant || x.apres).slice(0, 220)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
@@ -608,7 +655,8 @@
       if (r.souci) { fenetre('<h2>' + T.ceQuiPart + '</h2><ul>' + r.souci.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button></div>'); return; }
       if (r.conflit) { return etat().then(function () { ouvrir(E.cle); choix(); }); }
       if (r.manquent) {
-        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }), r.dossier ? T.importer : T.fermer).then(function () { if (r.dossier) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
+        // le pourquoi de chaque dossier : pas le même nombre des deux côtés, déposés à la même seconde…
+        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }) + ' ' + ((r.pourquoi || []).length ? r.pourquoi.join(' · ') : r.dossier ? T.manquentDossier : ''), r.dossier ? T.importer : T.fermer).then(function () { if (r.dossier) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
         return;
       }
       if (!r.changes.length) { mot(T.memeChose); return etat(); }
@@ -632,6 +680,14 @@
     });
   }
 
+  function choixMp() {
+    var f = fenetre('<h2>' + T.choixMpTitre + '</h2><p>' + T.choixMpTexte + '</p><p class="leg"><del>' + T.ici + '</del> <ins>' + T.mypuls + '</ins></p>' + lignesDiff(E.choix_mp || []) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt" data-g="site">' + T.gardeSite + '</button><button class="bt p" data-g="mypuls">' + T.gardeMP + '</button></div>', true);
+    f.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-g]');
+      if (b) { f.close(); seul(function () { return agir('garder_mp', E.cle, b.dataset.g).then(function () { touche = false; return etat(); }); }); }
+    });
+  }
+
   var A = {
     model: function (b) { sortir(function () { try { localStorage.setItem('sco-model', b.dataset.k); } catch (e) {} E = null; V = null; var med = vue === 'medias', dr = vue === 'drive'; vue = med || dr ? vue : 'liste'; seul(function () { return etat(b.dataset.k).then(function () { chercherVault(); if (dr && !plat().drive) { vue = 'liste'; dr = false; dessiner(); } if (med) { ouvrirBiblio(); dessiner(); } if (dr) { chargerDr(); dessiner(); } }); }); }); },
     vue: function (b) { vue = b.dataset.k; if (vue === 'medias') { ouvrirBiblio(); } if (vue === 'drive') { chargerDr(); } dessiner(); },
@@ -641,9 +697,11 @@
     cle: function () { sortir(function () { showTab('settings', 'sonlychat', T.cles, ''); }); },
     pli: function (b) { ouverts[b.dataset.k] = ouverts[b.dataset.k] === false; dessiner(); },
     autres: function () { tousDossiers = !tousDossiers; dessiner(); },
+    caches: function () { caches = !caches; dessiner(); },
     ouvrir: function (b) { ouvrir(b.dataset.k); },
     lire: function (b) { ouvrir(b.dataset.k, 'lecture'); },
-    retour: function () { sortir(function () { E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
+    // un script sans ONLYCHAT qu'on vient de quitter : sa rangée est dépliée, sinon il semble perdu
+    retour: function () { sortir(function () { if (E && !horsOC() && !/only\s*chat/i.test(E.nom)) { caches = true; } E = null; vue = 'liste'; dessiner(); etat().catch(faux); }); },
     tout: function () {
       // ceux que MyPuls sert, du drapeau choisi : sous 🇺🇸, les créatrices US
       var l = montrees().filter(function (m) { return m.plateforme === 'mym' || m.onlychat === false; });
@@ -660,11 +718,13 @@
         });
       }); });
     },
-    nouveau: function () { demander(T.nouveau, '', T.creer, '').then(function (n) { seul(function () { return api('ajouter', { m: D.model, nom: n }).then(function (r) { return etat().then(function () { ouvrir(r.cle); }); }); }); }); },
+    nouveau: function () { demander(T.nouveau, horsOC() ? '' : T.nouveauAide, T.creer, '').then(function (n) { seul(function () { return api('ajouter', { m: D.model, nom: n }).then(function (r) { return etat().then(function () { ouvrir(r.cle); }); }); }); }); },
     'du-vault': function (b) { seul(function () { return api('ajouter', { m: D.model, vault: b.dataset.k }).then(function (r) { return etat().then(function () { ouvrir(r.cle); }); }); }); },
     actif: function (b) { var s = trouver(b.dataset.k), v = !s.actif; demander(v ? T.allumer : T.eteindre, (v ? T.allumerTexte : T.eteindreTexte) + ' « ' + s.nom + ' »').then(function () { seul(function () { return agir('actif', s.cle, v).then(function () { return etat(); }); }); }); },
     premier: function (b) { var s = trouver(b.dataset.k); demander(T.premier, s.nom).then(function () { seul(function () { return agir('premier', s.cle, !s.premier).then(function () { return etat(); }); }); }); },
-    copier: function (b) { var s = trouver(b.dataset.k); seul(function () { return agir(s.oc_id && s.etat === 'pareil' && D.cle && plat().relie ? 'dupliquer' : 'copier', s.cle).then(function () { return etat(); }); }); },
+    // la copie d'un script au titre ONLYCHAT se fait ici : dupliquée sur OnlyChat, elle
+    // reviendrait sans la marque et sortirait de la liste
+    copier: function (b) { var s = trouver(b.dataset.k); seul(function () { return agir(s.oc_id && s.etat === 'pareil' && D.cle && plat().relie && !s.marque ? 'dupliquer' : 'copier', s.cle).then(function () { return etat(); }); }); },
     effacer: function (b) { var s = trouver(b.dataset.k); if (s.oc_id && s.etat !== 'absent') { mot(T.effacerOC, true); return; } demander(T.effacerTitre, s.nom + '. ' + T.effacerTexte, T.effacer).then(function () { seul(function () { return agir('corbeille', s.cle).then(function () { return etat(); }); }); }); },
     ranger: function (b) {
       var s = trouver(b.dataset.k), f = fenetre('<h2>' + T.ranger + '</h2><p>' + h(s.nom) + '</p><select class="ch"><option value="">' + T.sansDossier + '</option>' + D.dossiers.map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === s.dossier ? ' selected' : '') + '>' + h(d.nom) + '</option>'; }).join('') + '</select><div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.garder + '</button></div>');
@@ -685,6 +745,7 @@
     garder: function () { seul(function () { return garder().then(function () { mot(T.enregistre); return etat(); }); }); },
     envoyer: function () { seul(envoyer); },
     choix: choix,
+    'choix-mp': choixMp,
     prive: function () { seul(function () { return garder().then(function () { return agir('prive', E.cle, !E.prive); }).then(function () { return etat(); }); }); },
     modele: function () { seul(function () { return garder().then(function () { return agir('copier', E.cle); }).then(function (r) { return agir('prive', r.cle, true); }).then(function () { mot(T.enregistre); return etat(); }); }); },
     decrire: function () { seul(function () {

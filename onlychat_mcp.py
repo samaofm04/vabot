@@ -264,12 +264,55 @@ def createurs() -> List[Dict[str, Any]]:
     return list(out.values())
 
 
+#: Ce que le site sait compter : MYM en centimes, OnlyFans en dollars.
+PLATEFORMES = ("mym", "onlyfans")
+#: clé -> ce qui a été laissé de côté, pour le dire une fois et pas à chaque lecture.
+_DIT: Dict[str, str] = {}
+
+
+def _par_plateforme(d: Any) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """list_creators, sous ses deux formes. À plat : une liste, chaque
+    créatrice avec son `platform`. Rangée par plateforme (vue le 31/12/2026) :
+    {"mym": {"data": [...], "totalCount": n}, "onlyfans": {...}, "telegram":
+    {...}}, et plus de `platform` sur les créatrices — la plateforme est alors
+    la clé du groupe. Lue comme une liste à plat, cette forme ne rendait rien :
+    la clé gardait `models: []` et aucun script n'était relié."""
+    if isinstance(d, dict):
+        for n in ("creators", "data", "result"):
+            if isinstance(d.get(n), dict):
+                return _par_plateforme(d[n])
+        if not any(isinstance(d.get(n), list) for n in ("creators", "data", "items", "results")):
+            return [(str(k).lower(), liste(v, "creators")) for k, v in d.items() if isinstance(v, (dict, list))]
+    return [("", liste(d, "creators"))]
+
+
 def _createurs_de(cle_: str) -> List[Dict[str, Any]]:
-    out = []
-    for c in pages("list_creators", {"platform": "all"}, "creators", cle_=cle_):
-        out.append({"id": str(c.get("id") or ""), "nom": str(c.get("name") or c.get("username") or c.get("id")),
-                    "plateforme": str(c.get("platform") or "").lower(), "ia": bool(c.get("aiEnabled"))})
-    return [c for c in out if c["id"]]
+    out, vus, ailleurs = [], set(), collections.Counter()
+    for i in range(20):
+        groupes = _par_plateforme(appeler("list_creators", {"platform": "all", "pageIndex": i, "pageSize": 100}, cle_))
+        neufs = 0
+        for groupe, lot in groupes:
+            for c in lot:
+                pf = str(groupe or c.get("platform") or "").lower()
+                ident = str(c.get("id") or "")
+                if not ident or (pf, ident) in vus:
+                    continue
+                vus.add((pf, ident))
+                neufs += 1
+                # Telegram : le site ne sait pas dans quelle unité y sont les
+                # prix. Sans plateforme du tout (forme à plat) : comme avant.
+                if pf not in PLATEFORMES and (groupe or pf):
+                    ailleurs[pf] += 1
+                    continue
+                out.append({"id": ident, "nom": str(c.get("name") or c.get("username") or ident), "plateforme": pf, "ia": bool(c.get("aiEnabled"))})
+        if not neufs or all(len(lot) < 100 for _, lot in groupes):
+            break
+    dit = ", ".join(f"{n} sur {p}" for p, n in sorted(ailleurs.items()))
+    if dit != _DIT.get(cle_, ""):
+        _DIT[cle_] = dit
+        if dit:
+            print(f"[onlychat] list_creators : {dit} laissée(s) de côté, le site ne compte les prix que sur MYM et OnlyFans", flush=True)
+    return out
 
 
 def facteur(plateforme: str) -> int:
@@ -344,9 +387,13 @@ def pour_envoi(s: Dict[str, Any], plateforme: str) -> Dict[str, Any]:
 
 
 def media(d: Dict[str, Any]) -> Dict[str, Any]:
-    """Un média d'OnlyChat. `mym` : les numéros qui peuvent être celui de MYM,
-    pour reconnaître le même média dans le vault MyPuls."""
-    numeros, adresses = [], []
+    """Un média d'OnlyChat. Rien ici ne le relie au vault MyPuls : son
+    `mymMediaId` est un UUID de MYM (c'est aussi son `name`), MyPuls a ses
+    propres numéros. Jusqu'au 31/12/2026 ce code cherchait un « numéro MYM »
+    dans les champs en `id` : il n'en a jamais trouvé un seul, et l'envoi d'un
+    script du vault répondait toujours « médias manquants ». Le lien se fait
+    par la place dans le dossier (scripts_site._apparier)."""
+    adresses = []
 
     def voir(v, k=""):
         if isinstance(v, dict):
@@ -355,15 +402,14 @@ def media(d: Dict[str, Any]) -> Dict[str, Any]:
         elif isinstance(v, list):
             for b in v[:10]:
                 voir(b, k)
-        elif isinstance(v, (str, int)) and not isinstance(v, bool):
-            t = str(v)
-            if re.search(r"id$", k, re.I) and re.fullmatch(r"\d{6,}", t):
-                numeros.append(t)
-            if t.startswith("https://"):
-                adresses.append((0 if re.search(r"thumb|preview|squar|small|poster", k, re.I) else 1, t))
+        elif isinstance(v, str) and v.startswith("https://"):
+            # l'image d'abord : contentUrl et streamUrl d'une vidéo ne sont pas des images
+            adresses.append((0 if re.search(r"thumb|preview|squar|small|poster|image", k, re.I) else 1, v))
     voir(d)
     t = str(d.get("type") or d.get("mediaType") or "").lower()
     return {"id": str(d.get("id") or ""), "type": "video" if "vid" in t else "audio" if "aud" in t or "voice" in t else "photo",
             "duree": d.get("duration") or "", "description": str(d.get("description") or ""),
-            "vignette": sorted(adresses, key=lambda x: x[0])[0][1] if adresses else "", "mym": sorted(set(numeros)),
-            "etat": str(d.get("mymStatus") or "")}
+            "vignette": sorted(adresses, key=lambda x: x[0])[0][1] if adresses else "",
+            # la date de création : un import crée toutes ses fiches d'un coup,
+            # c'est ce qui dit dans quel ordre lire le dossier
+            "cree": str(d.get("createdAt") or ""), "etat": str(d.get("mymStatus") or "")}
