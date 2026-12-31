@@ -844,6 +844,13 @@ def _ici(s: Dict[str, Any], inverse: Dict[str, str]) -> List[Any]:
               [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]] for e in s["etapes"]]]
 
 
+def _lignes_mp(b: Optional[Dict[str, Any]]) -> List[str]:
+    """Les lignes bleues d'une version de MyPuls (`_vu`, ou le script entier),
+    une par exemplaire : le même texte posé à deux endroits compte deux fois."""
+    b = b or {}
+    return [x for e in b.get("etapes") or [] for x in e.get("entre") or []] + list(b.get("debut") or []) + list(b.get("fin") or [])
+
+
 def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]] = None) -> None:
     """Met dans `s` la version de MyPuls `sm`. Une étape suit la sienne par
     son numéro MyPuls et garde tout ce que MyPuls ne connaît pas (messages
@@ -851,22 +858,30 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     perd : les lignes d'une étape disparue vont dans `orphelins`. `base` : la
     version de MyPuls connue jusque-là ; une ligne qu'elle avait et que la
     nouvelle n'a plus a été retirée ou réécrite là-bas, elle part d'ici aussi
-    (sinon l'ancienne et la nouvelle restaient côte à côte)."""
+    (sinon l'ancienne et la nouvelle restaient côte à côte). Une ligne que
+    MyPuls a seulement changée de place (étape effacée, ajoutée ou refaite
+    là-bas) suit ce déplacement, une seule fois."""
     inverse = {v: k for k, v in paires.items()}
     vieux = s["etapes"]
     par_mp = {e["mp_id"]: e for e in vieux if e.get("mp_id")}
     la_bas = {em.get("mp_id") for em in sm["etapes"] if em.get("mp_id")}
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
+    # combien de fois chaque ligne, dans la version connue et dans la nouvelle
+    n_base, n_la = collections.Counter(_lignes_mp(base)), collections.Counter(_lignes_mp(sm))
+    otees: set = set()                          # ôtées d'ici de la place où `base` les tenait
+    a_poser: List[Tuple[Dict[str, Any], str, List[str]]] = []
 
     def du_vault(e: Dict[str, Any]) -> List[str]:
         return [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]
 
-    def lignes(ici: List[str], la: List[str], connues: List[str]) -> List[str]:
+    def lignes(ou: Dict[str, Any], k: str, la: List[str], connues: List[str]) -> None:
+        ici = ou.get(k) or []
         parties = [x for x in connues if x not in la]
-        # Ne s'ajoute que ce qui est NEUF là-bas. Une ligne que MyPuls avait
-        # déjà et qui n'est plus ici a été retirée ou réécrite ici exprès : elle
-        # revenait (à côté de sa version réécrite) dès qu'un prix changeait là-bas.
-        return [x for x in ici if x not in parties] + [x for x in la if x not in ici and x not in connues]
+        otees.update(x for x in ici if x in parties)
+        ou[k] = [x for x in ici if x not in parties]
+        # Ce que MyPuls a ici et que le site n'y a pas : posé plus bas, quand on
+        # sait ce qui a quitté sa place (une ligne peut remonter d'une étape).
+        a_poser.append((ou, k, [x for x in la if x not in ici and x not in connues]))
     neuves, repris = [], set()
     for k, em in enumerate(sm["etapes"]):
         v = par_mp.get(em.get("mp_id") or "")
@@ -887,7 +902,11 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
                 connu = c["mp_id"] if c.get("mp_id") in avant else connu
                 v["mp_id"] = em.get("mp_id") or ""
         if v is None or v["cle"] in repris:
-            neuves.append(copy.deepcopy(em))
+            # (ses lignes bleues aussi passent par le tri plus bas : celle qu'une
+            # étape d'ici portait réécrite revenait avec la copie de l'étape)
+            v = {**copy.deepcopy(em), "entre": []}
+            a_poser.append((v, "entre", list(em["entre"])))
+            neuves.append(v)
             continue
         repris.add(v["cle"])
         v["message"], v["prix"] = em["message"], em["prix"]
@@ -895,7 +914,7 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         if du_vault(v) != la:
             # relié à OnlyChat : ses médias y portent le nom d'OnlyChat, quand on connaît le jumeau
             v["medias"] = [{"src": "oc", "id": paires[i]} if s.get("oc_id") and i in paires else {"src": "mym", "id": i} for i in la]
-        v["entre"] = lignes(v.get("entre") or [], em["entre"], (avant.get(connu) or {}).get("entre") or [])
+        lignes(v, "entre", em["entre"], (avant.get(connu) or {}).get("entre") or [])
         neuves.append(v)
     for v in vieux:
         perdus = [x for x in (v.get("nego") or []) + (v.get("entre") or []) if x.strip()]
@@ -905,7 +924,24 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         s["prive"] = False              # ce n'était qu'une liste de messages : c'est devenu un script
     s["etapes"], s["nom"] = neuves, sm["nom"]
     for k in ("debut", "fin"):
-        s[k] = lignes(s.get(k) or [], sm[k], (base or {}).get(k) or [])
+        lignes(s, k, sm[k], (base or {}).get(k) or [])
+    # Ne se pose que ce qui est NEUF là-bas (MyPuls l'a plus de fois qu'avant),
+    # ou ce qui cherche sa place ici : ôté à l'instant de celle où `base` le
+    # tenait, ou en attente dans « orphelins » (les lignes d'une étape disparue
+    # viennent d'y aller). Une ligne que MyPuls avait déjà et que le site n'a
+    # plus a été retirée ou réécrite ici exprès : elle revenait à côté de sa
+    # version réécrite dès qu'un prix changeait là-bas, puis — jugée place par
+    # place — dès que MyPuls la changeait de place (étape effacée, ajoutée ou
+    # refaite là-bas). Et celle que le site a rangée ailleurs reste où il l'a mise.
+    libres = otees | set(s.get("orphelins") or [])
+    for ou, k, la in a_poser:
+        ou[k] = ou[k] + [x for x in la if x not in ou[k] and (x in libres or n_la[x] > n_base[x])]
+    # Une ligne posée dans une étape, au début ou à la fin n'attend plus à part.
+    # Ici, pas seulement au choix « Prendre celle de MyPuls » : le suivi tout
+    # seul passe par là aussi, et la ligne d'une étape effacée là-bas suivait
+    # dans l'étape d'avant ET restait dans « Messages à replacer ».
+    posees = {x for e in neuves for x in (e.get("entre") or []) + (e.get("nego") or [])} | set(s["debut"]) | set(s["fin"])
+    s["orphelins"] = [x for x in s.get("orphelins") or [] if x not in posees]
 
 
 def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]], en_place: bool = True) -> None:
@@ -920,18 +956,24 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
     par_mp = {e["mp_id"]: e for e in s["etapes"] if e.get("mp_id")}
     ici = _bleues(s)
+    # « Neuve » : MyPuls l'a plus de fois qu'avant, où que ce soit. Jugée place
+    # par place, une ligne déjà connue que MyPuls avait seulement changée de
+    # place (une étape ajoutée après elle), ou dont l'étape avait été refaite
+    # sous un autre numéro, passait pour neuve : doublée, ou revenue dans
+    # « Messages à replacer » à côté de sa version réécrite ici.
+    n_base, n_la = collections.Counter(_lignes_mp(base)), collections.Counter(_lignes_mp(sm))
     sans_place: List[str] = []
     for em in sm["etapes"]:
         v, connues = par_mp.get(em.get("mp_id") or ""), (avant.get(em.get("mp_id")) or {}).get("entre") or []
         for x in em.get("entre") or []:
-            if x in connues:
+            if x in connues or n_la[x] <= n_base[x]:
                 continue
             if v is None or not en_place:
                 sans_place.append(x)
             elif x not in (v.get("entre") or []):
                 v["entre"] = (v.get("entre") or []) + [x]
     for k in ("debut", "fin"):
-        neuves = [x for x in sm.get(k) or [] if x not in ((base or {}).get(k) or [])]
+        neuves = [x for x in sm.get(k) or [] if x not in ((base or {}).get(k) or []) and n_la[x] > n_base[x]]
         if en_place:
             s[k] = (s.get(k) or []) + [x for x in neuves if x not in (s.get(k) or [])]
         else:
@@ -1097,13 +1139,26 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
             mp = s["mp"]
             mp.update(ligne=_ligne(x), lu=time.time())
             base = mp.get("base") or neuf
+            if (neuf["nom"] != base.get("nom") and s["nom"].strip() == str(base.get("nom") or "").strip()
+                    and _ici(s, inverse)[1] != _la(base)[1]):
+                # Retouché ici mais pas renommé : le nom du site est le titre de
+                # MyPuls, il le suit sans attendre un choix (comme plus bas quand
+                # le titre perd la marque). Sans ça, ONLYCHAT retiré puis remis
+                # dans le titre là-bas, la copie retouchée restait derrière « Les
+                # voir », et « Garder celle de YouLab » l'y laissait pour de bon.
+                s["nom"], s["v"] = sm["nom"], s.get("v", 1) + 1
+                base = mp["base"] = {**base, "nom": neuf["nom"]}
+                n["suivis"] += 1
             if neuf == base:
                 mp["base"] = neuf
                 # MyPuls est revenu à la version connue : plus de choix à faire —
                 # sauf si le choix porte sur cette version-là (posé à la réunion
                 # avec un script travaillé ici, voir _reunir : il s'effaçait à la
-                # lecture entière suivante, sans que personne ait choisi)
-                if mp.get("conflit") and _vu(mp["conflit"]) != neuf:
+                # lecture entière suivante, sans que personne ait choisi). Et
+                # celui-là tombe quand le site dit la même chose que MyPuls
+                # (aligné à la main dans l'éditeur) : sinon « Changé ici et sur
+                # MyPuls », et une fenêtre sans une seule différence.
+                if mp.get("conflit") and (_vu(mp["conflit"]) != neuf or _ici(s, inverse) == _la(neuf)):
                     mp.pop("conflit")
                 continue
             ici = _ici(s, inverse)
@@ -1699,6 +1754,35 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         _ENVOIS.discard((cle, sid))
 
 
+def _comme_la_bas(s: Dict[str, Any], paires: Dict[str, str]) -> Dict[str, Any]:
+    """Le script tel qu'il partirait : ses médias du vault ramenés à leur jumeau
+    d'OnlyChat quand on le connaît (une copie : la fiche n'est pas touchée)."""
+    s = copy.deepcopy(s)
+    for e in s["etapes"]:
+        for l in (e["medias"], *(q["medias"] for q in e["apres"])):
+            for x in l:
+                if x["src"] == "mym" and x["id"] in paires:
+                    x["src"], x["id"] = "oc", paires[x["id"]]
+    return s
+
+
+def _acter(x: Dict[str, Any], r: Dict[str, Any], greffer: bool = True) -> None:
+    """La fiche prend acte de ce qu'OnlyChat porte : `r`, relu là-bas à
+    l'instant, devient la version connue. À la fin d'un envoi, et quand un envoi
+    d'avant y est passé sans que la fiche l'ait su."""
+    if greffer:
+        _greffer(x, r, par_place=True)
+    # get_script ne rend ni « premier », ni l'ordre, ni le dossier (relevé le
+    # 31/12/2026 ; seule la liste les donne) : ceux de la fiche restent. Sans
+    # ça, après chaque envoi, le script sortait de son dossier à l'écran,
+    # partait en bas de liste et perdait « premier », jusqu'à la relecture.
+    r.update({k: x.get(k, r[k]) for k in ("premier", "ordre", "dossier")})
+    for k in _LIBRES:
+        x[k] = r[k]
+    x["base"], x["v"], x["envoye"] = r, x.get("v", 1) + 1, time.time()
+    x.pop("absent", None)           # il vient d'être relu là-bas : il y est
+
+
 def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     m = _relier(cle)
     s = lire(cle)["scripts"].get(sid)
@@ -1726,6 +1810,23 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
                 # Sans ça : « deux versions », sans rien à choisir.
                 if x is None or int(x.get("v", 1)) != int(s.get("v", 1)):
                     raise Refus("Ce script a changé entre-temps : recharge la page.")
+                if essai and (cle, sid) in _ENVOIS:
+                    # L'envoi d'un autre onglet est encore en route (update_script
+                    # passé, fiche pas encore écrite) : `v` n'a pas bougé, et ce
+                    # qu'on vient de lire là-bas est SA version.
+                    raise Refus("Un envoi de ce script est déjà en cours : attends qu'il finisse.")
+                if forme(la) == forme(_comme_la_bas(x, d["paires"])):
+                    # OnlyChat porte déjà exactement ce que le site a : un envoi
+                    # d'avant y est passé sans que la fiche le sache (réponse
+                    # d'update_script perdue, relecture de fin d'envoi en panne), ou
+                    # le script a été aligné à la main. Rien à choisir : la fiche en
+                    # prend acte, comme à la fin d'un envoi. Avant : « Changé des
+                    # deux côtés », une fenêtre sans une seule différence, et
+                    # « Garder celle d'OnlyChat » sortait de leur étape les messages
+                    # bleus des étapes neuves.
+                    _acter(x, la)
+                    _ecrire(cle, d)
+                    return {"changes": [], "nouveau": False, "actif": bool(la["actif"])} if essai else {"envoye": True, "rien": True}
                 x["conflit"] = la
                 _ecrire(cle, d)
             return {"conflit": True}
@@ -1749,12 +1850,16 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     manquent, pourquoi = _resoudre(m, s)
     if manquent:
         # le bouton « Importer le dossier » n'aide que si le dossier n'est pas
-        # encore sur OnlyChat : pas quand il y est et que l'ordre n'est pas sûr
+        # encore sur OnlyChat : pas quand il y est et que l'ordre n'est pas sûr,
+        # ni quand il y est déjà trouvé (noté dans `apparies`) et que les médias
+        # sans jumeau viennent d'un autre dossier — le clic redemandait le
+        # dossier du script, déjà importé, et la même fenêtre revenait sans fin
+        la_bas = str(s.get("vault") or "") in lire(cle)["apparies"]
         return {"manquent": len(manquent), "dossier": s.get("vault") or "",
                 # (aucun dossier n'explique : le site ne sait pas d'où viennent ces médias, et le dit)
                 "pourquoi": pourquoi or ["aucun dossier du vault déjà importé sur OnlyChat ne contient ces médias : "
                                          "importe d'abord leur dossier là-bas, sous le même nom"],
-                "importer": bool(s.get("vault")) and (not pourquoi or any("pas encore importé" in x for x in pourquoi))}
+                "importer": bool(s.get("vault")) and (any("pas encore importé" in x for x in pourquoi) or (not pourquoi and not la_bas))}
     # la marque ne sert qu'à MyPuls et au site : là-bas le script porte son nom nu
     s["nom"] = _nom_oc(s)
     changes = differences(la, s)
@@ -1802,17 +1907,7 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         x = d["scripts"].get(sid)
         if x is None:
             raise Refus("Le script est envoyé, mais il a disparu du site entre-temps : clique sur ⟳.")
-        if x.get("v") == s.get("v"):
-            _greffer(x, r, par_place=True)
-        # get_script ne rend ni « premier », ni l'ordre, ni le dossier (relevé le
-        # 31/12/2026 ; seule la liste les donne) : ceux de la fiche restent. Sans
-        # ça, après chaque envoi, le script sortait de son dossier à l'écran,
-        # partait en bas de liste et perdait « premier », jusqu'à la relecture.
-        r.update({k: x.get(k, r[k]) for k in ("premier", "ordre", "dossier")})
-        for k in _LIBRES:
-            x[k] = r[k]
-        x["base"], x["v"], x["envoye"] = r, x.get("v", 1) + 1, time.time()
-        x.pop("absent", None)           # il vient d'être relu là-bas : il y est
+        _acter(x, r, greffer=x.get("v") == s.get("v"))
         _ecrire(cle, d)
     # ce qu'OnlyChat a gardé autrement que demandé se voit, au lieu de passer
     ecarts = differences(s, r)
@@ -1905,10 +2000,8 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
                 raise Refus("Il n'y a plus de choix à faire : recharge la page.")
             _jeter(d, s, "choix entre le site et MyPuls")
             if val == "mypuls":
+                # (une ligne qui attendait sans place et que cette version pose dans une étape n'attend plus : _suivre)
                 _suivre(s, sm, d["paires"], mp.get("base"))
-                # une ligne qui attendait sans place et que cette version pose dans une étape n'attend plus
-                posees = {x for e in s["etapes"] for x in e.get("entre") or []} | set(s.get("debut") or []) | set(s.get("fin") or [])
-                s["orphelins"] = [x for x in s.get("orphelins") or [] if x not in posees]
             else:
                 # Le site garde son contenu, mais ce que MyPuls a ajouté de bleu
                 # vient quand même : la fenêtre du choix ne montre que les textes,
@@ -1925,8 +2018,12 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             _jeter(d, s, "choix entre les deux versions")
             if val == "onlychat":
                 # jamais relié : ses étapes n'ont pas encore de numéro OnlyChat,
-                # les messages bleus suivent la leur par sa place
-                _greffer(s, r, par_place=not s.get("base"))
+                # les messages bleus suivent la leur par sa place. Pareil quand
+                # les deux versions disent la même chose (un choix posé après
+                # une réponse perdue : rien à choisir) : par le numéro, les
+                # messages bleus des étapes neuves, encore sans numéro ici,
+                # sortaient de leur étape.
+                _greffer(s, r, par_place=not s.get("base") or forme(r) == forme(_comme_la_bas(s, d["paires"])))
             else:
                 s.pop("conflit")
             s["base"] = r
