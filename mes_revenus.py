@@ -194,10 +194,10 @@ def creer_lien(fiches: Dict[str, str], discord: str, uid: str, maintenant: Optio
 # Andy qui peuvent modifier. Avec moi. »
 # Pseudos Discord lus sur YouLab AGENCY le 21/12/2026 (roles BOSS / MINI BOSS
 # et organigramme). Modifiable sans toucher au code : data/mes_revenus_acces.json
-# avec les memes cles.
+# avec les memes cles. Kiah a quitte l'agence le 22/12/2026 : retire.
 ACCES_DEFAUT = {
     "proprietaire": "479005370438778891",               # yous1m
-    "modifier": ["yous1m", "boya02_0", "kiah0569", "andeye7"],
+    "modifier": ["yous1m", "boya02_0", "andeye7"],
     "voir": ["ozen2.8", "ghost_45605", "ghost_me0436", "cdg__ghost", "skurt01577", "jes229", "im_esdras2.0"],
 }
 
