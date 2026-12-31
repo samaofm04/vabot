@@ -91,6 +91,34 @@ proxeasy.synchroniser()
 verifier("proxeasy efface pendant un releve : la fin du releve ne rallume pas",
          VU == ["lu", "tous"] and proxeasy.etat()["mode"] == "arret", VU)
 
+# ─── recrutement_tg : reponses Telegram aux candidats, annonces a l'equipe ───
+import recrutement_tg as rt
+rt.DATA_DIR = TMP
+rt.F_REGLAGES, rt.F_DISCORD, rt.F_TELEGRAM = TMP / "r.json", TMP / "d.json", TMP / "t.json"
+R_ON = {"actif": True, "token": "123456:" + "x" * 35, "lien": "https://discord.gg/abc", "accueil": "Salut"}
+R_OFF = {**R_ON, "actif": False}
+VU = []
+rt._tg = lambda *a, **k: VU.append(a[1]) or {}
+rt._api = lambda *a, **k: VU.append(a) or (200, [])
+rt._guilde = lambda: VU.append("guilde") or None
+
+
+def r_lire():
+    VU.clear()
+    for f in (rt.tour_telegram, rt.tour_discord):
+        try:
+            f()
+        except Exception:                                 # noqa: BLE001  le faux serveur ne va pas plus loin
+            pass
+    return bool(VU)
+
+
+poser = cas("recrutement_tg", rt.F_REGLAGES, R_ON, r_lire, R_OFF, ({**R_ON, "actif": "oui"},), sans=False)
+poser(None, R_ON)
+verifier("recrutement_tg efface : le token et l'accueil sont repris de la copie",
+         rt._lire(rt.F_REGLAGES) == {k: v for k, v in R_ON.items() if k != "actif"})
+verifier("recrutement_tg efface : la page dit en pause", "Activer" in rt.page_html() and "Mettre en pause" not in rt.page_html())
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
