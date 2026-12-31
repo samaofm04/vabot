@@ -64853,6 +64853,7 @@ def create_app():
     # ratés se comptent aussi tous visiteurs confondus, car l'adresse d'un
     # visiteur s'invente en visant le VPS sans Cloudflare. Au-delà, LUI seul est
     # en pause ; un compte entre toujours avec son propre mot de passe.
+    # Un navigateur déjà reconnu n'est pas concerné (_navigateur_reconnu).
     _MAITRE_RATES: list = []
     _MAITRE_MAX = 30
 
@@ -64863,6 +64864,63 @@ def create_app():
         if len(_MAITRE_RATES) < _MAITRE_MAX:
             return 0
         return max(1, int(_LOGIN_BLOCK_S - (maintenant - _MAITRE_RATES[0])))
+
+    # Un inconnu qui insiste (un essai toutes les 20 secondes) tenait cette
+    # pause sans fin : le propriétaire restait dehors. Un navigateur qui a déjà
+    # ouvert le site avec un accès complet garde donc une preuve signée, et la
+    # pause des autres ne le touche plus. Elle n'ouvre rien : elle dit seulement
+    # de compter SES essais ratés à part. L'adresse ne pouvait pas servir de
+    # preuve, un visiteur peut encore se l'inventer (nginx, voir _login_ip).
+    _NAV_COOKIE, _NAV_DUREE_S = "navigateur_reconnu", 180 * 86400
+
+    def _nav_signeur():
+        import hashlib as _hl_nav
+        import hmac as _hm_nav
+        from itsdangerous import URLSafeTimedSerializer
+        # Le mot de passe du site entre dans la signature : le changer annule
+        # toutes les preuves, comme il coupe toutes les sessions.
+        cle = _hm_nav.new(str(app.secret_key).encode("utf-8"),
+                          b"navigateur-reconnu:" + WEB_PASSWORD.encode("utf-8"),
+                          _hl_nav.sha256).hexdigest()
+        return URLSafeTimedSerializer(cle, salt="navigateur-reconnu")
+
+    def _navigateur_reconnu(duree: int = _NAV_DUREE_S) -> str:
+        """Le nom du compte entré depuis ce navigateur, "" s'il est inconnu."""
+        from itsdangerous import BadData
+        brut = request.cookies.get(_NAV_COOKIE) or ""
+        if not brut:
+            return ""
+        try:
+            nom = _nav_signeur().loads(brut, max_age=duree)
+        except BadData:
+            return ""
+        return nom if isinstance(nom, str) else ""
+
+    @app.after_request
+    def _retenir_navigateur(response):
+        # À l'ouverture de l'accueil, pas à la connexion : un navigateur déjà
+        # connecté avant ce correctif reçoit sa preuve sans rien refaire. Accès
+        # complet seulement : un compte limité s'en servirait pour essayer le
+        # mot de passe du site. Refaite chaque semaine, elle ne finit que si on
+        # ne vient plus.
+        try:
+            if (request.method == "GET" and request.path == "/"
+                    and session.get("auth") is True
+                    and _navigateur_reconnu(7 * 86400) != (session.get("username") or "")
+                    and is_auth() and _is_admin()):
+                response.set_cookie(
+                    _NAV_COOKIE, _nav_signeur().dumps(session.get("username") or ""),
+                    max_age=_NAV_DUREE_S, httponly=True, samesite="Lax",
+                    secure=app.config["SESSION_COOKIE_SECURE"])
+        except Exception as e:
+            log.warning(f"navigateur non retenu pour la connexion: {e}")
+        return response
+
+    def _login_cle() -> str:
+        """À qui compter un essai raté : au compte pour un navigateur reconnu
+        (vider ses cookies ou en garder dix n'ajoute rien), sinon à l'adresse."""
+        nom = _navigateur_reconnu()
+        return f"navigateur reconnu de {nom}" if nom else _login_ip()
 
     def _login_ip() -> str:
         import ipaddress as _ipa
@@ -64880,7 +64938,7 @@ def create_app():
 
     def _login_blocked() -> int:
         import time as _t_lb
-        rec = _LOGIN_FAILS.get(_login_ip())
+        rec = _LOGIN_FAILS.get(_login_cle())
         if not rec:
             return 0
         n, last = rec
@@ -64888,20 +64946,20 @@ def create_app():
             return 0
         left = int(_LOGIN_BLOCK_S - (_t_lb.time() - last))
         if left <= 0:
-            _LOGIN_FAILS.pop(_login_ip(), None)
+            _LOGIN_FAILS.pop(_login_cle(), None)
             return 0
         return left
 
     def _login_note(ok: bool):
         import time as _t_ln
-        ip = _login_ip()
+        cle = _login_cle()
         if ok:
-            _LOGIN_FAILS.pop(ip, None)
+            _LOGIN_FAILS.pop(cle, None)
             return
-        n, _ = _LOGIN_FAILS.get(ip, (0, 0))
-        _LOGIN_FAILS[ip] = (n + 1, _t_ln.time())
+        n, _ = _LOGIN_FAILS.get(cle, (0, 0))
+        _LOGIN_FAILS[cle] = (n + 1, _t_ln.time())
         if n + 1 >= _LOGIN_MAX:
-            print(f"[secu] login bloqué {_LOGIN_BLOCK_S}s pour {ip} ({n+1} échecs)", flush=True)
+            print(f"[secu] login bloqué {_LOGIN_BLOCK_S}s pour {cle} ({n+1} échecs)", flush=True)
     # Demarre l'auto-scrape Instagram en background
     _start_auto_scrape_daemon()
     # Job quotidien "Activité VA" (scan comptes JB + pénalités)
@@ -66132,11 +66190,12 @@ def create_app():
             if _blk:
                 return _render_login(
                     f"Trop de tentatives — réessaie dans {max(1, _blk // 60)} min.")
-            _pause = _maitre_en_pause()
+            _reconnu = _navigateur_reconnu()
+            _pause = 0 if _reconnu else _maitre_en_pause()
             _ok_login = (_check_web_login(username, password, maitre=False) if _pause
                          else _check_web_login(username, password))
             _login_note(_ok_login)
-            if not _ok_login and not _pause:
+            if not _ok_login and not _pause and not _reconnu:
                 _MAITRE_RATES.append(time.time())
                 if len(_MAITRE_RATES) == _MAITRE_MAX:
                     print(f"[secu] mot de passe du site en pause ({_MAITRE_MAX} échecs, "
@@ -66173,8 +66232,9 @@ def create_app():
             if _pause:
                 return _render_login(
                     "Trop d'essais ratés sur le site : le mot de passe du site est en pause "
-                    f"{max(1, _pause // 60)} min. Un compte entre toujours avec son nom "
-                    "et son propre mot de passe.")
+                    f"{max(1, _pause // 60)} min, ou plus si ça continue. Pour entrer maintenant : "
+                    "ton nom de compte et son propre mot de passe, ou un navigateur où tu "
+                    "t'es déjà connecté.")
             return _render_login("Nom d'utilisateur ou mot de passe incorrect")
         if not is_auth():
             return _render_login()

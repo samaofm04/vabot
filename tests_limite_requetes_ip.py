@@ -178,7 +178,146 @@ try:
 finally:
     w.time.time = _vrai
 
-print("5. La liste des sessions")
+print("5. Un inconnu qui insiste n'enferme pas le propriétaire dehors")
+import re as _re                 # noqa: E402
+from itsdangerous import URLSafeTimedSerializer  # noqa: E402
+
+COMPTES["bob"] = {"role": "chatter", "password_hash": w._hash_password("a-bob")}
+MAITRE = "maitre-du-banc"
+
+
+def ouvre(c):
+    """Une vraie arrivée : la connexion, la page d'accueil, puis il se déconnecte."""
+    c.get("/")
+    c.get("/logout")
+
+
+def connu(app, mdp=MAITRE, nom="", ip="41.6.0.1"):
+    c = app.test_client()
+    assert essai(c, mdp, nom, ip=ip).status_code == 302
+    ouvre(c)
+    return c
+
+
+def noyer(app, n=30, reseau=7):
+    c = app.test_client()
+    for i in range(n):
+        essai(c, "faux", ip=f"41.{reseau}.{i // 250}.{i % 250}")
+
+
+def refuse(r):
+    return r.status_code == 200
+
+
+def preuves(c):
+    return [k for k in c._cookies.values() if k.key == "navigateur_reconnu"]
+
+
+app = neuve()
+habituel, telephone = connu(app), connu(app, "a-lui", "admin", ip="41.6.0.2")
+inconnu, vus = app.test_client(), []
+dedans = {"habituel": 0, "telephone": 0, "neuf, mot de passe du site": 0, "neuf, son compte": 0}
+_vrai, _pareil = w.time.time, w.hmac_compare_str
+horloge = [_vrai()]
+w.time.time = lambda: horloge[0]
+w.hmac_compare_str = lambda m, a, b: (vus.append(a) if b == MAITRE and a == "faux" else None) or _pareil(m, a, b)
+try:
+    for i in range(360):                     # deux heures, un essai toutes les 20 secondes
+        horloge[0] += 20
+        essai(inconnu, "faux", ip=f"41.8.{i // 250}.{i % 250}")
+        if i >= 60 and i % 6 == 0:           # 50 fois, il essaie d'entrer
+            for qui, c, mdp, nom in (("habituel", habituel, MAITRE, ""), ("telephone", telephone, MAITRE, ""),
+                                     ("neuf, mot de passe du site", app.test_client(), MAITRE, ""),
+                                     ("neuf, son compte", app.test_client(), "a-lui", "admin")):
+                dedans[qui] += essai(c, mdp, nom, ip=f"41.9.0.{i % 250}").status_code == 302
+                c.get("/logout")
+    check("deux heures d'attaque : son navigateur habituel entre 50 fois sur 50", dedans["habituel"] == 50, dedans)
+    check("un navigateur connu par son compte aussi", dedans["telephone"] == 50, dedans)
+    check("navigateur neuf : son nom de compte et son mot de passe entrent 50 fois sur 50",
+          dedans["neuf, son compte"] == 50, dedans)
+    check("navigateur neuf, mot de passe du site seul : encore en pause (limite connue)",
+          dedans["neuf, mot de passe du site"] < 50, dedans)
+    check("l'inconnu n'a pas gagné d'essais : 30 par 10 minutes au plus", len(vus) <= 30 * 12, len(vus))
+    print(f"     (deux heures : {dedans} ; essais de l'inconnu comparés : {len(vus)} sur 360)")
+    vus.clear()
+    horloge[0] += 700
+    for i in range(1200):                    # en rafale : 1200 essais en dix minutes
+        horloge[0] += 0.5
+        essai(inconnu, "faux", ip=f"41.10.{i // 250}.{i % 250}")
+    check("en rafale : 30 essais comparés sur 1200", len(vus) == 30, len(vus))
+finally:
+    w.time.time, w.hmac_compare_str = _vrai, _pareil
+
+app = neuve()
+c = connu(app, ip="41.6.0.9")
+for _ in range(9):
+    essai(app.test_client(), "faux", ip="41.6.0.9")
+check("un inconnu qui écrit SON adresse ne bloque pas non plus son navigateur",
+      essai(c, MAITRE, ip="41.6.0.9").status_code == 302)
+c.get("/logout")
+reps = [essai(c, "faux", ip=f"41.6.1.{i}") for i in range(9)]
+check("le navigateur reconnu reste limité : 8 essais ratés, puis 10 minutes", not bloque(reps[7]) and bloque(reps[8]))
+c2 = connu(app, ip="41.6.2.1")
+check("ses erreurs ne mettent pas le site en pause pour les autres", c2 is not None)
+
+app = neuve()
+c = admin()
+c.application = app
+c.get("/")
+c.get("/logout")
+noyer(app)
+check("déjà connecté avant la mise à jour : ouvrir le site suffit à être reconnu",
+      essai(c, MAITRE, ip="41.6.3.1").status_code == 302)
+c.get("/logout")
+r = c.get("/")
+check("la preuve seule ne donne aucun droit : c'est la page de connexion", 'name="password"' in r.get_data(as_text=True)
+      and c.post("/settings/role/add", data={"username": "x"}).status_code in (302, 401, 403))
+p = preuves(c)
+check("la preuve : illisible par le JavaScript, jamais envoyée par un autre site",
+      len(p) == 1 and p[0].http_only and p[0].same_site == "Lax", p)
+
+print("   La preuve ne s'invente pas")
+
+
+def avec(valeur):
+    k = app.test_client()
+    k.set_cookie("navigateur_reconnu", valeur)
+    return essai(k, MAITRE, ip="41.6.4.1")
+
+
+bonne = p[0].value if p else ""
+check("la vraie, copiée, est reconnue (témoin)", bonne and not refuse(avec(bonne)))
+faux = {"vide": "", "admin": "admin", "modifiée": bonne[:-2] + ("AA" if bonne[-2:] != "AA" else "BB"),
+        "signée par une autre clé": URLSafeTimedSerializer("autre", salt="navigateur-reconnu").dumps("admin"),
+        "sans signature": bonne.rsplit(".", 1)[0]}
+check("inventée, modifiée ou signée ailleurs : inconnu", all(refuse(avec(v)) for v in faux.values()),
+      {n: avec(v).status_code for n, v in faux.items()})
+b = connu(app, "a-bob", "bob", ip="41.6.5.1")
+check("un compte limité n'en reçoit pas : elle servirait à essayer le mot de passe du site",
+      not preuves(b) and refuse(essai(b, MAITRE, ip="41.6.5.2")))
+w.WEB_PASSWORD = "nouveau-mot"
+try:
+    k = app.test_client()
+    k.set_cookie("navigateur_reconnu", bonne)
+    check("mot de passe du site changé : les anciennes preuves ne valent plus",
+          refuse(essai(k, "nouveau-mot", ip="41.6.6.1")))
+finally:
+    w.WEB_PASSWORD = MAITRE
+w.time.time = lambda: _vrai() + 181 * 86400
+try:
+    noyer(app, reseau=11)
+    check("après 180 jours sans venir : plus reconnu", refuse(avec(bonne)))
+finally:
+    w.time.time = _vrai
+
+app = neuve()
+noyer(app)
+page = essai(app.test_client(), MAITRE, ip="41.6.7.1").get_data(as_text=True)
+check("sur un navigateur neuf, la page dit quoi faire", "nom de compte" in page and "navigateur" in page,
+      _re.sub("<[^>]+>", " ", page)[-300:])
+del COMPTES["bob"]
+
+print("6. La liste des sessions")
 fichier = TMP / "data" / "active_sessions.json"
 fichier.unlink(missing_ok=True)
 app = neuve()
@@ -208,7 +347,7 @@ page = k.get("/?tab=ssecurity").get_data(as_text=True)
 check("60 sessions de plus : la plus ancienne se voit encore et se déconnecte",
       "41.4.0.2" in page and f"value='{b}'" in page and page.count("41.5.0.") == 60, page.count("41.5.0."))
 
-print("6. Isolation")
+print("7. Isolation")
 check("rien écrit dans le vrai data/",
       (sorted(str(p) for p in (BOT / "data").rglob("*")) if (BOT / "data").exists() else None) == AVANT)
 
