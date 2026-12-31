@@ -30,7 +30,7 @@ TMP = Path(tempfile.mkdtemp())
 te.FICHIER, sc.DOSSIER, sd.TMP, sd.LIBRE = TMP / "envois.json", TMP / "scripts", TMP / "tmp", 0
 sd.td.SEMAINES = TMP / "semaines.json"
 sd.te.safe_json.write(sd.td.SEMAINES, {"root_id": "racine"})
-te.REGARD_S = 0
+te.REGARD_S, te.RELIRE_S = 0, (0, 0)
 
 FICHIERS = {}
 
@@ -104,6 +104,7 @@ class Vault:
 
     def __init__(self):
         self.d, self.n, self.rate = {"10": ["SCRIPT ROSE", []]}, 100, ""
+        self.reperes, self.fige = [], 0         # (repère reçu de la file, vrai repère) ; numéro rendu de force
 
     def dossiers(self, compte):
         assert compte == 1733
@@ -120,15 +121,16 @@ class Vault:
     def repere(self, compte, dossier):
         return max([x[0] for x in self.d[dossier][1]] or [0])
 
-    def envoyer(self, compte, dossier, nom, octets):
+    def envoyer(self, compte, dossier, nom, octets, repere=None):
         if nom == self.rate:
             raise te.Refus("panne")
+        self.reperes.append((repere, self.repere(compte, dossier)))
         self.n += 1
         self.d[dossier][1].append((self.n, nom, bytes(octets[0:len(octets)])))
         return f"k|{self.n - 1}"
 
     def visible(self, compte, dossier, suivi):
-        self.numero = self.n
+        self.numero = self.fige or self.n
         return True
 
 
@@ -230,6 +232,19 @@ while te.une(MP, None):
     pass
 c.get("/scripts/etat?m=emma")
 ok("case décochée : pas de script", len(sc.lire("emma")["scripts"]) == 2)
+# 31/12/2026, script 3 d'Emma : MyPuls a rendu un dossier vide entre deux lectures,
+# 005.png a reçu le numéro de 001.png, et le script en aurait sauté un sans le dire
+ok("le dépôt reçoit de la file le repère qu'elle a lu et noté", MP.reperes and all(a == b for a, b in MP.reperes))
+post("drive/envoyer", m="emma", medias=["ap1", "ap2"], nouveau="Numero double")
+te.une(MP, None)
+MP.fige = MP.n                                  # le numéro du premier, rendu aussi pour le deuxième
+while te.une(MP, None):
+    pass
+MP.fige = 0
+r = c.get("/scripts/drive/envoi?m=emma").get_json()
+ok("un numéro rendu pour deux médias : noté une seule fois, l'autre est inconnu",
+   sorted(x["numero"] for x in te._lire()["envoyes"]["emma"][r["envoi"]["dossier"]["id"]].values()) == [0, MP.n - 1])
+ok("… et le script le compte manquant au lieu de le sauter en silence", r["rempli"].get("places") == 1 and r["rempli"].get("manquent") == 1)
 
 # --- garde-fous
 sd.LIBRE = 1 << 60

@@ -287,16 +287,22 @@ class MyPuls:
                 for x in j.get("items") or []]
 
     def repere(self, compte: int, dossier: str) -> int:
-        """Le plus récent média du dossier : ce qui le dépasse est arrivé après."""
+        """Le plus récent média du dossier : ce qui le dépasse est arrivé après.
+        0 : MyPuls rend le dossier vide."""
         return max([x["id"] for x in self.contenu(compte, dossier)] or [0])
 
     # --- dépôt
 
-    def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes) -> str:
-        """Dépose le fichier et rend son suivi. Le traitement se lit avec visible()."""
+    def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes, repere: Optional[int] = None) -> str:
+        """Dépose le fichier et rend son suivi. Le traitement se lit avec visible().
+        `repere` : celui que la file vient de lire et de noter (tenues_envoi.une) ;
+        donné, le dossier n'est pas relu ici. Le 31/12/2026, cette deuxième
+        lecture a reçu un dossier VIDE entre deux lectures justes : le suivi de
+        005.png est parti avec le repère 0, et visible() a pris pour lui le plus
+        vieux média du dossier, celui de 001.png."""
         if str(dossier) not in {x["id"] for x in self.dossiers(compte)}:
             raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
-        repere = self.repere(compte, dossier)
+        repere = self.repere(compte, dossier) if repere is None else int(repere)
         if self._est_of(compte):
             octets = micro_zoom(nom, octets)
         genre = mimetypes.guess_type(nom)[0] or "application/octet-stream"

@@ -15,6 +15,11 @@ déjà parti. Une coupure en plein envoi ne dit pas si la photo est arrivée :
 `repere` (le dernier média du dossier, noté juste avant) permet de regarder,
 au lieu de renvoyer à l'aveugle.
 
+UNE LECTURE DE MYPULS NE FAIT PAS FOI SEULE : il rend parfois un dossier vide
+ou en retard (31/12/2026). Le repère d'un fichier est lu une fois, ici, et ne
+descend jamais sous le plus grand numéro déjà noté dans le dossier ; une photo
+n'est oubliée que si le dossier, relu, ne la montre toujours pas.
+
 Ce module ne publie rien et n'écrit à aucun fan : il range dans la
 médiathèque, et ne sait rien faire d'autre.
 """
@@ -60,6 +65,10 @@ PAGE = 48
 #: (MYM met une vingtaine de secondes à montrer une image).
 DOUTE_S = {"mp4": 300, "mov": 300}
 DOUTE_DEFAUT_S = 90
+#: Les pauses avant de relire un dossier que MyPuls rend vide, ou sans des
+#: photos qu'on y connaît : il n'est cru que s'il le redit à chaque fois.
+#: 4 secondes au plus, et seulement dans ce cas-là.
+RELIRE_S = (2, 2)
 
 _VERROU = threading.RLock()
 _REVEIL = threading.Event()
@@ -97,54 +106,92 @@ def _deja(d: Dict[str, Any], model: str, dossier: str) -> Dict[str, Any]:
     return d["envoyes"].setdefault(model, {}).setdefault(str(dossier), {})
 
 
+def _numero(v: Any) -> int:
+    """Le numéro MyPuls noté pour une photo ; 0 : inconnu."""
+    try:
+        return int(v.get("numero") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0                        # une ligne d'une autre forme n'arrête pas la file
+
+
+def _of(mp, compte: int) -> bool:
+    """Un compte OnlyFans ? MyPuls y montre un dossier en retard, souvent vide
+    juste après l'envoi : ce qu'une lecture n'y montre pas ne prouve rien.
+    Dans le doute, oui."""
+    try:
+        return bool(getattr(mp, "_est_of", lambda c: False)(compte))
+    except Exception as x:                                        # noqa: BLE001
+        print(f"[tenues] plateforme du compte {compte} illisible ({type(x).__name__}) : traite comme OnlyFans", flush=True)
+        return True
+
+
 def relire(model: str, dossier: str, mp) -> None:
     """Oublie les photos qui ne sont PLUS dans le dossier chez MyPuls. Le
     22/12/2026 il avait vidé 12/26 pour recommencer : le site les croyait
     encore dedans et ne renvoyait rien. Dans le doute, une photo reste « déjà
-    là » : mieux vaut ne pas la renvoyer que la mettre en double."""
+    là » : mieux vaut ne pas la renvoyer que la mettre en double.
+
+    Une lecture ne suffit pas pour oublier. Le 31/12/2026, pendant l'envoi du
+    script 3 d'Emma, MyPuls a rendu son dossier VIDE une fois, entre deux
+    lectures justes : tombée ici, cette lecture aurait fait oublier tout le
+    dossier, et les photos seraient reparties en double. Une photo n'est
+    oubliée que si le dossier, relu après chaque pause de RELIRE_S, ne la
+    montre à aucune lecture ; un dossier vraiment vidé le redit à chaque fois."""
     debut = int(time.time())
-    try:
-        ids = [x["id"] for x in mp.contenu(_compte(model), dossier)]
-    except Exception as x:                                        # noqa: BLE001
-        print(f"[tenues] contenu du dossier illisible : {type(x).__name__} {x}"[:200], flush=True)
-        return
-    # MyPuls ne montre que les PAGE plus récents : plus vieux, on ne sait pas
-    plancher = min(ids) if len(ids) >= PAGE else 0
-    with _VERROU:
-        d = _lire()
-        deja = _deja(d, model, dossier)
-        reperes = {}
-        for i, v in deja.items():
-            fin = str(v.get("media") or "").rsplit("|", 1)
-            reperes[i] = int(fin[1]) if len(fin) == 2 and fin[1].isdigit() else None
-        # OnlyFans ne rend pas de numéro, et MyPuls y montre un dossier en retard :
-        # vu vide juste après l'envoi, il faisait oublier tout le dossier (52 photos
-        # du FEED de Lexie, que la page disait jamais envoyées, 31/12/2026). Sans
-        # numéro sur OnlyFans, une photo reste donc « déjà là ».
+    doute: Optional[set] = None         # les photos qu'aucune lecture n'a montrées
+    for tour, pause in enumerate((0, *RELIRE_S)):
+        if pause:
+            time.sleep(pause)
         try:
-            of = bool(getattr(mp, "_est_of", lambda c: False)(_compte(model)))
-        except Exception:                                         # noqa: BLE001
-            of = True
-        partis = []
-        for i, v in deja.items():
-            if int(v.get("quand") or 0) >= debut:
+            compte = _compte(model)
+            ids = [x["id"] for x in mp.contenu(compte, dossier)]
+        except Exception as x:                                    # noqa: BLE001
+            print(f"[tenues] contenu du dossier illisible : {type(x).__name__} {x}"[:200], flush=True)
+            return
+        # MyPuls ne montre que les PAGE plus récents : plus vieux, on ne sait pas
+        plancher = min(ids) if len(ids) >= PAGE else 0
+        with _VERROU:
+            d = _lire()
+            deja = _deja(d, model, dossier)
+            reperes = {}
+            for i, v in deja.items():
+                fin = str(v.get("media") or "").rsplit("|", 1)
+                reperes[i] = int(fin[1]) if len(fin) == 2 and fin[1].isdigit() else None
+            # OnlyFans ne rend pas de numéro, et MyPuls y montre un dossier en retard :
+            # vu vide juste après l'envoi, il faisait oublier tout le dossier (52 photos
+            # du FEED de Lexie, que la page disait jamais envoyées, 31/12/2026). Sans
+            # numéro sur OnlyFans, une photo reste donc « déjà là ».
+            of = _of(mp, compte)
+            partis = []
+            for i, v in deja.items():
+                if doute is not None and i not in doute:
+                    continue            # une lecture d'avant la montrait
+                if int(v.get("quand") or 0) >= debut:
+                    continue
+                if of and not v.get("numero"):
+                    continue
+                if v.get("numero"):
+                    bas, haut = int(v["numero"]) - 1, int(v["numero"])
+                elif reperes[i] is None:
+                    continue
+                else:       # sans son numéro : entre son repère et celui de la suivante
+                    bas = reperes[i]
+                    haut = min([r for r in reperes.values() if r is not None and r > bas] or [float("inf")])
+                if bas + 1 >= plancher and not any(bas < n <= haut for n in ids):
+                    partis.append(i)
+            revues = [i for i in doute or () if i in deja and i not in partis]
+            if revues:
+                print(f"[tenues] dossier {dossier} de {model} : {len(revues)} photos absentes d'une lecture, "
+                      "pas de la suivante : gardees", flush=True)
+            if partis and tour < len(RELIRE_S):
+                doute = set(partis)     # pas cru sur une lecture : relu après la pause
                 continue
-            if of and not v.get("numero"):
-                continue
-            if v.get("numero"):
-                bas, haut = int(v["numero"]) - 1, int(v["numero"])
-            elif reperes[i] is None:
-                continue
-            else:       # sans son numéro : entre son repère et celui de la suivante
-                bas = reperes[i]
-                haut = min([r for r in reperes.values() if r is not None and r > bas] or [float("inf")])
-            if bas + 1 >= plancher and not any(bas < n <= haut for n in ids):
-                partis.append(i)
-        for i in partis:
-            del deja[i]
-        if partis:
-            safe_json.write(FICHIER, d)
-            print(f"[tenues] {len(partis)} photos de {model} ne sont plus dans le dossier {dossier}", flush=True)
+            for i in partis:
+                del deja[i]
+            if partis:
+                safe_json.write(FICHIER, d)
+                print(f"[tenues] {len(partis)} photos de {model} ne sont plus dans le dossier {dossier}", flush=True)
+            return
 
 
 def _compte(model: str) -> int:
@@ -358,10 +405,56 @@ def _attendre(mp, compte: int, dossier: str, media: str, nom: str) -> None:
         time.sleep(REGARD_S)
 
 
-def _arrivee(mp, compte: int, dossier: str, p: Dict[str, Any]) -> str:
+def _repere(mp, model: str, compte: int, dossier: str, numeros: List[int]) -> int:
+    """Le repère du fichier qui va partir : le plus récent média du dossier.
+    Lu ICI, une fois ; noté dans la file, puis donné tel quel au dépôt. Le
+    31/12/2026 (script 3 d'Emma, MYM), le dépôt le relisait de son côté et
+    MyPuls lui a rendu le dossier vide : 005.png est parti avec le repère 0 et
+    a reçu le numéro du plus vieux média du dossier, celui de 001.png ; puis
+    006.png celui de 005.png. Le script aurait été rempli avec 14 médias sur 15.
+
+    `numeros` : ceux déjà notés pour ce dossier (0 : inconnu). Un média arrivé
+    après eux porte un numéro plus grand : sous le plus grand d'entre eux, la
+    lecture est vide ou en retard, et c'est lui le repère. Un dossier rendu
+    vide alors qu'on y connaît des médias est d'abord relu après chaque pause
+    de RELIRE_S : il peut contenir des médias que le site n'a pas notés.
+    Rien de tout cela n'arrête la file."""
+    lu, relu = int(mp.repere(compte, dossier) or 0), 0
+    while numeros and not lu and relu < len(RELIRE_S):
+        time.sleep(RELIRE_S[relu])
+        relu += 1
+        try:
+            lu = int(mp.repere(compte, dossier) or 0)
+        except Exception as x:                                    # noqa: BLE001
+            # la relecture est une précaution : qu'elle rate n'arrête pas l'envoi
+            print(f"[tenues] relecture du dossier {dossier} de {model} ratee : {type(x).__name__} {x}"[:200], flush=True)
+            break
+    plancher = max(numeros or [0])
+    if relu:
+        print(f"[tenues] dossier {dossier} de {model} rendu vide alors que des medias y sont connus : relu {relu} fois, "
+              + ("toujours vide" if not lu else "il les montre de nouveau"), flush=True)
+    if lu < plancher:
+        print(f"[tenues] dossier {dossier} de {model} : repere lu {lu}, sous le plus grand numero connu {plancher} ; {plancher} garde", flush=True)
+    return max(lu, plancher)
+
+
+def _remonte(suivi: str, plancher: int, nom: str) -> str:
+    """Le suivi « clé|repère » d'un fichier repris, son repère jamais sous le
+    plus grand numéro déjà connu dans le dossier. Ce qu'a écrit le code d'avant
+    le 31/12/2026 peut porter le repère d'une lecture vide (0 pour 005.png) :
+    repris tel quel après un redémarrage, il ferait dire arrivé, ou visible, un
+    fichier qui ne l'est pas, avec le numéro d'un autre."""
+    cle, barre, repere = suivi.rpartition("|")
+    if not barre or not repere.isdigit() or int(repere) >= plancher:
+        return suivi
+    print(f"[tenues] {nom} repris : son repere {repere} est sous le plus grand numero connu {plancher} ; {plancher} garde", flush=True)
+    return f"{cle}|{plancher}"
+
+
+def _arrivee(mp, compte: int, dossier: str, p: Dict[str, Any], plancher: int = 0) -> str:
     """Après une coupure : le suivi de la photo si le dossier la montre, sinon
     vide. Un seul fichier part à la fois : un média plus récent est celui-ci."""
-    suivi = f"|{p['repere']}"
+    suivi = _remonte(f"|{p['repere']}", plancher, p["nom"])
     fin = time.time() + DOUTE_S.get(p["nom"].rsplit(".", 1)[-1].lower(), DOUTE_DEFAUT_S)
     while not mp.visible(compte, dossier, suivi):
         if time.time() >= fin:
@@ -378,12 +471,20 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         e, p = _suivante(d)
         if p:
             p["etat"] = "envoi"
+            # les numéros déjà notés dans ce dossier (0 : inconnu)
+            numeros = [_numero(v) for v in _deja(d, e["model"], e["dossier"]["id"]).values()]
         safe_json.write(FICHIER, d)
     if not p:
         return False
     global _ENVOYEUR
     _ENVOYEUR, mp.avance, mp.numero = mp, 0, None
     raison, media, compte, dossier = "", p.get("media") or "", _compte(e["model"]), e["dossier"]["id"]
+    if _of(mp, compte):
+        # OnlyFans : un dossier rendu vide ou en retard y est l'état normal, et
+        # le numéro vient du service d'envoi sans avoir été vu dans le dossier.
+        # Ni relecture ni plancher : le repère y reste la lecture, comme avant.
+        numeros = []
+    plancher = max(numeros or [0])
 
     def noter(**k) -> None:
         """Écrit tout de suite : après une coupure, un fichier reçu ne repart pas."""
@@ -392,12 +493,14 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
             next(x for x in next(x for x in d["envois"] if x["id"] == e["id"])["photos"] if x["id"] == p["id"]).update(k)
             safe_json.write(FICHIER, d)
     try:
+        media = _remonte(media, plancher, p["nom"])
         if not media and p.get("doute"):
-            media = _arrivee(mp, compte, dossier, p)
+            media = _arrivee(mp, compte, dossier, p, plancher)
             noter(media=media, doute=False)
         if not media:
-            noter(repere=mp.repere(compte, dossier))
-            media = str(mp.envoyer(compte, dossier, p["nom"], LIRE.get(e.get("source", ""), lire)(p["id"])) or "")
+            repere = _repere(mp, e["model"], compte, dossier, numeros)
+            noter(repere=repere)
+            media = str(mp.envoyer(compte, dossier, p["nom"], LIRE.get(e.get("source", ""), lire)(p["id"]), repere=repere) or "")
             if not media:
                 raise Refus("MyPuls n'a pas confirmé la réception.")
             noter(media=media)
@@ -417,7 +520,18 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
             q["etat"], e["etat"], e["raison"] = "rate", "arrete", f"Arrêt à « {p['nom']} » : {raison}"
         else:
             q["etat"] = "fait"
-            _deja(d, e["model"], e["dossier"]["id"])[p["id"]] = {"media": media, "numero": mp.numero, "quand": int(time.time())}
+            deja, numero = _deja(d, e["model"], e["dossier"]["id"]), mp.numero
+            pris, n = {_numero(v): i for i, v in deja.items() if i != p["id"]}, _numero({"numero": numero})
+            if n and n in pris:
+                # un numéro ne désigne qu'un média : noté pour deux photos, il est
+                # faux pour l'une d'elles, et le script qui se remplit ensuite en
+                # sautait une sans le dire (001.png et 005.png d'Emma, 31/12/2026).
+                # Inconnu (0, comme sur OnlyFans) : elle est alors comptée manquante.
+                autre = next((x.get("nom") for y in d["envois"] for x in y.get("photos") or [] if x.get("id") == pris[n]), None) or pris[n]
+                print(f"[tenues] {p['nom']} : le numero {numero} est deja celui de {autre} dans le dossier {e['dossier']['id']} "
+                      f"de {e['model']} ; note inconnu (0)", flush=True)
+                numero = 0
+            deja[p["id"]] = {"media": media, "numero": numero, "quand": int(time.time())}
             if not any(x["etat"] == "attente" for x in e["photos"]):
                 e["etat"] = "fini"
         safe_json.write(FICHIER, d)

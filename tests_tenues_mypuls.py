@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """tests_tenues_mypuls.py : le dépôt dans MyPuls, contre un faux MyPuls qui
 répond comme le vrai le 22/12/2026. Aucun appel réseau."""
+import contextlib
+import io
 import json
 import sys
+import tempfile
+from pathlib import Path
 
 import requests
 
@@ -252,6 +256,187 @@ try:
     check("envoi arrêté : le blocage le dit", False)
 except Exception as _x:
     check("envoi arrêté : le blocage le dit, pas « déjà en cours »", "est arrêté" in str(_x) and "Limite du jour" in str(_x))
+
+# --- 31/12/2026, 5 h 25 : le script 3 d'Emma sur MYM (dossier 4694755), un fichier à la fois,
+# rejoué par la file contre le faux MyPuls. Relevé du suivi ce matin-là : 004.png 80188979 ;
+# 005.png 80188974, le numéro de 001.png, avec le repère 0 dans son suivi (80188979 noté dans
+# la file) ; 006.png 80188980, le vrai numéro de 005.png ; 007.png 80188983.
+VIDE, RETARD = (lambda l: []), (lambda l: l[1:])      # ce que MyPuls rend à la place du dossier
+
+
+class Dossier(Faux):
+    """Un dossier MYM : chaque dépôt y reçoit le numéro suivant, montré après un
+    « Actualiser ». `fausses` : {n-ième lecture du dossier: ce que MyPuls rend alors}."""
+    def __init__(self, numeros):
+        super().__init__()
+        self.cols, self.medias, self.numeros = [{"id": "4694755", "name": "SCRIPT 3"}], [], list(numeros)
+        self.lectures, self.fausses, self.depots, self.numero = 0, {}, 0, None
+
+    def request(self, m, url, **k):
+        if "api/collections/medias" in url:
+            self.lectures += 1
+            if self.lectures in self.fausses:
+                self.appels.append((m, url, k, getattr(self, "qui", "")))
+                return Rep({"items": self.fausses[self.lectures](list(self.medias))}, url=url)
+        if url.endswith("/init"):
+            self.recu = b""
+        if url.endswith("/commit"):
+            self.suite, self.depots = self.numeros.pop(0), self.depots + 1
+        return super().request(m, url, **k)
+
+
+# 001 à 007 : les numéros du relevé (celui de 002.png n'y est pas : il est entre 001 et 003)
+f = Dossier([80188974, 80188976, 80188977, 80188979, 80188980, 80188982, 80188983] + list(range(80188985, 80189005)))
+requests.get = lambda url, **k: Rep({"ok": True, "phase": "ready", "mediaId": f.numero}, url=url)    # sans numéro
+te.FICHIER, te.comptes = Path(tempfile.mkdtemp()) / "envois.json", lambda: {"emma": 1733}
+te.REGARD_S, te.VISIBLE_DEFAUT_S, te.DOUTE_S, te.DOUTE_DEFAUT_S, tm.ACTUALISER_S = 0, 3, {}, 0.05, 0
+PAUSES, dodo = list(getattr(te, "RELIRE_S", ())), []
+tm.time.sleep = dodo.append                           # les pauses : comptées, pas attendues
+NOMS = {f"d{n:03d}": f"{n:03d}.png" for n in range(1, 21)}
+DOS, NEUF = {"id": "4694755", "nom": "SCRIPT 3"}, {"id": "4694999", "nom": "SCRIPT 4"}
+mym = tm.MyPuls(lambda: f)
+
+
+def _libre():
+    """Ce qu'un essai d'avant aurait laissé arrêté ne bloque pas le suivant."""
+    d = te._lire()
+    for e in d["envois"]:
+        e["etat"] = "fini"
+    te.safe_json.write(te.FICHIER, d)
+
+
+def file(ids, fausses=None, par=None, dossier=DOS):
+    """Dépose ces fichiers et les laisse partir un à un. `fausses` : {nom du fichier:
+    {n-ième lecture du dossier pendant ce fichier: ce que MyPuls rend alors}}. Rend le journal."""
+    _libre()
+    te.deposer("emma", dossier, ids, par="essai", connues=NOMS, source="scripts", suite={"etapes": [ids]})
+    del dodo[:]
+    dit = io.StringIO()
+    with contextlib.redirect_stdout(dit):
+        for i in ids:
+            f.lectures, f.fausses = 0, (fausses or {}).get(NOMS[i], {})
+            te.une(par or mym, lambda i: b"abc")
+    f.fausses = {}
+    return dit.getvalue()
+
+
+def suivi(i, dossier=DOS):
+    return te._lire()["envoyes"].get("emma", {}).get(dossier["id"], {}).get(i) or {}
+
+
+def note(i):
+    """Le repère noté dans la file pour ce fichier, à son dernier envoi."""
+    return next(p for e in reversed(te._lire()["envois"]) for p in e["photos"] if p["id"] == i).get("repere")
+
+
+def du_suivi(i, dossier=DOS):
+    """Le repère que porte le suivi du fichier : ce qui suit le dernier « | »."""
+    return int(str(suivi(i, dossier).get("media") or "|-1").rsplit("|", 1)[1])
+
+
+def vrai():
+    """Le plus récent média vraiment dans le dossier, montré ou pas encore."""
+    return max([x["id"] for x in f.cloud + f.medias] or [0])
+
+
+def pauses():
+    return [s for s in dodo if s]
+
+
+SEPT = [f"d{n:03d}" for n in range(1, 8)]
+file(SEPT, {"005.png": {2: VIDE}})
+num = [suivi(i).get("numero") for i in SEPT]
+check("31/12 rejoué (2e lecture du dossier rendue vide pendant 005.png, pas de numéro du service d'envoi) : "
+      "005 reçoit 80188980 et 006 80188982", num[3:] == [80188979, 80188980, 80188982, 80188983])
+check("… aucun numéro noté deux fois : 005 ne reçoit plus celui de 001", len(set(num)) == 7 and num[0] == 80188974)
+check("… le repère du suivi est celui que la file a noté, pour chaque fichier : 80188979 pour 005, plus 0",
+      [du_suivi(i) for i in SEPT] == [note(i) for i in SEPT] and du_suivi("d005") == 80188979)
+check("… le script recevra ses 7 numéros", len(set(te.arrives("emma", "scripts")[-1]["numeros"].values()) - {""}) == 7)
+check("… sans une pause : la lecture de la file était juste", pauses() == [])
+
+avant, attendu = vrai(), f.numeros[0]
+dit = file(["d008"], {"008.png": {1: VIDE}})
+check("la lecture de la file rendue vide une fois, puis juste : relue après une pause, le repère noté est le bon, pas 0",
+      note("d008") == du_suivi("d008") == avant and suivi("d008").get("numero") == attendu
+      and pauses() == PAUSES[:1] != [] and "rendu vide" in dit)
+avant, attendu = vrai(), f.numeros[0]
+dit = file(["d009"], {"009.png": {1: VIDE, 2: VIDE, 3: VIDE}})
+check("… rendue vide à chaque relecture : le repère reste le plus grand numéro noté, le fichier reçoit son numéro, pas celui du plus vieux média",
+      note("d009") == du_suivi("d009") == avant and suivi("d009").get("numero") == attendu)
+check("… 5 secondes de pause au plus pour ce fichier, et le journal le dit",
+      pauses() == PAUSES and 0 < sum(PAUSES) <= 5 and "toujours vide" in dit)
+avant, attendu = vrai(), f.numeros[0]
+dit = file(["d010"], {"010.png": {1: RETARD, 2: RETARD}})
+check("liste en retard d'un média : le repère ne descend pas sous le numéro du précédent, le fichier reçoit le sien, sans pause",
+      note("d010") == du_suivi("d010") == avant and suivi("d010").get("numero") == attendu
+      and pauses() == [] and "sous le plus grand numero" in dit)
+
+
+def coupe(i, arrive=False, **k):
+    """Le site s'arrête pendant ce fichier, noté ainsi dans la file, puis redémarre : le service
+    d'envoi ne connaît plus le suivi. `arrive` : MyPuls l'avait reçu, sans le montrer encore.
+    Rend le nombre de dépôts faits à la reprise, le numéro attendu et le journal."""
+    _libre()
+    te.deposer("emma", DOS, [i], par="essai", connues=NOMS, source="scripts")
+    d = te._lire()
+    d["envois"][-1]["photos"][0].update(etat="envoi", **k)
+    te.safe_json.write(te.FICHIER, d)
+    attendu = f.numeros[0]
+    if arrive:
+        f.cloud.insert(0, {"id": f.numeros.pop(0), "type": "photo"})
+    f.lectures, f.fausses, n, dit, neuf = 0, {}, f.depots, io.StringIO(), tm.MyPuls(lambda: f)
+    te.au_demarrage()
+    with contextlib.redirect_stdout(dit):
+        while te.une(neuf, lambda i: b"abc"):
+            pass
+    return f.depots - n, attendu, dit.getvalue()
+
+
+partis, attendu, dit = coupe("d011", repere=0)
+check("site coupé pendant un dépôt au repère noté 0 (dossier lu vide), fichier pas arrivé : il repart, il n'est pas cru arrivé",
+      partis == 1 and suivi("d011").get("numero") == attendu and "repris" in dit)
+partis, attendu, dit = coupe("d012", arrive=True, repere=0)
+check("… fichier arrivé : pas renvoyé, et il reçoit son numéro, pas celui du plus vieux média",
+      partis == 0 and suivi("d012").get("numero") == attendu and "deja arrivee" in dit)
+partis, attendu, dit = coupe("d013", arrive=True, repere=vrai(), media="k/1|0")
+check("site coupé après la réception, suivi au repère 0 : il attend le vrai média et note son numéro, sans renvoyer",
+      partis == 0 and suivi("d013").get("numero") == attendu and "repris" in dit)
+
+f.numero, n = suivi("d001").get("numero"), f.depots    # le service d'envoi rend, pour d'autres fichiers, le numéro de 001.png
+dit = file(["d016", "d017"])
+f.numero = None
+check("un numéro déjà noté pour un autre fichier du dossier n'est pas noté une deuxième fois : inconnu (0), dit au journal",
+      [suivi(i).get("numero") for i in ("d016", "d017")] == [0, 0] and dit.count("est deja celui de 001.png") == 2)
+check("… et la file continue : les deux fichiers sont partis, l'envoi est fini",
+      f.depots == n + 2 and te._lire()["envois"][-1]["etat"] == "fini")
+
+
+def essai(faire):
+    try:
+        return faire()
+    except Exception as x:                            # le code d'avant ne connaît pas `repere`
+        return x
+
+
+f.appels = []
+s = essai(lambda: mym.envoyer(1733, "4694755", "x.png", b"abc", repere=123))
+check("le dépôt à qui la file donne le repère ne relit pas le dossier, et le met tel quel dans le suivi",
+      str(s).endswith("|123") and not any("api/collections/medias" in u for _, u, _, _ in f.appels))
+f.appels = []
+s = mym.envoyer(1733, "4694755", "y.png", b"abc")
+check("sans repère donné, le dépôt le lit lui-même, comme avant",
+      sum("api/collections/medias" in u for _, u, _, _ in f.appels) == 1 and s.endswith(f"|{max(x['id'] for x in f.medias)}"))
+
+f.cols.append({"id": "4694999", "name": "SCRIPT 4"})
+f.medias, f.cloud = [], []                            # un dossier neuf : MyPuls n'y montre rien
+attendu = f.numeros[0]
+file(["d014"], dossier=NEUF)
+check("dossier neuf, vraiment vide : repère 0, aucune pause, le premier fichier reçoit son numéro",
+      note("d014") == du_suivi("d014", NEUF) == 0 and suivi("d014", NEUF).get("numero") == attendu and pauses() == [])
+of31, n = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "4694999", "name": "SCRIPT 4"}], est_of=lambda c: True), f.depots
+file(["d015"], {"015.png": {1: VIDE}}, par=of31, dossier=NEUF)
+check("OnlyFans : un dossier rendu vide y est l'état normal, ni pause ni plancher, le fichier part comme avant",
+      note("d015") == 0 and pauses() == [] and f.depots == n + 1 and suivi("d015", NEUF).get("numero") == 0)
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)

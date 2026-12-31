@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """tests_tenues_envoi.py : cocher des photos dans « Tenues » et les envoyer dans
 un dossier MyPuls. MyPuls est joué ici, rien n'est lu ni écrit ailleurs."""
+import contextlib
+import io
 import json
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from flask import Flask
@@ -37,6 +40,7 @@ class FauxMyPuls:
         self.d, self.recu, self.rate = [{"id": 7, "nom": "FEED", "n": 2}], [], set()
         self.retires, self.illisible = set(), False
         self.lent, self.jamais, self.journal, self.perdue = {}, set(), [], set()
+        self.lus, self.donnes = 0, []              # lectures du repère, repères donnés au dépôt
 
     def dossiers(self, compte):
         return self.d
@@ -45,7 +49,8 @@ class FauxMyPuls:
         self.d.append({"id": 7 + len(self.d), "nom": nom, "n": 0})
         return self.d[-1]["id"]
 
-    def envoyer(self, compte, dossier, nom, octets):
+    def envoyer(self, compte, dossier, nom, octets, repere=None):
+        self.donnes.append(repere)
         if nom in self.rate:
             self.rate.discard(nom)
             raise envoi.Refus("coupure")
@@ -63,6 +68,7 @@ class FauxMyPuls:
         return [{"id": n} for n, r in enumerate(self.recu, 1) if r[1] == str(dossier) and n not in self.retires]
 
     def repere(self, compte, dossier):
+        self.lus += 1
         return len(self.recu)
 
     def visible(self, compte, dossier, media):
@@ -79,6 +85,8 @@ class FauxMyPuls:
 
 
 envoi.DOUTE_S, envoi.DOUTE_DEFAUT_S = {}, 0.05
+# les pauses de relecture d'un dossier rendu vide : gardées pour les vérifier, à zéro pour ne rien attendre
+PAUSES, envoi.RELIRE_S = list(getattr(envoi, "RELIRE_S", ())), (0, 0)
 envoi.REGARD_S, envoi.VISIBLE_DEFAUT_S, envoi.VISIBLE_S = 0.01, 0.05, {"mp4": 5}
 mp, role = FauxMyPuls(), {"auth": True, "admin": True}
 app = Flask("essai")
@@ -213,10 +221,10 @@ mp.retires = set()
 vus, lent = [], mp.envoyer
 
 
-def _suivi(compte, dossier, nom, octets):
+def _suivi(compte, dossier, nom, octets, repere=None):
     for mp.avance in (0, 40):
         vus.append(next(p for p in envoi.etat("emma")["envoi"]["photos"] if p["etat"] == "envoi")["pct"])
-    return lent(compte, dossier, nom, octets)
+    return lent(compte, dossier, nom, octets, repere)
 
 
 mp.envoyer = _suivi
@@ -339,6 +347,127 @@ check("l'historique des envois finis, lui, reste borné", sum(x["etat"] == "fini
 n = len(mp.recu)
 passe()
 check("… et ils partent ensuite, dans l'ordre", [x[1:] for x in mp.recu[n:]] == [("900", "A1.jpg"), ("901", "A2.jpg")])
+
+# --- 31/12/2026, script 3 d'Emma : MyPuls a rendu son dossier VIDE une fois, entre deux lectures
+# justes. 005.png est parti avec le repère 0 et a reçu le numéro de 001.png ; 006.png celui de 005.png.
+mp.d.append({"id": 31, "nom": "REPERE", "n": 0})
+mp.lus, mp.donnes = 0, []
+envoyer(dossier="31", photos=["id1", "id2"])
+passe()
+d = json.loads(envoi.FICHIER.read_text())
+check("le repère est lu une seule fois par fichier, noté dans la file et donné tel quel au dépôt",
+      mp.lus == 2 and mp.donnes == [p["repere"] for p in d["envois"][-1]["photos"]])
+# le site redémarre pendant un dépôt dont le repère avait été noté 0 par une lecture vide
+d["envois"][-1].update(etat="en_cours", photos=[{"id": "id3", "nom": SRC["id3"]["nom"], "etat": "envoi", "repere": 0}])
+envoi.FICHIER.write_text(json.dumps(d))
+n = len(mp.recu)
+envoi.au_demarrage()
+passe()
+check("site coupé pendant un dépôt au repère lu vide (0) : pas arrivée, la photo repart au lieu d'être sautée",
+      [x[2] for x in mp.recu[n:]] == [SRC["id3"]["nom"]])
+
+mp.d.append({"id": 32, "nom": "PRIS", "n": 0})
+envoyer(dossier="32", photos=["id1"])
+passe()
+pris, n, vraie = json.loads(envoi.FICHIER.read_text())["envoyes"]["emma"]["32"]["id1"]["numero"], len(mp.recu), mp.visible
+
+
+def _meme(compte, dossier, media):
+    vu = vraie(compte, dossier, media)
+    mp.numero = pris                                # MyPuls rend, pour une autre photo, le numéro de id1
+    return vu
+
+
+mp.visible, dit = _meme, io.StringIO()
+with contextlib.redirect_stdout(dit):
+    envoyer(dossier="32", photos=["id2", "id3"])
+    passe()
+mp.visible = vraie
+d = json.loads(envoi.FICHIER.read_text())
+check("un numéro déjà noté pour une autre photo du dossier : noté inconnu (0), jamais une deuxième fois",
+      [d["envoyes"]["emma"]["32"][i]["numero"] for i in ("id1", "id2", "id3")] == [pris, 0, 0])
+check("… dit au journal pour chacune, avec la photo qui le porte déjà",
+      dit.getvalue().count(f"le numero {pris} est deja celui de {SRC['id1']['nom']}") == 2)
+check("… et la file continue : les deux photos sont parties, l'envoi est fini",
+      [x[2] for x in mp.recu[n:]] == [SRC["id2"]["nom"], SRC["id3"]["nom"]] and d["envois"][-1]["etat"] == "fini")
+
+lus = []
+mp.repere = lambda compte, dossier: lus.append(1) or 0          # MyPuls rend le dossier vide à chaque lecture
+envoyer(dossier="32", photos=["id4"])
+passe()
+d = json.loads(envoi.FICHIER.read_text())
+check("dossier rendu vide alors que des photos y sont connues : relu, et le repère reste le plus grand numéro noté",
+      d["envois"][-1]["photos"][0]["repere"] == pris and mp.donnes[-1] == pris and len(lus) == 1 + len(PAUSES))
+del lus[:]
+mp._est_of = lambda compte: True
+envoyer(dossier="32", photos=["idV"])
+passe()
+del mp._est_of, mp.repere
+d = json.loads(envoi.FICHIER.read_text())
+check("OnlyFans : un dossier rendu vide y est l'état normal, une seule lecture, ni relecture ni plancher",
+      d["envois"][-1]["photos"][0]["repere"] == 0 and len(lus) == 1 and mp.recu[-1][2] == SRC["idV"]["nom"])
+
+mp.d.append({"id": 33, "nom": "RELU", "n": 0})
+envoyer(dossier="33", photos=["id1"])
+passe()
+pris, n, dit = json.loads(envoi.FICHIER.read_text())["envoyes"]["emma"]["33"]["id1"]["numero"], len(mp.recu), io.StringIO()
+del lus[:]
+
+
+def _panne(compte, dossier):
+    lus.append(1)
+    if len(lus) > 1:
+        raise envoi.Refus("panne")                  # la relecture rate
+    return 0                                        # la première lecture rend le dossier vide
+
+
+mp.repere = _panne
+with contextlib.redirect_stdout(dit):
+    envoyer(dossier="33", photos=["id2"])
+    passe()
+del mp.repere
+d = json.loads(envoi.FICHIER.read_text())
+check("la relecture d'un dossier rendu vide rate : pas un arrêt de plus, la photo part avec le plus grand numéro noté pour repère",
+      d["envois"][-1]["etat"] == "fini" and d["envois"][-1]["photos"][0]["repere"] == pris
+      and [x[2] for x in mp.recu[n:]] == [SRC["id2"]["nom"]] and "ratee" in dit.getvalue())
+
+
+def _relu(*lectures):
+    """relire() du dossier 8, où « a », « b », « c » sont connues (numéros 10, 20, 30), face à ce que
+    MyPuls rend à chaque lecture (la dernière se répète ; None : illisible). Rend ce qui reste
+    « déjà là », le nombre de lectures et les pauses prises."""
+    d = json.loads(envoi.FICHIER.read_text())
+    d["envoyes"]["emma"]["8"] = {k: {"media": f"c|{n - 1}", "numero": n, "quand": 1} for k, n in (("a", 10), ("b", 20), ("c", 30))}
+    envoi.FICHIER.write_text(json.dumps(d))
+    faux, lues, dodo, dormir = FauxMyPuls(), [], [], time.sleep
+
+    def contenu(compte, dossier):
+        lues.append(1)
+        l = lectures[min(len(lues), len(lectures)) - 1]
+        if l is None:
+            raise envoi.Refus("panne")
+        return [{"id": n} for n in l]
+    faux.contenu = contenu
+    envoi.RELIRE_S, time.sleep = tuple(PAUSES), dodo.append     # les vraies pauses, comptées sans être attendues
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            envoi.relire("emma", "8", faux)
+    finally:
+        envoi.RELIRE_S, time.sleep = (0, 0), dormir
+    return "".join(_la()), len(lues), dodo
+
+
+tout = [10, 20, 30]
+check("relire, dossier inchangé : une lecture, aucune pause", _relu(tout) == ("abc", 1, []))
+check("relire, dossier rendu vide une fois puis juste : relu après une pause, rien n'est oublié",
+      _relu([], tout) == ("abc", 2, PAUSES[:1]) and len(PAUSES) > 0)
+check("… vide deux fois, juste à la troisième lecture : rien n'est oublié", _relu([], [], tout)[0] == "abc")
+check("relire, dossier vraiment vidé : il le redit à chaque lecture, alors tout est oublié ; 5 secondes de pause au plus",
+      _relu([]) == ("", 1 + len(PAUSES), PAUSES) and 0 < sum(PAUSES) <= 5)
+check("relire, liste en retard d'une photo puis juste : rien n'est oublié", _relu([10, 30], tout)[0] == "abc")
+check("… une photo n'est oubliée que si aucune lecture ne la montre", _relu([10, 30], [10, 20])[0] == "abc")
+check("relire, photo vraiment retirée du dossier : elle seule est oubliée", _relu([10, 30])[0] == "ac")
+check("relire, vide puis illisible à la relecture : dans le doute, rien n'est oublié", _relu([], None)[0] == "abc")
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
