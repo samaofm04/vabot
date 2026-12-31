@@ -45,8 +45,13 @@ class Erreur(RuntimeError):
     0 = pas de réponse du tout (une écriture a pu passer quand même)."""
 
     def __init__(self, texte: str, code: int = 400):
-        super().__init__(texte)
+        # leur texte est montré tel quel à l'écran : s'il répète la clé, elle n'y passe pas
+        super().__init__(re.sub(r"oc_live_[\w-]+", "oc_live_***", str(texte)))
         self.code = code
+
+
+#: Une écriture dont la réponse se perd n'est pas retentée : elle a pu passer.
+PEUT_ETRE = " C'est peut-être passé quand même : relis OnlyChat avant de recommencer."
 
 
 # -------------------------------------------------------------- les clés ----
@@ -156,6 +161,8 @@ def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any
     if not k:
         raise Erreur("La clé OnlyChat n'est pas encore posée.", 401)
     lecture = outil.startswith(_LIT)
+    # generate_… n'enregistre rien là-bas : recommencer est sans risque
+    perdue = "" if lecture or outil.startswith("generate_") else PEUT_ETRE
     corps = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": outil, "arguments": args}}
     # une lecture se retente ; une écriture jamais : elle ferait deux scripts
     for essai in range(3 if lecture else 1):
@@ -166,7 +173,7 @@ def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any
             if lecture and essai < 2:
                 time.sleep(1 + essai)
                 continue
-            raise Erreur(f"OnlyChat ne répond pas ({type(ex).__name__}).", 0)
+            raise Erreur(f"OnlyChat ne répond pas ({type(ex).__name__})." + perdue, 0)
         if code in (429, 502, 503, 504) and lecture and essai < 2:
             time.sleep(3 * (essai + 1))
             continue
@@ -174,7 +181,7 @@ def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any
     try:
         d = _json_du_texte(texte)
     except ValueError:
-        raise Erreur(f"Réponse illisible d'OnlyChat (HTTP {code}).", 0 if code >= 500 else code)
+        raise Erreur(f"Réponse illisible d'OnlyChat (HTTP {code})." + (perdue if code >= 500 else ""), 0 if code >= 500 else code)
     if d.get("error"):
         raise Erreur(str(d["error"].get("message") or d["error"])[:400], code if code >= 400 else 400)
     res = d.get("result") or {}
@@ -264,12 +271,55 @@ def createurs() -> List[Dict[str, Any]]:
     return list(out.values())
 
 
+#: Ce que le site sait compter : MYM en centimes, OnlyFans en dollars.
+PLATEFORMES = ("mym", "onlyfans")
+#: clé -> ce qui a été laissé de côté, pour le dire une fois et pas à chaque lecture.
+_DIT: Dict[str, str] = {}
+
+
+def _par_plateforme(d: Any) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """list_creators, sous ses deux formes. À plat : une liste, chaque
+    créatrice avec son `platform`. Rangée par plateforme (vue le 31/12/2026) :
+    {"mym": {"data": [...], "totalCount": n}, "onlyfans": {...}, "telegram":
+    {...}}, et plus de `platform` sur les créatrices — la plateforme est alors
+    la clé du groupe. Lue comme une liste à plat, cette forme ne rendait rien :
+    la clé gardait `models: []` et aucun script n'était relié."""
+    if isinstance(d, dict):
+        for n in ("creators", "data", "result"):
+            if isinstance(d.get(n), dict):
+                return _par_plateforme(d[n])
+        if not any(isinstance(d.get(n), list) for n in ("creators", "data", "items", "results")):
+            return [(str(k).lower(), liste(v, "creators")) for k, v in d.items() if isinstance(v, (dict, list))]
+    return [("", liste(d, "creators"))]
+
+
 def _createurs_de(cle_: str) -> List[Dict[str, Any]]:
-    out = []
-    for c in pages("list_creators", {"platform": "all"}, "creators", cle_=cle_):
-        out.append({"id": str(c.get("id") or ""), "nom": str(c.get("name") or c.get("username") or c.get("id")),
-                    "plateforme": str(c.get("platform") or "").lower(), "ia": bool(c.get("aiEnabled"))})
-    return [c for c in out if c["id"]]
+    out, vus, ailleurs = [], set(), collections.Counter()
+    for i in range(20):
+        groupes = _par_plateforme(appeler("list_creators", {"platform": "all", "pageIndex": i, "pageSize": 100}, cle_))
+        neufs = 0
+        for groupe, lot in groupes:
+            for c in lot:
+                pf = str(groupe or c.get("platform") or "").lower()
+                ident = str(c.get("id") or "")
+                if not ident or (pf, ident) in vus:
+                    continue
+                vus.add((pf, ident))
+                neufs += 1
+                # Telegram : le site ne sait pas dans quelle unité y sont les
+                # prix. Sans plateforme du tout (forme à plat) : comme avant.
+                if pf not in PLATEFORMES and (groupe or pf):
+                    ailleurs[pf] += 1
+                    continue
+                out.append({"id": ident, "nom": str(c.get("name") or c.get("username") or ident), "plateforme": pf, "ia": bool(c.get("aiEnabled"))})
+        if not neufs or all(len(lot) < 100 for _, lot in groupes):
+            break
+    dit = ", ".join(f"{n} sur {p}" for p, n in sorted(ailleurs.items()))
+    if dit != _DIT.get(cle_, ""):
+        _DIT[cle_] = dit
+        if dit:
+            print(f"[onlychat] list_creators : {dit} laissée(s) de côté, le site ne compte les prix que sur MYM et OnlyFans", flush=True)
+    return out
 
 
 def facteur(plateforme: str) -> int:
@@ -344,9 +394,13 @@ def pour_envoi(s: Dict[str, Any], plateforme: str) -> Dict[str, Any]:
 
 
 def media(d: Dict[str, Any]) -> Dict[str, Any]:
-    """Un média d'OnlyChat. `mym` : les numéros qui peuvent être celui de MYM,
-    pour reconnaître le même média dans le vault MyPuls."""
-    numeros, adresses = [], []
+    """Un média d'OnlyChat. Rien ici ne le relie au vault MyPuls : son
+    `mymMediaId` est un UUID de MYM (c'est aussi son `name`), MyPuls a ses
+    propres numéros. Jusqu'au 31/12/2026 ce code cherchait un « numéro MYM »
+    dans les champs en `id` : il n'en a jamais trouvé un seul, et l'envoi d'un
+    script du vault répondait toujours « médias manquants ». Le lien se fait
+    par la place dans le dossier (scripts_site._apparier)."""
+    adresses = []
 
     def voir(v, k=""):
         if isinstance(v, dict):
@@ -355,15 +409,14 @@ def media(d: Dict[str, Any]) -> Dict[str, Any]:
         elif isinstance(v, list):
             for b in v[:10]:
                 voir(b, k)
-        elif isinstance(v, (str, int)) and not isinstance(v, bool):
-            t = str(v)
-            if re.search(r"id$", k, re.I) and re.fullmatch(r"\d{6,}", t):
-                numeros.append(t)
-            if t.startswith("https://"):
-                adresses.append((0 if re.search(r"thumb|preview|squar|small|poster", k, re.I) else 1, t))
+        elif isinstance(v, str) and v.startswith("https://"):
+            # l'image d'abord : contentUrl et streamUrl d'une vidéo ne sont pas des images
+            adresses.append((0 if re.search(r"thumb|preview|squar|small|poster|image", k, re.I) else 1, v))
     voir(d)
     t = str(d.get("type") or d.get("mediaType") or "").lower()
     return {"id": str(d.get("id") or ""), "type": "video" if "vid" in t else "audio" if "aud" in t or "voice" in t else "photo",
             "duree": d.get("duration") or "", "description": str(d.get("description") or ""),
-            "vignette": sorted(adresses, key=lambda x: x[0])[0][1] if adresses else "", "mym": sorted(set(numeros)),
-            "etat": str(d.get("mymStatus") or "")}
+            "vignette": sorted(adresses, key=lambda x: x[0])[0][1] if adresses else "",
+            # la date de création : un import crée toutes ses fiches d'un coup,
+            # c'est ce qui dit dans quel ordre lire le dossier
+            "cree": str(d.get("createdAt") or ""), "etat": str(d.get("mymStatus") or "")}

@@ -23,6 +23,13 @@ sont ceux de la suite d'origine.
         toute la règle qui met les cartes en crème.
   M-21  menu : « Jailbreak 2 » décalé à droite et bleu comme un lien, « Le parc »
         bleu aussi ; accueil : « All » gris sur bleu dans les thèmes clairs.
+  M-07  onboarding sur Drive : une lecture ratée (HTTP 500, 403…) était prise
+        pour un dossier vide ; chaque étape recevait un second dossier.
+  M-08  onglets Bios et CTA : chaque survol ou clic d'identité envoyait la page
+        entière (1,5 Mo) au lieu de la section (~12 Ko).
+  M-34  Bios, CTA, captions : un texte coché chez une model restait retenu, invisible,
+        chez la suivante, et « Supprimer » l'emportait avec les siens. Douze textes
+        supprimés d'un coup : onze revenaient.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -986,6 +993,360 @@ def bloc_m21():
         check(f"accueil, thème {theme} : « All » choisi se lit", bool(r) and r[0] > 3, r)
 
 
+# ══ M-07 : onboarding sur Drive — « pas lu » n'est pas « vide » ═════════════
+def bloc_m07():
+    import tempfile
+    import gdrive_sync as g
+    import onboarding as ob
+    import onboarding_discord as od2
+    import onboarding_drive as odr
+
+    garde = (g._session, ob.list_steps, ob.get_step, ob.add_media_link, od2.publier,
+             odr.ETAT_FICHIER, odr.actif, odr.racine)
+
+    def essai(dossiers, pannes):
+        """Un tour de ramassage sur un faux Drive. `pannes` : dossier -> code HTTP."""
+        vus = {"dossiers": [], "docs": [], "ajouts": [], "lectures": []}
+        etapes = [{"id": "s0", "title": "Bienvenue", "media": []},
+                  {"id": "s1", "title": "JOUR 0", "media": []}]
+
+        class Rep:
+            def __init__(self, code, charge):
+                self.status_code, self._charge, self.content = code, charge, b""
+
+            def json(self):
+                return self._charge
+
+        class Faux:
+            def get(self, url, params=None, timeout=None, **kw):
+                m = re.search(r"'([^']+)' in parents", (params or {}).get("q", ""))
+                if not m:                       # lecture d'un doc : pas le sujet ici
+                    return Rep(200, {})
+                vus["lectures"].append(m.group(1))
+                if m.group(1) in pannes:
+                    return Rep(pannes[m.group(1)], {"error": "panne"})
+                return Rep(200, {"files": dossiers.get(m.group(1), [])})
+
+            def post(self, url, params=None, json=None, timeout=None, **kw):
+                (vus["dossiers"] if json is not None else vus["docs"]).append(
+                    json.get("name") if json is not None else (params or {}).get("uploadType"))
+                return Rep(200, {"id": "neuf"})
+
+            def patch(self, *a, **k):
+                return Rep(200, {})
+
+        def ajouter(sid, url, nom=""):
+            vus["ajouts"].append((sid, nom))
+            next(e for e in etapes if e["id"] == sid)["media"].append({"url": url, "name": nom})
+            return {"ok": True}
+
+        odr.ETAT_FICHIER = pathlib.Path(tempfile.mkdtemp(prefix="m07_", dir=TMP)) / "etat.json"
+        odr.actif, odr.racine = (lambda: True), (lambda: "RACINE")
+        g._session = lambda: Faux()
+        ob.list_steps = lambda: etapes
+        ob.get_step = lambda sid: next((e for e in etapes if e["id"] == sid), None)
+        ob.add_media_link = ajouter
+        od2.publier = lambda force=False: {"crees": [], "corriges": []}
+        with journal() as sortie:
+            bilan = odr.scanner()
+        return bilan, vus, sortie.getvalue()
+
+    # Le Drive tel qu'il est vraiment : un dossier par étape, une vidéo dans le second.
+    drive = {"RACINE": [{"id": "d0", "name": "00 - Bienvenue", "mimeType": "x.folder"},
+                        {"id": "d1", "name": "01 - JOUR 0", "mimeType": "x.folder"}],
+             "d0": [], "d1": [{"id": "v1", "name": "rotate.mp4", "mimeType": "video/mp4"}]}
+    try:
+        bilan, vus, _ = essai(drive, {})
+        check("onboarding Drive : tout se lit, rien n'est créé en double et la vidéo rejoint son étape",
+              vus["dossiers"] == [] and vus["ajouts"] == [("s1", "rotate.mp4")] and not bilan["rates"],
+              (vus["dossiers"], vus["ajouts"], bilan["rates"]))
+
+        bilan, vus, _ = essai(drive, {"RACINE": 500})
+        check("racine illisible (HTTP 500) : AUCUN dossier n'est recréé (avant : un second par étape)",
+              vus["dossiers"] == [], vus["dossiers"])
+        check("… rien n'est rattaché à l'aveugle, et c'est DIT dans le bilan",
+              vus["ajouts"] == [] and any("HTTP 500" in x for x in bilan["rates"]), bilan["rates"])
+
+        bilan, vus, _ = essai(drive, {"d1": 403})
+        check("dossier d'une étape illisible (HTTP 403) : pas de second Google Doc dans ce dossier",
+              vus["docs"] == ["multipart"] and bilan["textes"] == ["Bienvenue : doc cree"],
+              (vus["docs"], bilan["textes"]))
+        check("… l'étape concernée est nommée dans le bilan, l'autre est traitée normalement",
+              sum("JOUR 0" in x and "403" in x for x in bilan["rates"]) >= 1
+              and not any("Bienvenue" in x for x in bilan["rates"]), bilan["rates"])
+
+        bilan, vus, _ = essai({"RACINE": []}, {})
+        check("Drive vraiment vide (réponse 200, aucun dossier) : là, les dossiers sont bien créés",
+              vus["dossiers"] == ["00 - Bienvenue", "01 - JOUR 0"] and not bilan["rates"],
+              (vus["dossiers"], bilan["rates"]))
+    finally:
+        (g._session, ob.list_steps, ob.get_step, ob.add_media_link, od2.publier,
+         odr.ETAT_FICHIER, odr.actif, odr.racine) = garde
+
+
+# ══ M-08 : galeries de la Bibliothèque ═══════════════════════════════
+def bloc_m08():
+    page = page_proprietaire()
+    c = client_admin()
+    with bibliotheque_d_essai(), journal():
+        lus = {}
+        for tab, cle in (("cloudbios", "cloud_bios_ident"), ("cloudctas", "cloud_ctas_ident")):
+            lus[tab] = fragment(c, tab, **{cle: "tst_essai_b"})
+        # toute la famille : une galerie dont la barre latérale appelle vaultGoTo
+        # doit avoir SON fragment, sinon chaque survol recharge tout le site
+        trop_gros, vues = [], 0
+        for tab in sorted(set(re.findall(r"id=[\"']form-((?:cloud|provault|v2|perfect)[a-z0-9_]*)[\"']", page))):
+            code, corps = fragment(c, tab)
+            if len(corps) < 300_000:
+                vues += 'vaultGoTo(event' in corps
+                continue
+            seul = c.get(f"/?lazy={tab}&tab={tab}", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+            if "vaultGoTo(event" in seul:
+                trop_gros.append(f"{tab} : {len(corps)} octets")
+    for tab, cat in (("cloudbios", "bios"), ("cloudctas", "ctas")):
+        code, corps = lus[tab]
+        check(f"onglet {tab} : changer d'identité ne renvoie que sa section (avant : la page entière, 1,5 Mo)",
+              code == 200 and len(corps) < 60_000, f"HTTP {code}, {len(corps)} octets")
+        check(f"onglet {tab} : … la bonne section, avec les textes de l'identité demandée et d'elle seule",
+              f"id='form-{tab}'" in corps and f"{cat} pour tst_essai_b" in corps
+              and f"{cat} pour tst_essai_a" not in corps and "</body>" not in corps, corps[:160])
+    check("galeries : aucune autre ne recharge la page entière au survol d'une identité",
+          not trop_gros and vues >= 15, (vues, trop_gros))
+    # le nouveau fragment passe APRÈS le contrôle des droits, comme les autres
+    import web_upload as w
+    garde = w._role_allowed_tabs
+    w._role_allowed_tabs = lambda role: {"saccount", "sprefs"}
+    try:
+        codes = [fragment(c, t)[0] for t in ("cloudbios", "cloudctas")]
+    finally:
+        w._role_allowed_tabs = garde
+    check("onglets Bios et CTA : un rôle sans ce droit n'obtient pas le fragment (403)",
+          codes == [403, 403], codes)
+
+
+# ══ M-34 : la sélection ne suit pas quand on change de model ═══════════════
+# Un petit navigateur : les VRAIES fonctions de la page servie, sur le HTML que
+# le serveur rend, et chaque `fetch` va au vrai serveur (celui de l'essai).
+_NAVIGATEUR = r"""
+const rl=require('readline').createInterface({input:process.stdin}),attentes={};let num=0,depart=null;
+const dire=o=>process.stdout.write(JSON.stringify(o)+'\n');
+rl.on('line',l=>{const j=JSON.parse(l);if(j.id)attentes[j.id](j);else depart(j);});
+class El{
+ constructor(n,p){this.tagName=(n.t||'div').toUpperCase();this.attrs=Object.assign({},n.a);this.parentNode=p||null;this.checked=false;
+  const d=/(?:^|;)\s*display:\s*([\w-]+)/.exec(this.attrs.style||'');this.style=d?{display:d[1]}:{};this.dataset={};
+  this.enfants=(n.c||[]).map(c=>typeof c==='string'?c:new El(c,this));}
+ get id(){return this.attrs.id||'';} get href(){return this.attrs.href;}
+ get children(){return this.enfants.filter(e=>typeof e!=='string');}
+ get attributes(){return Object.entries(this.attrs).map(([name,value])=>({name,value}));}
+ getAttribute(k){return k in this.attrs?this.attrs[k]:null;} setAttribute(k,v){this.attrs[k]=String(v);}
+ get classList(){const e=this,l=()=>(e.attrs.class||'').split(/\s+/).filter(Boolean);
+  return {contains:c=>l().includes(c),toggle(c,on){const r=l().filter(x=>x!==c);if(on===undefined?!l().includes(c):on)r.push(c);e.attrs.class=r.join(' ');},
+   add(c){this.toggle(c,true);},remove(c){this.toggle(c,false);}};}
+ _un(s){return [...s.matchAll(/^([\w-]+)|\.([\w-]+)|#([\w-]+)|\[([\w-]+)(?:([\^*]?)="([^"]*)")?\]/g)].every(m=>{
+  if(m[1])return this.tagName===m[1].toUpperCase();if(m[2])return this.classList.contains(m[2]);if(m[3])return this.id===m[3];
+  const v=this.getAttribute(m[4]);if(v===null)return false;if(m[6]===undefined)return true;
+  return m[5]==='^'?v.startsWith(m[6]):m[5]==='*'?v.includes(m[6]):v===m[6];});}
+ _suite(m){if(!this._un(m[m.length-1]))return false;if(m.length===1)return true;
+  for(let p=this.parentNode;p;p=p.parentNode)if(p._suite(m.slice(0,-1)))return true;return false;}
+ matches(s){return s.split(',').some(x=>this._suite(x.trim().split(/\s+/)));}
+ closest(s){for(let e=this;e;e=e.parentNode)if(e.matches(s))return e;return null;}
+ querySelectorAll(s){const o=[],v=e=>e.children.forEach(c=>{if(c.matches(s))o.push(c);v(c);});v(this);return o;}
+ querySelector(s){return this.querySelectorAll(s)[0]||null;} getElementById(i){return this.querySelector('#'+i);}
+ get offsetParent(){for(let e=this;e;e=e.parentNode)if(e.style.display==='none')return null;return document;}
+ get textContent(){return this.enfants.map(c=>typeof c==='string'?c:c.textContent).join('');} set textContent(v){this.enfants=[String(v)];}
+ get innerHTML(){return this;} set innerHTML(v){this.enfants=v instanceof El?v.enfants:[String(v)];this.children.forEach(c=>{c.parentNode=this;});}
+ appendChild(e){this.enfants.push(e);e.parentNode=this;return e;} remove(){const p=this.parentNode;if(p)p.enfants=p.enfants.filter(e=>e!==this);}
+ replaceChild(n,o){this.enfants[this.enfants.indexOf(o)]=n;n.parentNode=this;} cloneNode(){return new El({t:this.tagName,a:this.attrs,c:[]});}
+}
+let document=null;
+depart=async j=>{
+ const arbres=new Map(),ecoutes={},questions=[],messages=[],erreurs=[];
+ document=new El(j.arbre);document.body=document;document.createElement=t=>new El({t});
+ document.addEventListener=(q,f)=>(ecoutes[q]=ecoutes[q]||[]).push(f);
+ const w={document,console,setTimeout,encodeURIComponent,requestAnimationFrame:f=>f(),
+  history:{pushState(){},replaceState(){}},location:{pathname:'/',search:''},addEventListener(){},
+  localStorage:{getItem:()=>null,setItem(){}},confirm:q=>{questions.push(q);return true;},showToast:m=>messages.push(m),chargerOngletDiffere(){},
+  FormData:class{constructor(){this.d={};}set(k,v){this.d[k]=String(v);}},DOMParser:class{parseFromString(h){return new El(arbres.get(h));}},
+  fetch:(url,o)=>new Promise(ok=>{const id=++num;o=o||{};
+   attentes[id]=r=>{delete attentes[id];arbres.set(r.texte,r.arbre);ok({ok:r.statut<400,status:r.statut,text:async()=>r.texte,json:async()=>JSON.parse(r.texte)});};
+   dire({id,url,methode:o.method||'GET',corps:o.body?o.body.d:{},entetes:o.headers||{}});})};
+ w.window=w;const vm=require('vm');vm.createContext(w);
+ j.sources.forEach(s=>vm.runInContext(s,w));
+ const repos=async()=>{let avant=-1;while(avant!==num||Object.keys(attentes).length){avant=num;await new Promise(r=>setTimeout(r,25));}};
+ const evt=(q,t)=>(ecoutes[q]||[]).forEach(f=>f({target:t,preventDefault(){},stopPropagation(){}}));
+ const nav={
+  coche(attr,id){const c=document.querySelector('['+attr+'="'+id+'"]');c.checked=true;evt('change',c);},
+  async model(tab,nom){const a=document.querySelector('#form-'+tab+' .vault-item[data-ident="'+nom+'"]');
+   w.vaultGoTo({preventDefault(){}},a.getAttribute('href'));await repos();},
+  async clic(sel){evt('click',document.querySelector(sel));await repos();},
+  // sans attendre la réponse : ce qu'il fait pendant que la liste charge
+  part(tab,nom){w.vaultGoTo({preventDefault(){}},document.querySelector('#form-'+tab+' .vault-item[data-ident="'+nom+'"]').getAttribute('href'));},
+  declenche(sel){evt('click',document.querySelector(sel));},
+  async repos(){await repos();},
+  async appel(nom,...a){w[nom](...a);await repos();},
+  code(s){vm.runInContext(s,w);},
+  etat(){const b=i=>{const e=document.getElementById(i);return e&&e.style.display!=='none';},
+   vis=document.querySelectorAll('.form-section').filter(s=>s.offsetParent)[0];
+   return {textes:w.txtSelIds(),captions:Object.keys(w.capSelSet).filter(k=>w.capSelSet[k]),medias:[...w.selectedFiles],
+    barres:['action-bar','txt-action-bar','cap-action-bar'].filter(b),compte:document.getElementById('txt-sel-count').textContent,
+    entete:vis&&vis.querySelector('[data-vault-header-count]')?vis.querySelector('[data-vault-header-count]').textContent:null,
+    cartes:vis?vis.querySelectorAll('.txt-card').map(c=>c.getAttribute('data-eid')):[],
+    questions:questions.splice(0),messages:messages.splice(0)};}};
+ const releves=[];
+ for(const [quoi,...a] of j.scenario){try{if(quoi==='etat')releves.push(nav.etat());else await nav[quoi](...a);}catch(e){releves.push({erreur:quoi+' '+a+' : '+e.stack.slice(0,300)});}}
+ dire({fin:releves});process.exit(0);
+};
+"""
+
+
+def naviguer(client, page, html, scenario):
+    """Joue `scenario` dans la page et rend un relevé par étape « etat »."""
+    def morceau(debut, fin):
+        i = page.find(debut)
+        k = page.find(fin, i)
+        return page[i:k] if 0 <= i < k else ""
+    sources = ["var selectedFiles=new Set();" + morceau("function updateActionBar(){", "// ★ Étoile banger"),
+               morceau("// ==================== Bios / CTA (", "function txtAddSubmit(){"),
+               morceau("var capSelSet={};", "// Les ids des captions AFFICHEES"),
+               morceau("function showTab(group,name,title,subtitle){", "// ===== Loading bar style jeu video"),
+               morceau("window.__vaultPrefetchCache = window.__vaultPrefetchCache || {};", "window.addEventListener('popstate'")]
+    if not all(sources):
+        return [{"erreur": "un morceau de la page manque : %s" % [len(x) for x in sources]}]
+    # Posé juste avant showTab, qui l'appelle, par la branche « lectures lourdes à
+    # l'ouverture de l'onglet » (sortie 1) : absent ici, présent une fois réunies.
+    sources.append(morceau("window.__ongletAttend = window.__ongletAttend || {};",
+                           "function showTab(group,name,title,subtitle){"))
+    p = subprocess.Popen([shutil.which("node"), "-e", _NAVIGATEUR], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    try:
+        def donner(o):
+            p.stdin.write(json.dumps(o) + "\n")
+            p.stdin.flush()
+        donner({"arbre": _arbre(html), "sources": sources, "scenario": scenario})
+        for ligne in p.stdout:
+            d = json.loads(ligne)
+            if "fin" in d:
+                return d["fin"]
+            r = client.open("/" + d["url"].lstrip("/"), method=d["methode"], data=d["corps"] or None, headers=d["entetes"])
+            texte = r.get_data(as_text=True)
+            donner({"id": d["id"], "statut": r.status_code, "texte": texte,
+                    "arbre": _arbre(texte) if "<div" in texte[:200] else None})
+        return [{"erreur": p.stderr.read()[-600:]}]
+    finally:
+        p.kill()
+        p.communicate()
+
+
+def bloc_m34():
+    import text_pool as tp
+    if not shutil.which("node"):
+        print("     (node absent : rien à exécuter, bloc sauté)")
+        return
+    page, c = page_proprietaire(), client_admin()
+    A, B = "tst_essai_a", "tst_essai_b"
+    barres = ("<div id='action-bar' style='display:none'></div><span id='sel-count'></span>"
+              "<div id='txt-action-bar' style='display:none'><span id='txt-sel-count'>0</span></div>"
+              "<div id='cap-action-bar' style='display:none'><span id='cap-sel-count'>0</span></div>"
+              "<h1 id='page-title'></h1><p id='page-subtitle'></p>")
+    captions = ("<div class='form-section' id='form-cloudcaption' style='display:none'><div id='capCards'>"
+                "<input class='sel-cb' data-capsel='c1'></div></div>")
+
+    def monter(ouvert="cloudbios"):
+        html = barres + captions
+        for tab, cle in (("cloudbios", "cloud_bios_ident"), ("cloudctas", "cloud_ctas_ident")):
+            corps = fragment(c, tab, **{cle: B})[1]
+            montre = "display:block" if tab == ouvert else "display:none"
+            html += re.sub(r"(id='form-%s' style=)'[^']*'" % tab, r"\1'%s'" % montre, corps, count=1)
+        return html
+
+    def ids(cat, nom):
+        return [e["id"] for e in tp.list_entries(cat) if e.get("identity") == nom]
+
+    with bibliotheque_d_essai(), journal():
+        a1, b1 = ids("bios", A)[0], ids("bios", B)[0]
+        avant, apres, fin = (naviguer(c, page, monter(), [
+            ["coche", "data-txtsel", b1], ["etat"], ["model", "cloudbios", A], ["etat"],
+            ["coche", "data-txtsel", a1], ["appel", "txtSelDelete"], ["etat"]]) + [{}] * 3)[:3]
+        reste_a, reste_b = ids("bios", A), ids("bios", B)
+    check("Bios : un texte coché chez une model est bien retenu (l'essai clique pour de vrai)",
+          avant.get("textes") == [b1] and avant.get("barres") == ["txt-action-bar"] and avant.get("compte") == "1", avant)
+    check("… passer à une autre model vide la sélection et cache la barre (avant : « 1 Sélectionné », rien de coché)",
+          apres.get("textes") == [] and apres.get("barres") == [] and apres.get("cartes") == [a1], apres)
+    check("… « Supprimer » chez elle n'emporte QUE son texte (avant : aussi celui de l'autre model, sans corbeille)",
+          reste_a == [] and reste_b == [b1] and fin.get("questions") == ["Supprimer 1 texte ?"], (reste_a, reste_b, fin))
+
+    with bibliotheque_d_essai(), journal():
+        tp.add_entry("bios", "une seconde bio", identity=B)
+        b1, b2 = ids("bios", B)
+        avant, apres = (naviguer(c, page, monter(), [
+            ["etat"], ["clic", '.txt-card[data-eid="%s"] [data-txtact="del"]' % b1], ["etat"]]) + [{}] * 2)[:2]
+        reste_b = ids("bios", B)
+    check("Bios : après une suppression, le compteur suit (avant : il gardait l'ancien nombre)",
+          reste_b == [b2] and avant.get("entete") == "2 bios" and apres.get("entete") == "1 bio"
+          and apres.get("cartes") == [b2], (avant.get("entete"), apres))
+
+    # la page envoie une demande par texte coché, toutes en même temps
+    with bibliotheque_d_essai(), journal():
+        import threading
+        lot = [tp.add_entry("bios", f"texte numero {i}", identity=B)["entry"]["id"] for i in range(12)]
+        gardes = [i for i in ids("bios", B) if i not in lot]
+        dits = []
+        fils = [threading.Thread(target=lambda i=i: dits.append(tp.delete_entry("bios", i))) for i in lot]
+        fils += [threading.Thread(target=lambda i=i: tp.add_entry("ctas", f"cta numero {i}", identity=B)) for i in range(12)]
+        for f in fils:
+            f.start()
+        for f in fils:
+            f.join()
+        bios, ctas = ids("bios", B), ids("ctas", B)
+    check("douze textes supprimés d'un coup, pendant douze ajouts : aucun ne revient, aucun ne manque (avant : 11 revenaient)",
+          dits == [True] * 12 and bios == gardes and len(ctas) == 13, (len(bios) - len(gardes), len(ctas)))
+
+    with bibliotheque_d_essai(), journal():
+        b1, x1 = ids("bios", B)[0], ids("ctas", B)[0]
+        rel = (naviguer(c, page, monter(), [
+            ["coche", "data-txtsel", b1], ["appel", "showTab", "perfect", "cloudctas", "", ""], ["etat"],
+            ["appel", "txtSelAll"], ["etat"]]) + [{}] * 2)[:2]
+        cap = (naviguer(c, page, monter("cloudcaption").replace("form-cloudcaption' style='display:none'", "form-cloudcaption'"), [
+            ["code", "capSelSet.c1=true;selectedFiles.add('m1');capSelUpdateBar()"], ["etat"],
+            ["appel", "showTab", "perfect", "cloudbios", "", ""], ["etat"]]) + [{}] * 2)[:2]
+    check("changer d'onglet vide aussi les textes cochés (les médias l'étaient déjà)",
+          rel[0].get("textes") == [] and rel[0].get("barres") == [], rel[0])
+    check("« ☑ Tout » ne prend que l'onglet affiché (avant : les Bios cachées avec les CTA)",
+          rel[1].get("textes") == [x1] and rel[1].get("compte") == "1", rel[1])
+    check("… les captions cochées aussi (avant : la barre restait, et « Supprimer » les emportait sans qu'on les voie cochées)",
+          cap[0].get("captions") == ["c1"] and cap[1].get("captions") == [] and cap[1].get("medias") == []
+          and cap[1].get("barres") == [], cap)
+
+    # coché pendant que la liste charge : les cartes d'avant sont encore cliquables
+    with bibliotheque_d_essai(), journal():
+        tp.add_entry("bios", "une seconde bio", identity=B)
+        a1, (b1, b2) = ids("bios", A)[0], ids("bios", B)
+        pendant = (naviguer(c, page, monter(), [
+            ["part", "cloudbios", A], ["coche", "data-txtsel", b1], ["repos"], ["etat"]]) + [{}])[0]
+        corbeille = (naviguer(c, page, monter(), [
+            ["declenche", '.txt-card[data-eid="%s"] [data-txtact="del"]' % b1], ["coche", "data-txtsel", b2],
+            ["repos"], ["etat"]]) + [{}])[0]
+    check("un texte coché PENDANT que l'autre liste charge ne reste pas retenu (avant : « Supprimer » l'emportait)",
+          pendant.get("textes") == [] and pendant.get("barres") == [] and pendant.get("cartes") == [a1], pendant)
+    check("… ni celui coché pendant que la liste se refait après une corbeille",
+          corbeille.get("textes") == [] and corbeille.get("barres") == [] and corbeille.get("cartes") == [b2], corbeille)
+
+    with bibliotheque_d_essai(), journal():
+        tp.add_entry("bios", "une seconde bio", identity=B)
+        b1, b2 = ids("bios", B)
+        garde = tp.delete_entry
+        tp.delete_entry = lambda cat, eid: eid != b1 and garde(cat, eid)
+        try:
+            seul, lot = (naviguer(c, page, monter(), [
+                ["clic", '.txt-card[data-eid="%s"] [data-txtact="del"]' % b1], ["etat"],
+                ["appel", "txtSelAll"], ["appel", "txtSelDelete"], ["etat"]]) + [{}] * 2)[:2]
+        finally:
+            tp.delete_entry = garde
+    check("une suppression refusée se dit, seule ou dans un lot (avant : un lot se taisait), et le texte reste à l'écran",
+          len(seul.get("messages") or []) == 1 and b1 in seul.get("cartes", []) and lot.get("cartes") == [b1]
+          and any("1 texte" in m for m in lot.get("messages") or []), (seul, lot))
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -996,6 +1357,9 @@ bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
 bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
 bloc("M-19. Thème Claude : la règle des cartes, jetée en entier par le navigateur", bloc_m19)
 bloc("M-21. Menu et accueil : liens et choix lisibles", bloc_m21)
+bloc("M-07. Onboarding sur Drive : une lecture ratée n'est pas un dossier vide", bloc_m07)
+bloc("M-08. Bios et CTA : le fragment, pas la page entière", bloc_m08)
+bloc("M-34. Bios, CTA et captions : la sélection ne suit pas quand on change de model", bloc_m34)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

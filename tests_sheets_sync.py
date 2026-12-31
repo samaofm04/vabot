@@ -678,6 +678,14 @@ try:
         ss.pull_and_merge()
     check("en retard : le mot de passe corrigé sur le site n'est pas écrasé",
           comptes(_JB)["u1"]["password"] == "CORRIGE_SUR_LE_SITE", comptes(_JB)["u1"])
+    # Depuis qu'une case vidée n'efface plus rien, c'est sur le site qu'on efface
+    # un mot de passe, et le message le dit : le Sheet ne doit pas le remettre.
+    _JB.state["lola"]["accounts"][0]["password"] = ""
+    with contextlib.redirect_stdout(io.StringIO()):
+        ss.pull_and_merge()
+    check("en retard : le mot de passe EFFACÉ sur le site n'est pas remis par l'ancien Sheet",
+          comptes(_JB)["u1"]["password"] == "", comptes(_JB)["u1"])
+    _JB.state["lola"]["accounts"][0]["password"] = "CORRIGE_SUR_LE_SITE"
     _buf = io.StringIO()
     with contextlib.redirect_stdout(_buf):
         ss._pull_all_folder()
@@ -754,6 +762,170 @@ try:
           _rc == "res" and _ordre == [("push", False), "pull", "pull"], _ordre)
 except Exception as _e:                                # pragma: no cover
     check("poller : testable", False, repr(_e)[:160])
+
+
+print()
+print("=" * 70)
+print("8) Une case vidée n'efface plus un accès ; une ligne sans pseudo ne supprime personne")
+print("=" * 70)
+# 31/12/2026, relecture : vider par erreur la case mot de passe ou 2FA effaçait
+# la valeur du site, annoncée « 1 modif(s) ». Vider la case pseudo faisait
+# sauter la ligne sans un mot, donc SUPPRIMER le compte : « -1 suppr. », sans nom.
+_ENT8 = ["username", "password", "email", "two_fa", "va", "notes", "statut"]
+_U1, _U2 = ["u1", "MDP1", "a@x.io", "2FA1", "Andry", "n1", ""], ["u2", "MDP2", "b@x.io", "2FA2", "Andry", "n2", ""]
+_VUE = lambda l: l[:4] + l[5:]                        # onglet d'un VA : sans la colonne va
+_acces = lambda u: tuple(comptes(_JB).get(u, {}).get(k) for k in ("password", "email", "two_fa"))
+
+
+def _feuille(*lignes, entete=_ENT8):
+    return ss._parse_values([entete, *lignes])
+
+
+_ENVOIS = []                                          # les demandes d'envoi vers le Sheet
+_pousse8, ss.push_all_async = ss.push_all_async, lambda *a, **k: _ENVOIS.append(1)
+
+
+def _depart8():
+    """L'état de départ, déjà vu par le Sheet et déjà poussé."""
+    _ENVOIS.clear()
+    _JB.state = etat_depart()
+    vu_par_le_sheet()
+    ss._last_hash.clear()
+    ss._last_hash.update({"lola": "poussé", "lola Andry": "poussé", "lola Bo7": "poussé", "emma": "poussé"})
+
+
+try:
+    _depart8()
+    res = pull({"lola": _feuille(["u1", "", "", "", "Andry", "n1"], _U2)})
+    _m = ss.pull_message(res)
+    check("case vidée : le mot de passe, l'e-mail et la 2FA restent sur le site",
+          _acces("u1") == ("MDP1", "a@x.io", "2FA1"), _acces("u1"))
+    check("case vidée : c'est dit, avec le compte et la case (avant : « 1 modif(s) »)",
+          res[0] is False and res.outcome == ss.PULL_SIGNALE and res.compteurs.get("vides") == 3
+          and "@u1" in _m and "mot de passe" in _m and "2FA" in _m and "MDP1" not in _m, _m)
+    check("case vidée : le classeur est à repousser, le Sheet retrouvera la valeur",
+          "lola" not in ss._last_hash and ss._last_hash.get("emma") == "poussé"
+          and ss._last_hash.get("lola Andry") == "poussé", dict(ss._last_hash))
+    # Tout de suite, comme pour une modification : cinq minutes plus tard,
+    # l'envoi écraserait ce qui a été tapé entre-temps dans ce classeur.
+    check("case vidée : l'envoi part tout de suite, pas au passage suivant",
+          len(_ENVOIS) == 1, _ENVOIS)
+
+    _depart8()
+    res = pull({"lola": _feuille(_U1, _U2),
+                "lola Andry": _feuille(_VUE(["u1", "", "a@x.io", "2FA1", "", "n1", ""]), _VUE(_U2), entete=_VUE(_ENT8))})
+    check("case vidée dans l'onglet d'un VA : gardée aussi, et cet onglet-là est réécrit (lui seul)",
+          _acces("u1")[0] == "MDP1" and res.compteurs.get("vides") == 1
+          and sorted(ss._last_hash) == ["emma", "lola Bo7"], (_acces("u1"), dict(ss._last_hash)))
+
+    # Google rend « » pour une valeur faite d'espaces : la remettre n'y changerait
+    # rien, et le classeur serait réécrit à chaque passage, toute la journée.
+    _depart8()
+    _JB.state["lola"]["accounts"][0]["two_fa"] = "  "
+    res = pull({"lola": _feuille(_U1[:3] + [""] + _U1[4:], _U2)})
+    check("valeur du site faite d'espaces : vidée une fois, pas renvoyée en boucle",
+          _acces("u1") == ("MDP1", "a@x.io", "") and not res.compteurs.get("vides") and not _ENVOIS,
+          (_acces("u1"), res.compteurs, _ENVOIS))
+
+    _depart8()
+    ss._last_hash["Lola  Andry"] = ss._last_hash.pop("lola Andry")      # deux espaces dans le nom du VA
+    pull({"lola": _feuille(_U1, _U2),
+          "Lola  Andry": _feuille(_VUE(["u1", "", "a@x.io", "2FA1", "", "n1", ""]), _VUE(_U2), entete=_VUE(_ENT8))})
+    check("onglet écrit avec une majuscule ou deux espaces : réécrit quand même",
+          sorted(ss._last_hash) == ["emma", "lola Bo7"], dict(ss._last_hash))
+
+    _depart8()
+    _JB.state["lola"]["accounts"][0]["password"] = ""
+    res = pull({"lola": _feuille([_U1[0], ""] + _U1[2:], _U2)})
+    check("mot de passe effacé sur le site, puis écrit vide dans le Sheet : il reste effacé, rien à dire",
+          _acces("u1") == ("", "a@x.io", "2FA1") and not res.compteurs.get("vides") and not _ENVOIS
+          and res.outcome == ss.PULL_RIEN, (_acces("u1"), res.compteurs, res.outcome, _ENVOIS))
+
+    _depart8()
+    res = pull({"lola": _feuille(["u1", "NEUF", "a@x.io", "2FA1", "Andry", ""], _U2)})
+    check("un mot de passe changé et une note vidée s'appliquent toujours",
+          _acces("u1")[0] == "NEUF" and comptes(_JB)["u1"]["notes"] == "" and res.outcome == ss.PULL_APPLIQUE
+          and not res.compteurs.get("vides"), (comptes(_JB)["u1"], res.compteurs))
+
+    _depart8()
+    res = pull({"lola": _feuille(_U1, [""] + _U2[1:])})
+    _m = ss.pull_message(res)
+    check("pseudo vidé : le compte n'est PAS supprimé du site (avant : supprimé)",
+          sorted(comptes(_JB)) == ["u1", "u2"], sorted(comptes(_JB)))
+    check("pseudo vidé : c'est dit, avec l'onglet, la ligne et le compte gardé",
+          res.outcome == ss.PULL_SIGNALE and res.compteurs.get("sans_pseudo") == 1
+          and "« lola » ligne 3" in _m and "@u2" in _m, _m)
+    check("pseudo vidé : même un pull forcé ne supprime personne",
+          pull({"lola": _feuille(_U1, [""] + _U2[1:])}, force_delete=True) and sorted(comptes(_JB)) == ["u1", "u2"],
+          sorted(comptes(_JB)))
+    res = pull({"lola": _feuille(["u1", ""] + _U1[2:], [""] + _U2[1:])})
+    check("… et le classeur n'est pas réécrit : la ligne est peut-être en train d'être tapée",
+          res.compteurs.get("vides") == 1 and ss._last_hash.get("lola") == "poussé" and not _ENVOIS,
+          (res.compteurs, dict(ss._last_hash), _ENVOIS))
+    res = pull({"lola": _feuille(_U1)})
+    check("la ligne retirée pour de bon : la suppression s'applique, et le message NOMME le compte",
+          sorted(comptes(_JB)) == ["u1"] and "-1 suppr. (@u2)" in ss.pull_message(res), ss.pull_message(res))
+
+    # Un VA : sa feuille a un trou, celle d'à côté non.
+    _JB.state = etat_depart()
+    _JB.state["lola"]["accounts"].append({"id": 3, "username": "u3", "va": "Bo7", "password": "MDP3",
+                                          "email": "", "two_fa": "", "notes": ""})
+    vu_par_le_sheet()
+    res = pull({"lola Andry": _feuille(_VUE(_U1), _VUE([""] + _U2[1:]), entete=_VUE(_ENT8)),
+                "lola Bo7": _feuille(["u9", "P9"], entete=_VUE(_ENT8))})
+    check("trou dans l'onglet d'un VA : ses comptes sont gardés, ceux de l'autre VA suivent la règle",
+          sorted(comptes(_JB)) == ["u1", "u2", "u9"] and "« lola Andry » ligne 3" in ss.pull_message(res)
+          and "(@u3)" in ss.pull_message(res), (sorted(comptes(_JB)), ss.pull_message(res)))
+
+    # Ce qui n'est pas un trou.
+    _depart8()
+    res = pull({"lola": _feuille(_U1, [], ["", "", "", "", "", "", ""], ["", "", "", "", "", "", "🚫 BANNI"], _U2)})
+    check("lignes vides (ou au seul statut) : pas des trous, aucun message",
+          res.outcome == ss.PULL_RIEN and not res.compteurs and not _ENVOIS, (res.outcome, res.compteurs, _ENVOIS))
+
+    # Ce qui était ignoré sans un mot : « Rien de nouveau ».
+    _depart8()
+    res = pull({"lola": _feuille(_U1, _U2, ["U1", "AUTRE"] + _U1[2:], _U2)})
+    _m = ss.pull_message(res)
+    check("même pseudo écrit deux fois avec deux mots de passe : la première ligne compte, et c'est dit",
+          _acces("u1")[0] == "MDP1" and res.outcome == ss.PULL_SIGNALE and res.compteurs.get("doubles") == 1
+          and "@U1" in _m and "« lola »" in _m and "AUTRE" not in _m and "@u2" not in _m, _m)
+    res = pull({"lola": _feuille(_U1, _U2), "lolla": _feuille(_U1, _U2), "Mes notes": _feuille(["x"], entete=["rappel"])})
+    _m = ss.pull_message(res)
+    check("onglet de comptes au nom inconnu : dit, avec son nom ; un onglet de notes, non",
+          res.outcome == ss.PULL_SIGNALE and res.compteurs.get("inconnus") == 1
+          and "« lolla » (2)" in _m and "Mes notes" not in _m, _m)
+
+    # /sheetsync coupe son message à 1990 caractères (limite de Discord).
+    _JB.state = etat_gros(40)
+    vu_par_le_sheet()
+    _long = lambda i: f"compte.au.nom.tres.long.{i:05d}"
+    res = pull({"lola": _feuille(["a0", "", "", "", "Andry"], *[[_long(i), "P", "", "", "Andry"] for i in range(12)],
+                                 *[[_long(i), "Q", "", "", "Andry"] for i in range(12)]),
+                **{f"onglet au nom vraiment très long, numéro {i}": _feuille(_U1) for i in range(12)}})
+    _m = ss.pull_message(res)
+    check("message coupé par Discord : l'alerte « suppressions RETENUES » passe avant les listes de noms",
+          res.compteurs.get("retenues") == 39 and "RETENUES" in _m[:700] and "force:True" in _m[:700], (len(_m), _m))
+    check("… et les listes restent courtes : le tout tient dans un message",
+          len(_m) <= 1990 and "+7" in _m, len(_m))
+
+    # Un seul classeur (l'ancien réglage) : la même lecture, pas une copie.
+    _o8 = ss._open_sheet
+    ss._open_sheet = lambda: types.SimpleNamespace(worksheets=lambda: [
+        types.SimpleNamespace(title=" lola ", get_all_values=lambda: [_ENT8, _U1, [""] + _U2[1:]]),
+        types.SimpleNamespace(title="vide", get_all_values=lambda: [])])
+    try:
+        _lu8 = ss._pull_all_single()
+    finally:
+        ss._open_sheet = _o8
+    check("un seul classeur : la ligne sans pseudo y est vue aussi",
+          sorted(_lu8) == ["lola", "vide"] and [r["username"] for r in _lu8["lola"]] == ["u1"]
+          and tuple(_lu8["lola"].sans_pseudo) == (3,) and _lu8["vide"] == [], _lu8)
+except Exception as _e:                                # pragma: no cover
+    import traceback
+    check("cases vidées et lignes sans pseudo : testable", False, traceback.format_exc()[-400:])
+finally:
+    ss.push_all_async = _pousse8
 
 
 print()
