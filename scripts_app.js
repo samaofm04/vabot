@@ -16,9 +16,9 @@
     pareil: 'Comme sur OnlyChat', a_envoyer: 'Changé ici, à envoyer sur OnlyChat', conflit: 'Pas pareil sur OnlyChat : à choisir', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
     mp_pareil: 'Comme sur MyPuls', mp_different: 'Pas pareil que MyPuls', mp_conflit: 'Pas pareil sur MyPuls : à choisir', mp_absent: 'Effacé sur MyPuls',
     mpAllume: 'MyPuls : allumé', mpEteint: 'MyPuls : éteint', mpLecture: 'L’interrupteur de MyPuls se règle sur MyPuls. Ici, il se lit seulement.',
-    po_pareil: 'Comme sur MyPuls', po_a_porter: 'Changé ici, à envoyer sur MyPuls', po_en_cours: 'Part sur MyPuls…', po_refus: 'Pas parti sur MyPuls', po_conflit: 'Pas pareil sur MyPuls : à choisir', po_absent: 'Effacé sur MyPuls', po_sans_copie: 'Pas encore sur MyPuls', po_allume: 'Allumé sur MyPuls : à confirmer',
-    mpCreer: 'Copier aussi sur MyPuls', mpCreerAide: 'Un script envoyé à OnlyChat se crée et se met à jour tout seul sur MyPuls, éteint. Rien n’y est effacé.', mpCreerOui: 'Copier aussi sur MyPuls ?', mpVont: 'Partent tout de suite, éteints ({n}) : {l}. S’il manque quelque chose à l’un d’eux, il ne part pas et le site dit pourquoi.', mpVa: 'Rien à envoyer pour l’instant. Les prochains scripts partiront tout seuls après leur envoi à OnlyChat.', mpCreerNon: 'Ne plus créer sur MyPuls ?', mpCreerNonTexte: 'Les scripts déjà copiés continuent de suivre quand tu les envoies. Les nouveaux n’y seront plus créés.', activer: 'Activer', couper: 'Couper',
-    envoyerPartout: 'Enregistrer et envoyer partout', envoyerPartoutAide: 'Sur OnlyChat et sur MyPuls', garderIci: 'Enregistrer ici seulement', envoyePartout: 'Envoyé sur OnlyChat. La copie MyPuls se fait toute seule.', memeChoseMp: 'OnlyChat a déjà cette version. MyPuls se met à jour.', mpDeja: 'MyPuls a déjà cette version.', mpParti: 'C’est parti sur MyPuls.', mpCeQuiPart: 'Ce qui change sur MyPuls', mpActif: 'Ce script est allumé sur MyPuls : il sert déjà avec les fans, il change pendant l’envoi.', mpEnvoyer: 'Envoyer sur MyPuls', mpReessayer: 'Réessayer', mpVoir: 'Voir et envoyer', bleues: 'Messages pour les chatteurs', ordre: 'Ordre des messages', nMessages: '{n} messages',
+    po_pareil: 'Comme sur MyPuls', po_a_porter: 'Changé ici, à envoyer sur MyPuls', po_en_cours: 'Part sur MyPuls…', po_refus: 'Pas parti sur MyPuls', po_conflit: 'Pas pareil sur MyPuls : à choisir', po_absent: 'Effacé sur MyPuls', po_sans_copie: 'Pas encore sur MyPuls', po_allume: 'Allumé sur MyPuls : à confirmer', po_brouillon: 'Changé ici, pas encore envoyé',
+    mpCreer: 'Copier aussi sur MyPuls', mpCreerAide: 'Un script envoyé à OnlyChat se crée et se met à jour tout seul sur MyPuls. Aucun script n’y est supprimé ; un message retiré ici l’est aussi là-bas.', mpCreerOui: 'Copier aussi sur MyPuls ?', mpCrees: 'Créés tout de suite, éteints ({n}) : {l}.', mpMaj: 'Mis à jour tout de suite ({n}) : {l}.', mpIncomplet: 'S’il manque quelque chose à l’un d’eux, il ne part pas et le site dit pourquoi.', mpVa: 'Rien à envoyer pour l’instant. Les prochains scripts partiront tout seuls après leur envoi à OnlyChat.', mpCreerNon: 'Ne plus créer sur MyPuls ?', mpCreerNonTexte: 'Les scripts déjà copiés continuent de suivre quand tu les envoies. Les nouveaux n’y seront plus créés.', activer: 'Activer', couper: 'Couper',
+    envoyerPartout: 'Enregistrer et envoyer partout', envoyerPartoutAide: 'Sur OnlyChat et sur MyPuls', garderIci: 'Enregistrer ici seulement', envoyePartout: 'Envoyé sur OnlyChat. La copie MyPuls se fait toute seule.', memeChoseMp: 'OnlyChat a déjà cette version. MyPuls se met à jour.', mpDeja: 'MyPuls a déjà cette version.', mpParti: 'C’est parti sur MyPuls.', mpCeQuiPart: 'Ce qui change sur MyPuls', mpActif: 'Ce script est allumé sur MyPuls : il sert déjà avec les fans, il change pendant l’envoi.', mpJamais: 'MyPuls a une étape que le site n’a jamais eue : elle sera retirée là-bas.', mpEnvoyer: 'Envoyer sur MyPuls', mpReessayer: 'Réessayer', mpVoir: 'Voir et envoyer', ordre: 'L’ordre des messages change', bleueAjout: 'message ajouté', bleueRetrait: 'message retiré', bleueChange: 'message changé', bleuePlace: 'message déplacé', memesMedias: 'les mêmes, dans un autre ordre', autreMedia: '1 remplacé par un autre', autresMedias: '{n} remplacés par d’autres', mediasFlous: 'peut-être pas les mêmes : à vérifier', dontNeufs: 'dont {n} en plus ou à la place',
     regle: 'Seulement les scripts qui ont ONLYCHAT dans leur titre sur MyPuls. Ils arrivent ici tout seuls.', duAu: 'Du {a} au {b}', duAuAide: 'Changer l’ordre de la liste',
     rienMarque: 'Aucun script avec ONLYCHAT dans le titre. Ajoute ONLYCHAT au titre d’un script sur MyPuls : il arrive ici tout seul.',
     sansMarque: '{n} scripts sans ONLYCHAT dans le titre', sansMarque1: '1 script sans ONLYCHAT dans le titre', sansMarque0: 'Aucun script sans ONLYCHAT dans le titre', dontAllumes: 'dont {n} allumés sur OnlyChat', dontAllume1: 'dont 1 allumé sur OnlyChat', lesVoir: 'Les voir', lesCacher: 'Les cacher', voirVault: 'Voir le vault',
@@ -64,9 +64,9 @@
     pareil: 'Same as OnlyChat', a_envoyer: 'Changed here, send it to OnlyChat', conflit: 'Different on OnlyChat: choose one', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
     mp_pareil: 'Same as MyPuls', mp_different: 'Not the same as MyPuls', mp_conflit: 'Different on MyPuls: choose one', mp_absent: 'Deleted on MyPuls',
     mpAllume: 'MyPuls: on', mpEteint: 'MyPuls: off', mpLecture: 'The MyPuls switch is set on MyPuls. Here it is read only.',
-    po_pareil: 'Same as MyPuls', po_a_porter: 'Changed here, to send to MyPuls', po_en_cours: 'Going to MyPuls…', po_refus: 'Not sent to MyPuls', po_conflit: 'Different on MyPuls: choose one', po_absent: 'Deleted on MyPuls', po_sans_copie: 'Not on MyPuls yet', po_allume: 'On at MyPuls: to confirm',
-    mpCreer: 'Copy to MyPuls too', mpCreerAide: 'A script sent to OnlyChat is created and kept up to date on MyPuls on its own, turned off. Nothing is deleted there.', mpCreerOui: 'Copy to MyPuls too?', mpVont: 'Going right away, turned off ({n}): {l}. If one of them misses something, it stays here and the site says why.', mpVa: 'Nothing to send for now. The next scripts will go on their own once sent to OnlyChat.', mpCreerNon: 'Stop creating on MyPuls?', mpCreerNonTexte: 'The scripts already copied keep following when you send them. New ones will no longer be created there.', activer: 'Turn on', couper: 'Turn off',
-    envoyerPartout: 'Save and send everywhere', envoyerPartoutAide: 'To OnlyChat and MyPuls', garderIci: 'Save here only', envoyePartout: 'Sent to OnlyChat. The MyPuls copy is on its way.', memeChoseMp: 'OnlyChat already has this version. MyPuls is being updated.', mpDeja: 'MyPuls already has this version.', mpParti: 'On its way to MyPuls.', mpCeQuiPart: 'What changes on MyPuls', mpActif: 'This script is on at MyPuls: it is already used with fans, and it changes while it is sent.', mpEnvoyer: 'Send to MyPuls', mpReessayer: 'Try again', mpVoir: 'See and send', bleues: 'Messages for the chatters', ordre: 'Order of the messages', nMessages: '{n} messages',
+    po_pareil: 'Same as MyPuls', po_a_porter: 'Changed here, to send to MyPuls', po_en_cours: 'Going to MyPuls…', po_refus: 'Not sent to MyPuls', po_conflit: 'Different on MyPuls: choose one', po_absent: 'Deleted on MyPuls', po_sans_copie: 'Not on MyPuls yet', po_allume: 'On at MyPuls: to confirm', po_brouillon: 'Changed here, not sent yet',
+    mpCreer: 'Copy to MyPuls too', mpCreerAide: 'A script sent to OnlyChat is created and kept up to date on MyPuls on its own. No script is deleted there; a message removed here is removed there too.', mpCreerOui: 'Copy to MyPuls too?', mpCrees: 'Created right away, turned off ({n}): {l}.', mpMaj: 'Updated right away ({n}): {l}.', mpIncomplet: 'If one of them misses something, it stays here and the site says why.', mpVa: 'Nothing to send for now. The next scripts will go on their own once sent to OnlyChat.', mpCreerNon: 'Stop creating on MyPuls?', mpCreerNonTexte: 'The scripts already copied keep following when you send them. New ones will no longer be created there.', activer: 'Turn on', couper: 'Turn off',
+    envoyerPartout: 'Save and send everywhere', envoyerPartoutAide: 'To OnlyChat and MyPuls', garderIci: 'Save here only', envoyePartout: 'Sent to OnlyChat. The MyPuls copy is on its way.', memeChoseMp: 'OnlyChat already has this version. MyPuls is being updated.', mpDeja: 'MyPuls already has this version.', mpParti: 'On its way to MyPuls.', mpCeQuiPart: 'What changes on MyPuls', mpActif: 'This script is on at MyPuls: it is already used with fans, and it changes while it is sent.', mpJamais: 'MyPuls has a step this site never had: it will be removed there.', mpEnvoyer: 'Send to MyPuls', mpReessayer: 'Try again', mpVoir: 'See and send', ordre: 'The order of the messages changes', bleueAjout: 'message added', bleueRetrait: 'message removed', bleueChange: 'message changed', bleuePlace: 'message moved', memesMedias: 'the same ones, in another order', autreMedia: '1 replaced by another', autresMedias: '{n} replaced by others', mediasFlous: 'maybe not the same ones: to check', dontNeufs: 'including {n} added or swapped',
     regle: 'Only the scripts with ONLYCHAT in their MyPuls title. They arrive here on their own.', duAu: '{a} to {b}', duAuAide: 'Change the order of the list',
     rienMarque: 'No script with ONLYCHAT in its title. Add ONLYCHAT to the title of a script on MyPuls: it shows up here on its own.',
     sansMarque: '{n} scripts without ONLYCHAT in their title', sansMarque1: '1 script without ONLYCHAT in its title', sansMarque0: 'No script without ONLYCHAT in its title', dontAllumes: '{n} of them turned on at OnlyChat', dontAllume1: '1 of them turned on at OnlyChat', lesVoir: 'Show them', lesCacher: 'Hide them', voirVault: 'Show the vault',
@@ -250,7 +250,7 @@
   }
   function demander(titre, texte, bouton, champ) {
     return new Promise(function (oui) {
-      var rep = null, f = fenetre('<h2>' + h(titre) + '</h2>' + (texte ? '<p>' + h(texte) + '</p>' : '') + (champ !== undefined ? '<input class="ch" maxlength="200" value="' + h(champ) + '">' : '') +
+      var rep = null, f = fenetre('<h2>' + h(titre) + '</h2>' + (texte ? texte.split('\n').map(function (x) { return '<p>' + h(x) + '</p>'; }).join('') : '') + (champ !== undefined ? '<input class="ch" maxlength="200" value="' + h(champ) + '">' : '') +
         '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + h(bouton || T.oui) + '</button></div>');
       var i = f.querySelector('input');
       function ok() { rep = i ? i.value.trim() : true; if (rep) { f.close(); } else { i.focus(); } }
@@ -337,11 +337,14 @@
   function interMp(s) { return s.mp ? '<small class="mpa' + (s.mp.actif ? ' on' : '') + '" title="' + T.mpLecture + '">' + (s.mp.actif ? T.mpAllume : T.mpEteint) + '</small>' : ''; }
   // la copie MyPuls attend quelque chose de la personne : quoi, et le bouton
   function attenteMp(s) {
-    var p = s.porte;
-    if (!p || p.attend || !versMp(s) || !s.oc_id || ['refus', 'allume', 'a_porter'].indexOf(p.etat) < 0) { return ''; }
+    var p = s.porte, ici = p && ['a_porter', 'brouillon'].indexOf(p.etat) >= 0;
+    // le choix entre les deux versions est ici aussi : il peut apparaître pendant la copie, l'éditeur ouvert (suivreMp),
+    // et seul un rechargement de la page donnait alors le bouton pour trancher
+    if (s.choix_mp) { return '<div class="info choix"><b>' + T.choixMpTitre + '</b> ' + T.choixMpTexte + ' <button class="bt" data-a="choix-mp">' + T.voirChoix + '</button></div>'; }
+    if (!p || p.attend || !versMp(s) || !s.oc_id || !(ici || p.etat === 'refus' || p.etat === 'allume')) { return ''; }
     // (OnlyChat n'a pas encore cette version : le bouton du bas envoie aux deux)
-    if (p.etat === 'a_porter' && s.etat !== 'pareil') { return ''; }
-    return '<div class="info choix"><b>' + (p.etat === 'a_porter' ? T.mypuls : T['po_' + p.etat]) + '</b> ' + h(p.etat === 'allume' ? '' : p.raison) + ' <button class="bt" data-a="porter">' + (p.etat === 'refus' ? T.mpReessayer : p.etat === 'allume' ? T.mpVoir : T.mpEnvoyer) + '</button></div>';
+    if (ici && s.etat !== 'pareil') { return ''; }
+    return '<div class="info choix"><b>' + (p.etat === 'a_porter' ? T.mypuls : T['po_' + p.etat]) + '</b> ' + h(p.etat === 'allume' || p.etat === 'brouillon' ? '' : p.raison) + ' <button class="bt" data-a="porter">' + (p.etat === 'allume' || p.confirmer ? T.mpVoir : p.etat === 'refus' ? T.mpReessayer : T.mpEnvoyer) + '</button></div>';
   }
   // l'interrupteur est celui d'OnlyChat ; celui de MyPuls se lit seulement
   function allume(s) {
@@ -475,7 +478,6 @@
     var n = E.etapes.length, neuf = !E.oc_id;
     return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><span class="lo">' + ic('crayon') + '</span><div><h1>' + T.editer + '</h1><small>' + h(E.nom) + '</small></div><span class="es ' + E.etat + '">' + T[E.etat] + '</span>' + '<span class="pas" data-mp>' + pastilleMp(E) + interMp(E) + '</span><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button></div>' +
       (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
-      (E.choix_mp ? '<div class="info choix"><b>' + T.choixMpTitre + '</b> ' + T.choixMpTexte + ' <button class="bt" data-a="choix-mp">' + T.voirChoix + '</button></div>' : '') +
       '<div data-mpa>' + attenteMp(E) + '</div>' +
       '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
       [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.bleuPour, T.bleuVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
@@ -829,7 +831,7 @@
       D.scripts = d.scripts; D.mypuls = d.mypuls;
       var s = trouver(k);
       if (!s) { return; }
-      E.porte = s.porte; E.mp = s.mp;
+      E.porte = s.porte; E.mp = s.mp; E.choix_mp = s.choix_mp;
       root.querySelector('[data-mp]').innerHTML = pastilleMp(E) + interMp(E); root.querySelector('[data-mpa]').innerHTML = attenteMp(E);
     });
   }
@@ -859,14 +861,33 @@
   function agir(action, k, val) { return api('agir', { m: D.model, action: action, cle: k, val: val }).then(function (r) { if (r.perdu || r.pas_relu) { mot(r.perdu ? (r.pas_relu ? T.perduPasRelu : T.perdu) : T.pasRelu, true); } return r; }); }
   function sortir(suite) { if (touche) { demander(T.quitter, '', T.oui).then(function () { touche = false; suite(); }); } else { suite(); } }
 
+  // un long texte, coupé autour de ce qui change (`autre` : l'autre version) : un mot changé à la fin d'un message de 400 signes ne se voyait pas
+  function court(x, autre) {
+    var i = 0;
+    x = String(x); autre = String(autre || '');
+    if (x.length <= 160) { return x; }
+    while (i < x.length && x[i] === autre[i]) { i++; }
+    i = !autre || i < 100 ? 0 : Math.min(i - 40, x.length - 150);
+    return (i ? '…' : '') + x.slice(i, i + 150) + (i + 150 < x.length ? '…' : '');
+  }
   function lignesDiff(l) {
-    var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres, bleues: T.bleues, ordre: T.ordre };
-    function val(k, v) { return k === 'bleues' ? dit(T.nMessages, { n: v }) : v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : k === 'medias' && typeof v === 'number' ? dit(T.nMedias, { n: v }) : String(v).slice(0, 220); }
+    var nomme = { nom: T.nom, description: T.description, strict: T.strict, heures: T.heures, depensiers: T.qui, message: T.message, avant: T.avant, prix: T.prix, promo: T.promo, prix_promo: T.prixPromo, medias: T.mediasL, rythme: T.rythme, suite: T.suite, attendre: T.attendre, apres: T.apres };
+    function val(k, v, autre) { return v === '' || v === null ? T.vide : v === true ? '✓' : v === false ? '✗' : k === 'prix' || k === 'prix_promo' ? sous(v) : k === 'rythme' ? T[v] : k === 'medias' && typeof v === 'number' ? (v === 1 ? '1 ' + T.drUn : dit(T.nMedias, { n: v })) : court(v, autre); }
+    // autant de médias des deux côtés ne veut pas dire les mêmes : « 1 média → 1 média » cachait une photo remplacée
+    function med(x) {
+      var n = val('medias', x.apres);
+      if (x.avant === x.apres) { return n + ' : ' + (x.neufs < 0 ? T.mediasFlous : !x.neufs ? T.memesMedias : x.neufs === 1 ? T.autreMedia : dit(T.autresMedias, { n: x.neufs })); }
+      return n + (x.avant && x.neufs > 0 && x.neufs !== x.apres - x.avant ? ', ' + dit(T.dontNeufs, { n: x.neufs }) : '');
+    }
+    function apres(n) { return n ? dit(T.bleuApres, { a: n }) : T.bleuDebut; }
+    function bloc(titre, moins, plus) { return '<div class="df"><b>' + titre + '</b>' + (moins === '' ? '' : '<del>' + h(moins) + '</del>') + (plus === '' ? '' : '<ins>' + h(plus) + '</ins>') + '</div>'; }
     return '<div class="dfs">' + l.map(function (x) {
       var ou = x.ou ? T.etape + ' ' + x.ou : T.leScript;
-      if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h((x.avant || x.apres).slice(0, 220)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
-      if (x.quoi === 'ordre') { return '<div class="df"><b>' + ou + ' · ' + T.ordre + '</b></div>'; }
-      return '<div class="df"><b>' + ou + ' · ' + nomme[x.quoi] + '</b><del>' + h(val(x.quoi, x.avant)) + '</del><ins>' + h(val(x.quoi, x.apres)) + '</ins></div>';
+      if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h(court(x.avant || x.apres)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
+      if (x.quoi === 'ordre') { return '<div class="df"><b>' + T.ordre + '</b></div>'; }
+      if (x.quoi === 'bleue') { return bloc(apres(x.ou) + ' · ' + (!x.avant ? T.bleueAjout : !x.apres ? T.bleueRetrait : T.bleueChange), court(x.avant, x.apres), court(x.apres, x.avant)); }
+      if (x.quoi === 'bleue_place') { return '<div class="df"><b>' + T.bleuePlace + '</b><p>' + h(court(x.texte)) + '</p><del>' + apres(x.avant) + '</del><ins>' + apres(x.apres) + '</ins></div>'; }
+      return bloc(ou + ' · ' + nomme[x.quoi], val(x.quoi, x.avant, x.apres), x.quoi === 'medias' && x.neufs !== undefined ? med(x) : val(x.quoi, x.apres, x.avant));
     }).join('') + '</div>';
   }
   // des médias manquent sur OnlyChat, rien n'est parti : la raison, à l'essai comme à l'envoi (qui revenait sans un mot)
@@ -894,7 +915,7 @@
             return etat().then(function () {
               if (!E || !versMp(E)) { return; }
               // allumé sur MyPuls : rien n'y part sans avoir montré ce qui change
-              if (allumeMp(E)) { return porter(); }
+              if (allumeMp(E) || (E.porte && E.porte.confirmer)) { return porter(); }
               if (mpPart(E.porte)) { mot(T.envoyePartout); }
             });
           }, function (e) { faux(e); return etat(); });
@@ -903,20 +924,30 @@
     });
   }
   /* La copie MyPuls, demandée à la main. Éteinte là-bas, elle part sans autre
-     question ; allumée, la fenêtre montre d'abord ce qui change, et ne vaut que
-     pour cette version (`v`). `dit1`, `dit0` : quoi dire si elle part, ou s'il
-     n'y a rien à envoyer. */
+     question ; allumée, ou si l'envoi en retirait une étape que le site n'a
+     jamais eue (`confirmer` : « Réessayer » recevait le même refus sans fin), la
+     fenêtre montre d'abord ce qui change, et ne vaut que pour cette version
+     (`v`). Fermée sans envoyer, la version montrée n'est plus demandée.
+     `dit1`, `dit0` : quoi dire si elle part, ou s'il n'y a rien à envoyer. */
   function porter(dit1, dit0) {
     return garder().then(function () { return agir('porter', E.cle, { essai: true }); }).then(function (r) {
       if (r.porte.etat === 'pareil') { mot(dit0 || T.mpDeja); return etat(); }
       if (r.porte.etat === 'conflit' || r.porte.etat === 'absent') { return etat().then(function () { mot(T['po_' + r.porte.etat], true); if (E && E.choix_mp) { choixMp(); } }); }
+      var k = E.cle;
       function parti(x) { if (mpPart(x.porte)) { mot(dit1 || T.mpParti); } else { mot(T['po_' + x.porte.etat], true); } return etat(); }
-      if (!allumeMp({ mp: E.mp, porte: r.porte }) || !r.changes.length) { return agir('porter', E.cle, { v: r.v }).then(parti); }
-      var f = fenetre('<h2>' + T.mpCeQuiPart + '</h2><p class="att">' + T.mpActif + '</p>' + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.mpEnvoyer + '</button></div>', true);
-      f.querySelector('[data-ok]').onclick = function () {
-        f.close();
-        seul(function () { return agir('porter', E.cle, { confirme: true, v: r.v }).then(parti, function (e) { faux(e); return etat(); }); });
-      };
+      function montrer(r) {
+        var oui = false, on = allumeMp({ mp: E.mp, porte: r.porte });
+        var f = fenetre('<h2>' + T.mpCeQuiPart + '</h2>' + (on ? '<p class="att">' + T.mpActif + '</p>' : '') + (r.confirmer ? '<p class="att">' + T.mpJamais + '</p>' : '') + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.mpEnvoyer + '</button></div>', true);
+        // Annuler, Échap ou un clic à côté : la demande restait en attente, et partait toute seule quand le script s'éteignait là-bas
+        f.onclose = function () { if (!oui) { seul(function () { return agir('porter', k, { annule: true, v: r.v }).then(function () { return etat(); }); }); } };
+        f.querySelector('[data-ok]').onclick = function () {
+          oui = true; f.close();
+          seul(function () { return agir('porter', k, { confirme: true, v: r.v }).then(parti, function (e) { faux(e); return etat(); }); });
+        };
+      }
+      if ((r.confirmer || allumeMp({ mp: E.mp, porte: r.porte })) && r.changes.length) { return montrer(r); }
+      // (le site n'apprend parfois qu'en envoyant qu'il faut confirmer)
+      return agir('porter', k, { v: r.v }).then(function (x) { return x.confirmer && x.porte.confirmer && x.changes.length ? montrer(x) : parti(x); });
     });
   }
   function choix() {
@@ -931,7 +962,8 @@
     var f = fenetre('<h2>' + T.choixMpTitre + '</h2><p>' + T.choixMpTexte + '</p><p class="leg"><del>' + T.ici + '</del> <ins>' + T.mypuls + '</ins></p>' + lignesDiff(E.choix_mp || []) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt" data-g="site">' + T.gardeSite + '</button><button class="bt p" data-g="mypuls">' + T.gardeMP + '</button></div>', true);
     f.addEventListener('click', function (e) {
       var b = e.target.closest('[data-g]');
-      if (b) { f.close(); seul(function () { return agir('garder_mp', E.cle, b.dataset.g).then(function () { touche = false; return etat(); }); }); }
+      // (il s'ouvre maintenant pendant qu'on écrit : ce qui est tapé s'enregistre d'abord, sinon il partait sans un mot)
+      if (b) { f.close(); seul(function () { return garder().then(function () { return agir('garder_mp', E.cle, b.dataset.g); }).then(function () { touche = false; return etat(); }); }); }
     });
   }
 
@@ -997,8 +1029,10 @@
     porter: function () { seul(function () { return porter(); }); },
     // la copie automatique sur MyPuls, model par model : d'abord ce qui partira
     'mp-creer': function () {
-      var oui = !D.mypuls.creer, l = D.scripts.filter(function (s) { return s.marque && s.oc_id && s.etat === 'pareil' && s.porte && ['sans_copie', 'a_porter'].indexOf(s.porte.etat) >= 0; });
-      demander(oui ? T.mpCreerOui : T.mpCreerNon, !oui ? T.mpCreerNonTexte : T.mpCreerAide + ' ' + (l.length ? dit(T.mpVont, { n: l.length, l: enOrdre(l).map(function (s) { return s.nom; }).join(', ') }) : T.mpVa), oui ? T.activer : T.couper).then(function () {
+      var oui = !D.mypuls.creer, l = D.scripts.filter(function (s) { return s.marque && s.oc_id && s.etat === 'pareil' && s.porte && !s.porte.brouillon && ['sans_copie', 'a_porter'].indexOf(s.porte.etat) >= 0; });
+      // créer un script et changer celui qui est déjà là-bas, ce n'est pas la même chose : deux lignes
+      function noms(l, phrase) { return l.length ? '\n' + dit(phrase, { n: l.length, l: enOrdre(l).map(function (s) { return s.nom; }).join(', ') }) : ''; }
+      demander(oui ? T.mpCreerOui : T.mpCreerNon, !oui ? T.mpCreerNonTexte : T.mpCreerAide + (l.length ? noms(l.filter(function (s) { return !s.mp; }), T.mpCrees) + noms(l.filter(function (s) { return s.mp; }), T.mpMaj) + '\n' + T.mpIncomplet : '\n' + T.mpVa), oui ? T.activer : T.couper).then(function () {
         seul(function () { return agir('reglage_mypuls', '', oui).then(function () { return etat(); }); });
       });
     },

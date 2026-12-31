@@ -18,6 +18,14 @@ L'écriture en route est notée dans la fiche AVANT de partir (`mp.en_vol` : la
 version d'avant, la version attendue) : à la reprise, la version relue est
 l'une, l'autre, ou la preuve que quelqu'un d'autre a touché.
 
+Ce qu'il porte est toujours une version ENVOYÉE par la personne (« Envoyer
+partout », « Envoyer sur MyPuls », « Réessayer », la confirmation, la copie
+automatique qu'elle a allumée), jamais un brouillon : « Enregistrer ici
+seulement » pose `brouillon` sur la fiche, et rien d'elle ne part avant le
+prochain envoi. Sans `brouillon`, la fiche EST la version envoyée. Enregistrée
+par-dessus un envoi en route, la version envoyée reste dans `porte.envoi` : le
+moteur finit celle-là, puis s'arrête (voir garde_ici).
+
 Ne touche qu'un script relié par son numéro ET dont le nom, relu juste avant
 chaque écriture, porte la marque. N'envoie jamais active:true, ne supprime
 jamais un script.
@@ -46,8 +54,11 @@ PATIENCE = 12
 #: Une création dont la réponse s'est perdue a pu passer en retard : MyPuls
 #: n'est recru « sans ce script » qu'après ce délai et une nouvelle liste.
 DELAI_CREER_S = 180
-#: Un refus que seul MyPuls connaît (son message, un média sans numéro) n'est pas redemandé avant.
-REFUS_S = 600
+#: Un refus que seul MyPuls connaît (son message, un média sans numéro) n'est pas
+#: redemandé avant ; le même, encore : deux fois plus tard, jusqu'à une heure.
+#: Sans ça, une page laissée ouverte relisait les mêmes dossiers toutes les dix
+#: minutes, tout l'après-midi, pour le même refus.
+REFUS_S, REFUS_MAX_S = 600, 3600
 #: Après une panne, le fil réessaie de lui-même : 1 min, 2, 3… puis attend la prochaine relecture.
 REESSAIS = 5
 _PERDU = re.compile(r"ne répond pas|illisible|HTTP 5", re.I)
@@ -234,31 +245,141 @@ def compter(la: Dict[str, Any], veut: Dict[str, Any]) -> Dict[str, int]:
     return dict(n)
 
 
-def _porte_tout(s: Dict[str, Any], inverse: Dict[str, str]) -> bool:
+# ------------------------------------------------------------- la version envoyée ----
+
+def extrait(s: Dict[str, Any]) -> Dict[str, Any]:
+    """Ce que MyPuls connaît d'une fiche, et le numéro de cette version : de
+    quoi la porter encore quand la fiche, elle, a changé."""
+    return copy.deepcopy({"v": s.get("v", 1), "nom": s["nom"], **{k: s.get(k) or [] for k in ("debut", "fin", "orphelins")},
+                          "etapes": [{"mp_id": "", "entre": [], **{k: e[k] for k in ("cle", "mp_id", "message", "prix", "medias", "entre") if k in e}} for e in s["etapes"]]})
+
+
+def _source(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """La version à porter : la fiche, sauf si c'est un brouillon ; alors celle
+    envoyée avant lui, quand elle n'a pas fini de partir, sinon rien."""
+    return (s.get("porte") or {}).get("envoi") if s.get("brouillon") else s
+
+
+def _porte_tout(s: Dict[str, Any], inverse: Dict[str, str], src: Optional[Dict[str, Any]] = None) -> bool:
     """MyPuls porte-t-il déjà tout ce que le site veut, lignes bleues comprises
-    (etat_mp ne les regarde pas) ? D'après la version connue, sans rien relire."""
-    return suivante(_connue((s.get("mp") or {}).get("base") or {}), voulu(s, inverse)) is None
+    (etat_mp ne les regarde pas) ? D'après la version connue, sans rien relire.
+    `src` : une version envoyée, au lieu de la fiche."""
+    return suivante(_connue((s.get("mp") or {}).get("base") or {}), voulu(src or s, inverse)) is None
+
+
+def oublier(s: Dict[str, Any]) -> None:
+    """Plus rien de demandé pour ce script : ni la version envoyée, ni sa confirmation."""
+    for k in ("demande", "confirme", "envoi", "raison", "genre", "v", "essais"):
+        (s.get("porte") or {}).pop(k, None)
+    (s.get("mp") or {}).pop("copie", None)
+
+
+def _commence(cle: str, s: Dict[str, Any]) -> bool:
+    mp = s.get("mp") or {}
+    return bool(mp.get("en_vol") or mp.get("neuf") or (s.get("porte") or {}).get("creer") or (cle, s["cle"]) in _EN_COURS)
+
+
+def garde_ici(cle: str, vieux: Dict[str, Any], s: Dict[str, Any], inverse: Dict[str, str]) -> None:
+    """La fiche `s` vient d'être enregistrée ici, sans être envoyée (`vieux` :
+    comme elle était juste avant ; sous le verrou). Si MyPuls y verrait une
+    différence, c'est un brouillon. Avant : la file relisait la fiche telle
+    quelle, et « Enregistrer ici seulement » partait chez MyPuls dès que la
+    copie automatique était allumée, qu'un envoi durait encore ou qu'un refus
+    attendait d'être corrigé (relecture du 31/12/2026).
+
+    La version envoyée juste avant, si elle est en route ou dans la file, reste
+    à finir : coupée là, MyPuls gardait un script à moitié écrit. Refusée, ou
+    qui attendait une confirmation, elle est remplacée : elle est oubliée."""
+    def dit(x: Dict[str, Any]) -> Any:
+        w = voulu(x, inverse)
+        return [w["nom"], w["a_part"], [{k: v for k, v in y.items() if k != "mp_id"} for y in w["lignes"]]]
+    if dit(vieux) == dit(s):
+        return
+    mp, p = s.get("mp") or {}, s.setdefault("porte", {})
+    if not s.get("brouillon"):
+        arrete = p.get("genre") in ("refus", "allume", "confirmer", "arret")
+        if _commence(cle, s) or (p.get("genre") != "arret" and mp.get("copie")) or (not arrete and _a_porter(vieux, reglage(cle)["creer"], inverse)):
+            p["envoi"] = extrait(vieux)
+        else:
+            oublier(s)
+    s["brouillon"] = time.time()
+    plus_brouillon(s, inverse)
+
+
+def plus_brouillon(s: Dict[str, Any], inverse: Dict[str, str]) -> None:
+    """Revenue à ce que MyPuls porte déjà (retapée, ou suivie de là-bas), la
+    fiche n'a plus rien à envoyer : elle ne reste pas « pas encore envoyée »."""
+    if s.get("brouillon") and s.get("mp") and not (s.get("porte") or {}).get("envoi") and _porte_tout(s, inverse):
+        s.pop("brouillon")
+
+
+# ------------------------------------------------------------- ce qui change ----
+
+def ecart_medias(a: List[str], b: List[str]) -> Dict[str, int]:
+    """Deux suites de médias, en nombres. `neufs` : combien, dans la deuxième, ne
+    sont pas dans la première (0 : les mêmes, dans un autre ordre ; -1 : pas
+    comparables, un numéro manque). Sans lui, une photo remplacée par une autre
+    se lisait « 1 médias → 1 médias »."""
+    sources = {str(x).split(":")[0] if ":" in str(x) else "" for x in a + b}
+    return {"avant": len(a), "apres": len(b), "neufs": -1 if a and b and len(sources) > 1 else sum((collections.Counter(b) - collections.Counter(a)).values())}
 
 
 def changements(s: Dict[str, Any], inverse: Dict[str, str]) -> List[Dict[str, Any]]:
     """Ce qu'une écriture changerait là-bas, dans la forme de differences()
-    (`avant` : MyPuls, `apres` : le site), pour la fenêtre de confirmation."""
-    la, veut, out = _connue((s.get("mp") or {}).get("base") or {}), voulu(s, inverse), []
-    if la["nom"] != veut["nom"]:
-        out.append({"ou": 0, "quoi": "nom", "avant": la["nom"], "apres": veut["nom"]})
-    a, b = ([x for x in l if x["medias"] or "cle" in x] for l in (la["lignes"], veut["lignes"]))
-    for i in range(max(len(a), len(b))):
-        if i >= len(a) or i >= len(b):
-            out.append({"ou": i + 1, "quoi": "ajoutee" if i >= len(a) else "retiree", "avant": a[i]["texte"] if i < len(a) else "",
-                        "apres": b[i]["texte"] if i < len(b) else ""})
+    (`avant` : MyPuls, `apres` : le site), pour la fenêtre de confirmation.
+    D'après _marier, comme l'écriture elle-même : la fenêtre ne comparait que
+    les places et le nombre de lignes bleues, et disait « 3 messages → 3
+    messages » quand l'une d'elles changeait. Les lignes bleues : `bleue` (`ou` :
+    l'étape qu'elle suit, 0 au début ; un seul côté rempli : ajoutée ou retirée)
+    et `bleue_place` (de quelle étape à quelle étape)."""
+    la, veut = _connue((s.get("mp") or {}).get("base") or {}), voulu(s, inverse)
+    out = [{"ou": 0, "quoi": "nom", "avant": la["nom"], "apres": veut["nom"]}] if la["nom"] != veut["nom"] else []
+    L, W = la["lignes"], veut["lignes"]
+    pris, a_oter = _marier(L, W, veut["a_part"])
+    ici = {j: i for i, j in pris.items()}
+    rang_ici, suit_ici, rang_la, suit_la, n, k = {}, {}, {}, {}, 0, -1
+    for i, w in enumerate(W):
+        if "cle" in w:
+            n += 1
+            rang_ici[i], k = n, i
+        suit_ici[i] = k                         # l'étape (sa place ici) que cette ligne suit
+    n, k = 0, -1
+    for j, x in enumerate(L):
+        if x["medias"] or (j in ici and "cle" in W[ici[j]]):
+            n += 1
+            rang_la[j], k = n, j
+        suit_la[j] = k
+
+    def numero(j: int) -> int:                  # l'étape `j` de là-bas, sous son numéro d'ici quand elle y est encore
+        return 0 if j < 0 else rang_ici[ici[j]] if j in ici else rang_la[j]
+    for i, w in enumerate(W):
+        if "cle" not in w:
             continue
-        for k, quoi in (("texte", "message"), ("prix", "prix"), ("medias", "medias")):
-            if a[i][k] != b[i][k]:
-                out.append({"ou": i + 1, "quoi": quoi, "avant": len(a[i][k]) if k == "medias" else a[i][k], "apres": len(b[i][k]) if k == "medias" else b[i][k]})
-    x, y = ([z["texte"] for z in l if not (z["medias"] or "cle" in z)] for l in (la["lignes"], veut["lignes"]))
-    if x != y:
-        out.append({"ou": 0, "quoi": "bleues", "avant": len(x), "apres": len(y)})
-    elif not out and not _porte_tout(s, inverse):
+        if i not in pris:
+            out.append({"ou": rang_ici[i], "quoi": "ajoutee", "avant": "", "apres": w["texte"]})
+            continue
+        x = L[pris[i]]
+        for c, quoi in (("texte", "message"), ("prix", "prix"), ("medias", "medias")):
+            if x[c] != w[c]:
+                out.append({"ou": rang_ici[i], "quoi": quoi, **(ecart_medias(x[c], w[c]) if c == "medias" else {"avant": x[c], "apres": w[c]})})
+    out += [{"ou": rang_la[j], "quoi": "retiree", "avant": L[j]["texte"], "apres": ""} for j in a_oter if j in rang_la]
+    otees, bougees = [j for j in a_oter if j not in rang_la], set()
+    for i, w in enumerate(W):
+        if "cle" in w:
+            continue
+        apres = rang_ici.get(suit_ici[i], 0)
+        la_ou = pris.get(suit_ici[i], -2) if suit_ici[i] >= 0 else -1
+        if i not in pris:                       # réécrite, si une autre part de la même place
+            j = next((j for j in otees if suit_la[j] == la_ou), None)
+            if j is not None:
+                otees.remove(j)
+            out.append({"ou": apres, "quoi": "bleue", "avant": L[j]["texte"] if j is not None else "", "apres": w["texte"]})
+        elif suit_la[pris[i]] != la_ou:
+            bougees.add(i)
+            out.append({"ou": apres, "quoi": "bleue_place", "avant": numero(suit_la[pris[i]]), "apres": apres, "texte": w["texte"]})
+    out += [{"ou": numero(suit_la[j]), "quoi": "bleue", "avant": L[j]["texte"], "apres": ""} for j in otees]
+    suite = [pris[i] for i in range(len(W)) if i in pris and i not in bougees]
+    if suite != sorted(suite) or (not out and suivante(la, veut) is not None):
         out.append({"ou": 0, "quoi": "ordre", "avant": "", "apres": ""})
     return out
 
@@ -310,6 +431,45 @@ def _deja_eue(d: Dict[str, Any], mp: Dict[str, Any], numero: str) -> bool:
         return [e.get("mp_id") for e in (s or {}).get("etapes") or []]
     return numero in (mp.get("ecrites") or []) or any(
         numero in ids(c["script"]) + ids((c["script"].get("mp") or {}).get("conflit")) for c in d["corbeille"] if not c["script"].get("brut"))
+
+
+def _jamais_eue(d: Dict[str, Any], mp: Dict[str, Any], la: Dict[str, Any], veut: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """La première étape que MyPuls porte, que le site n'a jamais eue, et que
+    cette version en retirerait. None : rien à confirmer pour ça."""
+    return next((x for x in (la["lignes"][j] for j in _marier(la["lignes"], veut["lignes"], veut["a_part"])[1])
+                 if x["medias"] and not _deja_eue(d, mp, x["id"])), None)
+
+
+def a_comparer(s: Dict[str, Any], base: Dict[str, Any], inverse: Dict[str, str]) -> None:
+    """À la liaison : les médias tenus pour pareils sans avoir pu l'être (leur
+    numéro sur MyPuls n'est pas connu), face à ceux de là-bas. Gardés : le jour
+    où le numéro se sait, on saura si c'était vrai (voir contredit)."""
+    l = [[i[3:], j] for a, b in zip(ss._ici(s, inverse)[1], ss._la(base)[1]) for i, j in zip(a[2], b[2]) if i.startswith("oc:")]
+    s["mp"].pop("a_comparer", None)
+    if l:
+        s["mp"]["a_comparer"] = l
+
+
+def contredit(s: Dict[str, Any], paires: Dict[str, str]) -> bool:
+    """Une photo tenue pour pareille à la liaison ne l'était pas : son numéro,
+    connu depuis, n'est pas celui que MyPuls porte. Les deux versions attendent
+    un choix. Avant : relié « pareil », puis la photo de MyPuls remplacée sans un
+    mot au premier envoi (relecture du 31/12/2026)."""
+    mp = s["mp"]
+    l = mp.get("a_comparer")
+    if not l or mp.get("conflit"):
+        return False
+    inverse = {b: a for a, b in paires.items()}
+    la = {j for e in (mp.get("base") or {}).get("etapes") or [] for j in e["medias"]}
+    ici = {x["id"] for e in s["etapes"] for x in e["medias"] if x["src"] == "oc"}
+    reste = [[o, j] for o, j in l if o in ici and j in la and inverse.get(o) != j]      # (changée depuis, ici ou là-bas : ce n'est plus la question)
+    mp.pop("a_comparer")
+    if any(o in inverse or j in paires for o, j in reste):
+        mp["conflit"] = {**ss._du_connu(mp["base"]), "reuni": True}
+        return True
+    if reste:
+        mp["a_comparer"] = reste
+    return False
 
 
 def _sans_numero(veut: Dict[str, Any]) -> List[str]:
@@ -383,16 +543,18 @@ def _dit(e: BaseException) -> str:
 
 def _raison(cle: str, sid: str, genre: str, texte: str) -> None:
     """Note dans la fiche pourquoi ce script n'est pas porté, et le dit au
-    journal. `genre` : refus (il faut changer quelque chose) · allume (il faut
-    confirmer) · attente · arret (il ne repart plus tout seul, seulement sur un clic)."""
+    journal. `genre` : refus (il faut changer quelque chose) · allume, confirmer
+    (il faut confirmer) · attente · arret (il ne repart plus tout seul, seulement
+    sur un clic). `essais` : combien de fois de suite le même refus."""
     with ss._VERROU:
         d = ss.lire(cle)
         s = d["scripts"].get(sid)
         if not s:
             return
-        p = s.setdefault("porte", {})
-        if (p.get("raison"), p.get("genre"), p.get("v")) != (texte, genre, s.get("v", 1)) or genre != "attente":
-            p.update(raison=texte, genre=genre, v=s.get("v", 1), le=time.time())
+        p, v = s.setdefault("porte", {}), (_source(s) or s).get("v", 1)
+        encore = (p.get("raison"), p.get("genre"), p.get("v")) == (texte, genre, v)
+        if not encore or genre != "attente":
+            p.update(raison=texte, genre=genre, v=v, le=time.time(), essais=int(p.get("essais") or 1) + 1 if encore else 1)
             ss._ecrire(cle, d)
     ss._dire(f"mypuls-{cle}-{sid}", f"[scripts] {cle} « {s['nom']} » pas porté sur MyPuls : {texte}")
 
@@ -408,7 +570,8 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
     cle, compte = m["cle"], ss._compte_mypuls(m)
     if compte is None:                          # (rien à réessayer en boucle : il faut d'abord relier un compte)
         return _raison(cle, sid, "refus", f"{m['nom']} n'a pas de compte relié sur MyPuls.")
-    veut: Optional[Dict[str, Any]] = None
+    veut: Optional[Dict[str, Any]] = None       # la version portée, la même jusqu'au bout : la fiche peut changer pendant ce temps
+    src: Optional[Dict[str, Any]] = None
     v0, ecritures, rates, cherche = 0, 0, 0, False
     erreur: Optional[ss.Refus] = None
     for _ in range(1000):
@@ -448,7 +611,7 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                 if vol["op"].get("cle"):
                     numero = la["lignes"][vol["op"]["place"]]["id"]
                     mp["ecrites"] = [*(mp.get("ecrites") or []), numero][-200:]
-                    for x in s["etapes"] + (veut["lignes"] if veut else []):
+                    for x in s["etapes"] + ((p.get("envoi") or {}).get("etapes") or []) + (veut["lignes"] if veut else []):
                         if x.get("cle") == vol["op"]["cle"]:
                             x["mp_id"] = numero
             elif vol and not _est(vol["avant"], la):
@@ -458,8 +621,9 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                 # tout seul : un texte que MyPuls garderait autrement serait
                 # sinon renvoyé, et ajouté, à chaque passage.
                 mp.update(lu=0, ligne="")
-                for k in ("demande", "confirme"):
+                for k in ("demande", "confirme", "envoi"):
                     p.pop(k, None)
+                mp.pop("copie", None)
                 ss._ecrire(cle, d)
                 return _raison(cle, sid, "arret", f"quelqu'un a changé ce script sur MyPuls pendant l'écriture, ou MyPuls a gardé autrement {_ou(vol['op'])}")
             elif vol:
@@ -478,7 +642,12 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                     ss._ecrire(cle, d)
                     return _raison(cle, sid, "refus", "le script que le site vient de créer sur MyPuls a perdu ONLYCHAT dans son titre avant d'être éteint : "
                                                       "le site n'y touche plus. " + ("Éteins-le là-bas." if allume else ""))
-                if allume:
+                if la["lignes"]:
+                    # Quelqu'un l'a rempli avant que le site ait pu l'éteindre : il
+                    # est à lui, et peut-être déjà joué. Le site n'éteint plus rien ;
+                    # la version de là-bas est lue d'abord, comme toute retouche.
+                    mp.pop("neuf")
+                elif allume:
                     eteindre = True
                     rates += 1
                     if rates > 5:
@@ -496,29 +665,36 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                 ss._ecrire(cle, d)
                 return _raison(cle, sid, "attente", "ce script a changé sur MyPuls : le site relit d'abord cette version")
             else:
-                non = _empeche(m, s)
+                inverse = {b: a for a, b in d["paires"].items()}
+                if contredit(s, d["paires"]):
+                    ss._ecrire(cle, d)
+                    return _raison(cle, sid, "attente", "un média n'est pas le même ici et sur MyPuls : choisis la version à garder")
+                if _source(s) is None and (veut is None or not mp.get("copie")):
+                    oublier(s)                  # un brouillon, et rien d'envoyé à finir (ou annulé avant la première écriture)
+                    return ss._ecrire(cle, d)
                 if veut is None:
-                    veut, v0 = voulu(s, {b: a for a, b in d["paires"].items()}), s.get("v", 1)
+                    src = _source(s) or s
+                    veut, v0 = voulu(src, inverse), src.get("v", 1)
+                non = _empeche(m, {**s, "nom": veut["nom"]})
                 op = None if non else suivante(la, veut)
                 if non or not op:
-                    fini = s.get("v", 1) == v0
+                    fini = (_source(s) or {"v": v0}).get("v", 1) == v0
                     if fini:
-                        for k in ("demande", "confirme", "raison", "genre", "v"):
-                            p.pop(k, None)
-                        mp.pop("copie", None)
+                        oublier(s)
                         p["le"] = time.time()
-                        if not non:
+                        if not non and not s.get("brouillon"):
                             fin_unique(s)       # (même place à l'écran : `v` ne bouge pas)
+                        plus_brouillon(s, inverse)
                     ss._ecrire(cle, d)
                     if not fini:
-                        veut = None             # la fiche a changé pendant l'écriture : un tour de plus
+                        veut = None             # une autre version a été envoyée pendant l'écriture : un tour de plus
                         continue
                     ss._dire(f"mypuls-{cle}-{sid}", "")
                     if ecritures:
                         print(f"[scripts] {cle} « {s['nom']} » porté sur MyPuls : {ecritures} écriture(s), relu pareil", flush=True)
                     return
                 chercher = _sans_numero(veut)
-                souci = refus(s, veut) + ([_dire_sans_numero(veut)] if chercher and cherche else [])
+                souci = refus(src or s, veut) + ([_dire_sans_numero(veut)] if chercher and cherche else [])
                 if not ss.marque(la["nom"]):
                     souci = ["sur MyPuls, ce script n'a plus ONLYCHAT dans son titre : le site n'y touche pas."]
                 elif any(e.get("branch_id") or e.get("path_id") for e in r["steps"]) or r.get("branches") or r["script"].get("branches"):
@@ -528,10 +704,9 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                     if allume:
                         genre, souci = "allume", ["ce script est allumé sur MyPuls : regarde ce qui change, puis confirme."]
                     else:
-                        x = next((x for x in (la["lignes"][j] for j in _marier(la["lignes"], veut["lignes"], veut["a_part"])[1])
-                                  if x["medias"] and not _deja_eue(d, mp, x["id"])), None)
+                        x = _jamais_eue(d, mp, la, veut)
                         if x:
-                            souci = [f"MyPuls a une étape que le site n'a jamais eue (« {x['texte'][:40]} ») : confirme pour la retirer là-bas."]
+                            genre, souci = "confirmer", [f"MyPuls a une étape que le site n'a jamais eue (« {x['texte'][:40]} ») : regarde ce qui change, puis confirme pour la retirer là-bas."]
                 if souci or chercher:
                     ss._ecrire(cle, d)
                     if souci:
@@ -592,20 +767,22 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
     et jamais un deuxième create à l'aveugle."""
     cle, d = m["cle"], ss.lire(m["cle"])
     s = d["scripts"][sid]
-    intention = (s.get("porte") or {}).get("creer")
-    veut = voulu(s, {b: a for a, b in d["paires"].items()})
+    intention, src = (s.get("porte") or {}).get("creer"), _source(s)
+    if src is None and intention:               # (un brouillon, l'envoi oublié : le script demandé à MyPuls reste à retrouver et à éteindre)
+        src = {**extrait(s), "nom": intention["nom"]}
+    veut = voulu(src or s, {b: a for a, b in d["paires"].items()})
     if not intention:
-        if _empeche(m, s) or not reglage(cle)["creer"]:
+        if src is None or _empeche(m, {**s, "nom": src["nom"]}) or not reglage(cle)["creer"]:
             with ss._VERROU:
                 d = ss.lire(cle)
                 if (d["scripts"].get(sid) or {}).get("porte"):
-                    d["scripts"][sid]["porte"].pop("demande", None)
+                    oublier(d["scripts"][sid])
                     ss._ecrire(cle, d)
             return False
         if _sans_numero(veut):
             _retrouver(m, s, _sans_numero(veut))
-            veut = voulu(s, {b: a for a, b in ss.lire(cle)["paires"].items()})
-        souci = refus(s, veut) + ([_dire_sans_numero(veut)] if _sans_numero(veut) else [])
+            veut = voulu(src, {b: a for a, b in ss.lire(cle)["paires"].items()})
+        souci = refus(src, veut) + ([_dire_sans_numero(veut)] if _sans_numero(veut) else [])
         if souci:
             _raison(cle, sid, "refus", " ".join(souci))
             return False
@@ -632,7 +809,7 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
         if not eux:
             return _creer(m, compte, sid)       # vraiment pas passée : on repart du début, contrôles compris
         # rempli : ce n'est pas celui qu'on a créé. La relecture le reliera par son nom.
-    deja = _deja_la(ss.lire(cle), s, la, suivis)
+    deja = _deja_la(ss.lire(cle), {**s, "nom": veut["nom"]}, la, suivis)
     if deja:
         _raison(cle, sid, "refus", deja + " Le site n'en crée pas d'autre.")
         return False
@@ -652,7 +829,22 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
             if c:
                 c["le"] = time.time()
                 ss._ecrire(cle, d)
-        raise Attendre(f"création sur MyPuls sans réponse claire ({_dit(e)}) : le site vérifie avant de recommencer.")
+        if _PERDU.search(str(e)) or _DEBIT.search(str(e)):
+            raise Attendre(f"création sur MyPuls sans réponse claire ({_dit(e)}) : le site vérifie avant de recommencer.")
+        # MyPuls a répondu non (trop de scripts, compte sans ce droit) : attendre
+        # n'y changera rien. Compté comme « sans réponse », ce refus passait pour
+        # « Part sur MyPuls… » pendant des heures, redemandé en boucle. La liste
+        # d'abord : s'il l'a créé quand même, le tour suivant le retrouve.
+        la = ss._mp_patient("list_scripts", {"creator_id": compte}, PATIENCE).get("scripts")
+        if not isinstance(la, list) or any(str(x.get("name") or "").strip() == veut["nom"] and str(x.get("id")) not in suivis for x in la):
+            raise Attendre("création refusée par MyPuls, mais un script de ce nom vient d'y apparaître : le site vérifie.")
+        with ss._VERROU:
+            d = ss.lire(cle)
+            if sid in d["scripts"]:
+                d["scripts"][sid].get("porte", {}).pop("creer", None)
+                ss._ecrire(cle, d)
+        _raison(cle, sid, "refus", f"MyPuls a refusé de le créer : {_dit(e)}")
+        return False
     i = (r.get("script") or r).get("id") or r.get("script_id")
     if not i:
         raise Attendre("MyPuls n'a pas donné le numéro du script créé : le site le retrouve par son nom.")
@@ -685,7 +877,7 @@ def _adopter(cle: str, compte: int, sid: str, i: str, nom: str) -> bool:
         if s:
             s["mypuls"], s["porte"] = i, {k: v for k, v in (s.get("porte") or {}).items() if k != "creer"}
             s["mp"] = {"id": i, "titre": nom, "maj": "", "actif": True, "base": ss._vu(ss._vide(nom)), "ligne": "", "lu": 0, "neuf": True}
-            for e in s["etapes"]:
+            for e in s["etapes"] + ((s["porte"].get("envoi") or {}).get("etapes") or []):
                 e["mp_id"] = ""                 # les numéros d'une copie d'avant, effacée là-bas
             # sinon « Tout importer » le reprenait comme un script de plus
             d["importes"] = sorted({*(d.get("importes") or []), f"mypuls:{i}"})
@@ -738,28 +930,37 @@ def reglage(cle: str, creer: Optional[bool] = None) -> Dict[str, Any]:
 
 def _part_seul(s: Dict[str, Any], creer: bool) -> bool:
     """Ce script se copie sans qu'on le demande : le réglage est allumé pour la
-    model, et OnlyChat a déjà cette version-là."""
-    return bool(creer and ss.marque(s["nom"]) and not s.get("prive") and ss.etat_de(s) == "pareil")
+    model, et OnlyChat a déjà cette version-là. Pas un brouillon : OnlyChat ne
+    connaît pas les lignes bleues, « pareil » là-bas ne dit rien d'elles."""
+    return bool(creer and ss.marque(s["nom"]) and not s.get("prive") and not s.get("brouillon") and ss.etat_de(s) == "pareil")
+
+
+def _attente(p: Dict[str, Any]) -> float:
+    """Combien attendre avant de redemander le même refus. (Une confirmation
+    attendue, elle, ne s'espace pas : le script peut s'éteindre là-bas.)"""
+    return REFUS_S if p.get("genre") == "allume" else min(REFUS_S * 2 ** min(max(int(p.get("essais") or 1), 1) - 1, 5), REFUS_MAX_S)
+
+
+def _a_porter(s: Dict[str, Any], creer: bool, inverse: Dict[str, str]) -> bool:
+    """Ce script est-il dans la file ?"""
+    mp, p, src = s.get("mp") or {}, s.get("porte") or {}, _source(s)
+    if mp.get("en_vol") or mp.get("neuf"):
+        return True                             # commencé : se finit, quoi qu'il arrive
+    if mp.get("absent") or mp.get("conflit") or p.get("genre") == "arret":
+        return False
+    if p.get("creer"):
+        return True
+    if src is None:
+        return False                            # un brouillon : il attend d'être envoyé
+    # le même refus de MyPuls, sur la même version, n'est pas redemandé à chaque relecture
+    if p.get("genre") in ("refus", "allume", "confirmer") and p.get("v") == src.get("v", 1) and time.time() - float(p.get("le") or 0) < _attente(p):
+        return False
+    return bool(p.get("demande") or src is not s or (_part_seul(s, creer) and not (mp and _porte_tout(s, inverse))))
 
 
 def _a_faire(cle: str, d: Dict[str, Any]) -> List[str]:
-    creer, inverse, out = reglage(cle)["creer"], {b: a for a, b in d["paires"].items()}, []
-    for sid, s in d["scripts"].items():
-        mp, p = s.get("mp") or {}, s.get("porte") or {}
-        if mp.get("en_vol") or mp.get("neuf"):
-            out.append(sid)                     # commencé : se finit, quoi qu'il arrive
-            continue
-        if mp.get("absent") or mp.get("conflit") or p.get("genre") == "arret":
-            continue
-        if p.get("creer"):
-            out.append(sid)
-            continue
-        # le même refus de MyPuls, sur la même fiche, n'est pas redemandé à chaque relecture
-        if p.get("genre") in ("refus", "allume") and p.get("v") == s.get("v", 1) and time.time() - float(p.get("le") or 0) < REFUS_S:
-            continue
-        if p.get("demande") or (_part_seul(s, creer) and not (mp and _porte_tout(s, inverse))):
-            out.append(sid)
-    return out
+    creer, inverse = reglage(cle)["creer"], {b: a for a, b in d["paires"].items()}
+    return [sid for sid, s in d["scripts"].items() if _a_porter(s, creer, inverse)]
 
 
 def _tourner(cle: str) -> None:
@@ -820,12 +1021,14 @@ def passage(cle: str) -> None:
     _lancer(lambda: _tourner(cle), f"scripts-mypuls-{cle}")
 
 
-def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None) -> None:
-    """La personne vient d'envoyer ce script (OnlyChat l'a pris ou non), ou de
-    cliquer « porter ». La demande est dans la fiche : elle survit à un
+def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None, parti: Optional[Tuple[float, Dict[str, Any]]] = None) -> None:
+    """La personne vient d'envoyer ce script (OnlyChat l'a pris), ou de cliquer
+    « porter » : la fiche telle qu'elle est devient la version envoyée, ce n'est
+    plus un brouillon. La demande est dans la fiche : elle survit à un
     redémarrage. `confirme` ne vaut que pour la version qu'elle a sous les yeux
     (`vue`, son numéro : une retouche faite entre la fenêtre et le clic n'a pas
-    été montrée)."""
+    été montrée). `parti` : quand l'envoi à OnlyChat a commencé, et la version
+    partie. Une version gardée ici pendant ce temps n'est pas celle-là."""
     if not ACTIF:
         return
     with ss._VERROU:
@@ -836,8 +1039,14 @@ def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None) -> Non
         if vue is not None and vue != s.get("v", 1):
             raise ss.Refus("Ce script a changé entre-temps : recharge la page.")
         p = s.setdefault("porte", {})
-        for k in ("raison", "genre", "v"):
+        for k in ("raison", "genre", "v", "essais"):
             p.pop(k, None)
+        if parti and float(s.get("brouillon") or 0) >= parti[0]:
+            numeros = {e["cle"]: e.get("mp_id") or "" for e in ((p.get("envoi") or {}).get("etapes") or []) + s["etapes"]}
+            p["envoi"] = {**parti[1], "etapes": [{**e, "mp_id": numeros.get(e["cle"]) or e["mp_id"]} for e in parti[1]["etapes"]]}
+        else:
+            s.pop("brouillon", None)
+            p.pop("envoi", None)
         p["demande"] = time.time()
         if confirme:
             p["confirme"] = s.get("v", 1)
@@ -848,6 +1057,26 @@ def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None) -> Non
             print(f"[scripts] {cle} « {s['nom']} » : copie MyPuls pas mise en file ({e})", flush=True)
             return
     passage(cle)
+
+
+def annuler(cle: str, sid: str, vue: Any) -> None:
+    """« Annuler » dans la fenêtre de confirmation : la version montrée n'est plus
+    demandée. Elle le restait, et partait d'elle-même le jour où quelqu'un
+    éteignait le script là-bas. Déjà en route, ou plus la même : rien à annuler.
+    La fiche redevient un brouillon, sinon la copie automatique la renverrait."""
+    with ss._VERROU:
+        d = ss.lire(cle)
+        s = d["scripts"].get(sid)
+        mp = (s or {}).get("mp") or {}
+        # (en cours de lecture seulement : le moteur le voit avant sa première écriture)
+        if not s or vue != s.get("v", 1) or not mp or any(mp.get(k) for k in ("en_vol", "neuf", "copie")):
+            return
+        if s.get("brouillon"):
+            return                              # (rien n'était demandé pour elle ; une version envoyée avant se finit)
+        oublier(s)
+        s["brouillon"] = time.time()
+        plus_brouillon(s, {b: a for a, b in d["paires"].items()})
+        ss._ecrire(cle, d)
 
 
 def demarrer() -> None:
@@ -889,14 +1118,19 @@ def homonyme(d: Dict[str, Any], x: Dict[str, Any], tous: List[Dict[str, Any]], s
 
 def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, onlychat: bool = True) -> Dict[str, Any]:
     """Où en est la copie MyPuls d'un script : pareil · a_porter · en_cours ·
-    refus · conflit · absent · sans_copie · allume. Rien n'est relu."""
+    refus · conflit · absent · sans_copie · allume · brouillon (gardé ici, pas
+    encore envoyé). `confirmer` : ce refus-là attend seulement qu'on confirme.
+    Rien n'est relu."""
     mp, p = s.get("mp") or {}, s.get("porte") or {}
+    envoi, arrete = p.get("envoi") if s.get("brouillon") else None, p.get("genre") in ("refus", "allume", "confirmer", "arret")
 
     def dire(e: str, raison: str = "") -> Dict[str, Any]:
         # `attend` : son tour vient sans rien cliquer ; l'écran suit, au lieu de demander de l'envoyer
-        attend = ACTIF and e in ("a_porter", "sans_copie") and bool(p.get("demande") or (_part_seul(s, creer) and p.get("genre") != "arret"))
-        return {"etat": e, "raison": raison, "le": p.get("le") or 0, "attend": attend}
-    dite = str(p.get("raison") or "") if p.get("v") in (None, s.get("v", 1)) else ""
+        attend = ACTIF and (bool(envoi) and not arrete if e == "brouillon" else e in ("a_porter", "sans_copie") and not s.get("brouillon")
+                            and bool(p.get("demande") or (_part_seul(s, creer) and p.get("genre") != "arret")))
+        return {"etat": e, "raison": raison, "le": p.get("le") or 0, "attend": attend, "brouillon": bool(s.get("brouillon")),
+                "confirmer": e == "refus" and p.get("genre") == "confirmer" and raison == dite}
+    dite = str(p.get("raison") or "") if p.get("v") in (None, (envoi or s).get("v", 1)) else ""
     if mp.get("absent"):
         return dire("absent", "effacé sur MyPuls : le site ne le refait pas tout seul")
     if mp.get("conflit"):
@@ -910,11 +1144,13 @@ def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, only
         return dire("sans_copie", non or "pas encore sur MyPuls (la création est éteinte pour cette model)")
     if non:                             # (sans la marque, sa copie n'est plus relue : « pareil » ne serait pas su)
         return dire("refus", non + " ; sa copie sur MyPuls n'est plus suivie")
-    if mp and _porte_tout(s, inverse):
+    if mp and not envoi and _porte_tout(s, inverse):
         return dire("pareil")
+    if s.get("brouillon") and (mp or envoi or ss.etat_de(s) == "pareil"):
+        return dire("brouillon", dite or ("la version envoyée finit de partir ; celle-ci attend d'être envoyée" if envoi else "changé ici, pas encore envoyé"))
     veut = voulu(s, inverse)
     souci = refus(s, veut)
-    if souci or (dite and p.get("genre") == "refus"):
+    if souci or (dite and p.get("genre") in ("refus", "confirmer")):
         return dire("refus", " ".join(souci) or dite)
     if mp.get("actif") and p.get("confirme") != s.get("v", 1):
         return dire("allume", dite or "allumé sur MyPuls : rien ne part sans confirmer")
@@ -925,14 +1161,17 @@ def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, only
 
 def agir(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
     """« reglage_mypuls » (val : true, false, ou rien pour lire) ; « porter »
-    (val : {essai: true} dit ce qui changerait et rend `v`, la version montrée ;
-    {confirme: true, v: …} l'envoie même si le script est allumé là-bas)."""
+    (val : {essai: true} dit ce qui changerait et rend `v`, la version montrée,
+    et `confirmer` s'il faut la montrer avant d'envoyer ; {confirme: true, v: …}
+    l'envoie même si le script est allumé là-bas ; {annule: true, v: …} l'oublie)."""
     if action == "reglage_mypuls":
         r = reglage(cle, None if val is None else bool(val))
         passage(cle)
         return {"mypuls": r}
     val = val if isinstance(val, dict) else {}
-    if not val.get("essai"):
+    if val.get("annule"):
+        annuler(cle, sid, val.get("v"))
+    elif not val.get("essai"):
         if not ACTIF:
             raise ss.Refus("La copie vers MyPuls marche seulement sur le site en ligne.")
         demander(cle, sid, val.get("confirme") is True, val.get("v"))
@@ -941,7 +1180,10 @@ def agir(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
     if not s:
         raise ss.Refus("Ce script n'existe plus : recharge la page.")
     inverse = {b: a for a, b in d["paires"].items()}
-    return {"porte": etat(cle, s, inverse, reglage(cle)["creer"], ss.model(cle)["onlychat"]), "changes": changements(s, inverse), "v": s.get("v", 1)}
+    mp, porte = s.get("mp") or {}, etat(cle, s, inverse, reglage(cle)["creer"], ss.model(cle)["onlychat"])
+    demande = mp and porte["etat"] not in ("pareil", "conflit", "absent") and (s.get("porte") or {}).get("confirme") != s.get("v", 1)
+    return {"porte": porte, "changes": changements(s, inverse), "v": s.get("v", 1),
+            "confirmer": bool(demande and _jamais_eue(d, mp, _connue(mp.get("base") or {}), voulu(s, inverse)))}
 
 
 # ------------------------------------------------------------- voir (lecture seule) ----

@@ -345,7 +345,10 @@ def differences(avant: Optional[Dict[str, Any]], apres: Dict[str, Any]) -> List[
             continue
         for k in y:
             if x[k] != y[k]:
-                n = k in ("medias", "apres")
+                if k == "medias":
+                    out.append({"ou": i + 1, "quoi": k, **smp.ecart_medias(x[k], y[k])})
+                    continue
+                n = k == "apres"
                 out.append({"ou": i + 1, "quoi": k, "avant": len(x[k]) if n else x[k], "apres": len(y[k]) if n else y[k]})
     return out
 
@@ -494,6 +497,37 @@ def _meler(ou: Dict[str, Any], k: str, la: List[str], e: Optional[Dict[str, Any]
     ou[k] = out
 
 
+def _a_sa_place(s: Dict[str, Any], lieux: List[Tuple[Dict[str, Any], str, List[str], Dict[str, Any]]]) -> None:
+    """À la liaison, avant _meler place par place (`lieux` : où, le champ, ce que
+    MyPuls y tient, l'étape dont la négociation compte) : une ligne bleue que les
+    deux ont, rangée ailleurs ici, va où MyPuls la tient — les chatteurs la lisent
+    là. Sans ça chaque place la croyait en plus : deux fois ici, puis écrite deux
+    fois là-bas. Celle qui attendait dans « à replacer » et que MyPuls tient à une
+    place n'attend plus."""
+    trop = [collections.Counter(ou.get(k) or []) - collections.Counter(la) for ou, k, la, _ in lieux]
+    for n, (ou, k, la, e) in enumerate(lieux):
+        manque = collections.Counter(la) - collections.Counter(ou.get(k) or []) - collections.Counter((e or {}).get("nego") or [])
+        for x in manque.elements():
+            q = min((q for q in range(len(lieux)) if trop[q][x] > 0), key=lambda q: abs(q - n), default=None)
+            if q is not None:
+                trop[q][x] -= 1
+                l = list(lieux[q][0][lieux[q][1]])
+                del l[len(l) - 1 - l[::-1].index(x)]
+                lieux[q][0][lieux[q][1]] = l
+            elif x in (s.get("orphelins") or []):
+                s["orphelins"] = list(s["orphelins"])
+                s["orphelins"].remove(x)
+
+
+def _du_connu(connu: Dict[str, Any]) -> Dict[str, Any]:
+    """La version connue de MyPuls (`_vu`), remise en script : pour la proposer au choix."""
+    sm = _vide(connu["nom"])
+    sm["debut"], sm["fin"] = list(connu["debut"]), list(connu["fin"])
+    for e in connu["etapes"]:
+        sm["etapes"].append({**_etape(e["message"], e["prix"], e["medias"], e["entre"]), "mp_id": e.get("mp_id") or ""})
+    return sm
+
+
 def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     """`s`, relié à OnlyChat et travaillé ici, et `c`, la copie brute que MyPuls
     vient de donner sous le même nom avec la marque, ne font qu'un script. `s`
@@ -522,6 +556,10 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         # plus celles de MyPuls une à une — la transition allait à la mauvaise
         # étape, ou nulle part, et l'écran disait « pareil ».
         par_mp = {e["mp_id"]: e for e in c["etapes"] if e.get("mp_id")}
+        if not ne_la_bas:
+            _a_sa_place(s, [(s, "debut", c.get("debut") or [], {})]
+                        + [(a, "entre", (par_mp.get(b.get("mp_id") or "") or {}).get("entre") or [], a) for a, b in zip(s["etapes"], connu.get("etapes") or [])]
+                        + [(s, "fin", c.get("fin") or [], s["etapes"][-1] if s["etapes"] else {})])
         for a, b in zip(s["etapes"], connu.get("etapes") or []):
             a["mp_id"] = b.get("mp_id") or ""
             sienne = par_mp.get(a["mp_id"]) or {}
@@ -531,8 +569,15 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
                 _meler(a, "entre", sienne.get("entre") or [], a)
                 a["nego"] = (a.get("nego") or []) + _en_plus(sienne.get("nego") or [], [], a.get("nego") or [])[1]
     if not ne_la_bas:
+        ailleurs = collections.Counter() if memes else collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])])
         for k in ("debut", "fin"):
-            _meler(s, k, c.get(k) or [], s["etapes"][-1] if memes and k == "fin" and s["etapes"] else None)
+            la = []
+            for x in c.get(k) or []:        # (étapes différentes : la ligne que le site tient dans une étape n'est pas doublée ici)
+                if ailleurs[x] > 0 and x not in (s.get(k) or []):
+                    ailleurs[x] -= 1
+                else:
+                    la.append(x)
+            _meler(s, k, la, s["etapes"][-1] if memes and k == "fin" and s["etapes"] else None)
     # Tout ce que la copie porte de bleu et que le script ne porte pas encore,
     # où que ce soit — étapes différentes, étape que MyPuls n'a pas, script né
     # de MyPuls — attend dans « orphelins ». Rien de bleu ne se perd, et c'est
@@ -555,11 +600,11 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         # contenu d'OnlyChat à l'écran, « Pas pareil que MyPuls », et aucun
         # bouton vers la version de MyPuls. Refaite d'après ce que MyPuls en
         # dit, pas d'après `c` : une copie déjà reliée porte des médias d'OnlyChat.
-        sm = _vide(connu["nom"])
-        sm["debut"], sm["fin"] = list(connu["debut"]), list(connu["fin"])
-        for e in connu["etapes"]:
-            sm["etapes"].append({**_etape(e["message"], e["prix"], e["medias"], e["entre"]), "mp_id": e.get("mp_id") or ""})
-        s["mp"]["conflit"] = {**sm, "reuni": True}      # (le site n'a jamais porté la version connue : voir _ranger_mypuls)
+        # (`reuni` : le site n'a jamais porté la version connue, voir _ranger_mypuls ;
+        # `jamais` : il n'a même rien reçu d'elle, voir _reprendre)
+        s["mp"]["conflit"] = {**_du_connu(connu), "reuni": True, **({} if ne_la_bas else {"jamais": True})}
+    elif memes:
+        smp.a_comparer(s, connu, inverse)
     s["vault"] = s.get("vault") or c.get("vault") or ""
     del d["scripts"][c["cle"]]
 
@@ -1123,6 +1168,29 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     s["orphelins"] = attendaient + du_tour
 
 
+def _reprendre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]]) -> None:
+    """« Prendre celle de MyPuls ». Le plus souvent, _suivre suffit. Mais à une
+    liaison par le nom, le site n'a jamais rien reçu de cette version (`jamais`),
+    alors qu'elle est notée connue : ses lignes du début et de la fin passaient
+    pour « déjà venues, retirées ici exprès », restaient dans « à replacer » d'un
+    script dit pareil, et deux clics plus tard partaient aussi de là-bas. Là, tout
+    ce qu'elle porte est neuf ici, à sa place et dans son ordre ; ce qui est en
+    place n'attend plus."""
+    if not sm.get("jamais"):
+        return _suivre(s, sm, paires, base, choisi=True)
+    n_ici, n_la = collections.Counter(_lignes_mp(s)), collections.Counter(_lignes_mp(sm))
+    _suivre(s, sm, paires, None, choisi=True)
+    lieux = [(s, "debut", sm["debut"], None)] + [(e, "entre", em["entre"], e) for e, em in zip(s["etapes"], sm["etapes"])] + [(s, "fin", sm["fin"], None)]
+    trop = collections.Counter(_lignes_mp(s)) - (n_ici | n_la)
+    for ou, k, la, e in lieux:
+        _meler(ou, k, la, e)
+        for x in (collections.Counter(ou[k]) - collections.Counter(la)).elements():
+            if trop[x] > 0:                 # rangée ici à une autre place : celle de MyPuls l'emporte, une seule fois
+                trop[x] -= 1
+                del ou[k][len(ou[k]) - 1 - ou[k][::-1].index(x)]
+    s["orphelins"] = list((collections.Counter(s.get("orphelins") or []) - n_la).elements())
+
+
 def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]], en_place: bool = True) -> None:
     """Le site garde son contenu et `sm` devient la version connue de MyPuls :
     ses lignes bleues que `base`, la version connue jusque-là, n'avait pas
@@ -1205,8 +1273,7 @@ def _ecarts_mp(s: Dict[str, Any], sm: Dict[str, Any], inverse: Dict[str, str]) -
             continue
         for k, quoi in enumerate(("message", "prix", "medias")):
             if x[k] != y[k]:
-                n = quoi == "medias"
-                out.append({"ou": i + 1, "quoi": quoi, "avant": len(x[k]) if n else x[k], "apres": len(y[k]) if n else y[k]})
+                out.append({"ou": i + 1, "quoi": quoi, **(smp.ecart_medias(x[k], y[k]) if quoi == "medias" else {"avant": x[k], "apres": y[k]})})
     return out
 
 
@@ -1298,6 +1365,7 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
         par_mp = {s["mp"]["id"]: s for s in d["scripts"].values() if s.get("mp")}
         faits = set(d.get("importes") or [])
         laisses = smp.laisses(cle, d, tous, depuis)     # ceux que le site est en train d'écrire là-bas
+        connues = {k: copy.deepcopy(s["mp"].get("base")) for k, s in par_mp.items()}
         for x, r in [y for y in lus if str(y[0]["id"]) not in laisses]:
             k = str(x["id"])
             s = par_mp.get(k)
@@ -1341,6 +1409,8 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     # mêmes étapes n'a rien reçu de MyPuls : là, elles viennent
                     # à leur place, dans l'ordre de là-bas.
                     if jumeau and memes:
+                        _a_sa_place(s, [(s, "debut", sm["debut"], {})] + [(a, "entre", b["entre"], a) for a, b in zip(s["etapes"], sm["etapes"])]
+                                    + [(s, "fin", sm["fin"], s["etapes"][-1] if s["etapes"] else {})])
                         for a, b in zip(s["etapes"], sm["etapes"]):
                             _meler(a, "entre", b["entre"], a)
                         _meler(s, "debut", sm["debut"], None)
@@ -1348,8 +1418,9 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     else:
                         _bleues_neuves(s, sm, None, en_place=False)
                     if jumeau and not memes:
-                        jumeau["choix"] = {**sm, "reuni": True}     # deux contenus : rien n'est écrasé, il choisit
+                        jumeau["choix"] = {**sm, "reuni": True, "jamais": True}     # deux contenus : rien n'est écrasé, il choisit
                 else:
+                    memes = False
                     if vieux is not None:
                         _jeter(d, vieux, "repris de MyPuls sous son titre ONLYCHAT")
                         sm.update(cle=vieux["cle"], vault=vieux.get("vault") or "", cree=vieux.get("cree") or maintenant, v=2)
@@ -1357,6 +1428,8 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                         sm["cree"] = maintenant
                     s = d["scripts"][sm["cle"]] = sm
                 s["mp"] = {"id": k, **ligne, "base": neuf, "ligne": _ligne(x), "lu": time.time()}
+                if memes:
+                    smp.a_comparer(s, neuf, inverse)
                 if jumeau:
                     s["mypuls"] = k
                     s["mp"].update({"conflit": s.pop("choix")} if "choix" in s else {})
@@ -1409,7 +1482,7 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     mp.pop("conflit")
                 elif c and _vu(c) != neuf:
                     if c.get("reuni"):
-                        mp["conflit"] = {**sm, "reuni": True}
+                        mp["conflit"] = {**sm, "reuni": True, "jamais": bool(c.get("jamais"))}
                     else:
                         mp.pop("conflit")
                 continue
@@ -1461,7 +1534,8 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     s["v"] = s.get("v", 1) + 1
                     n["suivis"] += 1
             else:
-                mp["conflit"] = {**sm, "reuni": True} if (mp.get("conflit") or {}).get("reuni") else sm
+                c = mp.get("conflit") or {}
+                mp["conflit"] = {**sm, "reuni": True, "jamais": bool(c.get("jamais"))} if c.get("reuni") else sm
                 n["conflits"] += 1
         # Deux fiches pour un script : jusqu'au 31/12/2026 le lien par le nom n'existait
         # pas, MyPuls donnait une copie brute à côté de la fiche travaillée. Jamais
@@ -1502,6 +1576,17 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                 # marque le nom d'ici ne suivait plus, la copie restait cachée.
                 mp["conflit"]["nom"] = titre
             mp.update(titre=str(x.get("name") or ""), maj=str(x.get("updated_at") or ""), actif=bool(x.get("active")), ligne="")
+        for k, s in par_mp.items():
+            mp = s["mp"]
+            if mp.get("base") != connues.get(k, mp.get("base")):
+                # MyPuls a changé : ce qu'il a confirmé ne montrait pas cette version-là,
+                # et une version envoyée avant la défairait
+                (s.get("porte") or {}).pop("confirme", None)
+                if (s.get("porte") or {}).get("envoi"):
+                    smp.oublier(s)
+            smp.plus_brouillon(s, inverse)
+            if k not in laisses and smp.contredit(s, paires):
+                n["conflits"] += 1
         d["importes"] = sorted(faits)
         if compte:
             # (sans compte, MyPuls n'a pas été lu : pas de « Relu à l'instant » à l'écran)
@@ -1632,6 +1717,7 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
                            "delai": int(_nombre(p.get("delai"), 0, 86400, 30)), "medias": _medias_propres(p.get("medias"))}
                           for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]]})
         _jeter(d, s, "avant l'enregistrement" + (f" de {par}" if par else ""))
+        vieux = copy.deepcopy(s)
         s.update(nom=nom, description=_texte(recu.get("description"), 10000), strict=bool(recu.get("strict")),
                  heures=round(_nombre(recu.get("heures"), .5, 48, 1.5) * 2) / 2, depensiers=bool(recu.get("depensiers")), etapes=etapes,
                  debut=_lignes(recu.get("debut")), fin=_lignes(recu.get("fin")), orphelins=_lignes(recu.get("orphelins")))
@@ -1651,6 +1737,7 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
             for a, b in zip(s["etapes"], c["etapes"]):
                 a["mp_id"] = b.get("mp_id") or ""       # même place, même contenu : c'est la même étape
             mp["aligne"] = _vu(mp.pop("conflit"))
+        smp.garde_ici(cle, vieux, s, {v: k for k, v in d["paires"].items()})     # gardé ici : rien ne part avant qu'il l'envoie
         _ecrire(cle, d)
         return copy.deepcopy(s)
 
@@ -1926,6 +2013,7 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
             deja = {numero(x) for t in (s["etapes"] if s else []) for l in (t["medias"], *(p["medias"] for p in t["apres"])) for x in l} - {""}
             vus: set = set()                      # les numéros déjà portés par un fichier de CET envoi
             etapes, ajouts, restent, manquent, doubles, places = [], [], [], 0, 0, 0
+            vieux: Optional[Dict[str, Any]] = None
             for ids in e["suite"]["etapes"]:
                 l = []
                 for i in ids:
@@ -1967,6 +2055,7 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                 s["cree"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 d["scripts"][s["cle"]] = s
             elif etapes or ajouts:
+                vieux = copy.deepcopy(s)
                 _jeter(d, s, "avant l'ajout des médias du Drive")
                 s["v"] = s.get("v", 1) + 1
             if etapes or ajouts:
@@ -1978,6 +2067,8 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                         k = next((q for q, x in enumerate(chez["medias"]) if rang.get(numero(x), -1) > rang[n]), len(chez["medias"]))
                         chez["medias"].insert(k, {"src": "mym", "id": n})
                 s["etapes"] += etapes
+                if vieux:
+                    smp.garde_ici(m["cle"], vieux, s, inverse)      # ajoutés ici, envoyés par personne encore
             dit = {"cle": s["cle"] if s else "", "places": int(avant.get("places") or 0) + places,
                    "manquent": manquent, "doubles": doubles, "restent": restent,
                    "essais": int(avant.get("essais") or 0) + 1, "le": time.time(),
@@ -2081,10 +2172,18 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
             raise Refus("Un envoi de ce script est déjà en cours : attends qu'il finisse.")
         _ENVOIS.add((cle, sid))
     try:
-        return _envoyer(cle, sid, v, False)
+        s = lire(cle)["scripts"].get(sid)
+        parti = (time.time(), smp.extrait(s)) if s else None
+        r = _envoyer(cle, sid, v, False)
     finally:
         _ENVOIS.discard((cle, sid))
-        smp.demander(cle, sid)          # pris ou refusé par OnlyChat : la copie MyPuls part de son côté
+    # Pris par OnlyChat (ou déjà pareil) : la copie MyPuls part aussi. Refusé,
+    # quelle qu'en soit la raison : rien ne part nulle part. L'écran disait « Rien
+    # n'est parti » ou « ce script a changé », et la version — celle d'une collègue
+    # parfois — était écrite chez MyPuls quand même (relecture du 31/12/2026).
+    if r.get("envoye"):
+        smp.demander(cle, sid, parti=parti)
+    return r
 
 
 def _comme_la_bas(s: Dict[str, Any], paires: Dict[str, str]) -> Dict[str, Any]:
@@ -2365,7 +2464,7 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             n.update(cle=uuid.uuid4().hex[:12], oc_id="", nom=s["nom"][:190] + " (copie)", actif=False, premier=False, ordre=None,
                      groupe="", maj="", vault="", v=1, cree=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
             # la copie n'est ni le script d'OnlyChat ni celui de MyPuls : elle ne suit aucun des deux
-            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente", "porte"):
+            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente", "porte", "brouillon"):
                 n.pop(k, None)
             for e in n["etapes"]:
                 e.update(id="", cle=uuid.uuid4().hex[:8], mp_id="")
@@ -2382,7 +2481,8 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             _jeter(d, s, "choix entre le site et MyPuls")
             if val == "mypuls":
                 # (une ligne qui attendait sans place et que cette version pose dans une étape n'attend plus : _suivre)
-                _suivre(s, sm, d["paires"], mp.get("base"), choisi=True)
+                _reprendre(s, sm, d["paires"], mp.get("base"))
+                smp.oublier(s)              # il a renoncé à la sienne : plus d'envoi à finir
             else:
                 # Le site garde son contenu, mais ce que MyPuls a ajouté de bleu
                 # vient quand même : la fenêtre du choix ne montre que les textes,
@@ -2392,6 +2492,10 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             # dans les deux cas, cette version de MyPuls est maintenant connue
             mp["base"] = _vu(sm)
             mp.pop("conflit")
+            mp.pop("a_comparer", None)      # (il a vu les deux : plus rien à découvrir)
+            smp.plus_brouillon(s, {v: k for k, v in d["paires"].items()})
+            if (s.get("porte") or {}).get("envoi"):
+                smp.oublier(s)              # une version envoyée avant ce choix ne le défait pas ; le brouillon attend toujours
         else:
             r = s.get("conflit")
             if not r:
@@ -2776,7 +2880,11 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                                   "refus": refus, "essais": essais, "le": time.time(), "par_ici": list(dict.fromkeys([*siens, *neuves]))[:3000],
                                   "chez": f["id"] if y_sont or refait or not chez else chez,
                                   # refusé : ses numéros, pour savoir qu'un script attend ce dossier-là même s'il porte un autre nom
-                                  **({"ids": [x["id"] for x in A][:3000]} if refus else {})}
+                                  **({"ids": [x["id"] for x in A][:3000]} if refus else {}),
+                                  # les mêmes photos à part qu'au passage d'avant : ce que leurs images ont dit
+                                  # vaut encore. Perdu à chaque relecture du dossier, tout était retéléchargé
+                                  # à chaque essai (huit vignettes toutes les dix minutes, page laissée ouverte).
+                                  **{k: vieux[k] for k in ("compares", "rates") if vieux.get(k) and [vieux.get("flous"), vieux.get("flous_oc")] == [flous[:500], flous_oc[:500]]}}
         _ecrire(m["cle"], d)
         sans = sum(1 for i in flous if i not in paires)
     if refait and not refus:
@@ -2815,25 +2923,52 @@ def _departager(m: Dict[str, Any], dossier: str) -> None:
     """Des photos déposées à la même seconde n'ont pas d'ordre sûr (`flous`) :
     leur image, si. Chacune est reliée si une seule lui ressemble en face, et si
     celle-là ne ressemble qu'à elle ; sinon, ou en panne, elle reste à part.
-    (31/12/2026 : 7 photos du DÉCEMBRE d'Emma, 5 étapes que MyPuls refusait.)"""
+    (31/12/2026 : 7 photos du DÉCEMBRE d'Emma, 5 étapes que MyPuls refusait.)
+
+    Une vignette en panne ne bloque que sa photo — avant, une seule laissait tout
+    le lot sans numéro. Sûr tant que l'autre côté est lu en entier : la vraie
+    jumelle d'une photo y est, et ne lui ressembler qu'à elle suffit. S'il en
+    manque des deux côtés pour un même genre, la vraie peut être celle qui
+    manque : rien n'est relié dans ce genre. Les essais ratés s'espacent
+    (`rates`) comme un dossier refusé : 2 min, 4, 8… jusqu'à une heure."""
     v = lire(m["cle"])["apparies"].get(dossier) or {}
     a, b = list(v.get("flous") or []), list(v.get("flous_oc") or [])
     if not a or len(a) != len(b) or v.get("refus") or v.get("compares") == [a, b]:
         return
-    from concurrent.futures import ThreadPoolExecutor
-    try:
-        with ThreadPoolExecutor(4) as ex:
-            va, vb = [dict(zip(l, ex.map(lambda i, src=src: _empreinte(m, src, i), l))) for src, l in (("mym", a), ("oc", b))]
-    except Exception as e:                                         # noqa: BLE001
-        print(f"[scripts] {m['cle']} dossier « {v.get('nom')} » : photos de la même seconde pas comparées ({_sans_adresse(e)})", flush=True)
+    rates = v.get("rates") or {}
+    if rates and time.time() - float(rates.get("le") or 0) < _attente_refus({"essais": rates.get("n")}):
         return
+    from concurrent.futures import ThreadPoolExecutor
+    pannes: List[str] = []
+    vues: Dict[Tuple[str, str], List[float]] = {}
+
+    def voir(x: Tuple[str, str]) -> None:
+        try:
+            vues[x] = _empreinte(m, *x)
+        except Exception as e:                                     # noqa: BLE001 — cette photo-là reste à part
+            pannes.append(_sans_adresse(e))
+    toutes = [x for i, j in zip(a, b) for x in (("mym", i), ("oc", j))]
+    n = int(rates.get("n") or 0) * 4 % len(toutes)
+    toutes = toutes[n:] + toutes[:n]    # (pas toujours les mêmes d'abord : quatre vignettes mortes cachaient les autres)
+    with ThreadPoolExecutor(4) as ex:
+        # Quatre d'abord : si aucune n'arrive, le serveur d'images est muet, et
+        # chacune des autres attendrait jusqu'à 40 s pour rien.
+        list(ex.map(voir, toutes[:4]))
+        if vues:
+            list(ex.map(voir, toutes[4:]))
+    va, vb = {i: vues.get(("mym", i)) for i in a}, {j: vues.get(("oc", j)) for j in b}
     with _VERROU:
         d = lire(m["cle"])
         v = d["apparies"].get(dossier) or {}
         if [v.get("flous"), v.get("flous_oc")] != [a, b]:
             return                      # relu pendant ce temps
         genre = {f"{src}:{i}": _genre((d["medias"].get(f"{src}:{i}") or {}).get("type")) for src, l in (("mym", a), ("oc", b)) for i in l}
-        pareils = [(x, y) for x in a for y in b if genre["mym:" + x] == genre["oc:" + y]
+        # (un média jamais vu n'a pas de type connu : en panne, il compte pour tous les genres)
+        manquent = [{genre[f"{src}:{i}"] if f"{src}:{i}" in d["medias"] else "" for i, x in l.items() if x is None} for src, l in (("mym", va), ("oc", vb))]
+
+        def sur(g: str) -> bool:
+            return not all(g in s or "" in s for s in manquent)
+        pareils = [(x, y) for x in a for y in b if va[x] is not None and vb[y] is not None and genre["mym:" + x] == genre["oc:" + y] and sur(genre["mym:" + x])
                    and sum(abs(s - t) for s, t in zip(va[x], vb[y])) / len(va[x]) < MEME_IMAGE]
         na, nb = (collections.Counter(z[k] for z in pareils) for k in (0, 1))
         pris = set(d["paires"].values())
@@ -2843,9 +2978,14 @@ def _departager(m: Dict[str, Any], dossier: str) -> None:
         v["faits"] = int(v.get("faits") or 0) + len(neuves)
         if isinstance(v.get("par_ici"), list):      # (absent d'un vieux relevé : déduit de ses paires)
             v["par_ici"] += neuves
-        v["compares"] = [v["flous"], v["flous_oc"]]     # ce qui reste se ressemble trop : pas retéléchargé à chaque envoi
+        if pannes:
+            v["rates"] = {"n": int(rates.get("n") or 0) + 1, "le": time.time()}
+        else:
+            v.pop("rates", None)
+            v["compares"] = [v["flous"], v["flous_oc"]]     # ce qui reste se ressemble trop : pas retéléchargé à chaque envoi
         _ecrire(m["cle"], d)
-    print(f"[scripts] {m['cle']} dossier « {v.get('nom')} » : {len(neuves)} photo(s) de la même seconde reliée(s) par leur image, {len(v['flous'])} restent à part", flush=True)
+    print(f"[scripts] {m['cle']} dossier « {v.get('nom')} » : {len(neuves)} photo(s) de la même seconde reliée(s) par leur image, {len(v['flous'])} restent à part"
+          + (f", {len(pannes)} vignette(s) en panne ({pannes[0]})" if pannes else ""), flush=True)
 
 
 def _attente_refus(vu: Dict[str, Any]) -> float:
@@ -3312,7 +3452,7 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
     d = lire(m["cle"])
     scripts, inverse, r_mp = [], {v: k for k, v in d["paires"].items()}, smp.reglage(m["cle"])
     for s in d["scripts"].values():
-        x = {k: v for k, v in s.items() if k not in ("base", "conflit", "mp", "tente")}
+        x = {k: v for k, v in s.items() if k not in ("base", "conflit", "mp", "tente", "brouillon")}
         x["etat"], x["porte"] = etat_de(s), smp.etat(m["cle"], s, inverse, r_mp["creer"], m["onlychat"])
         # sur le marché d'OnlyChat, l'écran ne montre que les titres qui
         # portent ONLYCHAT ; les autres sont comptés et rangés derrière un lien

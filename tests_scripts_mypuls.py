@@ -7,6 +7,7 @@ touché (dossier temporaire), l'horloge est fausse : rien n'attend.
     python tests_scripts_mypuls.py 300        # … 300 suites
     python tests_scripts_mypuls.py 1 7341     # la suite numéro 7341, seule
 """
+import collections
 import contextlib
 import copy
 import io
@@ -426,7 +427,7 @@ def change(s):
 
 
 edite(sid, change)
-ok("changé ici : à porter", etat(sid)["etat"] == "a_porter")
+ok("changé ici : pas encore envoyé, et c'est dit", etat(sid)["etat"] == "brouillon" and "pas encore envoyé" in etat(sid)["raison"])
 envoie(sid)
 ecr = M.ecritures()
 ok("une étape changée : un seul appel, seulement ses champs changés, jamais son titre ni `active`",
@@ -571,7 +572,9 @@ edite(sid, lambda s: s["etapes"][0].update(message="x" * 501))
 porte(sid)
 edite(sid, lambda s: s["etapes"][0].update(message="court"))
 relit()
-ok("la cause du refus a disparu : il repart tout seul", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
+ok("la cause du refus a disparu, la version corrigée est gardée ici seulement : elle attend d'être envoyée", M.flat(i)[1][0] == "un" and etat(sid)["etat"] == "brouillon")
+porte(sid)
+ok("… envoyée, elle part", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
 edite(sid, lambda s: s["fin"].append("neuf"))
 M.scripts[i]["steps"][0]["branch_id"] = 4
 M.appels.clear()
@@ -591,13 +594,13 @@ H.sleep(700)
 relit()
 ok("… mais plus tard, si", M.flat(i) == attendu(sid))
 
-# --- (10) OnlyChat refuse : la copie MyPuls part quand même, et l'inverse
+# --- (10) OnlyChat refuse : rien ne part nulle part ; MyPuls refuse : OnlyChat l'a quand même
 zero()
 i, sid = lie()
 edite(sid, lambda s: s["etapes"][0].update(message="écrit ici"))
 F.panne = True
 r = envoie(sid)
-ok("OnlyChat refuse : MyPuls est à jour quand même", "refuse" in r and M.flat(i) == attendu(sid))
+ok("OnlyChat refuse : rien n'est écrit chez MyPuls non plus", "refuse" in r and not M.ecritures() and etat(sid)["etat"] == "brouillon")
 F.panne = False
 edite(sid, lambda s: s["etapes"][0].update(message="x" * 600))
 r = envoie(sid)
@@ -744,7 +747,7 @@ porte(sid, confirme=True)
 edite(sid, lambda s: s["etapes"][0].update(message="jamais montré"))
 relit(); relit()
 smp.REESSAIS = _r
-ok("… et que pour la version qu'il a vue", not M.ecritures() and etat(sid)["etat"] == "allume")
+ok("… et que pour la version qu'il a vue : c'est elle qui finit de partir, pas celle gardée ici ensuite", M.flat(i)[1][0] == "encore" and etat(sid)["etat"] == "brouillon")
 
 # --- (8) les médias choisis chez OnlyChat
 zero()
@@ -932,8 +935,12 @@ def pendant(faux, k):
 edite(sid, lambda s: (s["etapes"][0].update(message="deuxième"), s["fin"].append("neuf")))
 M.autre = pendant
 porte(sid)
-ok("une relecture au milieu de l'écriture ne touche pas ce script ; la fiche changée pendant ce temps fait un tour de plus",
-   vu == ["en_cours"] and M.flat(i) == attendu(sid) and M.flat(i)[-1][0] == "ajouté pendant l'écriture" and etat(sid)["etat"] == "pareil")
+ok("une relecture au milieu de l'écriture ne touche pas ce script ; la version envoyée finit de partir, pas celle gardée ici pendant ce temps",
+   vu == ["en_cours"] and [x[0] for x in M.flat(i)] == ["salut toi", "deuxième", "tu aimes ?", "deux", "bisous", "neuf"] and etat(sid)["etat"] == "brouillon")
+edite(sid, lambda s: s["etapes"][0].update(message="troisième"))
+M.autre = lambda faux, k: (setattr(faux, "autre", None), edite(sid, lambda s: s["fin"].append("envoyé pendant l'écriture")), porte(sid))
+porte(sid)
+ok("… envoyée pendant l'écriture, elle fait un tour de plus", M.flat(i) == attendu(sid) and M.flat(i)[-1][0] == "envoyé pendant l'écriture" and etat(sid)["etat"] == "pareil")
 zero(creer=True)
 sid = fiche("50. NUIT · ONLYCHAT", TROIS)
 M.autre = lambda faux, k: (setattr(faux, "autre", None), muet(ss._lire_mypuls, dict(MODEL), True))
@@ -1017,7 +1024,6 @@ NUIT = "50. NUIT · ONLYCHAT"
 for quand in (None, "perdue-apres"):
     zero(creer=True)
     sid, dit_ = fiche(NUIT, TROIS), []
-    F.panne = True                              # OnlyChat refuse : rien d'autre ne retient la fiche
     M.pannes = [lambda o, a: quand if o == "create_script" else None]
 
     def efface(faux, k):
@@ -1026,7 +1032,7 @@ for quand in (None, "perdue-apres"):
         except ss.Refus as e:
             dit_.append(str(e))
     M.autre = lambda faux, k: (setattr(faux, "autre", None), efface(faux, k))
-    envoie(sid)
+    porte(sid)                                  # (pas sur OnlyChat : rien d'autre ne retient la fiche)
     ok(f"en pleine création, la corbeille refuse et le dit ({quand or 'réponse reçue'}) ; le script finit rempli et éteint", len(dit_) == 1 and "en train de créer" in dit_[0]
        and [x["active"] for x in M.scripts.values()] == [False] and M.flat(copie(sid)) == attendu(sid))
 for perdue in (False, True):
@@ -1212,7 +1218,7 @@ try:
     refuse = False
 except ss.Refus as e:
     refuse = "changé" in str(e)
-ok("la fiche retouchée entre la fenêtre et le clic : refusé, rien n'est écrit", refuse and not M.ecritures() and etat(sid)["etat"] == "allume")
+ok("la fiche retouchée entre la fenêtre et le clic : refusé, rien n'est écrit", refuse and not M.ecritures() and etat(sid)["etat"] == "brouillon")
 porte(sid, confirme=True, v=porte(sid, essai=True)["v"])
 ok("… la version montrée, elle, part", M.flat(i) == attendu(sid))
 
@@ -1308,6 +1314,383 @@ def hasard_calcul(n):
 
 
 ok("de 3 000 versions tirées au hasard à 3 000 autres : la bonne suite, en un nombre fini d'écritures", hasard_calcul(3000) is None)
+
+# =============================================================== la relecture de la copie (31/12/2026) : douze défauts ====
+def textes(i):
+    return [x[0] for x in M.flat(i)]
+
+
+# --- 1. « Enregistrer ici seulement » : rien de cette version ne part, copie automatique allumée ou non
+zero(creer=True)
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0]["entre"].append("brouillon"))
+for _ in range(3):
+    H.sleep(700)
+    relit()
+e = etat(sid)
+ok("copie allumée, une ligne bleue gardée ici seulement (OnlyChat ne la voit pas, « pareil » là-bas) : elle ne part pas, et c'est dit sans rouge",
+   not M.ecritures() and ss.etat_de(le(sid)) == "pareil" and e["etat"] == "brouillon" and not e["attend"] and "pas encore envoyé" in e["raison"])
+envoie(sid)
+ok("… au prochain envoi, tout part", M.flat(i) == attendu(sid) and "brouillon" in textes(i) and etat(sid)["etat"] == "pareil" and "brouillon" not in le(sid))
+edite(sid, lambda s: s["etapes"][0].update(message="autre"))
+edite(sid, lambda s: s["etapes"][0].update(message="un"))
+ok("… retapée comme avant : plus rien à envoyer", etat(sid)["etat"] == "pareil" and "brouillon" not in le(sid))
+zero()
+i, sid = lie()
+edite(sid, lambda s: (s["etapes"][0].update(message="envoyée"), s["fin"].append("neuf")))
+M.autre = lambda faux, k: (setattr(faux, "autre", None), edite(sid, lambda s: (s["etapes"].pop(1), s["etapes"][0].update(message="gardée ici"))))
+envoie(sid)
+ok("gardée ici pendant l'écriture : MyPuls reçoit la version envoyée, entière, puis plus rien", textes(i) == ["salut toi", "envoyée", "tu aimes ?", "deux", "bisous", "neuf"] and etat(sid)["etat"] == "brouillon")
+n = len(M.ecritures())
+relit(); relit()
+ok("… et rien de plus aux relectures suivantes", len(M.ecritures()) == n)
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0].update(message="envoyée"))
+_sur_place, smp._lancer = smp._lancer, lambda f, nom: None       # (dans la file, pas commencée)
+envoie(sid)
+smp._FILS.clear()
+edite(sid, lambda s: s["etapes"][0].update(message="gardée ici"))
+e = etat(sid)
+smp._lancer = _sur_place
+relit()
+ok("… pareil quand elle attendait encore dans la file", e["attend"] and M.flat(i)[1][0] == "envoyée" and etat(sid)["etat"] == "brouillon" and not etat(sid)["attend"])
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0].update(message="x" * 501))
+envoie(sid)
+edite(sid, lambda s: s["etapes"][0].update(message="corrigé ici"))
+H.sleep(700)
+relit()
+ok("gardée ici après un refus : elle ne part pas toute seule, et le refus de l'autre version n'est plus dit", not M.ecritures() and etat(sid)["etat"] == "brouillon" and "501" not in etat(sid)["raison"])
+zero()
+i, sid = lie()
+M.scripts[i]["active"] = True
+edite(sid, lambda s: (s["etapes"][0].update(message="montrée"), s["etapes"][1].update(message="montrée 2")))
+M.confirmes.add(i)
+_r, smp.REESSAIS = smp.REESSAIS, 0
+M.pannes = [f := lambda o, a: "debit" if o in M.ECRIT and M.ecritures()[1:] else None]
+f.reste = True
+porte(sid, confirme=True, v=le(sid)["v"])
+M.pannes, a_moitie = [], textes(i)
+edite(sid, lambda s: s["etapes"][1].update(message="gardée ici"))
+redemarre()
+relit()
+smp.REESSAIS = _r
+ok("confirmée sur un script allumé, coupée au milieu, puis une autre gardée ici : la version confirmée finit, il ne reste pas à moitié écrit",
+   a_moitie[1:4] == ["montrée", "tu aimes ?", "deux"] and textes(i)[1:4] == ["montrée", "tu aimes ?", "montrée 2"] and etat(sid)["etat"] == "brouillon")
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0]["entre"].append("d'avant ce repère"))
+d = ss.lire("emma")
+for k in ("brouillon", "porte"):
+    d["scripts"][sid].pop(k, None)              # une fiche de la version en ligne : ni repère, ni demande
+ss._ecrire("emma", d)
+smp.ACTIF = False
+muet(smp.demarrer)
+for _ in range(3):
+    relit()
+ok("une fiche écrite par la version d'avant : rien ne part au premier passage, et elle ne passe pas pour un brouillon", not M.ecritures() and etat(sid)["etat"] == "a_porter")
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0].update(message="envoyée"))
+_f, F.appels_, garde_ = oc.appeler, 0, []
+
+
+def pendant_oc(outil, a=None):
+    if outil == "update_script" and not garde_:
+        garde_.append(1)
+        edite(sid, lambda s: s["etapes"][0].update(message="gardée ici"))
+    return _f(outil, a)
+
+
+oc.appeler = pendant_oc
+envoie(sid)
+oc.appeler = _f
+ok("gardée ici pendant que l'envoi est chez OnlyChat : MyPuls reçoit la même version qu'OnlyChat", bool(garde_) and M.flat(i)[1][0] == "envoyée"
+   and [x["steps"][0]["message"] for x in F.scripts.values()] == ["envoyée"] and le(sid)["etapes"][0]["message"] == "gardée ici" and etat(sid)["etat"] == "brouillon")
+
+
+# --- 2. deux contenus reliés par le nom, puis « Prendre celle de MyPuls »
+def deux_contenus(etapes, la, **k):
+    zero()
+    sid = fiche(NUIT, etapes, **k)
+    envoie(sid)
+    i = M.pose(NUIT, la)
+    relit()
+    return i, sid
+
+
+LA = [("bonjour", 0, []), ("un", 0, ["1"]), ("entre", 0, []), ("deux", 10, ["2"]), ("au revoir", 0, [])]
+for etapes_ in ([("autre texte", 0, ["1"])], [("un", 0, ["1"]), ("autre", 5, ["3"])]):
+    i, sid = deux_contenus(etapes_, LA)
+    avant_ = etat(sid)["etat"]
+    muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+    s = le(sid)
+    e = etat(sid)
+    envoie(sid); relit()
+    ok("relié par le nom, puis « Prendre celle de MyPuls » : le début, la fin et les transitions sont à leur place, rien n'attend dans « à replacer », rien ne part de là-bas",
+       (avant_, s["debut"], [x["entre"] for x in s["etapes"]], s["fin"], s["orphelins"], e["etat"]) == ("conflit", ["bonjour"], [["entre"], []], ["au revoir"], [], "pareil") and M.flat(i) == LA)
+i, sid = deux_contenus([("autre", 0, ["1"], ["à moi", "entre"])], LA, debut=["mien", "bonjour"])
+muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+s = le(sid)
+ok("… ce que le site avait en plus reste (« à moi », après sa dernière étape) ; une ligne rangée ailleurs ici ne revient pas en double",
+   (s["debut"], [x["entre"] for x in s["etapes"]], s["fin"], s["orphelins"]) == (["mien", "bonjour"], [["entre"], []], ["à moi", "au revoir"], []))
+i, sid = deux_contenus([("autre", 0, ["1"], ["à moi", "entre"]), ("fin d'ici", 0, ["5"])], LA)
+muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+s = le(sid)
+ok("… d'une étape que MyPuls n'a pas : ce qui n'est qu'ici attend à part, ce que MyPuls tient est en place, pas les deux",
+   (s["debut"], [x["entre"] for x in s["etapes"]], s["fin"], s["orphelins"]) == (["bonjour"], [["entre"], []], ["au revoir"], ["à moi"]))
+
+
+# --- 3. la fenêtre de confirmation dit ce qui change vraiment
+def change_(faire, etapes=None):
+    zero()
+    i, sid = lie(etapes=etapes)
+    edite(sid, faire)
+    c = porte(sid, essai=True)["changes"]
+    return [(x["quoi"], x["ou"], x["avant"], x["apres"], *([x["texte"]] if "texte" in x else []), *([x["neufs"]] if "neufs" in x else [])) for x in c]
+
+
+ok("la fenêtre : une ligne bleue changée, ajoutée, retirée, avec son étape et son texte",
+   change_(lambda s: s["etapes"][0].update(entre=["autre chose"])) == [("bleue", 1, "tu aimes ?", "autre chose")]
+   and change_(lambda s: (s["etapes"][0].update(entre=[]), s["debut"].append("hé"))) == [("bleue", 0, "", "hé"), ("bleue", 1, "tu aimes ?", "")])
+ok("… déplacée d'une étape à l'autre, même quand un prix change aussi",
+   change_(lambda s: (s["etapes"][1].update(prix=12), s["etapes"][0].update(entre=[]), s["fin"].insert(0, "tu aimes ?"))) == [("prix", 2, 10, 12), ("bleue_place", 2, 1, 2, "tu aimes ?")])
+ok("… l'ordre des étapes, même quand autre chose change (« bisous », à la fin, suit maintenant l'autre étape)",
+   change_(lambda s: (s["etapes"].reverse(), s["etapes"][0].update(prix=12))) == [("prix", 1, 10, 12), ("bleue_place", 2, 1, 2, "bisous"), ("ordre", 0, "", "")])
+ok("… l'ordre de deux lignes bleues d'une même étape", change_(lambda s: s["etapes"][0]["entre"].reverse(), [("un", 0, ["1"]), ("a", 0, []), ("b", 0, []), ("deux", 0, ["2"])]) == [("ordre", 0, "", "")])
+ok("… une photo remplacée par une autre, les mêmes dans un autre ordre, une de plus",
+   change_(lambda s: s["etapes"][0].update(medias=[{"src": "mym", "id": "9"}])) == [("medias", 1, 1, 1, 1)]
+   and change_(lambda s: s["etapes"][1]["medias"].reverse()) == [("medias", 2, 2, 2, 0)]
+   and change_(lambda s: s["etapes"][1]["medias"].append({"src": "mym", "id": "9"})) == [("medias", 2, 2, 3, 1)])
+ok("… une étape insérée au milieu : elle seule est dite, pas toutes celles qui suivent",
+   change_(lambda s: s["etapes"].insert(1, {**ss._etape("neuve", 0, ["9"]), "cle": ""})) == [("ajoutee", 2, "", "neuve")])
+
+
+def fenetre_juste(n):
+    """Au hasard : la fenêtre est vide seulement quand rien ne s'écrirait."""
+    for g in range(n):
+        r = random.Random(g)
+
+        def script():
+            s = ss._vide("x")
+            s["etapes"] = [ss._etape(r.choice("ab"), r.choice([0, 5]), [r.choice("12")], [r.choice("cd") for _ in range(r.randint(0, 2))]) for _ in range(r.randint(1, 3))]
+            s["debut"], s["fin"] = [[r.choice("cd") for _ in range(r.randint(0, 2))] for _ in range(2)]
+            return s
+        s, b = script(), script()
+        for k, e in enumerate(b["etapes"]):
+            e["mp_id"] = str(k + 1)
+        for e, k in zip(s["etapes"], r.sample(range(1, 4), len(s["etapes"]))):
+            e["mp_id"] = str(k) if r.random() < .7 else ""
+        s["mp"] = {"base": ss._vu(b)}
+        if bool(smp.changements(s, {})) == smp._porte_tout(s, {}):
+            return g
+    return None
+
+
+ok("de 3 000 paires de versions au hasard : la fenêtre est vide seulement quand rien ne s'écrirait", fenetre_juste(3000) is None)
+
+# --- 4. « confirme pour la retirer là-bas » : la fenêtre s'ouvre, et la confirmation suffit
+zero()
+i = M.pose(NUIT, [("un", 0, ["1"]), ("ajoutée là-bas", 20, ["8"])])
+s0 = {**ss._vide("50. NUIT"), "mypuls": str(i), "v": 3, "touche": 1, "etapes": [ss._etape("un, travaillé ici", 0, ["1"])]}
+d = ss.lire("emma")
+d["scripts"][s0["cle"]] = s0
+ss._ecrire("emma", d)
+relit()
+sid = s0["cle"]
+M.appels.clear()
+r0 = porte(sid, essai=True)
+porte(sid)
+e, r = etat(sid), porte(sid, essai=True)
+ok("une étape que le site n'a jamais eue : l'état dit que confirmer suffit, et la fenêtre la montre", r0.get("confirmer") is True and e["etat"] == "refus" and e.get("confirmer") is True and r.get("confirmer") is True
+   and ("retiree", "ajoutée là-bas") in [(x["quoi"], x["avant"]) for x in r["changes"]] and not M.ecritures())
+porte(sid, confirme=True, v=r["v"])
+ok("… confirmée avec la version montrée : elle part, et plus rien n'est à confirmer", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil" and not porte(sid, essai=True).get("confirmer"))
+
+# --- 5 et 1. la copie automatique qu'on allume ne prend pas un brouillon
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["fin"].clear())
+muet(ss.agir, "emma", "reglage_mypuls", "", True)
+relit()
+ok("une ligne retirée ici seulement, puis la copie allumée : elle ne part pas de là-bas sans envoi, et l'écran sait que c'est un brouillon",
+   textes(i)[-1] == "bisous" and not M.ecritures() and etat(sid).get("brouillon") is True)
+
+# --- 6. MyPuls refuse la création pour de bon
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+M.pannes = [f := lambda o, a: {"erreur": "Script limit reached for this account."} if o == "create_script" else None]
+f.reste = True
+envoie(sid)
+e = etat(sid)
+ok("création refusée pour de bon : un refus, avec la raison de MyPuls, pas « en cours »", e["etat"] == "refus" and "Script limit reached" in e["raison"] and not e["attend"] and not le(sid)["porte"].get("creer"))
+t = H.t
+while H.t - t < 5 * 3600:
+    H.sleep(120)
+    relit()
+n = sum(o == "create_script" for o, _ in M.appels)
+M.pannes = []
+porte(sid)
+ok("… redemandée de moins en moins souvent, et tout de suite sur « Réessayer »", 2 <= n <= 8 and M.flat(copie(sid)) == attendu(sid))
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+M.pannes = [lambda o, a: (M.pose(NUIT, [], True), {"erreur": "Unknown error"})[1] if o == "create_script" else None]
+envoie(sid)
+for _ in range(3):
+    relit()
+ok("… dite refusée, mais créée quand même : retrouvée, éteinte, remplie, une seule", len(M.scripts) == 1 and M.flat(copie(sid)) == attendu(sid) and not list(M.scripts.values())[0]["active"])
+
+# --- 7. un script tout juste créé que quelqu'un a déjà rempli
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+_r, smp.REESSAIS = smp.REESSAIS, 0
+M.pannes = [f := lambda o, a: {"erreur": "MyPuls ne répond pas"} if o == "update_script" else None]
+f.reste = True
+envoie(sid)
+i = copie(sid)
+M.pannes = []
+M.scripts[i]["steps"].append(M.etape("à eux", 5, ["7"]))
+M.appels.clear()
+relit(); relit()
+smp.REESSAIS = _r
+ok("neuf, mais plus vide : le site ne l'éteint pas et n'y écrit rien ; les deux versions sont proposées", M.scripts[i]["active"] and not M.ecritures() and M.flat(i) == [("à eux", 5, ["7"])] and etat(sid)["etat"] == "conflit")
+
+
+# --- 8. relié sans avoir pu comparer une photo ; son numéro se sait plus tard
+def sans_comparer(vrai):
+    zero(paires={})
+    sid = fiche(NUIT, [("un", 10, ["70"]), ("deux", 0, ["71"])], src="oc")
+    envoie(sid)
+    i = M.pose(NUIT, [("un", 10, ["70"]), ("deux", 0, ["71"])])
+    relit()
+    e = etat(sid)["etat"]
+    d = ss.lire("emma")
+    d["paires"].update({"70": "oc70", "71": "oc71"} if vrai else {"72": "oc70", "71": "oc71"})
+    ss._ecrire("emma", d)
+    M.appels.clear()
+    return i, sid, e
+
+
+for comment in ("un envoi", "une relecture"):
+    i, sid, e0 = sans_comparer(False)
+    if comment == "un envoi":
+        edite(sid, lambda s: s["fin"].append("neuf"))
+        porte(sid)
+    relit(); relit()
+    e = etat(sid)
+    ok(f"une photo tenue pour pareille à la liaison ne l'était pas, on l'apprend à {comment} : le choix est proposé, la photo de MyPuls reste",
+       e0 == "a_porter" and e["etat"] == "conflit" and not M.ecritures() and M.flat(i)[0][2] == ["70"]
+       and [(x["ou"], x["quoi"]) for x in ss._ecarts_mp(le(sid), le(sid)["mp"]["conflit"], {b: a for a, b in ss.lire("emma")["paires"].items()})] == [(1, "medias")])
+muet(ss.agir, "emma", "garder_mp", sid, "site")
+porte(sid)
+ok("… garder celle du site : elle part", M.flat(i) == attendu(sid) and M.flat(i)[0][2] == ["72"] and etat(sid)["etat"] == "pareil")
+i, sid, e0 = sans_comparer(True)
+edite(sid, lambda s: s["fin"].append("neuf"))
+porte(sid)
+ok("… c'était bien les mêmes : rien à choisir, l'envoi part", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil" and "a_comparer" not in le(sid)["mp"])
+
+# --- 9. une ligne bleue rangée à deux étapes différentes
+i, sid = melange([("un", 0, ["1"]), ("deux", 0, ["2"], ["transition"]), ("trois", 0, ["3"])], [("un", 0, ["1"]), ("transition", 0, []), ("deux", 0, ["2"]), ("trois", 0, ["3"])])
+ok("la même ligne bleue, rangée ici après une autre étape : elle va où MyPuls la tient, une seule fois, des deux côtés",
+   [e["entre"] for e in le(sid)["etapes"]] == [["transition"], [], []] and textes(i) == ["un", "transition", "deux", "trois"] and not M.ecritures() and etat(sid)["etat"] == "pareil")
+i, sid = melange([("un", 0, ["1"]), ("deux", 0, ["2"])], [("début", 0, []), ("un", 0, ["1"]), ("deux", 0, ["2"]), ("fin", 0, [])], debut=["fin"], fin=["début"])
+ok("… pareil entre le début et la fin", (le(sid)["debut"], le(sid)["fin"]) == (["début"], ["fin"]) and not M.ecritures())
+zero()
+sid = fiche(NUIT, [("un", 0, ["1"]), ("deux", 0, ["2"])])
+d = ss.lire("emma")
+d["scripts"][sid]["orphelins"] = ["transition", "à part"]
+ss._ecrire("emma", d)
+envoie(sid)
+M.pose(NUIT, [("un", 0, ["1"]), ("transition", 0, []), ("deux", 0, ["2"])])
+relit()
+ok("… et celle qui attendait dans « à replacer », revenue à sa place, n'attend plus", le(sid)["etapes"][0]["entre"] == ["transition"] and le(sid)["orphelins"] == ["à part"])
+
+
+def places(n):
+    """Au hasard : relié au même script, chaque ligne y est autant de fois que là où il y en a le plus."""
+    for g in range(n):
+        r = random.Random(g)
+        la, ici = ([[r.choice("abc") for _ in range(r.choice([0, 1, 1, 2]))] for _ in range(3)] for _ in range(2))
+        s = {"debut": ici[0], "e": {"entre": ici[1], "nego": []}, "fin": ici[2], "orphelins": [r.choice("abc")] if r.random() < .4 else []}
+        n_ici, n_la, attend = collections.Counter(sum(ici, [])), collections.Counter(sum(la, [])), collections.Counter(s["orphelins"])
+        lieux = [(s, "debut", la[0], {}), (s["e"], "entre", la[1], s["e"]), (s, "fin", la[2], {})]
+        ss._a_sa_place(s, lieux)
+        for ou, k, l, _ in lieux:
+            ss._meler(ou, k, l, None)
+        fin = collections.Counter(s["debut"] + s["e"]["entre"] + s["fin"])
+        if any(fin[x] != max(n_ici[x], n_la[x]) or s["orphelins"].count(x) != max(0, attend[x] - max(0, n_la[x] - n_ici[x])) for x in "abc"):
+            return g
+    return None
+
+
+ok("de 3 000 rangements au hasard : jamais une ligne de plus que chez celui qui en a le plus, jamais une de moins", places(3000) is None)
+
+# --- 10. un envoi refusé à l'écran n'écrit rien chez MyPuls
+zero()
+i, sid = lie()
+v = le(sid)["v"]
+edite(sid, lambda s: s["etapes"][0].update(message="celle d'une collègue"))
+try:
+    muet(ss.envoyer, "emma", sid, v, False)
+    dit_ = ""
+except ss.Refus as e:
+    dit_ = str(e)
+relit()
+ok("« Ce script a changé entre-temps » : rien ne part, ni maintenant ni plus tard", "changé entre-temps" in dit_ and not M.ecritures() and textes(i)[1] == "un")
+_v, ss._vivantes = ss._vivantes, lambda m, ids: (_ for _ in ()).throw(ss.Refus("Rien n'est parti : réessaie dans une minute."))
+r = envoie(sid)
+ss._vivantes = _v
+relit()
+ok("« Rien n'est parti » : c'est vrai aussi pour MyPuls", "Rien n'est parti" in r.get("refuse", "") and not M.ecritures() and textes(i)[1] == "un")
+r = envoie(sid)
+ok("… le même envoi, réussi : les deux l'ont", r.get("envoye") and M.flat(i) == attendu(sid))
+
+# --- 11. « Annuler » dans la fenêtre MyPuls
+for creer in (False, True):
+    zero(creer=creer)
+    i, sid = lie()
+    M.scripts[i]["active"] = True
+    edite(sid, lambda s: s["etapes"][0].update(message="montrée puis annulée"))
+    envoie(sid)
+    v = porte(sid, essai=True)["v"]
+    e0 = etat(sid)["etat"]
+    porte(sid, annule=True, v=v)
+    M.scripts[i]["active"] = False              # éteint un moment là-bas
+    for _ in range(3):
+        H.sleep(700)
+        relit()
+    ok(f"annulée, puis le script éteint là-bas : elle ne part pas toute seule{' (copie automatique allumée)' if creer else ''}", e0 == "allume" and not M.ecritures() and etat(sid)["etat"] == "brouillon")
+    porte(sid)
+    ok("… redemandée, elle part", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
+zero()
+i, sid = lie()
+M.scripts[i]["active"] = True
+edite(sid, lambda s: s["etapes"][0].update(message="première"))
+envoie(sid)
+v = le(sid)["v"]
+edite(sid, lambda s: s["etapes"][0].update(message="deuxième"))
+envoie(sid)
+porte(sid, annule=True, v=v)
+ok("… et n'oublie que la version montrée, pas une autre envoyée depuis", etat(sid)["etat"] == "allume" and le(sid)["porte"].get("demande"))
+
+# --- 12. les photos de la même seconde : pas retéléchargées quand rien n'a bougé
+zero(paires={})
+M.dossiers, F.dossiers = {"900": ("50. NUIT", ["60", "70", "71", "72"])}, {"dA": ("50. NUIT", ["x60", "x70", "x71", "x72"])}
+_liste, _image, vues_ = M.f_list_media, ss._empreinte, []
+M.f_list_media = lambda a: {**_liste(a), "media": [{**x, "posted_at": "2026-12-19T21:00:01+01:00"} if x["id"] > 60 else x for x in _liste(a)["media"]]}
+ss._empreinte = lambda m, src, k: (vues_.append(k), [0.0 if k[-2:] in ("70", "71") else 9.0] * 4)[1]
+i, sid = lie(etapes=[("un", 0, ["60"])])
+edite(sid, lambda s: s["etapes"][0].update(medias=[{"src": "oc", "id": "x70"}]))
+porte(sid)
+n, m_ = len(vues_), len(M.appels)
+for _ in range(60):
+    H.sleep(120)
+    relit(entier=False)
+ok("deux photos trop pareilles, deux heures page ouverte : aucune vignette retéléchargée, et les dossiers relus de moins en moins",
+   n == 6 and len(vues_) == 6 and etat(sid)["etat"] == "refus" and sum(o == "list_media" for o, _ in M.appels[m_:]) <= 4)
+ss._empreinte = _image
 
 # =============================================================== le hasard ====
 # Des suites qui mêlent : écrire sur le site, envoyer, relire, changer là-bas,
@@ -1468,7 +1851,8 @@ class Suite:
         if M.scripts[self.voisin] != self.avant:
             faux.append("le voisin sans marque a changé")
         tout, texte = [x for x in M.scripts.values() if x["id"] != self.voisin], json.dumps(d, ensure_ascii=False)
-        if any(x["active"] and ss.marque(x["name"]) for x in tout):
+        # (rempli par quelqu'un d'autre avant que le site ait pu l'éteindre : il est à eux, il reste comme ils l'ont laissé)
+        if any(x["active"] and ss.marque(x["name"]) and not (x["steps"] and all(e["text"].startswith("eux") for e in x["steps"])) for x in tout):
             faux.append("un script est resté allumé")
         if len(tout) > 2 or len({x["name"] for x in tout}) < len(tout):
             faux.append(f"script en double : {[x['name'] for x in tout]}")
@@ -1510,6 +1894,7 @@ class Suite:
                 if (le(sid).get("mp") or {}).get("conflit"):
                     muet(ss.agir, "emma", "garder_mp", sid, self.r.choice(["site", "mypuls"]))
                 H.sleep(700)
+                M.confirmes.update(int(i) for i in [(le(sid).get("mp") or {}).get("id")] if i)    # (rempli et laissé allumé par quelqu'un : confirmé ici)
                 porte(sid, confirme=True)
             relit()
         for sid in self.sids:
