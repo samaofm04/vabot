@@ -1537,6 +1537,13 @@ def compute_bilan() -> dict:
     """Bilan multi-mois : totaux de chaque mois AYANT des lignes (revenus,
     dépenses, net, part lead + split marché FR/US) + cumul global.
     Alimente la page Finances > Bilan (rendu serveur dans web_upload)."""
+    # Le mois en cours était créé par /facture/state, que CHAQUE page du site
+    # appelait. Depuis qu'il n'est lu qu'à l'ouverture de l'onglet Facture, le
+    # Bilan ouvert en premier un 1er du mois oubliait le mois nouveau.
+    try:
+        _autofill_months()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[facture] bilan, report du mois : {type(e).__name__}: {e}", flush=True)
     d = _load()
     months = sorted(m for m, v in d["months"].items() if (v or {}).get("lines"))
     rows = []
@@ -1746,13 +1753,19 @@ def _seed_va_classique_20260709():
 
 # ---------- page (shell : tout le rendu est fait par facture_app.js) ----------
 def render_page() -> str:
+    # ?v=<date du fichier> : Cloudflare garde les .js en cache, une correction
+    # du script restait invisible après un déploiement (voir paie_equipe_web).
+    try:
+        v = int((BOT_DIR / "facture_app.js").stat().st_mtime)
+    except OSError:
+        v = 0
     return (
         "<div id='facture-root' style='max-width:1500px;margin:0 auto;width:100%'>"
         "<div style='display:flex;align-items:center;gap:10px;color:#888;font-size:13px;padding:30px 0'>"
         "<div style='width:20px;height:20px;border:3px solid rgba(59,130,246,.15);border-top-color:#3b82f6;"
         "border-radius:50%;animation:plSpin .8s linear infinite'></div> Chargement de la facture…</div>"
         "</div>"
-        "<script src='/facture/app.js' defer></script>"
+        "<script src='/facture/app.js?v=" + str(v) + "' defer></script>"
         "<script src='/facture/marge.js' defer></script>"
     )
 

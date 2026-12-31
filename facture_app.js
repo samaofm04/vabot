@@ -1258,7 +1258,11 @@
   /* boot */
   function boot() {
     if (!root()) { setTimeout(boot, 300); return; }
-    load(null);
+    // Lue a l'ouverture de l'onglet, pas a chaque page du site (voir
+    // quandOngletOuvert dans web_upload.py). Hors de cette page : tout de suite.
+    var lire = function () { load(null); };
+    if (typeof window.quandOngletOuvert === 'function') window.quandOngletOuvert('facture', 'etat', lire);
+    else lire();
   }
   boot();
 })();

@@ -13545,6 +13545,31 @@ function chargerOngletDiffere(sec){
   });
 }
 
+/* Les lectures lourdes d un onglet n attendent plus que LUI.
+   Tous les onglets sont dans la meme page : Facture, Paie equipes et Revenus
+   lancaient leurs cinq lectures MyPuls des le chargement, quel que soit
+   l ecran regarde. Sept jours de journal (31/12/2026) : 295 lectures de la
+   Facture pour 7 ouvertures de son onglet, et 5 des 16 fils du site pris 8 a
+   60 secondes a chaque page.
+   Onglet deja affiche : fn part tout de suite (arrivee par ?tab=, changement
+   de periode). Sinon elle attend showTab, et ne part qu une fois. Une cle deja
+   en attente est REMPLACEE : une section Revenus refaite pendant qu on etait
+   ailleurs ne doit pas lancer aussi les lectures de l ancienne. */
+window.__ongletAttend = window.__ongletAttend || {};
+function quandOngletOuvert(nom, cle, fn){
+  var sec = document.getElementById('form-' + nom);
+  if(!sec || getComputedStyle(sec).display !== 'none'){ fn(); return; }
+  (window.__ongletAttend[nom] = window.__ongletAttend[nom] || {})[cle] = fn;
+}
+function lancerAttenteOnglet(nom){
+  var file = window.__ongletAttend[nom];
+  if(!file) return;
+  delete window.__ongletAttend[nom];
+  Object.keys(file).forEach(function(cle){
+    try{ file[cle](); }catch(e){ console.error('onglet ' + nom + ' / ' + cle + ' :', e); }
+  });
+}
+
 function showTab(group,name,title,subtitle){
   if(typeof igStopAllReels==="function") igStopAllReels();
   // Meme raison qu au changement d identite : la selection ne doit pas
@@ -13596,6 +13621,7 @@ function showTab(group,name,title,subtitle){
   }
   // ===== Lazy-load des onglets lourds (1er open seulement) =====
   chargerOngletDiffere(sec);
+  lancerAttenteOnglet(name);
   // Les vignettes au-dela des 24 premieres n ont qu un data-src : seul
   // vaultChargerVignettes les promeut en src. Il n etait arme que par le
   // chargement initial et par le changement d IDENTITE — jamais par un clic
