@@ -762,7 +762,11 @@
     r.addEventListener('change', onChange);
     r.addEventListener('input', onInput);
     r.addEventListener('keydown', onKey);
-    load();
+    // Lue a l'ouverture de l'onglet, pas a chaque page du site (voir
+    // quandOngletOuvert dans web_upload.py). Hors de cette page : tout de suite.
+    var lire = function () { load(); };
+    if (typeof window.quandOngletOuvert === 'function') window.quandOngletOuvert('paieequipe', 'etat', lire);
+    else lire();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

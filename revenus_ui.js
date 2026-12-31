@@ -1405,10 +1405,18 @@
   peindreBoutons();
   applySegment(false);
 
+  // Les deux lectures partent a l'ouverture de l'onglet Revenus, pas a chaque
+  // page du site (voir quandOngletOuvert dans web_upload.py) : elles tiennent
+  // un fil du serveur jusqu'a une minute.
+  var adresseComplement = window.__mpComplementUrl, adressePosts = window.__mpPostsUrl;
+  function aLOuverture(cle, fn) {
+    if (typeof window.quandOngletOuvert === 'function') window.quandOngletOuvert('revenus', cle, fn);
+    else fn();
+  }
   // Le complement : lu apres la page. S'il echoue, les ventes et la paie
   // restent exactes ; seules les colonnes de comparaison affichent « — ».
   if (window.__mpComplementUrl) {
-    fetch(window.__mpComplementUrl, {credentials:'same-origin'})
+    aLOuverture('complement', function () { fetch(adresseComplement, {credentials:'same-origin'})
       .then(function (r) { return r.json().catch(function () { return {ok:false, erreurs:['Réponse illisible (HTTP ' + r.status + ')']}; }); })
       .then(function (j) {
         if (j && j.ok) complement = j; else complementErreur = ((j && j.erreurs) || ['réponse vide']).join(' · ');
@@ -1420,19 +1428,19 @@
         });
       })
       .catch(function (e) { complementErreur = String(e); })
-      .then(function () { entries.forEach(function (entry) { if (!entry.orphan) peindreSousLigne(entry); }); refresh(); });
+      .then(function () { entries.forEach(function (entry) { if (!entry.orphan) peindreSousLigne(entry); }); refresh(); }); });
   } else {
     complementErreur = 'adresse du complément absente';
   }
   if (window.__mpPostsUrl) {
-    fetch(window.__mpPostsUrl, {credentials:'same-origin'})
+    aLOuverture('posts', function () { fetch(adressePosts, {credentials:'same-origin'})
       .then(function (r) { return r.json().catch(function () { return {ok:false, erreurs:['Posts : réponse illisible (HTTP ' + r.status + ')']}; }); })
       .then(function (j) {
         posts = (j && j.posts) || null; postsPartiel = !!(j && j.partiel);
         postsErreur = ((j && j.erreurs) || []).join(' · ');
       })
       .catch(function (e) { postsErreur = 'Posts : ' + String(e); })
-      .then(function () { postsLus = true; refresh(); });
+      .then(function () { postsLus = true; refresh(); }); });
   } else {
     postsLus = true;
   }

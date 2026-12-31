@@ -791,7 +791,9 @@
   }
 
   /* ---------- depart ---------- */
-  fetch(adresse, {credentials:'same-origin'})
+  // A l'ouverture de l'onglet Revenus, pas a chaque page du site (voir
+  // quandOngletOuvert dans web_upload.py).
+  function demarrer() { fetch(adresse, {credentials:'same-origin'})
     .then(function (r) { return r.ok ? r.json() : null; })     // 401 / 403 : pas d'acces complet, aucun onglet
     .then(function (j) {
       if (!j || !j.ok) return;
@@ -807,5 +809,7 @@
       });
       peindreTout();
     })
-    .catch(function () {});
+    .catch(function () {}); }
+  if (typeof window.quandOngletOuvert === 'function') window.quandOngletOuvert('revenus', 'managers', demarrer);
+  else demarrer();
 })();
