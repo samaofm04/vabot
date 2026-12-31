@@ -1537,6 +1537,13 @@ def compute_bilan() -> dict:
     """Bilan multi-mois : totaux de chaque mois AYANT des lignes (revenus,
     dépenses, net, part lead + split marché FR/US) + cumul global.
     Alimente la page Finances > Bilan (rendu serveur dans web_upload)."""
+    # Le mois en cours était créé par /facture/state, que CHAQUE page du site
+    # appelait. Depuis qu'il n'est lu qu'à l'ouverture de l'onglet Facture, le
+    # Bilan ouvert en premier un 1er du mois oubliait le mois nouveau.
+    try:
+        _autofill_months()
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[facture] bilan, report du mois : {type(e).__name__}: {e}", flush=True)
     d = _load()
     months = sorted(m for m, v in d["months"].items() if (v or {}).get("lines"))
     rows = []
