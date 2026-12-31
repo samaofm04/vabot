@@ -196,7 +196,8 @@ def faux_mypuls(outil, a):
     if outil == "list_media_collections":
         return {"collections": [{"id": "900", "name": "SCRIPT BED VERT ", "photos": 3, "videos": 1, "total": 4}, {"id": "901", "name": "8/26", "photos": 40, "videos": 0, "total": 40},
                                 {"id": "902", "name": "1. 🌛 LIT/MARON", "photos": 2, "videos": 2, "total": 4}, {"id": "903", "name": "FEED", "photos": 1, "videos": 0, "total": 1}]
-                + [{"id": k, "name": nom, "photos": sum(1 for x in l if not x[1]), "videos": sum(1 for x in l if x[1]), "total": len(l)} for k, (nom, l) in MP_DOSSIERS.items()]}
+                + [{"id": k, "name": nom, "photos": sum(1 for x in l if not x[1]), "videos": sum(1 for x in l if x[1]), "total": len(l),
+                    "latest_media_at": max((depot(*x)["posted_at"] for x in l), default=None)} for k, (nom, l) in MP_DOSSIERS.items()]}
     if outil == "list_media":
         if a.get("collection_id") in MP_DOSSIERS:
             return {"media": [depot(*x) for x in reversed(MP_DOSSIERS[a["collection_id"]][1])], "next_cursor": None}
@@ -3832,7 +3833,7 @@ onglets_ = js_.split("function sources(o)")[1].split("\n  }")[0]
 ok("le choix et la bibliothèque s'ouvrent où dabord() le dit, l'onglet OnlyChat passe le premier, les deux vaults sont nommés dans les deux langues",
    "src: dabord()" in choix_ and "suit(ouvreVault(o, refais));" in choix_ and "B.src = dabord()" in js_ and "ouvreVault(B, " in js_
    and 0 < onglets_.find('data-src="oc"') < onglets_.find('data-src="mym"') and "sourceOC: 'Vault OnlyChat'" in js_ and "sourceOC: 'OnlyChat vault'" in js_
-   and all(js_.count(x) == 2 for x in ("pasDansOC: '", "pasAutant: '", "pasDeDossier: '", "choisirDossier: '", "verifie: '")))
+   and all(js_.count(x) == 2 for x in ("pasDansOC: '", "pasAutant: '", ", change: '", "pasDeDossier: '", "choisirDossier: '", "verifie: '")))
 ok("le numéro du dossier MYM ne part plus à OnlyChat comme si c'était le sien (models OnlyFans)",
    "dossier: E.vault" not in choix_ and choix_.count("o.src === 'mym' ? dansVault(E) : ''") == 2)
 
@@ -3907,7 +3908,7 @@ console.log(JSON.stringify([meme(oc, { src: 'mym', id: '1' }), meme({ src: 'oc',
                         capture_output=True, text=True)
     ok("la même photo se reconnaît dans les deux vaults par son jumeau, jamais par un numéro pareil", r_.stdout.strip() == "[true,true,true,false,false,false]")
     # L'écran tel qu'il s'ouvre, avec un faux serveur qui répond quand on veut
-    prog_ = "var SEULS = true, B, V, Vp, D, vue, T = { pasDansOC: 'PAS DANS OC', pasDeDossier: 'PAS DE DOSSIER', toutVault: 'TOUT', choisirDossier: 'CHOISIR', verifie: 'VERIFIE', pasAutant: '{a} ICI, {b} SUR MYM' };\n" + fonctions_(
+    prog_ = "var SEULS = true, B, V, Vp, D, vue, T = { pasDansOC: 'PAS DANS OC', pasDeDossier: 'PAS DE DOSSIER', toutVault: 'TOUT', choisirDossier: 'CHOISIR', verifie: 'VERIFIE', pasAutant: '{a} ICI, {b} SUR MYM', change: 'CHANGE SUR MYM' };\n" + fonctions_(
         "dit", "plat", "horsOC", "surMp", "norme", "nu", "marque", "entierN", "parmi", "sien", "dansVault", "dunAutre", "chezOC", "duScript", "dabord", "trie", "aProposer", "q", "h", "options", "vaultPour", "dossiersOC", "charger", "ouvreVault",
         "ouvrirBiblio", "redis", "chercherVault") + """
 function dessiner() {}
@@ -3921,7 +3922,7 @@ function api(u) {
   return new Promise(function (oui, non) { setTimeout(function () {
     if (typeof r[0] === 'string') { non(new Error(r[0])); return; }
     var p = {}; u.split('?')[1].split('&').forEach(function (z) { p[z.split('=')[0]] = z.split('=')[1]; });
-    oui(r[0] ? { dossiers: r[0] } : { suite: '', medias: p.dossier === X.mort ? [] : [{ src: p.src, id: p.dossier + '-1' }] });
+    oui(r[0] ? { dossiers: r[0] } : { suite: '', mym: p.src === 'oc' ? X.vuMym || null : undefined, medias: p.dossier === X.mort ? [] : [{ src: p.src, id: p.dossier + '-1' }] });
   }, r[1] || 0); });
 }
 var X;
@@ -3937,7 +3938,7 @@ function ouvre(s, x, model) { debut(x, [s2, s9, main], model); var o = { src: da
   r.importe = vu(await ouvre(s2, { frais: OC.concat([{ id: 'n2', n: 3, nom: '2. LIT NOUVEAU' }]) }));
   r.vide = vu(await ouvre(s2, { oc: OC.concat([{ id: 'n2', n: 0, nom: '2. LIT NOUVEAU' }]) }));
   r.mort = [vu(await ouvre(s9, { mort: 'n9' })), vu(await ouvre({ nom: '10. LED ANCIEN · ONLYCHAT', vault: '', marque: true }, { mort: 'x' }))];
-  r.nombre = [6, 4, 0].map(function (n) { return [MYM[0], { id: '2', nom: '9. BIKINI NOUVEAU', n: n }]; }); for (var k = 0; k < 3; k++) { r.nombre[k] = vu(await ouvre(s9, { mym: r.nombre[k] })); }
+  r.nombre = []; for (var k = 0; k < 4; k++) { r.nombre.push(vu(await ouvre(s9, { vuMym: { ici: 4, n: [6, 4, 0, 4][k], change: k === 3 } }))); }
   var o = await ouvre(s2); o.src = 'oc'; o.dossiers = null; o.dossier = ''; await charger(o); r.onglet = vu(o);
   r.main = vu(await ouvre(main));
   r.panne = vu(await ouvre(s2, { oc: 'OC EN PANNE' }));
@@ -3970,7 +3971,8 @@ function ouvre(s, x, model) { debut(x, [s2, s9, main], model); var o = { src: da
     ok("… refait là-bas sous un autre numéro, la liste gardée ouvrait un dossier vide : celui du vault MYM aussi ; sans dossier MYM, il reste ouvert",
        vu_.get("mort") == ["mym|2|mym:2-1|PAS DANS OC||9. BIKINI NOUVEAU", "oc|x||||10. LED ANCIEN (5)"])
     ok("pas le même nombre de médias des deux côtés : une ligne le dit",
-       [x.split("|")[3] for x in vu_.get("nombre") or []] == ["4 ICI, 6 SUR MYM", "", "4 ICI, 0 SUR MYM"] and all(x.startswith("oc|n9|") for x in vu_["nombre"]))
+       [x.split("|")[3] for x in vu_.get("nombre") or []][:3] == ["4 ICI, 6 SUR MYM", "", "4 ICI, 0 SUR MYM"] and all(x.startswith("oc|n9|") for x in vu_["nombre"]))
+    ok("… le même nombre, mais changé sur MYM depuis l'import (une photo remplacée) : la ligne le dit aussi", [x.split("|")[3] for x in vu_.get("nombre") or []][3:] == ["CHANGE SUR MYM"])
     ok("… importé depuis que la liste a été gardée : elle est relue avant de dire le contraire", vu_.get("importe") == "oc|n2|oc:n2-1|||2. LIT NOUVEAU (3)")
     ok("jamais les photos d'un autre script : sans dossier à son nom, aucun n'est ouvert, le menu et la ligne demandent d'en choisir un",
        vu_.get("onglet") == vu_.get("main") == vu_.get("efface") == vu_.get("ofSans") == "oc|||PAS DE DOSSIER||CHOISIR")
@@ -4084,7 +4086,15 @@ sid_ = script_(["oc:ov1", "mym:96002"])
 ouvre_("oc", "d196"), pose_("ow")
 F.appels.clear()
 ok("photo choisie dans le vault OnlyChat, dossier refait ensuite : l'envoi est refusé et dit l'étape, rien ne part",
-   part_(sid_)[0].startswith("étape 1 : ces médias n'existent plus sur OnlyChat") and not ecrits())
+   part_(sid_)[0].startswith("étape 1 : ces médias n'existent plus sur OnlyChat") and "onglet « Vault OnlyChat »" in part_(sid_)[0] and not ecrits())
+a_zero()
+pose_()
+sid_ = script_(["oc:ov1", "mym:96002"])
+F.sans_lot = True
+r_ = part_(sid_)
+F.sans_lot = False
+ok("OnlyChat refuse la vérification des médias : une phrase en français, rien ne part, et l'envoi d'après passe",
+   r_ == "OnlyChat n'a pas voulu dire si les médias de ce script existent encore. Rien n'est parti : réessaie dans une minute." and part_(sid_) == ["ov1", "ov2"])
 a_zero()
 # une vidéo encore sans durée à l'ouverture (juste après l'import) : l'envoi de la minute d'après n'a pas à payer ce refus
 pose_()
@@ -4141,6 +4151,61 @@ ok("MyPuls lent : la fenêtre ne l'attend pas, et rouvrir n'en lance pas un deux
 time.sleep(.9)
 sc._apparier_dossier, sc.JUMELER_S = garde_
 ok("… l'attente est de 4 secondes au plus", sc.JUMELER_S == 4.0)
+
+
+# Autant de photos des deux côtés, mais pas les mêmes : le choix montrait l'ancienne version sans un mot, et elle partait
+def mym_de_(dos="d196"):
+    with contextlib.redirect_stdout(io.StringIO()) as dit_:
+        r_ = c.get(f"/scripts/medias?m=emma&src=oc&dossier={dos}").get_json()
+    mym_de_.dit = dit_.getvalue()
+    return r_["mym"], len(r_["medias"])
+
+
+a_zero()
+oublie_()
+pose_()
+intact_, meme_ = MP_DOSSIERS["9600"], {"ici": 6, "n": 6, "change": False}
+remplacee_ = (intact_[0], intact_[1][1:] + [("96099", "", 9, "2026-12-31")])
+r_ = [mym_de_()]
+MP_DOSSIERS["9600"] = remplacee_
+sc._CACHE.clear()
+r_.append(mym_de_())
+ok("une photo remplacée sur MYM après l'import, autant des deux côtés : la page l'apprend ; rien de changé, elle n'en dit rien",
+   r_ == [(meme_, 6), ({**meme_, "change": True}, 6)] and fiche_() == ({}, {}))
+# tout est relié depuis un premier envoi, et le dossier renommé sur MYM : retrouvé par son lien
+d_ = sc.lire("emma")
+d_["paires"], d_["apparies"] = {v: k for k, v in deux_.items()}, {"9600": {"oc": "d196", "chez": "d196", "nom": "196", "vu": [6, 6], "refus": "", "par_ici": list(deux_.values()), "faits": 6}}
+sc._ecrire("emma", d_)
+MP_DOSSIERS["9600"] = ("196. LIT VERT NOUVEAU", remplacee_[1])
+sc._CACHE.clear()
+MP_APPELS.clear()
+r_ = mym_de_()
+ok("… pareil quand tout était déjà relié et le dossier renommé, sans relire ses photos chez MyPuls",
+   r_ == ({**meme_, "change": True}, 6) and [n for n, _ in MP_APPELS] == ["list_media_collections"])
+MP_DOSSIERS["9600"] = (intact_[0], intact_[1] + [("96099", "", 9, "2026-12-31")])
+sc._CACHE.clear()
+ok("… une photo ajoutée : les deux nombres", mym_de_()[0] == {"ici": 6, "n": 7, "change": False})
+oublie_()
+MP_DOSSIERS["9601"] = ("196. 🌙 LIT VERT", [("96010", "", 1)])
+ok("… deux dossiers de ce nom sur MYM : rien n'en est dit", mym_de_()[0] is None)
+MP_DOSSIERS.pop("9601")
+MP_DOSSIERS["9600"] = remplacee_
+sc._CACHE.clear(), sc.vault(sc.model("emma"))
+sc._CACHE["vault-emma"] = (time.time() - 9999, sc._CACHE["vault-emma"][1])
+MP_PANNE[:] = [("list_media_collections", "MyPuls ne répond pas")] * 3
+r_ = mym_de_()
+MP_PANNE.clear()
+ok("… MyPuls en panne : la liste d'avant sert, le dossier s'ouvre et le journal le dit", r_ == ({**meme_, "change": True}, 6) and "pas relus" in mym_de_.dit)
+garde_, lents_, t_ = (sc._MYPULS, sc.JUMELER_S), [], time.time()
+sc._MYPULS, sc.JUMELER_S = (lambda o, a: (lents_.append(o), time.sleep(.8), {"collections": []})[2]), .1
+sc._CACHE.pop("vault-emma"), sc._JUMELLES.clear()
+r_ = [mym_de_(), mym_de_()]
+ok("… MyPuls lent : l'ouverture ne l'attend pas, et rouvrir ne le redemande pas", r_ == [(None, 6)] * 2 and time.time() - t_ < .75 and lents_.count("list_media_collections") <= 2)
+time.sleep(.9)
+sc._MYPULS, sc.JUMELER_S = garde_
+MP_DOSSIERS["9600"] = intact_
+oublie_()
+pose_()
 
 
 def oc_de_(**vu_):

@@ -1950,8 +1950,14 @@ def _vivantes(m: Dict[str, Any], ids: Any) -> set:
     31/12/2026 chez sept créatrices)."""
     ids, out = sorted(set(ids)), set()
     for k in range(0, len(ids), LOT_MEDIAS):
-        out |= {str(y.get("id")) for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"],
-                                                                                 "mediaIds": ids[k:k + LOT_MEDIAS]}), "medias", "media")}
+        try:
+            r = oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": ids[k:k + LOT_MEDIAS]})
+        except oc.Erreur as e:
+            if e.code != 400:
+                raise
+            # (« Invalid request parameters », tel quel à l'écran : ni ce qui a manqué, ni si le script était parti)
+            raise Refus("OnlyChat n'a pas voulu dire si les médias de ce script existent encore. Rien n'est parti : réessaie dans une minute.") from e
+        out |= {str(y.get("id")) for y in oc.liste(r, "medias", "media")}
     return out & set(ids)
 
 
@@ -2126,7 +2132,7 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         ou = [str(n) for n, e in enumerate(s["etapes"], 1) if any(x["id"] in partis for l in (e["medias"], *(p["medias"] for p in e["apres"])) for x in l)]
         return {"manquent": len(partis), "dossier": s.get("vault") or "", "importer": False,
                 "pourquoi": [f"étape{'s' if len(ou) > 1 else ''} {', '.join(ou)} : ces médias n'existent plus sur OnlyChat (leur dossier a sans doute été "
-                             "refait là-bas). Retire-les du script, puis reprends-les dans « Choisir les médias »"]}
+                             "refait là-bas). Retire-les du script, puis reprends-les dans « Choisir les médias », onglet « Vault OnlyChat »"]}
     # la marque ne sert qu'à MyPuls et au site : là-bas le script porte son nom nu
     s["nom"] = _nom_oc(s)
     changes = differences(la, s)
@@ -2366,7 +2372,7 @@ def vault(m: Dict[str, Any], force: bool = False) -> List[Dict[str, Any]]:
     def faire():
         return [{"id": str(c["id"]), "nom": str(c.get("name") or "").strip(), "photos": int(c.get("photos") or 0),
                  "videos": int(c.get("videos") or 0), "script": bool(_EST_SCRIPT.search(str(c.get("name") or ""))),
-                 "n": int(c.get("total") or (int(c.get("photos") or 0) + int(c.get("videos") or 0)))}
+                 "n": int(c.get("total") or (int(c.get("photos") or 0) + int(c.get("videos") or 0))), "dernier": _instant(c.get("latest_media_at"))}
                 for c in _mp("list_media_collections", {"creator_id": i}).get("collections") or []]
     return _garde("vault-" + m["cle"], VAULT_S, faire, force)
 
@@ -2846,6 +2852,38 @@ def _jumelles_du_dossier(m: Dict[str, Any], f: Dict[str, Any], ids: List[str]) -
     fil = threading.Thread(target=faire, daemon=True, name=f"jumelles-{m['cle']}")
     fil.start()
     fil.join(JUMELER_S)
+
+
+def _dossier_mym(m: Dict[str, Any], f: Dict[str, Any], l: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Ce que le vault MYM a aujourd'hui dans le dossier d'OnlyChat `f` (ses
+    médias `l`) : combien, et s'il a changé depuis l'import. Une photo remplacée
+    sur MYM, ou un nouveau dossier du même nom : autant des deux côtés, le choix
+    montrait l'ancienne version sans un mot, et elle partait (relecture du
+    31/12/2026). Le dernier média déposé sur MYM après la dernière fiche créée
+    là-bas ne peut pas y être. None : son dossier MYM n'est pas connu, ou MyPuls
+    n'a rien dit (4 s au plus, la liste d'avant sert sinon)."""
+    nom, moi = "vault-" + m["cle"], (m["cle"], "")
+    if m["plateforme"] != "mym":
+        return None
+
+    def relire() -> None:
+        try:
+            vault(m)
+        except Exception as e:                                     # noqa: BLE001
+            print(f"[scripts] {m['cle']} dossiers du vault MYM pas relus à l'ouverture d'un dossier : {_sans_adresse(e)}", flush=True)
+        finally:
+            _EN_LIEN.discard(moi)
+    if time.time() - (_CACHE.get(nom) or (0,))[0] > VAULT_S and moi not in _EN_LIEN:
+        _EN_LIEN.add(moi)
+        fil = threading.Thread(target=relire, daemon=True, name=f"vault-{m['cle']}")
+        fil.start()
+        fil.join(JUMELER_S)
+    tous, vus, k = (_CACHE.get(nom) or (0, []))[1], lire(m["cle"])["apparies"], _norme(f["nom"])
+    eux = [c for c in tous if _chez_oc(vus.get(c["id"]) or {}) == f["id"]] or [c for c in tous if k and _norme(c["nom"]) == k]
+    if len(eux) != 1:
+        return None                     # deux dossiers de ce nom : lequel ?
+    c, ici = eux[0], [_instant(y.get("cree")) for y in l]
+    return {"ici": f["n"], "n": c["n"], "change": bool(c["n"] == f["n"] and c["dernier"] and ici and None not in ici and c["dernier"] >= max(ici))}
 
 
 def _connaitre(m: Dict[str, Any], src: str, i: str, frais: bool = False) -> Dict[str, Any]:
@@ -3453,7 +3491,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             m, dos, src = model(_m()), str(request.args.get("dossier") or ""), request.args.get("src")
             if src == "oc":
                 m = _relier(m["cle"])
-                l = medias_onlychat(m, dos)
+                l, mym = medias_onlychat(m, dos), None
                 try:
                     f = next((x for x in dossiers_medias(m) if x["id"] == dos), None)
                     if f and len(l) != f["n"] and _vieille(f"ocm-{m['cle']}-{dos}"):
@@ -3461,12 +3499,13 @@ def register(app, deps: Dict[str, Any]) -> None:
                     if f:
                         _jumelles_du_dossier(m, f, [x["id"] for x in l])
                         l = medias_onlychat(m, dos)     # (la liste a pu être relue pour ça)
+                        mym = _dossier_mym(m, f, l)
                     if f and f["n"] and not l:
                         _CACHE.pop(f"ocd-{m['cle']}", None)     # refait là-bas sous un autre numéro : la liste gardée montrait un dossier vide dix minutes
                 except Exception as e:                             # noqa: BLE001
                     # la liste des dossiers en panne n'empêche pas de montrer celui-ci
                     print(f"[scripts] {m['cle']} dossiers d'OnlyChat pas relus : {_sans_adresse(e)}", flush=True)
-                r = {"medias": _retenir(m, "oc", l), "suite": ""}
+                r = {"medias": _retenir(m, "oc", l), "suite": "", "mym": mym}
             else:
                 r = medias_vault(m, dos, str(request.args.get("suite") or ""))
             # `jumeau` : le numéro de la même photo dans l'autre vault, quand il est
