@@ -57,7 +57,7 @@ body .home-overview .home-platform-btn[aria-pressed=true]{background:linear-grad
 .home-overview .home-platform-icon{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#00afe8;color:#fff;font-size:10px;font-weight:700;flex-shrink:0}
 .home-overview .home-platform-mym{background:#347dff;font-size:13px}
 body.light .home-overview .home-platform-selector{background:#fff;border-color:#e3e6ec}
-body.light .home-overview .home-platform-btn{color:#687280!important}
+body.light .home-overview .home-platform-btn:where(:not([aria-pressed=true])){color:#687280!important}
 </style><nav class="home-platform-selector" aria-label="Plateforme du Dashboard" data-home-group="'''
             + escape(group, quote=True) + '">' + ''.join(links) + '</nav>')
 

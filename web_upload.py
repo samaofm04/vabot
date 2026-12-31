@@ -3649,7 +3649,7 @@ body.infloww [style*="border:1px solid #2a2a2a"],body.infloww [style*="border:1p
 body.infloww [style*="background:#3b82f6"]{background:#1677FF!important}
 body.infloww [style*="color:#3b82f6"]{color:#1677FF!important}
 body.infloww .btn,body.infloww button[type=submit],body.infloww .lb-btn-primary,body.infloww .badge,body.infloww .vac-btn-active,body.infloww .vpm-kind-btn.active,body.infloww .vpm-save,body.infloww .cur-toggle button.active,body.infloww .exp-submit,body.infloww .sel-cb:checked + .sel-circle,body.infloww .txt-sel-cb:checked + .sel-circle,body.infloww .sidebar .group .item .badge,body.infloww .up-step .up-dot{background:#1677FF!important;border-color:#1677FF!important}
-body.infloww a,body.infloww .subtab.active,body.infloww .sidebar .item.active,body.infloww .sidebar .group .item.active,body.infloww .sidebar .group .item.active svg,body.infloww .sidebar .solo-item.active,body.infloww .sidebar .group-head.active svg.lead,body.infloww .vlm-dup{color:#1677FF!important}
+body.infloww a:where(:not(.solo-item)),body.infloww .subtab.active,body.infloww .sidebar .item.active,body.infloww .sidebar .group .item.active,body.infloww .sidebar .group .item.active svg,body.infloww .sidebar .solo-item.active,body.infloww .sidebar .group-head.active svg.lead,body.infloww .vlm-dup{color:#1677FF!important}
 body.infloww .vlm-dup{border-color:#1677FF!important}
 body.infloww [style*="color:#888"],body.infloww [style*="color:#aaa"],body.infloww [style*="color:#75757f"],body.infloww [style*="color:#8b8b96"]{color:#999999!important}
 body.infloww .sidebar .solo-item.active{background:rgba(22,119,255,.16)!important}
@@ -3679,7 +3679,7 @@ body.light.inflowwlight input:focus,body.light.inflowwlight select:focus,body.li
 body.light.inflowwlight [style*="background:#3b82f6"]{background:#1677FF!important}
 body.light.inflowwlight [style*="color:#3b82f6"]{color:#1677FF!important}
 body.light.inflowwlight .btn,body.light.inflowwlight button[type=submit],body.light.inflowwlight .lb-btn-primary,body.light.inflowwlight .badge,body.light.inflowwlight .vac-btn-active,body.light.inflowwlight .vpm-kind-btn.active,body.light.inflowwlight .vpm-save,body.light.inflowwlight .cur-toggle button.active,body.light.inflowwlight .exp-submit,body.light.inflowwlight .sel-cb:checked + .sel-circle,body.light.inflowwlight .txt-sel-cb:checked + .sel-circle,body.light.inflowwlight .sidebar .group .item .badge,body.light.inflowwlight .up-step .up-dot{background:#1677FF!important;border-color:#1677FF!important}
-body.light.inflowwlight a,body.light.inflowwlight .subtab.active,body.light.inflowwlight .sidebar .item.active,body.light.inflowwlight .sidebar .item.active svg,body.light.inflowwlight .sidebar .group .item.active,body.light.inflowwlight .sidebar .group .item.active svg,body.light.inflowwlight .sidebar .solo-item.active,body.light.inflowwlight .sidebar .group-head.active svg.lead,body.light.inflowwlight .vlm-dup{color:#1677FF!important}
+body.light.inflowwlight a:where(:not(.solo-item)),body.light.inflowwlight .subtab.active,body.light.inflowwlight .sidebar .item.active,body.light.inflowwlight .sidebar .item.active svg,body.light.inflowwlight .sidebar .group .item.active,body.light.inflowwlight .sidebar .group .item.active svg,body.light.inflowwlight .sidebar .solo-item.active,body.light.inflowwlight .sidebar .group-head.active svg.lead,body.light.inflowwlight .vlm-dup{color:#1677FF!important}
 body.light.inflowwlight .vlm-dup{border-color:#1677FF!important}
 body.light.inflowwlight .sidebar .item.active,body.light.inflowwlight .sidebar .solo-item.active,body.light.inflowwlight .sidebar .group .item.active{background:rgba(22,119,255,.10)!important}
 /* L encre pale : le theme clair de base la met a #6b7280, un gris legerement
@@ -3743,7 +3743,7 @@ body.apple [style*="background:#3b82f6"]{background:#007aff!important}
 body.apple [style*="color:#3b82f6"]{color:#007aff!important}
 body.apple .btn,body.apple button[type=submit],body.apple .lb-btn-primary,body.apple .badge,body.apple .vac-btn-active,body.apple .vpm-kind-btn.active,body.apple .vpm-save,body.apple .cur-toggle button.active,body.apple .exp-submit,body.apple .sel-cb:checked + .sel-circle,body.apple .txt-sel-cb:checked + .sel-circle,body.apple .sidebar .group .item .badge,body.apple .up-step .up-dot{background:#007aff!important;border-color:#007aff!important}
 body.apple .btn,body.apple button[type=submit],body.apple .lb-btn-primary,body.apple .vpm-save,body.apple .exp-submit,body.apple .up-submit{border-radius:10px!important;font-weight:600!important;letter-spacing:-.01em!important}
-body.apple a,body.apple .subtab.active,body.apple .sidebar .item.active,body.apple .sidebar .group .item.active,body.apple .sidebar .group .item.active svg,body.apple .sidebar .solo-item.active,body.apple .sidebar .group-head.active svg.lead,body.apple .vlm-dup{color:#007aff!important}
+body.apple a:where(:not(.solo-item)),body.apple .subtab.active,body.apple .sidebar .item.active,body.apple .sidebar .group .item.active,body.apple .sidebar .group .item.active svg,body.apple .sidebar .solo-item.active,body.apple .sidebar .group-head.active svg.lead,body.apple .vlm-dup{color:#007aff!important}
 body.apple .vlm-dup{border-color:#007aff!important}
 body.apple .sidebar .solo-item.active,body.apple .sidebar .group .item.active{background:rgba(0,122,255,.10)!important}
 body.apple input,body.apple select,body.apple textarea,body.apple .up-input{background:#fff!important;
@@ -3865,7 +3865,7 @@ body.light.claude .btn,body.light.claude button[type=submit],body.light.claude .
 body.light.claude .btn,body.light.claude button[type=submit],body.light.claude .lb-btn-primary,body.light.claude .vpm-save,body.light.claude .exp-submit,body.light.claude .up-submit{
   border-radius:10px!important;font-weight:600!important;
   box-shadow:0 1px 2px rgba(31,30,29,.10)!important}
-body.light.claude a,body.light.claude .subtab.active,body.light.claude .sidebar .item.active,body.light.claude .sidebar .group .item.active,body.light.claude .sidebar .group .item.active svg,body.light.claude .sidebar .solo-item.active,body.light.claude .sidebar .group-head.active svg.lead,body.light.claude .vlm-dup{
+body.light.claude a:where(:not(.solo-item)),body.light.claude .subtab.active,body.light.claude .sidebar .item.active,body.light.claude .sidebar .group .item.active,body.light.claude .sidebar .group .item.active svg,body.light.claude .sidebar .solo-item.active,body.light.claude .sidebar .group-head.active svg.lead,body.light.claude .vlm-dup{
   color:#c2603f!important}
 body.light.claude .vlm-dup{border-color:#d97757!important}
 body.light.claude .sidebar .solo-item.active,body.light.claude .sidebar .group .item.active{
@@ -14943,7 +14943,7 @@ document.addEventListener('click',function(e){
 <!-- Jailbreak 2 : lien EXTERNE (meme pattern que Remote) -- ouvre l'app Phone
      Farm (pilotage iPhones) dans un onglet a part. nginx proxifie /phone-farm
      vers le service node, protege par la session youl4b (auth_request). -->
-<div class="group" id="grp-jailbreak2">
+<div class="solo-group" id="grp-jailbreak2">
   <a class="item solo-item" id="tab-jb2" href="/phone-farm" target="_blank" rel="noopener" style="text-decoration:none">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
     Jailbreak 2

@@ -21,6 +21,8 @@ sont ceux de la suite d'origine.
         lignes sans montant, à chaque période pas encore calculée.
   M-19  thème Claude : un bout de commentaire parmi les sélecteurs faisait jeter
         toute la règle qui met les cartes en crème.
+  M-21  menu : « Jailbreak 2 » décalé à droite et bleu comme un lien, « Le parc »
+        bleu aussi ; accueil : « All » gris sur bleu dans les thèmes clairs.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -950,6 +952,40 @@ def bloc_m19():
     check("… les autres thèmes clairs ne bougent pas", "#fffdf9" not in autres.values(), autres)
 
 
+# ══ M-21 : entrées du menu qui sont des liens, et « All » de l'accueil ══════
+# Les quatre thèmes proposés dans les réglages, et la carte sur laquelle un
+# bouton est posé dans chacun (mesurée dans un navigateur).
+THEMES = {"Infloww (par défaut)": ({"infloww"}, (31, 31, 31, 1)),
+          "Infloww clair": ({"light", "inflowwlight"}, (255, 255, 255, 1)),
+          "Apple": ({"light", "apple"}, (255, 255, 255, 1)),
+          "Claude": ({"light", "claude"}, (255, 255, 255, 1))}
+
+
+def bloc_m21():
+    import dashboard_platforms
+    page = page_proprietaire()
+    regles, _ = regles_css(page + dashboard_platforms.render_selector("all", "today"))
+    modele = "tab-svideo"                                     # une entrée seule, écrite en <button>
+    for ident, nom in (("tab-jb2", "Jailbreak 2"), ("lien-parc", "Le parc")):
+        ecarts = {}
+        for theme, (classes_body, carte) in THEMES.items():
+            vu = []
+            for i in (ident, modele):
+                chaine = chaine_de(page, i)
+                chaine[0] = {"balise": "body", "classes": set(classes_body), "id": None}
+                r = rendu(regles, chaine, carte)
+                vu.append((r[1][:3], valeur_de(regles, chaine, "justify-content", False),
+                           valeur_de(regles, chaine, "font-size", False)))
+            if vu[0] != vu[1]:
+                ecarts[theme] = vu
+        check(f"menu : « {nom} » a la couleur, la taille et la place des autres entrées", not ecarts, ecarts)
+    for theme, (classes_body, carte) in THEMES.items():
+        r = rendu(regles, [{"balise": "body", "classes": set(classes_body), "id": None},
+                           {"balise": "div", "classes": {"home-overview"}, "id": None},
+                           {"balise": "a", "classes": {"home-platform-btn"}, "id": None, "attrs": {"aria-pressed": "true"}}], carte)
+        check(f"accueil, thème {theme} : « All » choisi se lit", bool(r) and r[0] > 3, r)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -959,6 +995,7 @@ bloc("M-09. Listes déroulantes vides à l'écran", bloc_m09)
 bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
 bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
 bloc("M-19. Thème Claude : la règle des cartes, jetée en entier par le navigateur", bloc_m19)
+bloc("M-21. Menu et accueil : liens et choix lisibles", bloc_m21)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])
