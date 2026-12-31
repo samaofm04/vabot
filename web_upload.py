@@ -64914,6 +64914,13 @@ def create_app():
         _start_stats_trust_daemon()
     except Exception as _e:
         log.warning(f"prélecture des stats TRUST non démarrée: {_e}")
+    # Rappel d'adresse de paiement avant la clôture (mode essai par défaut).
+    try:
+        if _machine_proprietaire("rappel-adresse"):
+            import rappel_adresse as _ra_boot
+            _ra_boot.demarrer()
+    except Exception as _e:
+        log.warning(f"rappel d'adresse non démarré: {_e}")
     # Salon « all-banger » : chaque banger dont la video est descendue, poste
     # des qu'il est detecte. Lance ici aussi pour reprendre, apres un
     # redemarrage, les videos pretes qui n etaient pas encore parties.
@@ -73380,6 +73387,9 @@ def create_app():
         r.headers["X-Robots-Tag"] = "noindex, nofollow"
         r.headers["Referrer-Policy"] = "no-referrer"
         return r
+
+    import rappel_adresse
+    rappel_adresse.installer(app, lambda: is_auth() and _is_admin())
 
     @app.route("/trust/liens")
     def trust_liens_page():
