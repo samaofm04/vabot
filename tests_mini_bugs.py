@@ -14,6 +14,8 @@ sont ceux de la suite d'origine.
         ambre sur la page claire, contraste 1,6.
   M-06  thème clair : la croix d'un toast devenait blanche au survol, sur un
         toast clair.
+  M-09  deux listes déroulantes s'affichaient vides : les marges générales des
+        champs mangeaient leur hauteur (nombre de bios, ancien pool de PP).
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -693,11 +695,82 @@ def bloc_m06():
               "%s par « %s »" % (survol, sel))
 
 
+# ══ M-09 : listes déroulantes de la Bibliothèque ═══════════════════════════
+@contextlib.contextmanager
+def bibliotheque_d_essai():
+    """Deux identités et leurs textes, dans des dossiers temporaires."""
+    import text_pool as tp
+    import web_upload as w
+    garde = (w.IDENTITIES_DIR, w.PROFILE_PICS_DIR, tp.POOL_FILE)
+    racine = pathlib.Path(tempfile.mkdtemp(prefix="biblio_", dir=TMP))
+    w.IDENTITIES_DIR, w.PROFILE_PICS_DIR = racine / "identities", racine / "profile_pics"
+    tp.POOL_FILE = racine / "text_pool.json"
+    for nom in ("tst_essai_a", "tst_essai_b"):
+        (w.IDENTITIES_DIR / nom).mkdir(parents=True)
+    w.PROFILE_PICS_DIR.mkdir()
+    (w.PROFILE_PICS_DIR / "reste.jpg").write_bytes(b"\xff\xd8essai")
+    w._oublier_identites()
+    try:
+        for cat in ("bios", "ctas"):
+            for nom in ("tst_essai_a", "tst_essai_b"):
+                tp.add_entry(cat, f"{cat} pour {nom}", identity=nom)
+        yield
+    finally:
+        w.IDENTITIES_DIR, w.PROFILE_PICS_DIR, tp.POOL_FILE = garde
+        w._oublier_identites()
+
+
+def fragment(client, tab, **args):
+    """Ce que demande la page au survol / au clic d'une identité (vaultGoTo)."""
+    q = "".join(f"&{k}={v}" for k, v in args.items())
+    r = client.get(f"/?tab={tab}{q}&frag=1", headers={"X-Tab-Ajax": "1"})
+    return r.status_code, r.get_data(as_text=True)
+
+
+def bloc_m09():
+    page = page_proprietaire()
+    m = re.search(r"(?m)^input,select,textarea\{([^}]*)\}", page)
+    marge = int(re.search(r"padding:\s*(\d+)px", m.group(1)).group(1)) if m else -1
+    check("la règle générale des champs est lue dans la page servie (marge intérieure)", marge > 0, marge)
+
+    def place(style):
+        """Hauteur laissée au texte : celle imposée, moins les marges et la bordure."""
+        h = re.search(r"(?<![-\w])height:\s*(\d+)px", style)
+        if not h:
+            return None                                       # hauteur libre : jamais écrasée
+        p_ = re.search(r"(?<![-\w])padding:\s*(\d+)(?:px)?", style)
+        return int(h.group(1)) - 2 * (int(p_.group(1)) if p_ else marge) - 2
+
+    c = client_admin()
+    with bibliotheque_d_essai(), journal():
+        ecrans = {"bios": fragment(c, "cloudbios")[1], "photos de profil": fragment(c, "cloudpps")[1]}
+    for ecran, repere, quoi in (("bios", "id='txtAiCount'", "nombre de bios à générer"),
+                                ("photos de profil", "name='identity'", "identité où déplacer l'ancien pool")):
+        balises = [b for b in re.findall(r"<select\b[^>]*>", ecrans[ecran]) if repere in b]
+        style = re.search(r"style='([^']*)'", balises[0]).group(1) if balises else ""
+        police = float((re.search(r"font-size:\s*([\d.]+)px", style) or [0, 0])[1])
+        reste = place(style)
+        check(f"{ecran} : la liste « {quoi} » montre son choix (avant : vide à l'écran)",
+              bool(balises) and reste is not None and reste >= police > 0,
+              f"{len(balises)} liste(s), {reste} px pour un texte de {police} px")
+    # et partout dans le code du site : une liste à hauteur imposée dit ses marges
+    fautives = []
+    for f in sorted(BOT.glob("*.py")) + sorted(BOT.glob("*.js")):
+        if f.name.startswith("tests_"):
+            continue
+        t = f.read_text(encoding="utf-8", errors="ignore")
+        for b in re.finditer(r"<select\b[^<>]*?style=\\?([\"'])(.*?)\\?\1", t, re.S):
+            if re.search(r"(?<![-\w])height:\s*\d+px", b.group(2)) and "padding" not in b.group(2):
+                fautives.append(f"{f.name}:{t[:b.start()].count(chr(10)) + 1}")
+    check("code du site : aucune liste déroulante à hauteur imposée sans marge dite", not fautives, fautives)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
 bloc("M-05. Thème clair : l'alerte du relevé Instagram", bloc_m05)
 bloc("M-06. Thème clair : la croix des toasts", bloc_m06)
+bloc("M-09. Listes déroulantes vides à l'écran", bloc_m09)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

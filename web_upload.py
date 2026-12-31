@@ -31458,7 +31458,10 @@ def _render_textvault_html(cat: str) -> str:
             "<span style='font-size:12.5px;font-weight:700'>✧ Générer avec l'IA</span>"
             "<label style='font-size:12px;color:#c4c4cc;display:flex;align-items:center;gap:6px'>Âge "
             "<input id='txtAiAge' type='number' min='18' max='40' value='22' style='width:56px;height:30px;background:#131316;border:1px solid #34343a;color:#e6e6ea;border-radius:7px;text-align:center;font-size:12.5px;box-sizing:border-box'></label>"
-            "<select id='txtAiCount' style='background:#131316;border:1px solid #34343a;color:#e6e6ea;border-radius:7px;height:30px;font-size:12.5px;font-family:inherit'><option>6</option><option>10</option><option>15</option></select>"
+            # padding et width DITS ici : la regle generale des champs (12 px de
+            # marge, 100 % de large) ne laissait que 4 px au chiffre dans ces
+            # 30 px de haut, et la liste s'affichait VIDE.
+            "<select id='txtAiCount' style='background:#131316;border:1px solid #34343a;color:#e6e6ea;border-radius:7px;height:30px;width:auto;padding:0 8px;font-size:12.5px;font-family:inherit'><option>6</option><option>10</option><option>15</option></select>"
             "<button type='button' data-txtact='ai' class='txtv-btn' style='font-weight:700'>✧ Générer</button>"
             # Exemples FOURNIS par l'user : l'IA s'en sert comme modèle de style
             # (prioritaires sur les bios déjà en base, utile quand la model n'en
@@ -31547,7 +31550,9 @@ def _render_cloud_pps_page() -> str:
         f"<div style='font-weight:700;font-size:14px'>📦 Ancien pool partagé : {len(pool_files)} PP restante{'s' if len(pool_files) != 1 else ''}</div>"
         "<div style='font-size:12px;color:#888;margin:4px 0 12px'>Les PP sont maintenant PAR identité. Déplace tout le pool vers une identité — simple déplacement de fichiers, rien n'est supprimé.</div>"
         "<form method='POST' action='/cloud/pp_pool_move' style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
-        f"<select name='identity' style='background:#131316;border:1px solid #34343a;color:#e6e6ea;border-radius:8px;height:34px;font-size:13px;font-family:inherit'>{opts}</select>"
+        # padding et width dits ici : sinon la regle generale (12 px, 100 %) ne
+        # laisse que 8 px au nom dans ces 34 px, et la liste parait vide.
+        f"<select name='identity' style='background:#131316;border:1px solid #34343a;color:#e6e6ea;border-radius:8px;height:34px;width:auto;padding:0 10px;font-size:13px;font-family:inherit'>{opts}</select>"
         "<button type='submit' style='padding:8px 16px;background:linear-gradient(135deg,#3b82f6,#a855f7);border:0;color:#fff;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit'>→ Tout déplacer vers cette identité</button>"
         "</form></div>"
     )
