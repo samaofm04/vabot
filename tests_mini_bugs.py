@@ -23,6 +23,8 @@ sont ceux de la suite d'origine.
         toute la règle qui met les cartes en crème.
   M-21  menu : « Jailbreak 2 » décalé à droite et bleu comme un lien, « Le parc »
         bleu aussi ; accueil : « All » gris sur bleu dans les thèmes clairs.
+  M-07  onboarding sur Drive : une lecture ratée (HTTP 500, 403…) était prise
+        pour un dossier vide ; chaque étape recevait un second dossier.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -986,6 +988,97 @@ def bloc_m21():
         check(f"accueil, thème {theme} : « All » choisi se lit", bool(r) and r[0] > 3, r)
 
 
+# ══ M-07 : onboarding sur Drive — « pas lu » n'est pas « vide » ═════════════
+def bloc_m07():
+    import tempfile
+    import gdrive_sync as g
+    import onboarding as ob
+    import onboarding_discord as od2
+    import onboarding_drive as odr
+
+    garde = (g._session, ob.list_steps, ob.get_step, ob.add_media_link, od2.publier,
+             odr.ETAT_FICHIER, odr.actif, odr.racine)
+
+    def essai(dossiers, pannes):
+        """Un tour de ramassage sur un faux Drive. `pannes` : dossier -> code HTTP."""
+        vus = {"dossiers": [], "docs": [], "ajouts": [], "lectures": []}
+        etapes = [{"id": "s0", "title": "Bienvenue", "media": []},
+                  {"id": "s1", "title": "JOUR 0", "media": []}]
+
+        class Rep:
+            def __init__(self, code, charge):
+                self.status_code, self._charge, self.content = code, charge, b""
+
+            def json(self):
+                return self._charge
+
+        class Faux:
+            def get(self, url, params=None, timeout=None, **kw):
+                m = re.search(r"'([^']+)' in parents", (params or {}).get("q", ""))
+                if not m:                       # lecture d'un doc : pas le sujet ici
+                    return Rep(200, {})
+                vus["lectures"].append(m.group(1))
+                if m.group(1) in pannes:
+                    return Rep(pannes[m.group(1)], {"error": "panne"})
+                return Rep(200, {"files": dossiers.get(m.group(1), [])})
+
+            def post(self, url, params=None, json=None, timeout=None, **kw):
+                (vus["dossiers"] if json is not None else vus["docs"]).append(
+                    json.get("name") if json is not None else (params or {}).get("uploadType"))
+                return Rep(200, {"id": "neuf"})
+
+            def patch(self, *a, **k):
+                return Rep(200, {})
+
+        def ajouter(sid, url, nom=""):
+            vus["ajouts"].append((sid, nom))
+            next(e for e in etapes if e["id"] == sid)["media"].append({"url": url, "name": nom})
+            return {"ok": True}
+
+        odr.ETAT_FICHIER = pathlib.Path(tempfile.mkdtemp(prefix="m07_", dir=TMP)) / "etat.json"
+        odr.actif, odr.racine = (lambda: True), (lambda: "RACINE")
+        g._session = lambda: Faux()
+        ob.list_steps = lambda: etapes
+        ob.get_step = lambda sid: next((e for e in etapes if e["id"] == sid), None)
+        ob.add_media_link = ajouter
+        od2.publier = lambda force=False: {"crees": [], "corriges": []}
+        with journal() as sortie:
+            bilan = odr.scanner()
+        return bilan, vus, sortie.getvalue()
+
+    # Le Drive tel qu'il est vraiment : un dossier par étape, une vidéo dans le second.
+    drive = {"RACINE": [{"id": "d0", "name": "00 - Bienvenue", "mimeType": "x.folder"},
+                        {"id": "d1", "name": "01 - JOUR 0", "mimeType": "x.folder"}],
+             "d0": [], "d1": [{"id": "v1", "name": "rotate.mp4", "mimeType": "video/mp4"}]}
+    try:
+        bilan, vus, _ = essai(drive, {})
+        check("onboarding Drive : tout se lit, rien n'est créé en double et la vidéo rejoint son étape",
+              vus["dossiers"] == [] and vus["ajouts"] == [("s1", "rotate.mp4")] and not bilan["rates"],
+              (vus["dossiers"], vus["ajouts"], bilan["rates"]))
+
+        bilan, vus, _ = essai(drive, {"RACINE": 500})
+        check("racine illisible (HTTP 500) : AUCUN dossier n'est recréé (avant : un second par étape)",
+              vus["dossiers"] == [], vus["dossiers"])
+        check("… rien n'est rattaché à l'aveugle, et c'est DIT dans le bilan",
+              vus["ajouts"] == [] and any("HTTP 500" in x for x in bilan["rates"]), bilan["rates"])
+
+        bilan, vus, _ = essai(drive, {"d1": 403})
+        check("dossier d'une étape illisible (HTTP 403) : pas de second Google Doc dans ce dossier",
+              vus["docs"] == ["multipart"] and bilan["textes"] == ["Bienvenue : doc cree"],
+              (vus["docs"], bilan["textes"]))
+        check("… l'étape concernée est nommée dans le bilan, l'autre est traitée normalement",
+              sum("JOUR 0" in x and "403" in x for x in bilan["rates"]) >= 1
+              and not any("Bienvenue" in x for x in bilan["rates"]), bilan["rates"])
+
+        bilan, vus, _ = essai({"RACINE": []}, {})
+        check("Drive vraiment vide (réponse 200, aucun dossier) : là, les dossiers sont bien créés",
+              vus["dossiers"] == ["00 - Bienvenue", "01 - JOUR 0"] and not bilan["rates"],
+              (vus["dossiers"], bilan["rates"]))
+    finally:
+        (g._session, ob.list_steps, ob.get_step, ob.add_media_link, od2.publier,
+         odr.ETAT_FICHIER, odr.actif, odr.racine) = garde
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -996,6 +1089,7 @@ bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
 bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
 bloc("M-19. Thème Claude : la règle des cartes, jetée en entier par le navigateur", bloc_m19)
 bloc("M-21. Menu et accueil : liens et choix lisibles", bloc_m21)
+bloc("M-07. Onboarding sur Drive : une lecture ratée n'est pas un dossier vide", bloc_m07)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])
