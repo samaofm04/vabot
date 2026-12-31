@@ -2794,6 +2794,44 @@ def _entier(m: Dict[str, Any], i: str) -> str:
     return u if u.startswith("https://") else ""
 
 
+def en_grand(m: Dict[str, Any], src: str, i: str) -> Dict[str, str]:
+    """Le média entier, pour le voir en grand : `url` son image, `video` ce que
+    le navigateur lit, `page` où la lire quand le site n'a que son image.
+
+    MyPuls ne donne d'une vidéo que son image (constaté le 31/12/2026 sur quatre
+    comptes, MYM et OnlyFans) : mise dans un lecteur, elle ne se lisait jamais.
+    La vidéo vient d'OnlyChat, où elle a sa fiche : la sienne, ou celle de sa
+    jumelle du vault. Sans jumelle (dossier pas encore importé là-bas), il
+    reste la page de MyPuls, comme dans Post Planning."""
+    if src not in ("oc", "mym") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i):
+        raise Refus("média inconnu")
+    d = lire(m["cle"])
+    genre = str((d["medias"].get(f"{src}:{i}") or {}).get("type") or "")
+    la = i if src == "oc" else str(d["paires"].get(i) or "")
+    image = ""
+    if src == "mym" and not (la and genre in ("video", "audio")):
+        g = _mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}
+        t = str(g.get("type") or genre or "photo").lower()
+        genre = "video" if "vid" in t else "audio" if "aud" in t or "voice" in t else "photo"
+        image = str(g.get("url") or "")
+        image = image if image.startswith("https://") else ""
+    if src == "mym" and genre == "photo":
+        return {"genre": genre, "url": image, "video": "", "page": ""}
+    if la:
+        _sur_onlychat(m)
+        f = next((y for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": [la]}), "medias", "media")
+                  if str(y.get("id") or "") == la), None)
+        if f:
+            r = oc.entier(f)
+            if r["url"] or r["video"]:
+                return {"genre": oc.media(f)["type"], **r, "page": ""}
+        if src == "oc":
+            raise Refus("Ce média n'est plus sur OnlyChat.")
+    import post_planning
+    code = next((str(x["page"]) for x in post_planning.MODELES.values() if x["id"] == m.get("mypuls")), "")
+    return {"genre": genre, "url": image, "video": "", "page": f"https://mypuls.app/c/{code}/stream/{i}.m3u8" if code and genre == "video" and i.isdigit() else ""}
+
+
 def vignette(cle: str, src: str, i: str) -> Path:
     if src not in ("oc", "mym") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i):
         raise Refus("média inconnu")
@@ -3278,13 +3316,8 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/grand")
     def scripts_grand():
-        """L'adresse signée du média entier (48 h), pour le voir en grand."""
-        def faire():
-            m, i = model(_m()), str(request.args.get("id") or "")
-            if request.args.get("src") != "mym":
-                return {"url": ""}
-            return {"url": _entier(m, i)}
-        return _repondre(faire)
+        """Les adresses signées du média entier, pour le voir en grand ou lire la vidéo."""
+        return _repondre(lambda: en_grand(model(_m()), str(request.args.get("src") or ""), str(request.args.get("id") or "")))
 
     # Settings › Intégrations › Clés OnlyChat : des formulaires, comme les
     # autres clés du site. Sous /settings/ : le garde-fou refuse les autres rôles.

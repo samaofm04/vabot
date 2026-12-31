@@ -420,3 +420,17 @@ def media(d: Dict[str, Any]) -> Dict[str, Any]:
             # la date de création : un import crée toutes ses fiches d'un coup,
             # c'est ce qui dit dans quel ordre lire le dossier
             "cree": str(d.get("createdAt") or ""), "etat": str(d.get("mymStatus") or "")}
+
+
+def entier(d: Dict[str, Any]) -> Dict[str, str]:
+    """Un média d'OnlyChat en entier : `url` son image, `video` l'adresse que le
+    navigateur lit (vidéo ou son). Mesuré le 31/12/2026 : sur MYM, `streamUrl`
+    est un flux HLS qu'OnlyChat relaie (valable 3 h) ; `contentUrl` est le même
+    flux chez MYM, dont les morceaux répondent 403 — jamais lui. Sur OnlyFans,
+    pas de `streamUrl` : `contentUrl` est le fichier MP4 (valable 1 h)."""
+    def u(k):
+        v = str(d.get(k) or "")
+        return v if v.startswith("https://") else ""
+    if media(d)["type"] == "photo":
+        return {"url": u("contentUrl") or u("imageUrl"), "video": ""}
+    return {"url": u("imageUrl"), "video": u("streamUrl") or ("" if ".m3u8" in u("contentUrl") else u("contentUrl"))}

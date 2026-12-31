@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -69,7 +70,10 @@ class Faux:
 
     @staticmethod
     def fiche(ident, rang, total, duree=None, jour="2026-12-20"):
+        # `contentUrl` d'une vidéo MYM : un flux dont les morceaux sont refusés ; `streamUrl` : celui qui se lit
         return {"id": ident, "type": "video" if duree else "photo", "mymMediaId": f"0d5f{rang:04d}-aaaa-4bbb-8ccc-{rang:012d}", "description": None,
+                "contentUrl": f"https://media.exemple/HLS/{ident}.m3u8?Policy=x" if duree else f"https://media.exemple/{ident}.webp?Expires=1",
+                "streamUrl": f"https://flux.exemple/media/stream/jeton/{ident}.m3u8" if duree else None,
                 "imageUrl": "https://img.exemple/x.jpg", "duration": duree, "createdAt": f"{jour}T10:00:00.{100 + (total - rang) * 3:03d}Z", "mymStatus": "Ready"}
 
     def neuf(self, p):
@@ -512,6 +516,54 @@ sc._telecharger = lambda u: (vus.append(u), _t("" if "grand" in u else u))[1]
 r = c.get("/scripts/vignette/emma/mym/77000000")
 ok("grande photo refusée : la petite, sans rester pour toujours", r.status_code == 200 and vus[-1].endswith("y.jpg") and not (sc.VUES / "emma-mym-77000000.jpg").exists())
 sc._telecharger = _t
+
+# --- voir en grand, et lire les vidéos (31/12/2026 : « est-ce que je peux les visualiser directement depuis mon site ? »)
+def grand_(src, i, m="emma"):
+    MP_APPELS.clear(); F.appels.clear()
+    r = c.get(f"/scripts/grand?m={m}&src={src}&id={i}")
+    return r.status_code, r.get_json(), [x[0] for x in MP_APPELS if x[0] == "get_media"], [x[0] for x in F.appels if x[0] == "get_media_batch"]
+
+
+_fiche2 = copy.deepcopy(sc.lire("emma")); _d = copy.deepcopy(_fiche2)
+_d["paires"].update({"77000003": "oc3", "9104": "ob_parti"}); [_d["paires"].pop(k, None) for k in ("9102", "77000001")]
+_d["medias"].update({"mym:77000003": {"type": "video", "duree": "00:27"}, "mym:9102": {"type": "video", "duree": "00:12"}, "mym:9104": {"type": "video", "duree": "00:40"}, "mym:77000001": {"type": "photo"}})
+sc._ecrire("emma", _d)
+s_, r, mp_, oc_ = grand_("oc", "oc3")
+ok("vidéo d'OnlyChat : le flux qui se lit, jamais celui dont les morceaux sont refusés",
+   s_ == 200 and r["genre"] == "video" and r["video"] == "https://flux.exemple/media/stream/jeton/oc3.m3u8" and r["url"] == "https://img.exemple/x.jpg" and not mp_)
+ok("photo d'OnlyChat : l'image entière, même sans jumelle du vault", (lambda x: (x[0], x[1]["url"], x[1]["video"], x[2]) == (200, "https://media.exemple/oc1.webp?Expires=1", "", []))(grand_("oc", "oc1")))
+s_, r, mp_, oc_ = grand_("mym", "77000003")
+ok("vidéo du vault MYM : celle de sa jumelle d'OnlyChat (MyPuls n'en donne que l'image)", s_ == 200 and r["video"].endswith("/oc3.m3u8") and oc_ and not mp_)
+ok("photo du vault MYM : comme avant, sans déranger OnlyChat", (lambda x: (x[1]["url"], x[1]["video"], x[3]) == ("https://img.exemple/grand.jpg", "", []))(grand_("mym", "77000001")))
+
+
+def faux_video(outil, a):
+    r = faux_mypuls(outil, a)
+    if outil == "get_media":
+        r["media"].update(type="video", url="https://img.exemple/image-de-la-video.webp")
+    return r
+
+
+_mp, sc._MYPULS = sc._MYPULS, faux_video
+s_, r, mp_, oc_ = grand_("mym", "9102")
+ok("vidéo sans jumelle (dossier pas importé) : son image, et la page de MyPuls où elle se lit",
+   s_ == 200 and r["genre"] == "video" and not r["video"] and r["url"].endswith("image-de-la-video.webp") and re.fullmatch(r"https://mypuls\.app/c/\w+/stream/9102\.m3u8", r["page"]) and not oc_)
+ok("… jamais l'image donnée comme une vidéo", ".webp" not in r["video"])
+s_, r, mp_, oc_ = grand_("mym", "9104")
+ok("jumelle effacée sur OnlyChat : la page de MyPuls, pas une panne", s_ == 200 and not r["video"] and r["page"].endswith("/9104.m3u8") and oc_)
+_cp, sc._COMPTES = sc._COMPTES, lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 5001: {"nom": "Mia", "plateforme": "OnlyFans"}}
+s_, r, mp_, oc_ = grand_("mym", "4242", "mia-of"); sc._COMPTES = _cp
+ok("model US : l'image, sans page inventée, et OnlyChat n'est pas appelé", s_ == 200 and r["genre"] == "video" and r["url"] and not r["video"] and not r["page"] and not oc_)
+sc._MYPULS = _mp
+ok("média effacé sur OnlyChat : dit", (lambda x: x[0] == 400 and "plus sur OnlyChat" in x[1]["erreur"])(grand_("oc", "oc_parti")))
+ok("numéro bizarre ou vault inconnu : refusé, rien n'est demandé", all(x[0] == 400 and not x[2] and not x[3] for x in (grand_("oc", "..%2f1"), grand_("zz", "1"), grand_("mym", ""))))
+F2, oc._poster, dors, oc.time.sleep = oc._poster, lambda k, co: (_ for _ in ()).throw(TimeoutError()), oc.time.sleep, lambda s: None
+s_, r, mp_, oc_ = grand_("oc", "oc3"); oc._poster, oc.time.sleep = F2, dors
+ok("OnlyChat muet : la raison, pas un lecteur vide", s_ == 400 and "ne répond pas" in r["erreur"])
+ok("OnlyFans : le fichier MP4 (pas de flux là-bas) ; une adresse qui n'est pas https ne sort jamais",
+   oc.entier({"type": "video", "contentUrl": "https://s3.exemple/v.mp4?X=1", "imageUrl": "https://s3.exemple/i.jpg", "url": "https://cdn.exemple/refuse.mp4"}) == {"url": "https://s3.exemple/i.jpg", "video": "https://s3.exemple/v.mp4?X=1"}
+   and oc.entier({"type": "video", "contentUrl": "http://s3.exemple/v.mp4", "streamUrl": "javascript:alert(1)"}) == {"url": "", "video": ""})
+sc._ecrire("emma", _fiche2); oc._PASSAGES.clear()             # ces demandes ne comptent pas dans la minute de la suite
 ok("vignette : numéro bizarre refusé", c.get("/scripts/vignette/emma/mym/..%2f..%2fcle").status_code == 404 and c.get("/scripts/vignette/emma/zz/1").status_code == 404)
 
 # --- droits
@@ -3744,6 +3796,57 @@ ok("la fenêtre du choix dessine « pourquoi » (échappé par h), avant la list
 ok("liste vide : « ajoute ONLYCHAT au titre » attend une lecture finie et sans panne ; la recherche compte les scripts rangés derrière « Les voir »",
    "D.synchro.en_cours ? T.relit : D.synchro.erreur || !D.lu ? T.rien : T.rienMarque" in js_ and js_.count("T.rienMarque") == 1
    and "[data-trouves]" in js_.split("function filtrer()")[1][:700] and js_.count("trouves: '") == 2 and js_.count("litCourt: '") == 2)
+
+# --- lire une vidéo à l'écran : la vraie fonction grand(), avec un faux document
+_JOUE = r"""
+const fs = require('fs'), js = fs.readFileSync(process.argv[2], 'utf8');
+const bout = (a, b) => { const i = js.indexOf(a), j = js.indexOf(b, i); if (i < 0 || j < 0) { throw new Error('introuvable : ' + a); } return js.slice(i, j); };
+class El { constructor(t) { this.tag = t; this.kids = []; this.classList = { remove() {} }; this.style = {}; this.on = {}; }
+  appendChild(e) { this.kids.push(e); e.dans = this; return e; } replaceChildren(...l) { this.kids = l; } remove() { this.dans.kids = this.dans.kids.filter(x => x !== this); }
+  addEventListener(n, f) { (this.on[n] = this.on[n] || []).push(f); } pause() { this.enPause = true; } canPlayType() { return El.hls; } insertAdjacentHTML(a, h) { const e = new El('small'); this.appendChild(e); }
+  querySelector(s) { return this.trouve[s] || null; } }
+const document = { createElement: t => new El(t) }, screen = { availHeight: 900 }, ouvertes = [], mots = [];
+const window = { open: (...a) => { ouvertes.push(a); return null; } };
+const T = new Proxy({}, { get: (o, k) => k }), h = String, q = o => JSON.stringify(o), mot = t => mots.push(t), garderDesc = () => Promise.resolve();
+let D, clair, vue = 'edition', rep, fen, appels;
+const dessiner = () => {}, vign = m => 'VIGN', api = c => { appels.push(c); return rep instanceof Error ? Promise.reject(rep) : Promise.resolve(rep); };
+function fenetre(html) { const g = new El('gm'), v = new El('v'); g.appendChild(v); g.querySelector = s => s === '.v' ? g.kids.find(k => k === v) || null : g.kids.find(k => k.tag === s) || null;
+  fen = new El('dialog'); fen.html = html; fen.open = true; fen.g = g; fen.trouve = { '.gm': g, '.gm .v': v, '[data-ok]': new El('button'), textarea: { value: '' } }; return fen; }
+eval(bout('  function adresse(m)', '  function vign(') + bout('  function anime(x)', '  function choisir(') + ';globalThis.grand = grand;');
+const fini = () => new Promise(r => setTimeout(r, 0)), voit = () => fen.g.kids.map(k => k.tag + (k.textContent ? ':' + k.textContent : k.src ? ':' + k.src : ''));
+async function scene(o) { D = { model: 'emma', admin: o.admin !== false, medias: o.medias || {} }; clair = o.clair !== false; rep = o.rep; El.hls = o.hls === undefined ? 'maybe' : o.hls; appels = []; ouvertes.length = 0; mots.length = 0; grand('oc', 'x', o.vu); if (o.touche) { fen.g.onclick(); } o.avant = voit(); if (o.ferme) { fen.open = false; } await fini(); return o; }
+(async () => { const V = { type: 'video' }, R = { genre: 'video', url: 'https://i', video: 'https://f/x.m3u8', page: '' }, out = {}; let o, n;
+  o = await scene({ medias: { 'oc:x': V }, rep: R }); n = fen.g.kids[0]; out.video = [o.avant, voit(), n.controls, n.poster]; fen.on.close.forEach(f => f()); out.pause = n.enPause;
+  n.onerror(); out.panne = voit(); El.hls = ''; n.onerror(); out.navigateur = voit();
+  await scene({ medias: { 'oc:x': V }, rep: new Error('OnlyChat ne répond pas.') }); out.erreur = voit();
+  await scene({ medias: { 'oc:x': V }, rep: { genre: 'video', url: 'https://i', video: '', page: 'https://mypuls.app/c/k/stream/1.m3u8' } }); out.page = voit(); fen.g.kids[2].onclick(); out.ouverte = [ouvertes.length, ouvertes[0][0], mots.slice()];
+  await scene({ medias: { 'oc:x': V }, rep: { genre: 'video', url: '', video: '', page: '' } }); out.sans = voit();
+  await scene({ medias: { 'oc:x': { type: 'photo' } }, rep: { genre: 'photo', url: 'https://i', video: '', page: '' } }); out.photo = voit();
+  await scene({ medias: { 'oc:x': { type: 'audio' } }, rep: { genre: 'audio', url: '', video: 'https://f/s.mp3', page: '' } }); out.son = voit();
+  o = await scene({ medias: { 'oc:x': V }, rep: R, clair: false }); out.flou = [voit(), appels.length]; await scene({ medias: { 'oc:x': V }, rep: R, clair: false, touche: true }); out.touche = voit();
+  await scene({ medias: { 'oc:x': V }, rep: R, admin: false }); out.chatteur = [voit(), appels.length];
+  await scene({ medias: { 'oc:x': V }, rep: R, ferme: true }); out.fermee = voit();
+  await scene({ rep: R, vu: { type: 'video', duree: '9' } }); out.choix = [voit(), D.medias['oc:x'].type];
+  console.log(JSON.stringify(out)); })().catch(e => { console.log(JSON.stringify({ casse: String(e) })); });
+"""
+if shutil.which("node"):
+    _f = TMP / "grand.js"; _f.write_text(_JOUE, encoding="utf-8")
+    _r = subprocess.run(["node", str(_f), str(Path(sc.__file__).with_name("scripts_app.js"))], capture_output=True, text=True)
+    g_ = json.loads(_r.stdout or "{}")
+    ok("écran, vidéo : « la vidéo arrive », puis un lecteur avec ses boutons et l'image d'attente ; fermer la fenêtre l'arrête",
+       g_.get("video") == [["v", "p:vidArrive"], ["video:https://f/x.m3u8"], True, "/scripts/vignette/emma/oc/x"] and g_.get("pause") is True)
+    ok("… elle ne se lit pas : la raison dessous (panne, ou navigateur qui ne connaît pas ce format)",
+       g_.get("panne") == ["video:https://f/x.m3u8", "p:vidPanne"] and g_.get("navigateur") == ["video:https://f/x.m3u8", "p:vidNav"])
+    ok("… OnlyChat en panne : son image reste, avec la raison", g_.get("erreur") == ["v", "p:OnlyChat ne répond pas."])
+    ok("… pas chez OnlyChat : son image, la phrase, et le bouton vers MyPuls (fenêtre bloquée : dit)",
+       g_.get("page") == ["img:https://i", "p:vidMyPuls", "button:lireMyPuls"] and g_.get("ouverte") == [1, "https://mypuls.app/c/k/stream/1.m3u8", ["vidBloquee"]])
+    ok("… nulle part : le site le dit, sans lecteur vide", g_.get("sans") == ["v", "p:vidSans"])
+    ok("écran, photo et son : comme il faut, sans phrase", g_.get("photo") == ["img:https://i"] and g_.get("son") == ["audio:https://f/s.mp3"])
+    ok("image floutée : rien n'est demandé avant de la toucher", g_.get("flou") == [["v", "small"], 0] and g_.get("touche") == ["video:https://f/x.m3u8"])
+    ok("chatteur : l'image seule, aucune demande refusée", g_.get("chatteur") == [["v"], 0])
+    ok("fenêtre fermée avant la réponse : aucun lecteur ne se crée", g_.get("fermee") == ["v", "p:vidArrive"])
+    ok("ouverte depuis le choix : la vidéo se lit, et reste une vidéo quand on enregistre sa description", g_.get("choix") == [["video:https://f/x.m3u8"], "video"])
+ok("choix des médias : ▶ sur les vidéos, à côté du bouton qui la prend (jamais dedans)", "(anime(x) ? '<button class=\"vl\" data-vl=" in js_ and js_.count("lireVideo: '") == 2 and js_.count("vidNav: '") == 2)
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):
