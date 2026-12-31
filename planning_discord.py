@@ -47,7 +47,9 @@ def dire(cle: str, texte: str) -> None:
             print(f"[planning-discord] {texte}", flush=True)
 
 
-def lignes(edt: Dict[str, Any], lundi: str) -> List[Dict[str, Any]]:
+def lignes(edt: Dict[str, Any], lundi: str, avec_discord: bool = False) -> List[Dict[str, Any]]:
+    # avec_discord (trous_planning) : a part, sinon l'empreinte des images
+    # changerait et les deux salons seraient redessines pour rien.
     import chatting
     import planning_roles
     ordre = {"Ancien": 0, "Nouveau": 1, "Support": 2}
@@ -60,7 +62,8 @@ def lignes(edt: Dict[str, Any], lundi: str) -> List[Dict[str, Any]]:
             v = [p for p in str(presence.get(j) or "").split("+") if p in CASES] or ["Present"]
             jours.append(["OFF"] if chatting.en_repos(r, lundi, j) else v[:2])
         res.append({"creneau": creneau, "nom": str(r.get("pseudo") or "").strip() or "?", "jours": jours,
-                    "modele": str(r.get("modele") or "").replace("+", " + "), "rang": ordre.get(str(r.get("statut") or ""), 9)})
+                    "modele": str(r.get("modele") or "").replace("+", " + "), "rang": ordre.get(str(r.get("statut") or ""), 9),
+                    **({"discord": chatting._norm_discord(r.get("discord_username"))} if avec_discord else {})})
     return sorted(res, key=lambda x: (chatting.CRENEAUX.index(x["creneau"]), x["rang"]))
 
 
