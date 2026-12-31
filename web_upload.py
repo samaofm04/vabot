@@ -28038,6 +28038,10 @@ window.vaultGoTo = function(ev, url){
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const newSec = doc.getElementById(sec.id);
       if(!newSec){ window.location.href = url; return; }
+      // Une case cochee PENDANT le chargement (les cartes d avant restent
+      // cliquables) partait de l ecran avec elles mais restait dans le lot :
+      // « Supprimer » emportait un texte qu on ne voyait plus coche.
+      if(typeof viderSelections === 'function') viderSelections();
       sec.innerHTML = newSec.innerHTML;
       // Re-execute les scripts inline, ATTRIBUTS COMPRIS. Sans cette recopie,
       // le bloc <script type="application/json" id="capLibData"> perdait son

@@ -1179,6 +1179,10 @@ depart=async j=>{
   async model(tab,nom){const a=document.querySelector('#form-'+tab+' .vault-item[data-ident="'+nom+'"]');
    w.vaultGoTo({preventDefault(){}},a.getAttribute('href'));await repos();},
   async clic(sel){evt('click',document.querySelector(sel));await repos();},
+  // sans attendre la réponse : ce qu'il fait pendant que la liste charge
+  part(tab,nom){w.vaultGoTo({preventDefault(){}},document.querySelector('#form-'+tab+' .vault-item[data-ident="'+nom+'"]').getAttribute('href'));},
+  declenche(sel){evt('click',document.querySelector(sel));},
+  async repos(){await repos();},
   async appel(nom,...a){w[nom](...a);await repos();},
   code(s){vm.runInContext(s,w);},
   etat(){const b=i=>{const e=document.getElementById(i);return e&&e.style.display!=='none';},
@@ -1312,6 +1316,20 @@ def bloc_m34():
     check("… les captions cochées aussi (avant : la barre restait, et « Supprimer » les emportait sans qu'on les voie cochées)",
           cap[0].get("captions") == ["c1"] and cap[1].get("captions") == [] and cap[1].get("medias") == []
           and cap[1].get("barres") == [], cap)
+
+    # coché pendant que la liste charge : les cartes d'avant sont encore cliquables
+    with bibliotheque_d_essai(), journal():
+        tp.add_entry("bios", "une seconde bio", identity=B)
+        a1, (b1, b2) = ids("bios", A)[0], ids("bios", B)
+        pendant = (naviguer(c, page, monter(), [
+            ["part", "cloudbios", A], ["coche", "data-txtsel", b1], ["repos"], ["etat"]]) + [{}])[0]
+        corbeille = (naviguer(c, page, monter(), [
+            ["declenche", '.txt-card[data-eid="%s"] [data-txtact="del"]' % b1], ["coche", "data-txtsel", b2],
+            ["repos"], ["etat"]]) + [{}])[0]
+    check("un texte coché PENDANT que l'autre liste charge ne reste pas retenu (avant : « Supprimer » l'emportait)",
+          pendant.get("textes") == [] and pendant.get("barres") == [] and pendant.get("cartes") == [a1], pendant)
+    check("… ni celui coché pendant que la liste se refait après une corbeille",
+          corbeille.get("textes") == [] and corbeille.get("barres") == [] and corbeille.get("cartes") == [b2], corbeille)
 
     with bibliotheque_d_essai(), journal():
         tp.add_entry("bios", "une seconde bio", identity=B)
