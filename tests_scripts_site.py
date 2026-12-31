@@ -183,7 +183,8 @@ def depot(i, duree, seconde, jour="2026-12-19"):
 def faux_mypuls(outil, a):
     MP_APPELS.append((outil, dict(a)))
     if MP_PANNE and MP_PANNE[0][0] == outil:
-        return {"erreur": MP_PANNE.pop(0)[1]}
+        x = MP_PANNE.pop(0)[1]
+        return x if isinstance(x, dict) else {"erreur": x}
     if outil == "list_media_collections":
         return {"collections": [{"id": "900", "name": "SCRIPT BED VERT ", "photos": 3, "videos": 1, "total": 4}, {"id": "901", "name": "8/26", "photos": 40, "videos": 0, "total": 40},
                                 {"id": "902", "name": "1. 🌛 LIT/MARON", "photos": 2, "videos": 2, "total": 4}, {"id": "903", "name": "FEED", "photos": 1, "videos": 0, "total": 1}]
@@ -3610,10 +3611,63 @@ ok("aucun envoi de la suite n'a porté isActive (seul l'interrupteur, sur un cli
    len(envois_) >= 5 and not [1 for ks in envois_ if "isActive" in ks] and "isActive" not in oc.pour_envoi(sc.lire("emma")["scripts"][x["cle"]], "mym")
    and {n for n, ks in F.tous if "isActive" in ks} <= {"set_script_active", "set_script_folder_active"})
 
+# --- relecture du 31/12/2026 : ce que l'écran disait de faux
+absents_ = lambda: {k: bool((s.get("mp") or {}).get("absent")) for k, s in sc.lire("emma")["scripts"].items()}
+avant_ = absents_()
+MP_PANNE.append(("list_scripts", {"message": "Server Error"}))
+d = relire()
+ok("MyPuls répond sans liste de scripts : c'est dit, aucune copie n'est crue effacée là-bas",
+   "liste de ses scripts" in d["synchro"]["erreur"] and absents_() == avant_ and not all(avant_.values()))
+ok("… et la lecture suivante repart", not relire()["synchro"]["erreur"])
+garde_ = sc.DOSSIER / "createurs.json"
+garde_.write_text("[]", encoding="utf-8")
+sc._CACHE.pop("createurs", None)
+dors, oc.time.sleep = oc.time.sleep, lambda s: None
+F2_, oc._poster = oc._poster, lambda k, co: (_ for _ in ()).throw(TimeoutError())
+try:
+    dit_ = sc._createurs()
+except oc.Erreur as ex:
+    dit_ = str(ex)
+ok("OnlyChat en panne, liste gardée vide : la panne est dite, pas « cette model n'est pas dans l'organisation »", "ne répond pas" in str(dit_))
+dits_ = []
+for outil_ in ("update_media", "list_scripts"):
+    try:
+        oc.appeler(outil_, {"creatorId": "cr1", "platform": "mym"}, CLE)
+    except oc.Erreur as ex:
+        dits_.append((ex.code, "peut-être passé" in str(ex)))
+ok("une écriture sans réponse dit qu'elle est peut-être passée, une lecture non", dits_ == [(0, True), (0, False)])
+oc._poster, oc.time.sleep = F2_, dors
+sc._CACHE.pop("createurs", None)
+sc._CACHE.pop("createurs_panne", None)
+relire()
+y_ = sc._SYNCHRO["emma"]
+fait_, y_["en_cours"] = y_["fait"], True
+lue_ = lambda: c.get("/scripts/etat?m=emma").get_json()["synchro"]["premiere"]
+vus_ = [lue_()]
+y_["fait"] = 0
+vus_.append(lue_())
+QUI["admin"] = False
+vus_.append(lue_())
+QUI["admin"], y_["en_cours"] = True, False
+y_["fait"] = fait_
+ok("« pas encore sur OnlyChat » attend la fin de la toute première lecture", vus_ == [False, True, False])
+z = seul(relire(), cle=z["cle"])
+val_ = not z["actif"]
+w_, sc.safe_json.write = sc.safe_json.write, lambda f, d, **k: False
+s_, r = post("agir", m="emma", action="actif", cle=z["cle"], val=val_)
+sc.safe_json.write = w_
+ok("OnlyChat a pris le clic, le site ne peut pas l'écrire : « fait, pas relu », jamais « rien n'est enregistré »",
+   s_ == 200 and r.get("pas_relu") and "erreur" not in r and seul(relire(), cle=z["cle"])["actif"] is val_)
+post("agir", m="emma", action="actif", cle=z["cle"], val=not val_)
+
 # --- la fenêtre « deux versions » dessine la raison envoyée par le serveur (sans elle, l'écran ne dit pas pourquoi)
 js_ = Path(sc.__file__).with_name("scripts_app.js").read_text(encoding="utf-8")
 ok("la fenêtre du choix dessine « pourquoi » (échappé par h), avant la liste des écarts, dans les deux langues",
    "E.pourquoi.map(h)" in js_.split("function choix()")[1].split("lignesDiff(E.choix")[0] and js_.count("choixPourquoi:") == 2)
+
+ok("liste vide : « ajoute ONLYCHAT au titre » attend une lecture finie et sans panne ; la recherche compte les scripts rangés derrière « Les voir »",
+   "D.synchro.en_cours ? T.relit : D.synchro.erreur || !D.lu ? T.rien : T.rienMarque" in js_ and js_.count("T.rienMarque") == 1
+   and "[data-trouves]" in js_.split("function filtrer()")[1][:700] and js_.count("trouves: '") == 2 and js_.count("litCourt: '") == 2)
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):

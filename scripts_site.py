@@ -181,7 +181,9 @@ def _createurs(force: bool = False) -> List[Dict[str, Any]]:
                 _CACHE["createurs"] = (time.time() - VAULT_S + 60, c[1])
                 return c[1]
             garde = safe_json.load(DOSSIER / "createurs.json", None)
-            if isinstance(garde, list):
+            # une liste vide ne dit rien : la prendre pour vraie affichait « cette
+            # model n'est pas dans l'organisation de la clé » au lieu de la panne
+            if isinstance(garde, list) and garde:
                 _CACHE["createurs"] = (time.time() - VAULT_S + 60, garde)
                 return garde
             # ni liste en mémoire ni fichier (premier démarrage pendant la
@@ -1190,7 +1192,12 @@ def _lire_mypuls(m: Dict[str, Any], entier: bool = False) -> Dict[str, int]:
     if i is None:
         return _sans_compte(m["cle"])
     _dire(f"sans-compte-{m['cle']}", "")
-    tous = [x for x in _mp_patient("list_scripts", {"creator_id": i}).get("scripts") or [] if isinstance(x, dict) and x.get("id")]
+    r = _mp_patient("list_scripts", {"creator_id": i})
+    if not isinstance(r.get("scripts"), list):
+        # Une réponse sans liste (une erreur que MyPuls ne nomme pas) passait
+        # pour « zéro script » : toutes les copies se disaient effacées là-bas.
+        raise Refus("MyPuls n'a pas rendu la liste de ses scripts : rien n'a été changé.")
+    tous = [x for x in r["scripts"] if isinstance(x, dict) and x.get("id")]
     connus = {s["mp"]["id"]: s["mp"] for s in lire(m["cle"])["scripts"].values() if s.get("mp")}
     lus = []
     for x in tous:
@@ -2204,7 +2211,13 @@ def _noter_actif(cle: str, val: bool, sid: str = "", dossier: str = "") -> None:
         for x in d["dossiers"]:
             if dossier and x["id"] == dossier:
                 x["actif"] = val
-        _ecrire(cle, d)
+        try:
+            _ecrire(cle, d)
+        except Refus as ex:
+            # OnlyChat a déjà pris le clic : répondre « rien n'est enregistré »
+            # laissait croire éteint un script que l'IA donnait déjà. La
+            # relecture qui suit échoue pareil, et l'écran dit « fait, pas relu ».
+            print(f"[scripts] {cle} : interrupteur pris par OnlyChat, pas noté ici ({ex})", flush=True)
 
 
 def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
@@ -3002,7 +3015,10 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
                        for k, v in d["medias"].items() if k in vus},
             "cle": bool(oc.cles()),
-            "synchro": {"en_cours": bool(y.get("en_cours")), "erreur": (y.get("erreur") or souci) if admin else ""}}
+            # `premiere` : aucune lecture finie depuis le démarrage du site. Tant
+            # qu'elle tourne, « pas encore sur OnlyChat » n'est pas su.
+            "synchro": {"en_cours": bool(y.get("en_cours")), "premiere": bool(admin and y.get("en_cours") and not y.get("fait")),
+                        "erreur": (y.get("erreur") or souci) if admin else ""}}
 
 
 def photo(cle: str) -> Optional[Path]:

@@ -12,7 +12,7 @@
     scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier', nouveau: 'Nouveau script',
     actif: 'Actif', allumeSur: 'Allumé sur', actifOC: 'Allumé sur OnlyChat', nom: 'Nom', etapes: 'Étapes', sansDossier: 'Sans dossier',
     script: 'script', script_s: 'scripts', gratuit: 'Gratuit', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
-    effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.',
+    effacer: 'Effacer', premier: 'Premier script pour les nouveaux fans', rien: 'Aucun script pour l’instant.', trouves: '{n} avec ce nom', litCourt: 'Lecture…',
     pareil: 'Comme sur OnlyChat', a_envoyer: 'À envoyer sur OnlyChat', conflit: 'Deux versions avec OnlyChat', site: 'Pas encore sur OnlyChat', prive: 'Seulement sur YouLab', absent: 'Effacé sur OnlyChat',
     mp_pareil: 'Comme sur MyPuls', mp_different: 'Pas pareil que MyPuls', mp_conflit: 'Deux versions avec MyPuls', mp_absent: 'Effacé sur MyPuls',
     mpAllume: 'MyPuls : allumé', mpEteint: 'MyPuls : éteint', mpLecture: 'L’interrupteur de MyPuls se règle sur MyPuls. Ici, il se lit seulement.',
@@ -57,7 +57,7 @@
     scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New folder', nouveau: 'New script',
     actif: 'Active', allumeSur: 'Turned on at', actifOC: 'Turned on at OnlyChat', nom: 'Name', etapes: 'Steps', sansDossier: 'No folder',
     script: 'script', script_s: 'scripts', gratuit: 'Free', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
-    effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.',
+    effacer: 'Delete', premier: 'First script for new fans', rien: 'No script yet.', trouves: '{n} with this name', litCourt: 'Reading…',
     pareil: 'Same as OnlyChat', a_envoyer: 'To send to OnlyChat', conflit: 'Two versions with OnlyChat', site: 'Not on OnlyChat yet', prive: 'YouLab only', absent: 'Deleted on OnlyChat',
     mp_pareil: 'Same as MyPuls', mp_different: 'Not the same as MyPuls', mp_conflit: 'Two versions with MyPuls', mp_absent: 'Deleted on MyPuls',
     mpAllume: 'MyPuls: on', mpEteint: 'MyPuls: off', mpLecture: 'The MyPuls switch is set on MyPuls. Here it is read only.',
@@ -235,7 +235,7 @@
   // où en est le script : sur OnlyChat, puis par rapport à sa copie de MyPuls
   function pastilles(s) {
     if (!D.admin) { return ''; }
-    return (s.etat !== 'pareil' || !horsOC() ? '<span class="es ' + s.etat + '">' + T[s.etat] + '</span>' : '') + (s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : '');
+    return (s.etat !== 'pareil' || !horsOC() ? '<span class="es ' + s.etat + '">' + (s.etat === 'site' && D.synchro.premiere ? T.litCourt : T[s.etat]) + '</span>' : '') + (s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : '');
   }
   // l'interrupteur est celui d'OnlyChat ; celui de MyPuls se lit seulement
   function allume(s) {
@@ -260,6 +260,9 @@
   // L'interrupteur d'un dossier agit, chez OnlyChat, sur TOUS ses scripts : aussi
   // ceux sans ONLYCHAT dans le titre, que la carte du dossier ne montre pas.
   function dosCaches(id) { return horsOC() ? 0 : D.scripts.filter(function (s) { return s.dossier === id && !s.marque && s.oc_id && s.etat !== 'absent'; }).length; }
+  // « Ajoute ONLYCHAT au titre » seulement quand MyPuls vient d'être lu jusqu'au
+  // bout : pendant la lecture, ou en panne, le titre le porte peut-être déjà.
+  function rienVu() { return !D.admin ? T.rien : D.synchro.en_cours ? T.relit : D.synchro.erreur || !D.lu ? T.rien : T.rienMarque; }
   function cartes(scripts, cache) {
     var t = [], par = {}, us = horsOC();
     scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
@@ -270,7 +273,7 @@
       t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></button><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
-        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : T.rienMarque) + '</div>');
+        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
       }
       t.push('</div>');
     });
@@ -288,7 +291,7 @@
     // un script caché peut être allumé sur OnlyChat (ceux d'avant la règle du titre) : dit sur la ligne, pas seulement derrière le clic
     var n = reste.length, on = reste.filter(function (s) { return s.oc_id && s.etat !== 'absent' && s.actif; }).length;
     if (n || ad) {
-      t.push('<div class="caches"><span>' + (n > 1 ? dit(T.sansMarque, { n: n }) : n ? T.sansMarque1 : T.sansMarque0) + (on ? ' · <b class="on">' + (on > 1 ? dit(T.dontAllumes, { n: on }) : T.dontAllume1) + '</b>' : '') + '</span><button class="lien" data-a="caches" aria-expanded="' + caches + '">' + (caches ? T.lesCacher : n ? T.lesVoir : T.voirVault) + '</button>' + (caches ? '<span class="sp"></span>' + tout : '') + '</div>');
+      t.push('<div class="caches"><span>' + (n > 1 ? dit(T.sansMarque, { n: n }) : n ? T.sansMarque1 : T.sansMarque0) + (on ? ' · <b class="on">' + (on > 1 ? dit(T.dontAllumes, { n: on }) : T.dontAllume1) + '</b>' : '') + '<b data-trouves></b></span><button class="lien" data-a="caches" aria-expanded="' + caches + '">' + (caches ? T.lesCacher : n ? T.lesVoir : T.voirVault) + '</button>' + (caches ? '<span class="sp"></span>' + tout : '') + '</div>');
       if (caches) { t.push(cartes(reste, true)); if (ad && surMp()) { t.push(vault()); } }
     }
     return t.join('');
@@ -853,7 +856,10 @@
     else if (t.matches('[data-sans]')) { B.sans = t.checked; dessiner(); }
     else if (t.matches('[data-desc]')) { garderDesc(t.dataset.s, t.dataset.k, t.value); }
   });
-  function filtrer() { var f = norme(filtre); root.querySelectorAll('[data-n]').forEach(function (l) { l.hidden = !!f && l.dataset.n.indexOf(f) < 0; }); }
+  function filtrer() { var f = norme(filtre); root.querySelectorAll('[data-n]').forEach(function (l) { l.hidden = !!f && l.dataset.n.indexOf(f) < 0; });
+    // un script rangé derrière « Les voir » ne disparaît pas de la recherche en silence
+    var c = root.querySelector('[data-trouves]'), n = f && !caches ? D.scripts.filter(function (s) { return !s.marque && norme(s.nom).indexOf(f) >= 0; }).length : 0;
+    if (c) { c.textContent = n ? ' · ' + dit(T.trouves, { n: n }) : ''; } }
 
   /* glisser : étapes, médias, messages d'après, chacun dans sa rangée */
   var gl = null;

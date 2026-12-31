@@ -50,6 +50,10 @@ class Erreur(RuntimeError):
         self.code = code
 
 
+#: Une écriture dont la réponse se perd n'est pas retentée : elle a pu passer.
+PEUT_ETRE = " C'est peut-être passé quand même : relis OnlyChat avant de recommencer."
+
+
 # -------------------------------------------------------------- les clés ----
 #
 # Une clé ouvre UNE organisation OnlyChat ; l'agence en a plusieurs. Chacune
@@ -167,7 +171,7 @@ def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any
             if lecture and essai < 2:
                 time.sleep(1 + essai)
                 continue
-            raise Erreur(f"OnlyChat ne répond pas ({type(ex).__name__}).", 0)
+            raise Erreur(f"OnlyChat ne répond pas ({type(ex).__name__})." + ("" if lecture else PEUT_ETRE), 0)
         if code in (429, 502, 503, 504) and lecture and essai < 2:
             time.sleep(3 * (essai + 1))
             continue
@@ -175,7 +179,7 @@ def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any
     try:
         d = _json_du_texte(texte)
     except ValueError:
-        raise Erreur(f"Réponse illisible d'OnlyChat (HTTP {code}).", 0 if code >= 500 else code)
+        raise Erreur(f"Réponse illisible d'OnlyChat (HTTP {code})." + (PEUT_ETRE if code >= 500 and not lecture else ""), 0 if code >= 500 else code)
     if d.get("error"):
         raise Erreur(str(d["error"].get("message") or d["error"])[:400], code if code >= 400 else 400)
     res = d.get("result") or {}
