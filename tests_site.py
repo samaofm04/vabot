@@ -3652,12 +3652,20 @@ try:
     # B1 — la selection ne doit JAMAIS traverser un changement de galerie :
     # 4 rushs coches chez amelia, un clic sur julia, 1 fichier coche, et la
     # corbeille en supprimait 5. Irreversible, sans corbeille.
+    # Depuis le 31/12/2026, une seule fonction vide les trois selections :
+    # medias, textes (Bios et CTA), captions. Le parcours entier, dans un vrai
+    # moteur JS, est dans tests_mini_bugs.py (M-34).
+    _iVd = _srcSel.index("function viderSelections(){")
+    check("selection : medias, textes et captions sont vides ensemble",
+          all(f in _srcSel[_iVd:_iVd + 120]
+              for f in ("clearSelection();", "txtSelClear();", "capSelClear();")),
+          _srcSel[_iVd:_iVd + 120])
     _iGo = _srcSel.index("window.vaultGoTo = function")
     check("selection : videe au changement d identite",
-          "clearSelection()" in _srcSel[_iGo:_iGo + 700])
+          "viderSelections()" in _srcSel[_iGo:_iGo + 700])
     _iTab = _srcSel.index("function showTab(")
     check("selection : videe au changement d onglet",
-          "clearSelection()" in _srcSel[_iTab:_iTab + 500])
+          "viderSelections()" in _srcSel[_iTab:_iTab + 500])
 
     # « Tout selectionner » prenait aussi les cartes masquees par le filtre
     # etoile : on croyait supprimer 3 fichiers, on en supprimait 200.
