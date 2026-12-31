@@ -234,6 +234,19 @@ verifier("efface apres une ouverture : les chatteurs ne voient plus le salon",
 VUS.clear(); af.un_tour(lambda m: EQUIPE["MYM"])
 verifier("... referme une seule fois", not any(m == "PATCH" and "permission_overwrites" in (j or {}) for m, _c, j in VUS))
 
+# Un salon supprime a la main, un autre refuse : les suivants se referment quand meme.
+TROIS = {n: {"id": n, "marche": "MYM", "nom": n} for n in ("s404", "s500", "sbon")}
+poser(None, {**COPIE, "salons": TROIS, "droits": "en_ligne"}); VUS.clear()
+CODES = {"/channels/s404": 404, "/channels/s500": 500}
+pt._api = lambda m, c, json=None: (VUS.append((m, c, json)), (CODES.get(c, 200) if m == "PATCH" else 200, {"id": "1"}))[1]
+ferme = af._refermer()
+verifier("un refus n'empeche pas de refermer les salons suivants",
+         "/channels/sbon" in [c for m, c, _j in VUS if m == "PATCH"] and ferme is False)
+CODES.pop("/channels/s500")
+verifier("un salon supprime ne bloque pas les alertes pour toujours", af._refermer() is True and af._refermer() is True)
+verifier("... mais ouvrir dit toujours qu'un salon manque", af.ouvrir("en_ligne")["ok"] is False)
+pt._api = discord
+
 poser(json.dumps(COPIE)); [af.un_tour(lambda m: EQUIPE["MYM"]) for _ in range(2)]; F.unlink(); VUS.clear()
 af.un_tour(lambda m: EQUIPE["MYM"])
 verifier("mis en ligne a la main, puis efface : referme aussi",

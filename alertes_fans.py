@@ -432,6 +432,7 @@ def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
     import pointage_discord as pt
     if mode not in ("essai", "en_ligne"):
         raise ValueError(mode)
+    refus: List[str] = []
     with _VERROU:
         d = etat()
         if mode == "en_ligne" and d.get("droits") != mode:
@@ -439,8 +440,14 @@ def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
             _ecrire(d)
         for s in d["salons"].values():
             c, _ = pt._api("PATCH", f"/channels/{s['id']}", json={"permission_overwrites": _droits(s["marche"], mode)})
+            if c == 404 and mode == "essai":
+                continue                            # salon supprime : personne ne le voit, rien a refermer
             if c != 200:
-                return {"ok": False, "erreur": f"{s['nom']} : Discord refuse ({c})"}
+                refus.append(f"{s['nom']} : Discord refuse ({c})")
+                if mode == "en_ligne":
+                    break
+        if refus:                                   # en refermant : les autres le sont quand meme
+            return {"ok": False, "erreur": ", ".join(refus)}
         d["mode"] = d["droits"] = mode
         _ecrire(d)
     return {"ok": True, "mode": mode}
