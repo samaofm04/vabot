@@ -532,7 +532,11 @@ def register(app, deps: Dict[str, Any]) -> None:
         f = photo(cle)
         if not f:
             abort(404)
-        return send_file(str(f), mimetype=mime(f), conditional=True, max_age=3600)
+        r = send_file(str(f), mimetype=mime(f), conditional=True)
+        # a la main : send_file(max_age) ecrit « public », et un cache partage
+        # (Cloudflare) resservirait la photo sans passer par la session
+        r.headers["Cache-Control"] = "private, max-age=3600"
+        return r
 
     @app.route("/vault/models/ajouter", methods=["POST"])
     def models_vault_ajouter():
