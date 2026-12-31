@@ -773,8 +773,13 @@ def _feuille(*lignes, entete=_ENT8):
     return ss._parse_values([entete, *lignes])
 
 
+_ENVOIS = []                                          # les demandes d'envoi vers le Sheet
+_pousse8, ss.push_all_async = ss.push_all_async, lambda *a, **k: _ENVOIS.append(1)
+
+
 def _depart8():
     """L'état de départ, déjà vu par le Sheet et déjà poussé."""
+    _ENVOIS.clear()
     _JB.state = etat_depart()
     vu_par_le_sheet()
     ss._last_hash.clear()
@@ -793,6 +798,10 @@ try:
     check("case vidée : le classeur est à repousser, le Sheet retrouvera la valeur",
           "lola" not in ss._last_hash and ss._last_hash.get("emma") == "poussé"
           and ss._last_hash.get("lola Andry") == "poussé", dict(ss._last_hash))
+    # Tout de suite, comme pour une modification : cinq minutes plus tard,
+    # l'envoi écraserait ce qui a été tapé entre-temps dans ce classeur.
+    check("case vidée : l'envoi part tout de suite, pas au passage suivant",
+          len(_ENVOIS) == 1, _ENVOIS)
 
     _depart8()
     res = pull({"lola": _feuille(_U1, _U2),
@@ -800,6 +809,22 @@ try:
     check("case vidée dans l'onglet d'un VA : gardée aussi, et cet onglet-là est réécrit (lui seul)",
           _acces("u1")[0] == "MDP1" and res.compteurs.get("vides") == 1
           and sorted(ss._last_hash) == ["emma", "lola Bo7"], (_acces("u1"), dict(ss._last_hash)))
+
+    # Google rend « » pour une valeur faite d'espaces : la remettre n'y changerait
+    # rien, et le classeur serait réécrit à chaque passage, toute la journée.
+    _depart8()
+    _JB.state["lola"]["accounts"][0]["two_fa"] = "  "
+    res = pull({"lola": _feuille(_U1[:3] + [""] + _U1[4:], _U2)})
+    check("valeur du site faite d'espaces : vidée une fois, pas renvoyée en boucle",
+          _acces("u1") == ("MDP1", "a@x.io", "") and not res.compteurs.get("vides") and not _ENVOIS,
+          (_acces("u1"), res.compteurs, _ENVOIS))
+
+    _depart8()
+    ss._last_hash["Lola  Andry"] = ss._last_hash.pop("lola Andry")      # deux espaces dans le nom du VA
+    pull({"lola": _feuille(_U1, _U2),
+          "Lola  Andry": _feuille(_VUE(["u1", "", "a@x.io", "2FA1", "", "n1", ""]), _VUE(_U2), entete=_VUE(_ENT8))})
+    check("onglet écrit avec une majuscule ou deux espaces : réécrit quand même",
+          sorted(ss._last_hash) == ["emma", "lola Bo7"], dict(ss._last_hash))
 
     _depart8()
     res = pull({"lola": _feuille(["u1", "NEUF", "a@x.io", "2FA1", "Andry", ""], _U2)})
@@ -820,7 +845,8 @@ try:
           sorted(comptes(_JB)))
     res = pull({"lola": _feuille(["u1", ""] + _U1[2:], [""] + _U2[1:])})
     check("… et le classeur n'est pas réécrit : la ligne est peut-être en train d'être tapée",
-          res.compteurs.get("vides") == 1 and ss._last_hash.get("lola") == "poussé", (res.compteurs, dict(ss._last_hash)))
+          res.compteurs.get("vides") == 1 and ss._last_hash.get("lola") == "poussé" and not _ENVOIS,
+          (res.compteurs, dict(ss._last_hash), _ENVOIS))
     res = pull({"lola": _feuille(_U1)})
     check("la ligne retirée pour de bon : la suppression s'applique, et le message NOMME le compte",
           sorted(comptes(_JB)) == ["u1"] and "-1 suppr. (@u2)" in ss.pull_message(res), ss.pull_message(res))
@@ -840,7 +866,20 @@ try:
     _depart8()
     res = pull({"lola": _feuille(_U1, [], ["", "", "", "", "", "", ""], ["", "", "", "", "", "", "🚫 BANNI"], _U2)})
     check("lignes vides (ou au seul statut) : pas des trous, aucun message",
-          res.outcome == ss.PULL_RIEN and not res.compteurs, (res.outcome, res.compteurs))
+          res.outcome == ss.PULL_RIEN and not res.compteurs and not _ENVOIS, (res.outcome, res.compteurs, _ENVOIS))
+
+    # Ce qui était ignoré sans un mot : « Rien de nouveau ».
+    _depart8()
+    res = pull({"lola": _feuille(_U1, _U2, ["U1", "AUTRE"] + _U1[2:], _U2)})
+    _m = ss.pull_message(res)
+    check("même pseudo écrit deux fois avec deux mots de passe : la première ligne compte, et c'est dit",
+          _acces("u1")[0] == "MDP1" and res.outcome == ss.PULL_SIGNALE and res.compteurs.get("doubles") == 1
+          and "@U1" in _m and "« lola »" in _m and "AUTRE" not in _m and "@u2" not in _m, _m)
+    res = pull({"lola": _feuille(_U1, _U2), "lolla": _feuille(_U1, _U2), "Mes notes": _feuille(["x"], entete=["rappel"])})
+    _m = ss.pull_message(res)
+    check("onglet de comptes au nom inconnu : dit, avec son nom ; un onglet de notes, non",
+          res.outcome == ss.PULL_SIGNALE and res.compteurs.get("inconnus") == 1
+          and "« lolla » (2)" in _m and "Mes notes" not in _m, _m)
 
     # Un seul classeur (l'ancien réglage) : la même lecture, pas une copie.
     _o8 = ss._open_sheet
@@ -857,6 +896,8 @@ try:
 except Exception as _e:                                # pragma: no cover
     import traceback
     check("cases vidées et lignes sans pseudo : testable", False, traceback.format_exc()[-400:])
+finally:
+    ss.push_all_async = _pousse8
 
 
 print()

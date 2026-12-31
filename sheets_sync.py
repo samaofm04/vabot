@@ -1227,11 +1227,24 @@ def _noms(liste, maxi: int = 8) -> str:
     return ", ".join(liste[:maxi]) + (f" … +{len(liste) - maxi}" if len(liste) > maxi else "")
 
 
+def _doubles(titre: str, rows) -> list:
+    """Les pseudos écrits deux fois dans un onglet avec des valeurs différentes :
+    seule la première ligne est lue, l'autre était sautée sans un mot."""
+    vus, out = {}, []
+    for r in rows or ():
+        u, val = (r.get("username") or "").strip(), [(r.get(f) or "").strip() for f in _FIELDS]
+        if u and vus.setdefault(u.lower(), val) != val:
+            out.append(f"@{u} dans « {titre} »")
+    return out
+
+
 def _a_repousser(titres) -> None:
-    """Oublie ce qui a été poussé dans ces onglets : le prochain passage du
-    robot les réécrit d'après le site (cf. classeurs_en_retard)."""
-    bas = {str(t).strip().lower() for t in titres}
-    for k in [k for k in list(_last_hash) if str(k).strip().lower() in bas]:
+    """Oublie ce qui a été poussé dans ces onglets : le prochain envoi les
+    réécrit d'après le site."""
+    def cle(t):                 # « lola  Andry » et « Lola Andry » : le même onglet
+        return " ".join(str(t).lower().split())
+    voulus = {cle(t) for t in titres}
+    for k in [k for k in list(_last_hash) if cle(k) in voulus]:
         _last_hash.pop(k, None)
 
 
@@ -1392,6 +1405,7 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     _ta = {k: ts for k, ts in _ta_raw.items() if _now_t - float(ts or 0) < 900}
 
     # Classer les onglets du Sheet
+    inconnus = []                # onglets de comptes qui ne disent ni une identité, ni un VA
     id_tabs = {}                 # identity_lower -> rows
     va_tabs = {}                 # identity_lower -> {va_lower: (va_display, rows)}
     for title, rows in sheet.items():
@@ -1403,6 +1417,8 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
             if len(parts) == 2 and parts[0].strip().lower() in known and parts[1].strip():
                 va_tabs.setdefault(parts[0].strip().lower(), {})[parts[1].strip().lower()] = \
                     (parts[1].strip(), rows)
+            elif rows:
+                inconnus.append(f"« {title.strip()} » ({len(rows)})")
 
     used_ids = set()
     for entry in data.values():
@@ -1437,6 +1453,8 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     trous = []          # (onglet, numéros) : lignes remplies mais sans pseudo
     sauves = []         # comptes gardés à cause d'elles
     supprimes = []      # pseudos supprimés : le résumé les nomme
+    doubles = []        # même pseudo, deux lignes différentes : la première compte
+    remettre = False    # une case vidée attend sa valeur dans le Sheet
     for identity in list(data.keys()):
         entry = data[identity]
         if not isinstance(entry, dict):
@@ -1458,6 +1476,9 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
         trous += [(str(identity), trous_id)] if trous_id else []
         trous += [(f"{identity} {va_meta[vl][0]}", n) for vl, n in trous_va.items()]
         a_reecrire = set()   # onglets où une case vidée est à remettre
+        doubles += _doubles(str(identity), id_rows)
+        for vdisp, rows in va_meta.values():
+            doubles += _doubles(f"{identity} {vdisp}", rows)
         id_present = None
         if id_rows:
             id_present = {(r.get("username") or "").strip().lower()
@@ -1636,7 +1657,7 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                                 # la cellule lue est perimee, le site fait foi.
                                 conflits += 1
                                 continue
-                            if f in _ACCES and not v:
+                            if f in _ACCES and not v and str(cur).strip():
                                 vides[(il, u.lower(), f)] = f"@{u} ({_ACCES[f]})"
                                 a_reecrire.add(str(identity))
                                 continue
@@ -1691,7 +1712,7 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                             if _valeur_perimee(photo_id, u.lower(), f, cur):
                                 conflits += 1   # meme arbitrage que l onglet identite
                                 continue
-                            if f in _ACCES and not v:
+                            if f in _ACCES and not v and str(cur).strip():
                                 vides[(il, u.lower(), f)] = f"@{u} ({_ACCES[f]})"
                                 a_reecrire.add(f"{identity} {vdisp}")
                                 continue
@@ -1711,10 +1732,11 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                         by_uname[u.lower()] = acct
                         added += 1
 
-        # La case vidée retrouve sa valeur au prochain passage. Pas s'il y a une
-        # ligne sans pseudo : réécrire l'onglet l'effacerait pendant qu'on la tape.
+        # La case vidée retrouve sa valeur. Pas s'il y a une ligne sans pseudo :
+        # réécrire l'onglet l'effacerait pendant qu'on la tape.
         if a_reecrire and not (trous_id or trous_va):
             _a_repousser(a_reecrire | {str(identity)})
+            remettre = True
 
         # Cohérence : les 'va' des comptes existent dans entry["vas"]
         vas = entry.setdefault("vas", [])
@@ -1749,6 +1771,10 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     # compte, donc ces ecritures s'arretent d'elles-memes.
     if changed or marques:
         jb._save(data)  # -> push_all_async régénère tous les onglets (converge)
+    elif remettre:
+        # Tout de suite, comme après une modification : au passage suivant, cinq
+        # minutes plus tard, l'envoi écraserait ce qu'on a tapé entre-temps.
+        push_all_async(data)
     _extra = f" · {len(skipped_tomb)} bloqué(s) (supprimés sur le site il y a < 15 min — réessaie dans quelques minutes)" if skipped_tomb else ""
     if conflits:
         _extra += (f" · {conflits} valeur(s) du Sheet ignorée(s) (modifiées sur le site "
@@ -1784,6 +1810,12 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
         _extra += (f" · {sum(len(n) for _t, n in trous)} ligne(s) remplie(s) mais SANS PSEUDO : {_ou}. "
                    f"Aucun compte n'y est supprimé tant que le pseudo manque"
                    + (f" ({len(sauves)} gardé(s) : {_noms(sauves)})" if sauves else ""))
+    if doubles:
+        _extra += (f" · {len(doubles)} pseudo(s) écrit(s) deux fois avec des valeurs différentes, "
+                   f"seule la première ligne compte : {_noms(doubles)}")
+    if inconnus:
+        _extra += (f" · {len(inconnus)} onglet(s) de comptes ignoré(s), leur nom ne dit ni une "
+                   f"identité ni « identité VA » : {_noms(inconnus)}")
     if blocked_del:
         _extra += (f"" + chr(10) + f"⚠️ **{blocked_del} suppression(s) RETENUES** (garde anti-effacement : "
                    f"quasi-effacement total d'une identité). Si c'est VOULU, relance "
@@ -1794,7 +1826,8 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     # répondre « rien de nouveau » (constaté : les trois compteurs n'arrivaient
     # ni à l'écran ni au journal).
     retenus = (conflits + proteges + neufs + jamais_vus + disparus
-               + blocked_del + len(skipped_tomb) + len(vides) + len(trous))
+               + blocked_del + len(skipped_tomb) + len(vides) + len(trous)
+               + len(doubles) + len(inconnus))
     outcome = PULL_APPLIQUE if changed else (PULL_SIGNALE if retenus else PULL_RIEN)
     return PullResult(changed,
                       f"+{added} ajout(s) · {updated} modif(s) · -{removed} suppr."
@@ -1803,4 +1836,5 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                       conflits=conflits, proteges=proteges, neufs=neufs, disparus=disparus,
                       jamais_vus=jamais_vus, marques=marques,
                       retenues=blocked_del, tombstones=len(skipped_tomb), vides=len(vides),
-                      sans_pseudo=sum(len(n) for _t, n in trous), sauves=len(sauves))
+                      sans_pseudo=sum(len(n) for _t, n in trous), sauves=len(sauves),
+                      doubles=len(doubles), inconnus=len(inconnus))
