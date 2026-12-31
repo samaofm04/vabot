@@ -1208,6 +1208,10 @@ def naviguer(client, page, html, scenario):
                morceau("window.__vaultPrefetchCache = window.__vaultPrefetchCache || {};", "window.addEventListener('popstate'")]
     if not all(sources):
         return [{"erreur": "un morceau de la page manque : %s" % [len(x) for x in sources]}]
+    # Posé juste avant showTab, qui l'appelle, par la branche « lectures lourdes à
+    # l'ouverture de l'onglet » (sortie 1) : absent ici, présent une fois réunies.
+    sources.append(morceau("window.__ongletAttend = window.__ongletAttend || {};",
+                           "function showTab(group,name,title,subtitle){"))
     p = subprocess.Popen([shutil.which("node"), "-e", _NAVIGATEUR], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True)
     try:
