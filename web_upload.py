@@ -70805,9 +70805,17 @@ def create_app():
     def _ventes_contexte(tx):
         """Taux EUR/USD et commissions REELS, pour que les montants du
         classeur recoupent ceux de la page Paie."""
+        # mypuls n etait importe que DANS les routes appelantes : ici le nom
+        # n existait pas. NameError a chaque appel, avalee par les deux
+        # « except » : depuis le 16/08/2026 le classeur des ventes (Excel et
+        # Google Sheet) sortait au taux fixe de 1,14 et avec 0 % de commission
+        # pour tout le monde, sans un mot. Un repli se dit desormais au journal.
+        import mypuls
         try:
             taux = float(mypuls.get_eur_usd_rate()["rate"])
-        except Exception:
+        except Exception as e:
+            print(f"[ventes] taux EUR/USD illisible ({type(e).__name__}: {e}) : 1,14 pris par defaut",
+                  flush=True)
             taux = 1.14
         comm = {}
         try:
@@ -70815,8 +70823,9 @@ def create_app():
             for n in noms:
                 if n:
                     comm[n] = float(mypuls.get_chatter_meta(n)["commission_pct"])
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[ventes] commissions illisibles ({type(e).__name__}: {e}) : "
+                  f"{len(comm)} lue(s), les autres a 0 %", flush=True)
         return comm, taux
 
     def _a_relire_liste(ecartes: list = None):
