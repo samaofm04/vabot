@@ -287,16 +287,22 @@ class MyPuls:
                 for x in j.get("items") or []]
 
     def repere(self, compte: int, dossier: str) -> int:
-        """Le plus récent média du dossier : ce qui le dépasse est arrivé après."""
+        """Le plus récent média du dossier : ce qui le dépasse est arrivé après.
+        0 : MyPuls rend le dossier vide."""
         return max([x["id"] for x in self.contenu(compte, dossier)] or [0])
 
     # --- dépôt
 
-    def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes) -> str:
-        """Dépose le fichier et rend son suivi. Le traitement se lit avec visible()."""
+    def envoyer(self, compte: int, dossier: str, nom: str, octets: bytes, repere: Optional[int] = None) -> str:
+        """Dépose le fichier et rend son suivi. Le traitement se lit avec visible().
+        `repere` : celui que la file vient de lire et de noter (tenues_envoi.une) ;
+        donné, le dossier n'est pas relu ici. Le 31/12/2026, cette deuxième
+        lecture a reçu un dossier VIDE entre deux lectures justes : le suivi de
+        005.png est parti avec le repère 0, et visible() a pris pour lui le plus
+        vieux média du dossier, celui de 001.png."""
         if str(dossier) not in {x["id"] for x in self.dossiers(compte)}:
             raise Refus("Ce dossier n'existe plus dans MyPuls : rien n'est parti.")
-        repere = self.repere(compte, dossier)
+        repere = self.repere(compte, dossier) if repere is None else int(repere)
         if self._est_of(compte):
             octets = micro_zoom(nom, octets)
         genre = mimetypes.guess_type(nom)[0] or "application/octet-stream"
@@ -383,11 +389,20 @@ class MyPuls:
             return True
         numero, repere = str((e or {}).get("mediaId") or ""), int(suivi.rsplit("|", 1)[1])
         la = [x["id"] for x in self.contenu(compte, dossier)]
-        if not (int(numero) in la if numero.isdigit() else any(i > repere for i in la)):
+        plus = sorted({i for i in la if i > repere})
+        if not (int(numero) in la if numero.isdigit() else plus):
             self._actualiser(compte, dossier)
             return False
         self._suivis.pop(suivi, None)
-        self.numero = int(numero) if numero.isdigit() else min(i for i in la if i > repere)
+        if not numero.isdigit() and len(plus) > 1:
+            # un seul fichier est parti : un seul média devrait dépasser son
+            # repère. Plusieurs : le repère était trop bas, un fichier d'avant
+            # est arrivé en retard, ou un média a été ajouté à la main, et le
+            # numéro pris ici peut être celui d'un autre. Rien ne s'arrête ;
+            # sans cette ligne, rien ne le disait non plus (31/12/2026).
+            print(f"[tenues] dossier {dossier} : {len(plus)} medias au-dessus du repere {repere} pour un seul fichier parti "
+                  f"({plus[0]} a {plus[-1]}) ; le plus ancien, {plus[0]}, est pris pour lui", flush=True)
+        self.numero = int(numero) if numero.isdigit() else plus[0]
         return True
 
 
