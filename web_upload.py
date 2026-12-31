@@ -19475,7 +19475,7 @@ def _upgrade_password_hash(username: str, password: str):
         log.warning("re-hachage du mot de passe de %s impossible : %s", uname, e)
 
 
-def _check_web_login(username: str, password: str) -> bool:
+def _check_web_login(username: str, password: str, maitre: bool = True) -> bool:
     """Accepte 2 façons :
     1. username + password matchant un user enregistré dans web_admin_users.json
     2. password seul matchant WEB_PASSWORD (legacy, pour compat)
@@ -19506,7 +19506,7 @@ def _check_web_login(username: str, password: str) -> bool:
     # inconnu et l'administration entière : ce chemin doit disparaître AVANT
     # d'ouvrir /signup, pas après.
     import hmac as _hmac_cw
-    if hmac_compare_str(_hmac_cw, password, WEB_PASSWORD):
+    if maitre and hmac_compare_str(_hmac_cw, password, WEB_PASSWORD):
         return True
     return False
 
@@ -64732,6 +64732,49 @@ def create_app():
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=True,
     )
+    # Les en-têtes d'adresse IP ne valent que s'ils viennent du nginx local :
+    # le site écoute sur toutes les interfaces, et qui lui parle sans passer
+    # par nginx les écrivait à sa guise. Retirés ici, avant tout module
+    # (connexion, inscription, Watchdog, comptes X...) : chacun retombe alors
+    # sur l'adresse de la connexion. Ce que nginx laisse passer lui-même se
+    # règle dans SA configuration (location /), pas ici.
+    _wsgi_nu = app.wsgi_app
+
+    def _wsgi_ip_de_confiance(environ, start_response):
+        if environ.get("REMOTE_ADDR") not in ("127.0.0.1", "::1"):
+            for _h in ("HTTP_CF_CONNECTING_IP", "HTTP_X_FORWARDED_FOR",
+                       "HTTP_X_REAL_IP", "HTTP_CF_RAY"):
+                environ.pop(_h, None)
+        return _wsgi_nu(environ, start_response)
+    app.wsgi_app = _wsgi_ip_de_confiance
+
+    # Sans compte, un envoi est borné : /verif/, /studio-ia/visage/machine et
+    # d'autres décodent leur JSON avant tout contrôle, et un JSON décodé pèse
+    # une vingtaine de fois sa taille. Quelques gros envois épuisaient la
+    # mémoire du VPS, donc le site ET le bot. Le type annoncé ne compte pas :
+    # get_json(force=True) lit aussi un corps dit « multipart ».
+    # Une session du site n'est pas bornée (vidéos, ZIP, sauvegardes).
+    _CORPS_MAX_ANONYME = 8 * 1024 * 1024
+    # Ceux-là reçoivent un fichier sans compte du site, mais contrôlent un
+    # jeton ou une session « Mes revenus », et ne décodent aucun JSON.
+    _GROS_ENVOIS_SANS_COMPTE = ("/sync/push", "/studio-ia/visage/resultat/",
+                                "/mes-revenus/capture", "/rapport-managers/capture")
+
+    @app.before_request
+    def _borner_corps_anonyme():
+        taille = request.content_length
+        if (taille <= _CORPS_MAX_ANONYME if taille is not None
+                else not request.headers.get("Transfer-Encoding")):
+            return None
+        if request.path.startswith(_GROS_ENVOIS_SANS_COMPTE) or is_auth():
+            return None
+        if taille is None:                 # taille non annoncée : bornée à la lecture
+            request.max_content_length = _CORPS_MAX_ANONYME
+            return None
+        print(f"[secu] envoi trop gros sans compte : {taille} octets sur "
+              f"{request.path[:20]} ({_login_ip()})", flush=True)
+        return ("Envoi trop gros", 413)
+
     # trust-ofm.com (07/11/2026) ne sert que les pages des VA de TRUST :
     # sans cette garde, sa racine ouvrait la connexion du dashboard.
     import domaines
@@ -64744,11 +64787,32 @@ def create_app():
     _LOGIN_FAILS: dict = {}
     _LOGIN_MAX, _LOGIN_BLOCK_S = 8, 600
 
+    # Le mot de passe maître ouvre tout, quel que soit le nom saisi : ses essais
+    # ratés se comptent aussi tous visiteurs confondus, car l'adresse d'un
+    # visiteur s'invente en visant le VPS sans Cloudflare. Au-delà, LUI seul est
+    # en pause ; un compte entre toujours avec son propre mot de passe.
+    _MAITRE_RATES: list = []
+    _MAITRE_MAX = 30
+
+    def _maitre_en_pause() -> int:
+        import time as _t_mp
+        maintenant = _t_mp.time()
+        _MAITRE_RATES[:] = [t for t in _MAITRE_RATES if maintenant - t < _LOGIN_BLOCK_S]
+        if len(_MAITRE_RATES) < _MAITRE_MAX:
+            return 0
+        return max(1, int(_LOGIN_BLOCK_S - (maintenant - _MAITRE_RATES[0])))
+
     def _login_ip() -> str:
+        import ipaddress as _ipa
         try:
             fwd = (request.headers.get("CF-Connecting-IP")
                    or request.headers.get("X-Forwarded-For") or "")
-            return (fwd.split(",")[0].strip() or request.remote_addr or "?")[:45]
+            try:
+                # une vraie adresse, sinon rien : elle s'affiche telle quelle
+                # dans la liste des sessions
+                return str(_ipa.ip_address(fwd.split(",")[0].strip()))[:45]
+            except ValueError:
+                return (request.remote_addr or "?")[:45]
         except Exception:
             return "?"
 
@@ -65916,7 +65980,10 @@ def create_app():
                     os_name = label
                     break
             ua_label = f"{ua_short} sur {os_name}"
-            ip = request.remote_addr or "?"
+            # remote_addr vaut 127.0.0.1 pour tout le monde derrière nginx : deux
+            # personnes au même navigateur partageaient la même session, et
+            # déconnecter l'une déconnectait l'autre.
+            ip = _login_ip()
             sessions = _load_active_sessions()
             now = int(time.time())
             # Cle de dedupe : (ip, ua_label). On cherche d abord une session existante
@@ -65969,8 +66036,15 @@ def create_app():
             if _blk:
                 return _render_login(
                     f"Trop de tentatives — réessaie dans {max(1, _blk // 60)} min.")
-            _ok_login = _check_web_login(username, password)
+            _pause = _maitre_en_pause()
+            _ok_login = (_check_web_login(username, password, maitre=False) if _pause
+                         else _check_web_login(username, password))
             _login_note(_ok_login)
+            if not _ok_login and not _pause:
+                _MAITRE_RATES.append(time.time())
+                if len(_MAITRE_RATES) == _MAITRE_MAX:
+                    print(f"[secu] mot de passe du site en pause ({_MAITRE_MAX} échecs, "
+                          "tous visiteurs confondus)", flush=True)
             if _ok_login:
                 session["auth"] = True
                 session["username"] = username or "admin"
@@ -66000,6 +66074,11 @@ def create_app():
                     session.permanent = False
                 _track_session()
                 return redirect("/")
+            if _pause:
+                return _render_login(
+                    "Trop d'essais ratés sur le site : le mot de passe du site est en pause "
+                    f"{max(1, _pause // 60)} min. Un compte entre toujours avec son nom "
+                    "et son propre mot de passe.")
             return _render_login("Nom d'utilisateur ou mot de passe incorrect")
         if not is_auth():
             return _render_login()
