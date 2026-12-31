@@ -3630,12 +3630,12 @@ except oc.Erreur as ex:
     dit_ = str(ex)
 ok("OnlyChat en panne, liste gardée vide : la panne est dite, pas « cette model n'est pas dans l'organisation »", "ne répond pas" in str(dit_))
 dits_ = []
-for outil_ in ("update_media", "list_scripts"):
+for outil_ in ("update_media", "list_scripts", "generate_script_description"):
     try:
         oc.appeler(outil_, {"creatorId": "cr1", "platform": "mym"}, CLE)
     except oc.Erreur as ex:
         dits_.append((ex.code, "peut-être passé" in str(ex)))
-ok("une écriture sans réponse dit qu'elle est peut-être passée, une lecture non", dits_ == [(0, True), (0, False)])
+ok("une écriture sans réponse dit qu'elle est peut-être passée ; une lecture, ou un texte demandé à l'IA, non", dits_ == [(0, True), (0, False), (0, False)])
 oc._poster, oc.time.sleep = F2_, dors
 sc._CACHE.pop("createurs", None)
 sc._CACHE.pop("createurs_panne", None)
