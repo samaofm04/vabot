@@ -192,6 +192,23 @@ from cogs import clickrecap as cr
 cr._CFG_FILE = TMP / "clickrecap.json"
 cas("clickrecap", cr._CFG_FILE, {"auto": True}, cr._auto_enabled, {"auto": False}, ({"auto": "false"},), sans=True)
 
+# ─── sessions_voc : bilan et session en direct, dans leurs salons ───
+import sessions_voc as sv
+sv.FICHIER_CFG = TMP / "sessions_cfg.json"
+S_ON = {"sessions": [], "categorie": "vocal", "direct_actif": True, "resume_actif": True}
+
+
+def s_lire():
+    sv._CACHE.update(sig=None, data=None)
+    c = sv.config()
+    return c["direct_actif"] or c["resume_actif"]
+
+
+poser = cas("sessions_voc", sv.FICHIER_CFG, S_ON, s_lire, {**S_ON, "direct_actif": False, "resume_actif": False},
+            ({**S_ON, "direct_actif": "false", "resume_actif": "false"},), sans=True)
+poser(None, S_ON)
+verifier("sessions_voc efface : les autres reglages sont repris de la copie", not s_lire() and sv.config()["categorie"] == "vocal")
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
