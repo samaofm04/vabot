@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import onlychat_mcp as oc
 import safe_json
 import scripts_drive as sd
+import scripts_mypuls as smp       # il importe ce module aussi : ne s'en servir que dans les fonctions
 
 BOT_DIR = Path(__file__).resolve().parent
 DOSSIER = BOT_DIR / "data" / "scripts_site"
@@ -448,6 +449,51 @@ def _dire(quoi: str, texte: str) -> None:
             print(texte, flush=True)
 
 
+def _memes_etapes(ici: List[Any], la: List[Any], paires: Dict[str, str]) -> bool:
+    """Les étapes du site (`_ici(s)[1]`) et celles de MyPuls (`_la(base)[1]`)
+    sont-elles les mêmes ? Un média d'OnlyChat sans jumeau connu (« oc: ») ne se
+    compare pas, et « pas comparable » n'est pas « différent » : sur OnlyFans,
+    où rien ne s'apparie, chaque réunion rangeait les transitions dans
+    « orphelins » pour de bon, et chaque lien par le nom demandait de choisir
+    entre deux versions identiques. Mêmes messages, mêmes prix, autant de
+    médias : ce sont les mêmes étapes. Seul le média sans jumeau connu ne se
+    compare pas : les autres se comparent toujours, et un média de MyPuls qui a
+    déjà son jumeau ailleurs n'est pas celui-là (un seul « oc: » dans le script
+    faisait passer deux médias connus et différents pour « les mêmes », et le
+    choix n'était pas proposé)."""
+    return len(ici) == len(la) and all(
+        a == p and b == q and len(x) == len(y) and all(i == j or (str(i).startswith("oc:") and j not in paires) for i, j in zip(x, y))
+        for (a, b, x), (p, q, y) in zip(ici, la))
+
+
+def _meler(ou: Dict[str, Any], k: str, la: List[str], e: Optional[Dict[str, Any]]) -> None:
+    """Les lignes bleues d'une place (`ou[k]`) réunies à celles que MyPuls y a
+    (`la`) : l'ordre de MyPuls, où les chatteurs les lisent, et chaque ligne que
+    le site a en plus derrière celle qu'elle suit ici. Ajoutées à la fin, celles
+    de MyPuls y changeaient d'ordre à l'écriture suivante, sans que personne ait
+    rien touché. Une ligne que l'étape `e` tient en « négociation » ne part pas
+    là-bas (voir smp.voulu) : si MyPuls la porte, elle passe à sa place, sinon
+    elle serait en double ici, ou retirée là-bas."""
+    ici, nego = list(ou.get(k) or []), list((e or {}).get("nego") or [])
+    suite = iter(ici)
+    if all(x in suite for x in la):
+        return                              # le site porte déjà tout cela, dans cet ordre
+    for x in _en_plus(la, [], ici)[1]:
+        if x in nego:
+            nego.remove(x)
+    if e is not None:
+        e["nego"] = nego
+    out, reste, j = list(la), collections.Counter(la), 0
+    for x in ici:
+        if reste[x] > 0:
+            reste[x] -= 1
+            j = (out.index(x, j) if x in out[j:] else out.index(x)) + 1
+        else:
+            out.insert(j, x)
+            j += 1
+    ou[k] = out
+
+
 def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     """`s`, relié à OnlyChat et travaillé ici, et `c`, la copie brute que MyPuls
     vient de donner sous le même nom avec la marque, ne font qu'un script. `s`
@@ -459,27 +505,15 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     _jeter(d, c, "réunie au script déjà relié à OnlyChat")
     _jeter(d, s, "avant de prendre le titre ONLYCHAT de MyPuls")
     connu = c["mp"].get("base") or {}
-    ici, la = _ici(s, inverse)[1], _la(connu)[1]
-    memes = ici == la
-    if not memes and any(str(i).startswith("oc:") for e in ici for i in e[2]):
-        # Un média d'OnlyChat sans jumeau connu ne se compare pas, et « pas
-        # comparable » n'est pas « différent » : sur OnlyFans, où rien ne
-        # s'apparie, chaque réunion rangeait les transitions dans « orphelins »
-        # pour de bon. Mêmes messages, mêmes prix, autant de médias : ce sont
-        # les mêmes étapes. Seul le média sans jumeau connu ne se compare pas :
-        # les autres se comparent toujours, et un média de MyPuls qui a déjà son
-        # jumeau ailleurs n'est pas celui-là (un seul « oc: » dans le script
-        # faisait passer deux médias connus et différents pour « les mêmes »,
-        # et le choix n'était pas proposé).
-        memes = len(ici) == len(la) and all(
-            a == p and b == q and len(x) == len(y) and all(i == j or (str(i).startswith("oc:") and j not in d["paires"]) for i, j in zip(x, y))
-            for (a, b, x), (p, q, y) in zip(ici, la))
+    memes = _memes_etapes(_ici(s, inverse)[1], _la(connu)[1], d["paires"])
     # Né de MyPuls (« Tout importer ») : ses lignes bleues en viennent déjà, et
     # on ne sait pas lesquelles il avait reçues. Une ligne de la copie qu'il n'a
     # pas a pu être retirée ou réécrite ici exprès : remise dans son étape, elle
     # revenait à côté de sa version réécrite. Elle attend dans « orphelins » —
     # rien de bleu ne se perd, rien ne se remet en place tout seul.
     ne_la_bas = bool(s.get("mypuls"))
+    if memes and not ne_la_bas:
+        smp.fin_unique(s)               # (rangée ici sous la dernière étape, là-bas à « la fin » : la même ligne arrivait en double)
     if memes:
         # Mêmes étapes que MyPuls (`connu`), à la même place : chacune prend SON
         # numéro, et les lignes bleues que la copie garde sous ce numéro. Pas
@@ -494,11 +528,11 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
             if not ne_la_bas:
                 # (exemplaire par exemplaire, comme _suivre : le même message
                 # deux fois à une étape de la copie arrive deux fois)
-                for k in ("entre", "nego"):
-                    a[k] = (a.get(k) or []) + _en_plus(sienne.get(k) or [], [], a.get(k) or [])[1]
+                _meler(a, "entre", sienne.get("entre") or [], a)
+                a["nego"] = (a.get("nego") or []) + _en_plus(sienne.get("nego") or [], [], a.get("nego") or [])[1]
     if not ne_la_bas:
         for k in ("debut", "fin"):
-            s[k] = (s.get(k) or []) + _en_plus(c.get(k) or [], [], s.get(k) or [])[1]
+            _meler(s, k, c.get(k) or [], s["etapes"][-1] if memes and k == "fin" and s["etapes"] else None)
     # Tout ce que la copie porte de bleu et que le script ne porte pas encore,
     # où que ce soit — étapes différentes, étape que MyPuls n'a pas, script né
     # de MyPuls — attend dans « orphelins ». Rien de bleu ne se perd, et c'est
@@ -842,7 +876,7 @@ def _vu(sm: Dict[str, Any]) -> Dict[str, Any]:
 
 def _la(b: Dict[str, Any]) -> List[Any]:
     return [str(b.get("nom") or "").strip(),
-            [[e["message"].strip(), round(float(e["prix"]), 2), list(e["medias"])] for e in b.get("etapes") or []]]
+            [[e["message"].strip(), smp.prix(e["prix"]), list(e["medias"])] for e in b.get("etapes") or []]]
 
 
 def _ici(s: Dict[str, Any], inverse: Dict[str, str]) -> List[Any]:
@@ -851,7 +885,7 @@ def _ici(s: Dict[str, Any], inverse: Dict[str, str]) -> List[Any]:
     Les messages bleus n'y sont pas : en ajouter ici n'est pas « avoir touché »
     le script, sinon la moindre transition écrite bloquerait le suivi."""
     return [s["nom"].strip(),
-            [[e["message"].strip(), round(float(e["prix"]), 2),
+            [[e["message"].strip(), smp.prix(e["prix"]),      # (entier : MyPuls ne prend pas les centimes)
               [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]] for e in s["etapes"]]]
 
 
@@ -951,7 +985,7 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
             # l'identique) : même place, même contenu, c'est elle — sinon son
             # message d'avant, ses messages d'après et sa promo partaient sans trace
             if (c["cle"] not in repris and (c.get("mp_id") or "") not in la_bas and c["message"].strip() == em["message"].strip()
-                    and round(float(c["prix"]), 2) == round(float(em["prix"]), 2) and du_vault(c) == [x["id"] for x in em["medias"]]):
+                    and smp.prix(c["prix"]) == smp.prix(em["prix"]) and du_vault(c) == [x["id"] for x in em["medias"]]):
                 v = c
                 # (`base` la connaît sous son ancien numéro — quand elle le connaît :
                 # sans ça ses lignes passaient pour neuves, et celle réécrite ici
@@ -978,7 +1012,8 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
             continue
         repris.add(v["cle"])
         tenues.add(connu)
-        v["message"], v["prix"] = em["message"], em["prix"]
+        # (9,86 est à 10 là-bas : tant que l'arrondi est le même, les centimes d'ici restent)
+        v["message"], v["prix"] = em["message"], v["prix"] if smp.prix(v["prix"]) == smp.prix(em["prix"]) else em["prix"]
         la = [x["id"] for x in em["medias"]]
         if du_vault(v) != la:
             # relié à OnlyChat : ses médias y portent le nom d'OnlyChat, quand on connaît le jumeau
@@ -1196,6 +1231,7 @@ def _lire_mypuls(m: Dict[str, Any], entier: bool = False) -> Dict[str, int]:
     if i is None:
         return _sans_compte(m["cle"])
     _dire(f"sans-compte-{m['cle']}", "")
+    t0 = time.time()
     r = _mp_patient("list_scripts", {"creator_id": i})
     if not isinstance(r.get("scripts"), list):
         # Une réponse sans liste (une erreur que MyPuls ne nomme pas) passait
@@ -1215,7 +1251,7 @@ def _lire_mypuls(m: Dict[str, Any], entier: bool = False) -> Dict[str, int]:
         if not isinstance(r.get("steps"), list):
             raise Refus(f"MyPuls n'a pas rendu les étapes de « {x.get('name')} » : rien n'a été changé.")
         lus.append((x, r))
-    return _ranger_mypuls(m["cle"], tous, lus)
+    return _ranger_mypuls(m["cle"], tous, lus, depuis=t0)
 
 
 #: La liste des comptes de MyPuls est gardée une heure (acces_mypuls) : un
@@ -1246,7 +1282,7 @@ def _sans_compte(cle: str) -> Dict[str, int]:
     return n
 
 
-def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte: bool = True) -> Dict[str, int]:
+def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte: bool = True, depuis: Optional[float] = None) -> Dict[str, int]:
     """Range sur le site ce que MyPuls montre de ses scripts ONLYCHAT. Site
     pas touché depuis la dernière lecture : il suit. Touché des deux côtés :
     rien n'est écrasé, les deux versions attendent un choix. `compte=False` :
@@ -1261,7 +1297,8 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
         inverse = {v: k for k, v in paires.items()}
         par_mp = {s["mp"]["id"]: s for s in d["scripts"].values() if s.get("mp")}
         faits = set(d.get("importes") or [])
-        for x, r in lus:
+        laisses = smp.laisses(cle, d, tous, depuis)     # ceux que le site est en train d'écrire là-bas
+        for x, r in [y for y in lus if str(y[0]["id"]) not in laisses]:
             k = str(x["id"])
             s = par_mp.get(k)
             ligne = {"titre": str(x.get("name") or ""), "maj": str(x.get("updated_at") or ""), "actif": bool(x.get("active"))}
@@ -1282,20 +1319,36 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                 # se dédoublait — la copie brute affichée, le script travaillé
                 # caché avec le lien, et l'envoi de la copie refusé)
                 vieux = next((y for y in d["scripts"].values() if y.get("mypuls") == k and not y.get("mp")), None)
-                if vieux is not None and (vieux.get("v", 1) > 1 or vieux.get("touche") or vieux.get("oc_id")):
+                # … ou celui qui porte déjà ce nom avec la marque : le même, pas une deuxième fiche
+                jumeau = smp.homonyme(d, x, tous) if vieux is None else None
+                vieux = vieux or jumeau
+                if vieux is not None and (jumeau or vieux.get("v", 1) > 1 or vieux.get("touche") or vieux.get("oc_id")):
                     # retouché ici : il garde son travail (messages bleus
                     # compris) et prend seulement le titre de MyPuls
                     _jeter(d, vieux, "relié à MyPuls sous son titre ONLYCHAT")
                     vieux["nom"], vieux["v"], s = sm["nom"], vieux.get("v", 1) + 1, vieux
-                    if _ici(s, inverse)[1] == _la(neuf)[1]:
+                    if jumeau:
+                        smp.fin_unique(s)
+                    memes = _memes_etapes(_ici(s, inverse)[1], _la(neuf)[1], paires)
+                    if memes:
                         for a, b in zip(s["etapes"], sm["etapes"]):
                             a["mp_id"] = b.get("mp_id") or ""
                     # Ce que MyPuls a de bleu et que ce script n'a pas : ajouté
                     # là-bas depuis l'import, ou retiré ici exprès — on ne sait
                     # pas. Ça attend dans « orphelins » : avant, la version de
                     # MyPuls devenait « connue » sans que ces lignes soient
-                    # jamais venues, et elles n'arrivaient plus.
-                    _bleues_neuves(s, sm, None, en_place=False)
+                    # jamais venues, et elles n'arrivaient plus. Un jumeau aux
+                    # mêmes étapes n'a rien reçu de MyPuls : là, elles viennent
+                    # à leur place, dans l'ordre de là-bas.
+                    if jumeau and memes:
+                        for a, b in zip(s["etapes"], sm["etapes"]):
+                            _meler(a, "entre", b["entre"], a)
+                        _meler(s, "debut", sm["debut"], None)
+                        _meler(s, "fin", sm["fin"], s["etapes"][-1] if s["etapes"] else None)
+                    else:
+                        _bleues_neuves(s, sm, None, en_place=False)
+                    if jumeau and not memes:
+                        jumeau["choix"] = {**sm, "reuni": True}     # deux contenus : rien n'est écrasé, il choisit
                 else:
                     if vieux is not None:
                         _jeter(d, vieux, "repris de MyPuls sous son titre ONLYCHAT")
@@ -1304,6 +1357,9 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                         sm["cree"] = maintenant
                     s = d["scripts"][sm["cle"]] = sm
                 s["mp"] = {"id": k, **ligne, "base": neuf, "ligne": _ligne(x), "lu": time.time()}
+                if jumeau:
+                    s["mypuls"] = k
+                    s["mp"].update({"conflit": s.pop("choix")} if "choix" in s else {})
                 par_mp[k] = s
                 faits.add(f"mypuls:{k}")
                 n["nouveaux"] += 1
@@ -1407,10 +1463,22 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
             else:
                 mp["conflit"] = {**sm, "reuni": True} if (mp.get("conflit") or {}).get("reuni") else sm
                 n["conflits"] += 1
+        # Deux fiches pour un script : jusqu'au 31/12/2026 le lien par le nom n'existait
+        # pas, MyPuls donnait une copie brute à côté de la fiche travaillée. Jamais
+        # touchée, elle lui laisse son lien.
+        for x, _ in lus:
+            k = str(x["id"])
+            c = par_mp.get(k)
+            if k in laisses or not c or c.get("touche") or c.get("oc_id") or c["mp"].get("conflit"):
+                continue
+            s = smp.homonyme(d, x, tous, sauf=c)
+            if s and s.get("oc_id") and not s.get("absent"):
+                _reunir(d, s, c)
+                s["mypuls"], par_mp[k] = k, s
         # un script suivi qui n'est plus là-bas, ou dont le titre a perdu la marque
         par_id, relus = {str(x["id"]): x for x in tous}, {str(x["id"]) for x, _ in lus}
         for k, s in par_mp.items():
-            if k in relus:
+            if k in relus or k in laisses:
                 continue
             x, mp = par_id.get(k), s["mp"]
             if x is None:
@@ -1497,6 +1565,7 @@ def synchroniser(cle: str, attendre: bool = False, force: bool = False, entier: 
             if not leger:
                 e["fait"] = time.time()
             e["en_cours"] = False
+            smp.passage(cle)            # ce qui reste à porter sur MyPuls, même si OnlyChat n'a pas répondu
     if attendre:
         faire()
     else:
@@ -2015,6 +2084,7 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         return _envoyer(cle, sid, v, False)
     finally:
         _ENVOIS.discard((cle, sid))
+        smp.demander(cle, sid)          # pris ou refusé par OnlyChat : la copie MyPuls part de son côté
 
 
 def _comme_la_bas(s: Dict[str, Any], paires: Dict[str, str]) -> Dict[str, Any]:
@@ -2196,6 +2266,8 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
         return {"synchro": dict(synchroniser(cle, force=True, entier=True))}
     if action in ("prive", "corbeille", "garder", "garder_mp", "copier"):
         return _agir_ici(cle, action, sid, val)
+    if action in ("porter", "reglage_mypuls"):
+        return smp.agir(cle, action, sid, val)
     if action == "decrire":
         return raconter(cle, sid, bool(val))
     m = _relier(cle)
@@ -2276,6 +2348,9 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
         elif action == "corbeille":
             if s.get("oc_id") and not s.get("absent"):
                 raise Refus("Ce script vit sur OnlyChat : efface-le là-bas, il partira d'ici aussi.")
+            if (s.get("porte") or {}).get("creer"):
+                # MyPuls le crée ALLUMÉ : la fiche partie, plus rien ne savait qu'il fallait l'éteindre.
+                raise Refus("Le site est en train de créer ce script sur MyPuls : réessaie dans quelques minutes.")
             mp = s.get("mp") or {}
             if relu and mp and not mp.get("absent") and marque(mp.get("titre")):
                 # Retirée d'ici, la copie revenait brute à la lecture suivante
@@ -2290,7 +2365,7 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             n.update(cle=uuid.uuid4().hex[:12], oc_id="", nom=s["nom"][:190] + " (copie)", actif=False, premier=False, ordre=None,
                      groupe="", maj="", vault="", v=1, cree=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
             # la copie n'est ni le script d'OnlyChat ni celui de MyPuls : elle ne suit aucun des deux
-            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente"):
+            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente", "porte"):
                 n.pop(k, None)
             for e in n["etapes"]:
                 e.update(id="", cle=uuid.uuid4().hex[:8], mp_id="")
@@ -3170,10 +3245,10 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
     # aux essais : une copie de MyPuls affichée sans son lien OnlyChat).
     y = dict(_SYNCHRO.get(m["cle"]) or {})
     d = lire(m["cle"])
-    scripts, inverse = [], {v: k for k, v in d["paires"].items()}
+    scripts, inverse, r_mp = [], {v: k for k, v in d["paires"].items()}, smp.reglage(m["cle"])
     for s in d["scripts"].values():
         x = {k: v for k, v in s.items() if k not in ("base", "conflit", "mp", "tente")}
-        x["etat"] = etat_de(s)
+        x["etat"], x["porte"] = etat_de(s), smp.etat(m["cle"], s, inverse, r_mp["creer"], m["onlychat"])
         # sur le marché d'OnlyChat, l'écran ne montre que les titres qui
         # portent ONLYCHAT ; les autres sont comptés et rangés derrière un lien
         x["marque"] = marque(s["nom"])
@@ -3224,7 +3299,7 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
             "plus": __import__("models_vault").BOUTON_PLUS if admin else "",
             "medias": {k: {**{a: b for a, b in v.items() if a in ("type", "duree")}, "description": d["descriptions"].get(k, v.get("description") or "")}
                        for k, v in d["medias"].items() if k in vus},
-            "cle": bool(oc.cles()),
+            "cle": bool(oc.cles()), "mypuls": r_mp,
             # `premiere` : aucune lecture finie depuis le démarrage du site. Tant
             # qu'elle tourne, « pas encore sur OnlyChat » n'est pas su.
             "synchro": {"en_cours": bool(y.get("en_cours")), "premiere": bool(admin and y.get("en_cours") and not y.get("fait")),
@@ -3299,6 +3374,8 @@ def register(app, deps: Dict[str, Any]) -> None:
     global _MYPULS, _COMPTES, _CLE
     _MYPULS, _COMPTES = deps.get("mypuls") or _MYPULS, deps.get("comptes") or _COMPTES
     sd.demarrer()
+    if deps.get("depot"):
+        smp.demarrer()                  # écrit chez MyPuls : le serveur seul, comme le dépôt dans le vault
     from flask import g, session
     import scripts_cle
 
