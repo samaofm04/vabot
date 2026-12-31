@@ -4265,6 +4265,80 @@ sc._CACHE.clear()
 a_zero()
 oc._PASSAGES.clear()             # ces lectures ne comptent pas dans la minute de la suite
 
+# --- photos déposées à la même seconde : leur ordre ne prouve rien, leur image si (31/12/2026 : 7 photos du DÉCEMBRE d'Emma)
+def photo_(n, carre=False):
+    """La photo numéro `n` : entière chez OnlyChat ; chez MyPuls un carré de 150 points pris au milieu, plus compressé."""
+    import random
+    from PIL import ImageOps
+    al_ = random.Random(n)
+    im_ = Image.new("L", (6, 8))
+    im_.putdata([al_.randrange(256) for _ in range(48)])
+    im_ = im_.resize((720, 960), Image.BICUBIC).convert("RGB")
+    s_ = io.BytesIO()
+    (ImageOps.fit(im_, (150, 150)) if carre else im_).save(s_, "JPEG", quality=55 if carre else 88)
+    return s_.getvalue()
+
+
+a_zero()
+gardes_, vues_, m_ = (sc._connaitre, sc._telecharger), [], sc.model("emma")
+IMAGE_ = {"mym:9801": 1, "mym:9802": 2, "mym:9803": 3, "mym:9804": 4, "oc:os0": 9, "oc:os1": 3, "oc:os2": 1, "oc:os3": 4, "oc:os4": 2, "mym:9800": 9}
+sc._connaitre = lambda m, src, i, frais=False: {"vignette": f"https://img.exemple/{src}:{i}"}
+sc._telecharger = lambda u: (vues_.append(u), photo_(IMAGE_[u.split("/")[-1]], "/mym:" in u))[1]
+va_, vb_, vc_ = (sc._empreinte(m_, *x.split(":")) for x in ("mym:9801", "oc:os2", "oc:os4"))
+ecart_ = lambda a, b: sum(abs(x - y) for x, y in zip(a, b)) / len(a)     # noqa: E731
+ok("la même photo, entière d'un côté, en petit carré de l'autre : reconnue de loin ; une autre, non",
+   ecart_(va_, vb_) < sc.MEME_IMAGE / 2 and ecart_(va_, vc_) > sc.MEME_IMAGE * 2)
+MP_DOSSIERS["980"] = ("80. MEME INSTANT", [("9800", "", 0)] + [(f"980{i}", "", 7) for i in range(1, 5)])
+F.medias["dS"] = [F.fiche(f"os{i}", i, 5) for i in range(5)]
+F.dossiers_medias.append({"id": "dS", "name": "80. MEME INSTANT", "mediaCount": 5, "fromMym": True})
+
+
+def instant_(voulus=("9801", "9802", "9803", "9804")):
+    vues_.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        r_ = sc._apparier(m_, list(voulus), ["80. MEME INSTANT"])
+    d_ = sc.lire("emma")
+    return {k: v for k, v in d_["paires"].items() if k.startswith("980")}, d_["apparies"]["980"], r_, len(vues_)
+
+
+bon_, vrai_ = {"9800": "os0", "9801": "os2", "9802": "os4", "9803": "os1", "9804": "os3"}, sc._telecharger
+sc._telecharger = lambda u: (_ for _ in ()).throw(OSError("panne"))
+p_, v_, r_, _ = instant_()
+ok("… vignettes en panne : elles restent à part, c'est dit, rien n'est relié au hasard", p_ == {"9800": "os0"} and "4 média(s)" in r_[0] and "compares" not in v_)
+sc._telecharger = vrai_
+p_, v_, r_, n_ = instant_()
+ok("quatre photos de la même seconde, rangées autrement chez OnlyChat : chacune retrouve la sienne par son image, sans relire les dossiers",
+   (p_, r_, v_["flous"], v_["flous_oc"], v_["faits"], n_) == (bon_, [], [], [], 5, 8) and set(v_["par_ici"]) == set(bon_))
+MP_DOSSIERS["980"][1].append(("9805", "", 60))
+F.medias["dS"].insert(0, F.fiche("os5", 0, 9, jour="2026-12-25"))
+F.dossiers_medias[-1]["mediaCount"] = 6
+sc._CACHE.clear()
+ok("… et le dossier continue de grandir : la suivante se relie à sa place, les autres ne bougent pas", instant_(["9805"])[0] == {**bon_, "9805": "os5"})
+# deux photos presque pareilles : aucune des deux n'est choisie, la troisième l'est ; et on ne retélécharge pas à chaque envoi
+a_zero()
+MP_DOSSIERS["980"][1].pop(), F.medias["dS"].pop(0)
+F.dossiers_medias[-1]["mediaCount"] = 5
+IMAGE_.update({"mym:9802": 1, "oc:os4": 1})
+p_, v_, r_, n_ = instant_()
+q_ = instant_()
+ok("deux photos trop pareilles : laissées à part et dites, les autres se relient ; pas recomparées à chaque envoi",
+   p_ == {k: v for k, v in bon_.items() if k not in ("9801", "9802")} and v_["flous"] == ["9801", "9802"] and "2 média(s)" in r_[0] and (n_, q_[3], q_[0]) == (8, 0, p_))
+# une vidéo dont l'image est celle d'une photo d'en face : jamais reliée à elle
+a_zero()
+IMAGE_.update({"mym:9802": 2, "oc:os4": 2})
+sc._telecharger = lambda u: (_ for _ in ()).throw(OSError("panne"))
+instant_()                      # les fiches sont là, rien n'est encore comparé
+sc._telecharger = vrai_
+d_ = sc.lire("emma")
+d_["medias"]["oc:os2"]["type"] = "video"
+sc._ecrire("emma", d_)
+ok("… une vidéo d'en face avec la même image : ce n'est pas la même chose, la photo reste à part", "9801" not in instant_()[0] and instant_()[0].get("9802") == "os4")
+sc._connaitre, sc._telecharger = gardes_
+MP_DOSSIERS.pop("980"), F.medias.pop("dS"), F.dossiers_medias.pop()
+sc._CACHE.clear()
+a_zero()
+oc._PASSAGES.clear()
+
 # --- lire une vidéo à l'écran : la vraie fonction grand(), avec un faux document
 _JOUE = r"""
 const fs = require('fs'), js = fs.readFileSync(process.argv[2], 'utf8');
