@@ -141,6 +141,11 @@ class Faux:
     def f_update_script(self, a): return self.pose(a, self.scripts[a["scriptId"]])
     def f_set_script_active(self, a): self.scripts[a["scriptId"]]["isActive"] = a["isActive"]; return {"ok": True}
     def f_set_first_script(self, a): self.scripts[a["scriptId"]]["firstScriptToUse"] = a["firstScriptToUse"]; return {}
+    def f_set_script_folder_active(self, a):        # « every script of a folder at once » : aussi ceux que le site ne montre pas
+        for s in self.scripts.values():
+            if s.get("folderId") == a["folderId"]:
+                s["isActive"] = a["isActive"]
+        return {}
     def f_move_script_to_folder(self, a): self.scripts[a["scriptId"]]["folderId"] = a["folderId"]; return {}
     def f_create_script_folder(self, a): self.dossiers.append({"id": self.neuf("fo"), "name": a["name"], "order": len(self.dossiers), "isActive": True}); return {}
     def f_list_folders(self, a): return copy.deepcopy(self.dossiers_medias)       # une liste nue, comme le vrai
@@ -2208,6 +2213,23 @@ p_ = sc.lire("emma")["paires"]
 ok("… et quand les fiches d'en face ne sont reliées à rien : l'ancien dossier vit toujours là-bas, ce n'est pas un réimport, aucune paire fausse",
    avant_ == {"9640": "x64_0", "9641": "x64_1"} and {k: v for k, v in p_.items() if k.startswith("964")} == avant_
    and not [v for v in p_.values() if v.startswith("x65_")] and len([q for q in r if "98. CUISINE" in q and "plus le dossier d'avant" in q]) == 1)
+# … ni au réessai du dossier, deux minutes après : le relevé du passage refusé notait le dossier d'en face, qui passait au tour suivant
+# pour « celui d'avant » — et les paires justes étaient refaites avec ses fiches (les photos d'un autre dossier dans le script)
+for _ in range(2):
+    vieillir("964", 7200)
+    sc._CACHE.clear()
+    r = sc._apparier(m_, ["9999"], ["98. CUISINE"])
+p_ = sc.lire("emma")["paires"]
+ok("… ni au réessai, deux minutes après le refus : ses paires ne sont pas refaites avec les fiches de l'autre dossier, et c'est toujours dit",
+   {k: v for k, v in p_.items() if k.startswith("964")} == avant_ and not [v for v in p_.values() if v.startswith("x65_")]
+   and len([q for q in r if "98. CUISINE" in q and "plus le dossier d'avant" in q]) == 1)
+MP_DOSSIERS["964"], MP_DOSSIERS["965"] = ("97. CHAMBRE", MP_DOSSIERS["964"][1]), ("98. CUISINE", MP_DOSSIERS["965"][1])          # les noms remis dans le vault
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9999"], ["97. CHAMBRE", "98. CUISINE"])
+p_ = sc.lire("emma")["paires"]
+ok("… et les noms remis dans le vault, chaque dossier a ses paires à lui, sans refus",
+   {k: v for k, v in p_.items() if k.startswith(("964", "965"))} == {"9640": "x64_0", "9641": "x64_1", "9650": "x65_0", "9651": "x65_1"}
+   and not [q for q in r if "97. CHAMBRE" in q or "98. CUISINE" in q])
 # le vrai réimport sous un AUTRE numéro : le dossier d'OnlyChat est effacé, un neuf du même nom le remplace
 a_zero()
 MP_DOSSIERS["966"] = ("99. TERRASSE", [("9660", "", 0), ("9661", "", 1)])
@@ -2225,6 +2247,79 @@ r = sc._apparier(m_, ["9662"], ["99. TERRASSE"])
 p_ = sc.lire("emma")["paires"]
 ok("dossier effacé sur OnlyChat et réimporté dans un dossier neuf (autre numéro) : ses paires sont refaites",
    avant_ == {"9660": "x66_0", "9661": "x66_1"} and r == [] and [p_.get(f"966{i}") for i in range(3)] == [f"y66_{i}" for i in range(3)])
+# un média rangé dans deux dossiers du vault : relié par l'un, déposé à la même seconde qu'un voisin dans l'autre
+a_zero()
+MP_DOSSIERS["975"] = ("175. SALON", [("9750", "", 0), ("9751", "", 7)])
+MP_DOSSIERS["976"] = ("176. LIT", [("9751", "", 7), ("9752", "", 7), ("9753", "", 9)])       # 9751 est aussi ici, à la même seconde que 9752
+F.medias["d75"] = [F.fiche(f"x75_{i}", i, 2) for i in range(2)]
+F.medias["d76"] = [F.fiche(f"x76_{i}", i, 3) for i in range(3)]
+F.dossiers_medias += [{"id": "d75", "name": "175. SALON", "mediaCount": 2, "fromMym": True}, {"id": "d76", "name": "176. LIT", "mediaCount": 3, "fromMym": True}]
+sc._CACHE.clear()
+sc._apparier(m_, ["9753"], ["176. LIT"])                        # ce dossier relie 9753 ; 9751 et 9752 y restent sans jumeau (même seconde)
+sc._apparier(m_, ["9751"], ["175. SALON"])                      # l'autre dossier relie 9750 et 9751
+avant_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["976"][1].append(("9754", "", 0, "2026-12-23"))     # un média de plus, des deux côtés (OnlyChat liste la fiche neuve en tête) : rien n'a été déplacé
+F.medias["d76"] = [F.fiche("x76_3", 0, 1, jour="2026-12-24")] + F.medias["d76"]
+next(f for f in F.dossiers_medias if f["id"] == "d76")["mediaCount"] = 4
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9754"], ["176. LIT"])
+p_ = sc.lire("emma")["paires"]
+ok("un média sans jumeau ici (même seconde) que l'AUTRE dossier a relié : ce dossier-ci n'est pas refusé pour « une fiche déplacée », son nouveau média est apparié",
+   avant_ == {"9753": "x76_2", "9750": "x75_0", "9751": "x75_1"} and r == [] and p_.get("9754") == "x76_3" and {k: p_.get(k) for k in avant_} == avant_)
+MP_DOSSIERS["976"][1].append(("9755", "", 1, "2026-12-23"))
+F.medias["d76"] = [F.fiche(f"y76_{i}", i, 5, jour="2026-12-25") for i in range(5)]       # ce dossier-ci effacé puis réimporté d'un coup là-bas ; l'autre n'a pas bougé
+next(f for f in F.dossiers_medias if f["id"] == "d76")["mediaCount"] = 5
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9755"], ["176. LIT"])
+p_ = sc.lire("emma")["paires"]
+ok("… et ce dossier réimporté en entier : ses paires à lui sont refaites, le jumeau trouvé par l'autre dossier (toujours vivant) n'est pas jeté",
+   r == [] and [p_.get(f"975{i}") for i in range(6)] == ["x75_0", "x75_1", None, "y76_2", "y76_3", "y76_4"])
+# un média de l'autre dossier rangé ici APRÈS l'appariement, puis ce dossier réimporté : sa paire, faite par l'autre et vivante, ne change pas de fiche
+a_zero()
+MP_DOSSIERS["977"] = ("177. BUREAU", [("9770", "", 0), ("9771", "", 1)])
+MP_DOSSIERS["978"] = ("178. COULOIR", [("9780", "", 3), ("9781", "", 4)])
+F.medias["d77"] = [F.fiche(f"x77_{i}", i, 2) for i in range(2)]
+F.medias["d78"] = [F.fiche(f"x78_{i}", i, 2) for i in range(2)]
+F.dossiers_medias += [{"id": "d77", "name": "177. BUREAU", "mediaCount": 2, "fromMym": True}, {"id": "d78", "name": "178. COULOIR", "mediaCount": 2, "fromMym": True}]
+sc._CACHE.clear()
+sc._apparier(m_, ["9770"], ["177. BUREAU"])
+sc._apparier(m_, ["9780"], ["178. COULOIR"])
+avant_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["977"][1].append(("9772", "", 2))
+MP_DOSSIERS["977"][1].append(("9780", "", 3))                   # 9780, du couloir, rangé aussi dans le bureau
+F.medias["d77"] = [F.fiche(f"y77_{i}", i, 4, jour="2026-12-25") for i in range(4)]       # le bureau réimporté en entier
+next(f for f in F.dossiers_medias if f["id"] == "d77")["mediaCount"] = 4
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9772"], ["177. BUREAU"])
+p_ = sc.lire("emma")["paires"]
+ok("un média d'un autre dossier rangé ici aussi, puis ce dossier réimporté en entier : ce média garde la fiche que l'autre dossier lui a trouvée, les siens sont refaits",
+   avant_ == {"9770": "x77_0", "9771": "x77_1", "9780": "x78_0", "9781": "x78_1"} and r == []
+   and (p_.get("9770"), p_.get("9771"), p_.get("9780"), p_.get("9781"), p_.get("9772")) == ("y77_0", "y77_1", "x78_0", "x78_1", "y77_2"))
+MP_DOSSIERS["977"][1].append(("9785", "", 0, "2026-12-27"))     # et la suite marche : un média de plus des deux côtés
+F.medias["d77"] = [F.fiche("y77_4", 0, 1, jour="2026-12-28")] + F.medias["d77"]
+next(f for f in F.dossiers_medias if f["id"] == "d77")["mediaCount"] = 5
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9785"], ["177. BUREAU"])
+p_ = sc.lire("emma")["paires"]
+ok("… et le média ajouté ensuite des deux côtés trouve sa fiche", r == [] and p_.get("9785") == "y77_4" and p_.get("9780") == "x78_0")
+# un relevé où « par_ici » n'était encore qu'un oui ou non (la liste est venue après) : lu sans planter, comme un relevé d'avant ce champ
+a_zero()
+MP_DOSSIERS["979"] = ("179. GRENIER", [("9790", "", 0), ("9791", "", 1)])
+F.medias["d79"] = [F.fiche(f"x79_{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "d79", "name": "179. GRENIER", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9790"], ["179. GRENIER"])
+d_ = sc.lire("emma")
+d_["apparies"]["979"]["par_ici"] = True
+sc._ecrire("emma", d_)
+MP_DOSSIERS["979"][1].append(("9792", "", 0, "2026-12-23"))
+F.medias["d79"] = [F.fiche(f"y79_{i}", i, 3, jour="2026-12-25") for i in range(3)]       # réimporté d'un coup là-bas
+next(f for f in F.dossiers_medias if f["id"] == "d79")["mediaCount"] = 3
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9792"], ["179. GRENIER"])
+d_ = sc.lire("emma")
+ok("un relevé où « par_ici » vaut oui (forme d'avant la liste) : pas de plantage, le dossier réimporté est refait, et la liste prend la place",
+   r == [] and [d_["paires"].get(f"979{i}") for i in range(3)] == [f"y79_{i}" for i in range(3)] and sorted(d_["apparies"]["979"]["par_ici"]) == ["9790", "9791", "9792"])
 # un relevé d'avant « par_ici » qui portait déjà un refus, puis le dossier réimporté en entier sur OnlyChat
 a_zero()
 MP_DOSSIERS["962"] = ("95. ANCIEN", [("9620", "", 0), ("9621", "", 1)])
@@ -3457,6 +3552,47 @@ l_ = oc._createurs_de(CLE)
 F.f_list_creators = _lc
 ok("à plat, chaque créatrice avec son `platform` : lue pareil, Telegram laissé de côté", [(x["id"], x["plateforme"]) for x in l_] == [("cr1", "mym"), ("cr2", "onlyfans")])
 
+# --- l'interrupteur quand OnlyChat répond mal : ce qu'il montre est ce que l'IA donne vraiment aux fans
+a_zero()
+F.dossiers.append({"id": "fo7", "name": "Nuit", "order": 0})       # sans « isActive » : aucun compte n'a de dossier, on ne sait pas si OnlyChat le dit
+o1, o2, o3 = [F.pose({"name": n_, "steps": [{"message": "un", "price": 500, "mediaIds": ["oc0"]}]}) for n_ in ("180. ALLUME", "181. ETEINT", "182. AILLEURS")]
+for o in (o1, o2):
+    o["folderId"] = "fo7"
+o3["isActive"] = True
+d = relire()
+ok("un dossier dont OnlyChat ne dit pas l'état, tous ses scripts éteints : montré éteint (il s'affichait allumé)",
+   d["dossiers"] == [{"id": "fo7", "nom": "Nuit", "ordre": 0, "actif": False}])
+x, y, z = (seul(d, nom=n_) for n_ in ("180. ALLUME", "181. ETEINT", "182. AILLEURS"))
+F.panne = ("set_script_active", "apres")                        # le clic passe là-bas, la réponse se perd
+s_, r = post("agir", m="emma", action="actif", cle=x["cle"], val=True)
+d = etat()
+ok("allumer, la réponse d'OnlyChat se perd : l'écran apprend que le clic est peut-être passé, et l'interrupteur relu montre allumé",
+   s_ == 200 and r.get("perdu") is True and not r.get("pas_relu") and o1["isActive"] is True and seul(d, cle=x["cle"])["actif"] is True)
+ok("… et le dossier, dont OnlyChat ne dit pas l'état, montre allumé dès qu'un de ses scripts l'est", d["dossiers"][0]["actif"] is True)
+F.panne = ("set_script_active", "avant")                        # cette fois il n'est jamais arrivé
+s_, r = post("agir", m="emma", action="actif", cle=x["cle"], val=False)
+ok("éteindre, sans réponse et sans effet : même avertissement, l'interrupteur montre toujours allumé (pas éteint pour rien)",
+   s_ == 200 and r.get("perdu") is True and o1["isActive"] is True and seul(etat(), cle=x["cle"])["actif"] is True)
+F2, dors = oc._poster, oc.time.sleep
+oc.time.sleep = lambda s: None
+oc._poster = lambda k, co: F2(k, co) if co["params"]["name"].startswith("set_") else (_ for _ in ()).throw(TimeoutError())
+s_, r = post("agir", m="emma", action="actif", cle=y["cle"], val=True)
+ok("allumé chez OnlyChat, la relecture d'après échoue : c'est dit, et l'interrupteur montre allumé (il restait éteint alors que l'IA s'en servait)",
+   s_ == 200 and r.get("pas_relu") is True and not r.get("perdu") and o2["isActive"] is True and seul(etat(), cle=y["cle"])["actif"] is True)
+s_, r = post("agir", m="emma", action="dossier_actif", cle="fo7", val=False)
+d = etat()
+ok("tout un dossier éteint, la relecture d'après échoue : lui et ses scripts montrent éteint, un script d'ailleurs ne bouge pas",
+   s_ == 200 and r.get("pas_relu") is True and d["dossiers"][0]["actif"] is False
+   and [seul(d, cle=k["cle"])["actif"] for k in (x, y, z)] == [False, False, True])
+oc._poster, oc.time.sleep = F2, dors
+ok("(l'interrupteur d'un dossier part une seule fois, avec le dossier et rien d'autre)",
+   [a for n_, a in F.appels if n_ == "set_script_folder_active"] == [{"creatorId": "cr1", "platform": "mym", "folderId": "fo7", "isActive": False}])
+# un refus d'OnlyChat (il dit pourquoi) n'est pas une réponse perdue ; et s'il répète la clé, elle ne passe pas à l'écran
+F.f_set_script_active = lambda a: (_ for _ in ()).throw(KeyError("la clé " + CLE + " laisse moins de 2 scripts allumés,"))
+s_, r = post("agir", m="emma", action="actif", cle=z["cle"], val=False)
+del F.f_set_script_active
+ok("OnlyChat refuse d'éteindre : son explication est montrée, l'interrupteur n'a pas bougé, et la clé qu'elle répétait est masquée",
+   s_ == 400 and "moins de 2 scripts" in r["erreur"] and CLE not in json.dumps(r) and "oc_live_***" in r["erreur"] and seul(etat(), cle=z["cle"])["actif"] is True)
 # --- un envoi n'allume ni n'éteint jamais rien : aucun n'a porté isActive, de toute la suite
 envois_ = [ks for n, ks in F.tous if n in ("create_script", "update_script")]
 ok("aucun envoi de la suite n'a porté isActive (seul l'interrupteur, sur un clic, allume ou éteint)",

@@ -713,7 +713,7 @@ def _lire_onlychat(m: Dict[str, Any], leger: bool = False) -> Dict[str, int]:
     t0 = time.time()
     qui = {"creatorId": m["oc"], "platform": m["plateforme"]}
     dossiers = [{"id": str(x.get("id")), "nom": str(x.get("name") or ""), "ordre": x.get("order") or 0,
-                 "actif": bool(x.get("isActive", True))} for x in oc.liste(oc.appeler("list_script_folders", qui), "folders") if x.get("id")]
+                 "actif": x.get("isActive")} for x in oc.liste(oc.appeler("list_script_folders", qui), "folders") if x.get("id")]
     distants = []
     connus = {s["oc_id"]: s["base"] for s in lire(m["cle"])["scripts"].values() if s.get("oc_id") and s.get("base")}
     for x in oc.pages("list_scripts", qui, "scripts"):
@@ -731,6 +731,11 @@ def _lire_onlychat(m: Dict[str, Any], leger: bool = False) -> Dict[str, int]:
                 raise oc.Erreur(f"OnlyChat n'a pas rendu les étapes de « {x.get('name')} » : rien n'a été changé.")
             r = oc.script({**x, **entier}, m["plateforme"])
         distants.append(r)
+    for x in dossiers:
+        # Aucun compte n'a encore de dossier de scripts (relevé le 31/12/2026) : on
+        # ne sait pas si OnlyChat en dit l'état. S'il ne le dit pas, celui de ses
+        # scripts : un dossier où tout est éteint s'affichait allumé.
+        x["actif"] = bool(x["actif"]) if x["actif"] is not None else any(r["actif"] for r in distants if r["dossier"] == x["id"])
     # Avant de ranger : comparer une copie de MyPuls au script d'OnlyChat du
     # même nom demande de savoir quel média du vault est lequel sur OnlyChat.
     noms, ici, attente = {_cle_nom(r["nom"]) for r in distants}, lire(m["cle"])["scripts"], set()
@@ -2148,32 +2153,58 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
         return raconter(cle, sid, bool(val))
     m = _relier(cle)
     qui = {"creatorId": m["oc"], "platform": m["plateforme"]}
-    if action == "dossier_creer":
-        oc.appeler("create_script_folder", {**qui, "name": _texte(val, 100).strip() or "Dossier"})
-    elif action == "dossier_renommer":
-        oc.appeler("update_script_folder", {**qui, "folderId": sid, "name": _texte(val, 100).strip() or "Dossier"})
-    elif action == "dossier_actif":
-        oc.appeler("set_script_folder_active", {**qui, "folderId": sid, "isActive": bool(val)})
-    else:
-        s = lire(cle)["scripts"].get(sid)
-        if not s or not s.get("oc_id") or s.get("absent"):
-            raise Refus("Ce script n'est pas sur OnlyChat.")
-        ce = {**qui, "scriptId": s["oc_id"]}
-        if action == "actif":
-            oc.appeler("set_script_active", {**ce, "isActive": bool(val)})
-        elif action == "premier":
-            oc.appeler("set_first_script", {**ce, "firstScriptToUse": bool(val)})
-        elif action == "dossier":
-            oc.appeler("move_script_to_folder", {**ce, "folderId": str(val) if val else None})
-        elif action == "dupliquer":
-            oc.appeler("duplicate_script", {**ce, "name": _nom_oc(s)[:190] + " (copie)"})
+    perdu = False
+    try:
+        if action == "dossier_creer":
+            oc.appeler("create_script_folder", {**qui, "name": _texte(val, 100).strip() or "Dossier"})
+        elif action == "dossier_renommer":
+            oc.appeler("update_script_folder", {**qui, "folderId": sid, "name": _texte(val, 100).strip() or "Dossier"})
+        elif action == "dossier_actif":
+            oc.appeler("set_script_folder_active", {**qui, "folderId": sid, "isActive": bool(val)})
+            _noter_actif(cle, bool(val), dossier=sid)
         else:
-            raise Refus("Action inconnue.")
+            s = lire(cle)["scripts"].get(sid)
+            if not s or not s.get("oc_id") or s.get("absent"):
+                raise Refus("Ce script n'est pas sur OnlyChat.")
+            ce = {**qui, "scriptId": s["oc_id"]}
+            if action == "actif":
+                oc.appeler("set_script_active", {**ce, "isActive": bool(val)})
+                _noter_actif(cle, bool(val), sid)
+            elif action == "premier":
+                oc.appeler("set_first_script", {**ce, "firstScriptToUse": bool(val)})
+            elif action == "dossier":
+                oc.appeler("move_script_to_folder", {**ce, "folderId": str(val) if val else None})
+            elif action == "dupliquer":
+                oc.appeler("duplicate_script", {**ce, "name": _nom_oc(s)[:190] + " (copie)"})
+            else:
+                raise Refus("Action inconnue.")
+    except oc.Erreur as ex:
+        if ex.code:
+            raise
+        # Aucune réponse : le clic est peut-être passé quand même. L'écran disait
+        # « OnlyChat ne répond pas » et gardait éteint un script que l'IA donnait
+        # peut-être déjà. On relit, et on dit que c'est à vérifier.
+        perdu = True
     e = synchroniser(cle, attendre=True, force=True, mypuls=False, leger=True)
     # Le clic est parti ; si la relecture n'a pas pu suivre (une autre dure
     # encore, ou OnlyChat n'a pas répondu), l'écran le dit au lieu de montrer
     # l'ancien état comme si le clic n'avait rien fait.
-    return {"pas_relu": True} if e.get("en_cours") or e.get("erreur") else {}
+    return {**({"perdu": True} if perdu else {}), **({"pas_relu": True} if e.get("en_cours") or e.get("erreur") else {})}
+
+
+def _noter_actif(cle: str, val: bool, sid: str = "", dossier: str = "") -> None:
+    """OnlyChat vient de prendre l'interrupteur (d'un script, ou de tout un
+    dossier) : la fiche le note tout de suite. Si la relecture qui suit
+    n'aboutit pas, l'écran montrait éteint un script que l'IA donnait déjà."""
+    with _VERROU:
+        d = lire(cle)
+        for s in d["scripts"].values():
+            if s.get("oc_id") and not s.get("absent") and (s["cle"] == sid or (dossier and s.get("dossier") == dossier)):
+                s["actif"] = val
+        for x in d["dossiers"]:
+            if dossier and x["id"] == dossier:
+                x["actif"] = val
+        _ecrire(cle, d)
 
 
 def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
@@ -2485,21 +2516,34 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
         flous_oc: List[str] = []
         vieux = d["apparies"].get(c["id"]) or {}
         refait: Optional[Tuple[Dict[str, str], List[str], List[str]]] = None
-        # Ce dossier a-t-il fait lui-même des paires ? Un relevé d'avant ce champ :
-        # oui s'il en comptait, sauf si son refus disait déjà que leurs jumeaux ne
-        # sont pas ici. Tout autre refus n'est posé que lorsqu'ils y étaient tous :
+        # Le dossier d'OnlyChat où CE dossier a ses paires. « oc » dit seulement
+        # lequel a été regardé au dernier passage (_apparier en a besoin) : un
+        # passage refusé face à un autre dossier — celui du vault renommé — y
+        # notait cet autre dossier, qui passait deux minutes après pour « celui
+        # d'avant », et les paires justes étaient refaites avec ses fiches.
+        chez, y_sont = str(vieux.get("chez") or vieux.get("oc") or ""), False
+        # Les médias que ce dossier a reliés lui-même. Un relevé d'avant ce champ :
+        # tous ceux qu'il comptait, sauf si son refus disait déjà que leurs jumeaux
+        # ne sont pas ici. Tout autre refus n'est posé que lorsqu'ils y étaient tous :
         # « pas de refus » en plus, et le dossier à qui le site avait demandé un
         # réimport (« importé en plusieurs fois », « déposé après l'import »)
         # n'était jamais refait, refusé pour toujours avec ses paires mortes.
-        if "par_ici" in vieux:
-            siens = bool(vieux["par_ici"])
+        siens: List[str]
+        if isinstance(vieux.get("par_ici"), list):
+            siens = list(vieux["par_ici"])
+        elif vieux.get("par_ici", vieux.get("faits")) and "leur jumeau dans ce dossier" not in str(vieux.get("refus") or ""):
+            siens = [x["id"] for x in A if x["id"] in paires]
         else:
-            siens = bool(vieux.get("faits")) and "leur jumeau dans ce dossier" not in str(vieux.get("refus") or "")
+            siens = []
         if not refus:
             # Les médias laissés sans jumeau au passage d'avant (déposés à la
             # même seconde) sont connus des deux côtés : mis à part, sinon ils
             # passaient pour « ajoutés au milieu » et plus rien de neuf n'était apparié.
-            flous = [i for i in vieux.get("flous") or [] if i not in paires]
+            # (Celui qui a un jumeau depuis ne l'a eu que d'un AUTRE dossier, un média
+            # rangé dans deux dossiers du vault : il reste à part ici, avec sa fiche
+            # d'ici. Sorti de cette liste seule, plus rien n'était mis à part, et le
+            # dossier était refusé pour « une fiche déplacée » que personne n'a déplacée.)
+            flous = list(vieux.get("flous") or [])
             flous_oc = list(vieux.get("flous_oc") or [])
             a_part = len(flous_oc) == len(flous)        # un relevé d'avant ce champ : rien à mettre à part
             ea, eb = (set(flous), set(flous_oc)) if a_part else (set(), set())
@@ -2507,8 +2551,9 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
             ra = [x for x in A if x["id"] not in paires and x["id"] not in ea]
             rb = [y for y in B if y["id"] not in pris and y["id"] not in eb]
             la_bas = {y["id"] for y in B}
-            lies = [x["id"] for x in A if x["id"] in paires]
+            lies = [x["id"] for x in A if x["id"] in paires and x["id"] not in ea]
             partis = sum(1 for i in lies if paires[i] not in la_bas) + sum(1 for i in flous_oc if i not in la_bas)
+            y_sont = not partis
             tout_parti = bool(partis and B and partis == len(lies) + len(flous_oc))
             # Le dossier d'en face est-il bien celui d'avant ? Le même numéro, ou
             # celui d'avant n'existe plus là-bas (effacé, puis réimporté sous un
@@ -2516,7 +2561,7 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
             # autre dossier d'OnlyChat, où aucun de ses jumeaux ne vit : pris pour
             # un réimport, ses paires justes étaient jetées et refaites au rang
             # avec les fiches d'un autre — des paires fausses, sans un mot.
-            meme = not vieux.get("oc") or vieux["oc"] == f["id"] or vieux["oc"] not in vivants
+            meme = not chez or chez == f["id"] or chez not in vivants
             if tout_parti and not (la_bas & pris) and (not lies or (siens and meme)):
                 # Plus AUCUN jumeau connu dans ce dossier : il a été effacé puis
                 # réimporté en entier là-bas (ce que demandent les refus « importé
@@ -2524,13 +2569,13 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                 # mènent plus à rien : on repart de zéro, avec tous les contrôles
                 # d'un premier appariement. Avant : refusé pour toujours (« remets
                 # la fiche dans ce dossier », alors qu'elle n'existe plus).
-                # (Seulement si ces paires ont été faites ICI : un média rangé
-                # dans deux dossiers du vault garde le jumeau trouvé par l'autre.
+                # (Seulement les paires faites ICI : un média rangé dans deux
+                # dossiers du vault garde le jumeau trouvé par l'autre.
                 # Et seulement si aucune fiche d'ici n'est déjà la jumelle d'un
                 # média d'ailleurs : ce ne serait pas un dossier tout neuf.
                 # Sans aucune paire à lui — toutes ses photos déposées à la même
                 # seconde — il n'a rien à perdre : il repart de zéro aussi.)
-                refait = ({i: paires.pop(i) for i in lies}, flous, flous_oc)
+                refait = ({i: paires.pop(i) for i in lies if i in siens}, flous, flous_oc)
                 flous, flous_oc, a_part, partis = [], [], True, 0
                 ra, rb = list(A), list(B)
             if partis:
@@ -2575,8 +2620,12 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                     if not refus:
                         if not a_part:
                             flous, flous_oc = [], []
+                        # (dossier refait : un média que l'autre dossier a relié garde ce
+                        # jumeau-là, il est mis à part ici avec sa fiche d'ici)
+                        ailleurs = [i for i in neuves if i in paires]
+                        neuves = {i: v for i, v in neuves.items() if i not in paires}
                         faits = set(neuves.values())
-                        flous, flous_oc = flous + f2, flous_oc + [y["id"] for y in rb if y["id"] not in faits]
+                        flous, flous_oc = flous + f2 + ailleurs, flous_oc + [y["id"] for y in rb if y["id"] not in faits]
         if refus and refait:
             # pas réapparié : les anciennes paires restent, et le refus dit les deux
             paires.update(refait[0])
@@ -2588,15 +2637,17 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
         essais = 0 if not refus else int(vieux.get("essais") or 0) + 1 if vieux.get("refus") and vieux.get("vu") == [c["n"], f["n"]] else 1
         d["apparies"][c["id"]] = {"oc": f["id"], "nom": c["nom"], "vu": [c["n"], f["n"]], "n": len(A), "n_oc": len(B),
                                   "faits": sum(1 for x in A if x["id"] in paires), "flous": flous[:500], "flous_oc": flous_oc[:500],
-                                  "refus": refus, "essais": essais, "le": time.time(), "par_ici": bool(neuves) or siens,
+                                  "refus": refus, "essais": essais, "le": time.time(), "par_ici": list(dict.fromkeys([*siens, *neuves]))[:3000],
+                                  "chez": f["id"] if y_sont or refait or not chez else chez,
                                   # refusé : ses numéros, pour savoir qu'un script attend ce dossier-là même s'il porte un autre nom
                                   **({"ids": [x["id"] for x in A][:3000]} if refus else {})}
         _ecrire(m["cle"], d)
+        sans = sum(1 for i in flous if i not in paires)
     if refait and not refus:
         print(f"[scripts] {m['cle']} dossier « {c['nom']} » : réimporté en entier sur OnlyChat, {len(neuves)} paire(s) refaites "
               f"(les {len(refait[0])} d'avant menaient à des fiches qui n'y sont plus)", flush=True)
-    if refus or flous:
-        print(f"[scripts] {m['cle']} dossier « {c['nom']} » : {refus or f'{len(flous)} média(s) à la place incertaine, laissés sans jumeau'}", flush=True)
+    if refus or sans:
+        print(f"[scripts] {m['cle']} dossier « {c['nom']} » : {refus or f'{sans} média(s) à la place incertaine, laissés sans jumeau'}", flush=True)
 
 
 def _attente_refus(vu: Dict[str, Any]) -> float:

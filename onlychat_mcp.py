@@ -45,7 +45,8 @@ class Erreur(RuntimeError):
     0 = pas de réponse du tout (une écriture a pu passer quand même)."""
 
     def __init__(self, texte: str, code: int = 400):
-        super().__init__(texte)
+        # leur texte est montré tel quel à l'écran : s'il répète la clé, elle n'y passe pas
+        super().__init__(re.sub(r"oc_live_[\w-]+", "oc_live_***", str(texte)))
         self.code = code
 
 
