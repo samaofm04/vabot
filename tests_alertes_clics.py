@@ -261,6 +261,58 @@ def test_donnees():
                                                     "2026-12-23", "2026-12-22"])
 
 
+def test_relecture():
+    print("Relecture : ce qui cassait")
+    m = Monde('{"mode": "reel"}')
+    m.jour("2026-12-30", 500, 400, 1900, 40)
+    m.tour("2026-12-30 20:30")                     # 21 h 30 à Paris, dernier clic
+    m.tour("2026-12-30 22:50")
+    m.tour("2026-12-30 23:05")                     # minuit passé, compteur à zéro
+    m.tour("2026-12-31 08:05")
+    check("panne du soir : datée du soir, pas de minuit",
+          len(m.envois) == 1 and "30/12 à 21:29" in m.envois[0], m.envois)
+    m = Monde('{"mode": "reel"}')
+    m.tour("2026-12-30 10:00")
+    ac.co.FICHIER.write_text("{cass", encoding="utf-8")
+    m.tour("2026-12-30 10:15", ecrire=False)
+    m.tour("2026-12-30 10:25")
+    check("fichier illisible une fois : aucun message", m.envois == [], m.envois)
+    ac.co.FICHIER.unlink()
+    m.tour("2026-12-30 11:00", ecrire=False)
+    check("illisible plus de 30 min : dit, avec l'heure du dernier relevé",
+          len(m.envois) == 1 and "30/12 à 11:24" in m.envois[0], m.envois)
+    m = Monde('{"mode": "reel"}')
+    m.liens = {}
+    m.tour("2026-12-30 10:00")
+    check("relevé sans aucun lien : dit", len(m.envois) == 1 and "vide" in m.envois[0], m.envois)
+    for brut in ('{"incidents": {"releve": null}}', '{"incidents": {"chute:X": {"annonce": ""}}}',
+                 '{"cumul": {"valeur": ["2026-12-30", 0]}}', "[]", '{"inc'):
+        m = Monde('{"mode": "reel"}')
+        ac.FICHIER.write_text(brut, encoding="utf-8")
+        m.jour("2026-12-29", 1, 1, 1, 1)
+        try:
+            m.tour("2026-12-30 10:00")
+        except Exception as e:                               # noqa: BLE001
+            m.envois = [repr(e)]
+        check(f"état abîmé {brut} : l'alerte part quand même",
+              len(m.envois) == 1 and "chute" in m.envois[0], m.envois)
+    m = Monde('{"mode": "reel"}')
+    p = {f"p{i}": {"titre": f"VA numéro {i} avec un nom long et détaillé, compte {i}",
+                   "dossier": f"TRUST TWITTER / EQUIPE DU MANAGEUR {i // 3}"} for i in range(114)}
+    m.pages(p)
+    m.liens = {s: {f"2026-12-{d}": [1 if d == 29 else 300, {}] for d in range(20, 30)} for s in p}
+    m.tour("2026-12-30 10:00")
+    check("38 dossiers d'un coup : un message sous 4 000 signes, le reste compté",
+          len(m.envois) == 1 and len(m.envois[0]) < 4000
+          and "et 29 autres dossiers" in m.envois[0], [len(x) for x in m.envois])
+    m = Monde()
+    m.liens["sans"] = None
+    m.tour("2026-12-30 10:00")
+    n = json.loads(ac.FICHIER.read_text(encoding="utf-8"))["non_suivis"]
+    check("ce qui n'est pas suivi est compté", n == {
+        "dossiers_sous_le_volume": 1, "pages_sans_dossier": 1, "liens_illisibles": 1}, n)
+
+
 def test_rejouer():
     print("Rejouer")
     m = Monde()
@@ -296,7 +348,7 @@ def test_cog():
 
 def main():
     for t in (test_mode, test_chute, test_reste_bas, test_groupe, test_releve, test_silence,
-              test_nuit_et_refus, test_donnees, test_rejouer, test_cog):
+              test_nuit_et_refus, test_donnees, test_relecture, test_rejouer, test_cog):
         t()
     print("=" * 70)
     print(f"RESULTAT : {len(OKS)} OK / {len(FAILS)} ECHEC(S)")

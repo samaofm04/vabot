@@ -68,6 +68,9 @@ VOLUME_MIN = 200
 #: Un dossier jamais remonté est à son nouveau niveau : on ferme sans un mot,
 #: sinon une chute suivante du même dossier ne serait plus jamais dite.
 OUBLI_JOURS = 7
+#: _telegram_envoyer coupe à 4 000 signes sans le dire : une panne générale
+#: (38 dossiers) en faisait 9 000. Au-delà, on compte ceux qu'on ne nomme pas.
+LIGNES_MAX = 10
 
 TOUT = "chute:*"
 
@@ -85,7 +88,29 @@ def charger() -> Dict[str, Any]:
     d = d if isinstance(d, dict) else {}
     if not isinstance(d.get("incidents"), dict):
         d["incidents"] = {}
+    # une entrée abîmée ferait planter chaque tour, donc plus aucune alerte :
+    # on l'enlève en le disant, et l'incident se rouvre s'il est toujours là
+    for k in [k for k, i in d["incidents"].items() if not _incident_sain(k, i)]:
+        print(f"[alertes-clics] incident illisible, retiré : {k}", flush=True)
+        del d["incidents"][k]
+    vu = d.get("cumul")
+    if not (isinstance(vu, dict) and isinstance(vu.get("quand"), (int, float))):
+        d.pop("cumul", None)
     return d
+
+
+def _incident_sain(cle: str, i: Any) -> bool:
+    if not isinstance(i, dict) or not isinstance(i.get("annonce"), str):
+        return False
+    if not cle.startswith("chute:"):
+        return cle in ("releve", "silence")
+    try:
+        date.fromisoformat(i["jour"])
+        return (isinstance(i["nom"], str) and isinstance(i.get("pages", []), list)
+                and all(isinstance(i[c], (int, float)) for c in ("ref", "veille"))
+                and (not i.get("retabli") or isinstance(i.get("retour"), (int, float))))
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _ecrire(chemin: Path, contenu: Any) -> bool:
@@ -164,7 +189,7 @@ def mesurer_veille(liens: Dict[str, Any], pages: Optional[Dict[str, Any]],
         pertes.sort(key=lambda x: (-x[0], x[1]))
         # une page à -1 clic n'explique rien : on ne nomme que celles qui pèsent
         poids = 0.05 * sum(p for p, _, _ in pertes)
-        out[cle] = {"nom": "Tous les liens" if cle == TOUT else cle[6:].replace(" / ", " › "),
+        out[cle] = {"nom": "Tous les liens" if cle == TOUT else cle[6:].replace(" / ", " › ")[:80],
                     "veille": sum(_total(liens[s], veille) for s in slugs),
                     "ref": int(statistics.median(
                         sum(_total(liens[s], j) for s in slugs) for j in ref)),
@@ -194,10 +219,22 @@ def evaluer(clics: Optional[Dict[str, Any]], pages: Optional[Dict[str, Any]],
             etat: Dict[str, Any], maintenant: float) -> List[str]:
     """Met à jour etat["incidents"] ; rend les avertissements. N'envoie rien."""
     inc = etat["incidents"]
-    quand = _quand(clics)
+    etat.pop("non_suivis", None)
+    # un relevé sans aucun lien n'est pas un relevé : sinon plus rien n'était
+    # jugé, et personne n'était prévenu
+    quand = _quand(clics) if clics and clics["liens"] else None
+    lu = quand is not None
+    if lu:
+        etat["releve_vu"] = quand
+    elif isinstance(etat.get("releve_vu"), (int, float)):
+        # illisible une seule fois (lu pendant son écriture) n'est pas arrêté :
+        # on compte les 30 min depuis le dernier relevé lu
+        quand = etat["releve_vu"]
     if quand is None or maintenant - quand > RELEVE_MAX_S:
         _ouvrir(inc, "releve", maintenant, dernier=quand)
         return []
+    if not lu:
+        return ["relevé illisible ou vide à ce passage : rien jugé"]
     _fermer(inc, "releve", maintenant)
 
     avert: List[str] = []
@@ -210,6 +247,11 @@ def evaluer(clics: Optional[Dict[str, Any]], pages: Optional[Dict[str, Any]],
     # arrêté 3 h ne doit pas laisser croire à 3 h sans clic en revenant.
     cumul = [aujourdhui, sum(_total(js, aujourdhui) for js in liens.values())]
     vu = etat.get("cumul")
+    if (isinstance(vu, dict) and cumul[1] == 0 and vu.get("valeur")
+            == [veille, sum(_total(js, veille) for js in liens.values())]):
+        # minuit : le compteur repart de zéro, ce n'est pas un clic. Sans ça,
+        # une panne de 21 h était datée de minuit
+        vu["valeur"] = cumul
     if not isinstance(vu, dict) or vu.get("valeur") != cumul:
         etat["cumul"] = {"valeur": cumul, "quand": quand}
         _fermer(inc, "silence", maintenant)
@@ -224,6 +266,11 @@ def evaluer(clics: Optional[Dict[str, Any]], pages: Optional[Dict[str, Any]],
         # leurs incidents restent ouverts : « je ne vois plus les dossiers »
         # n'est pas « ils sont remontés »
         avert.append("liste des pages absente : chutes par dossier non jugées")
+    # Ce qui n'est surveillé que dans l'ensemble : compté, pour qu'on le sache
+    etat["non_suivis"] = {
+        "dossiers_sous_le_volume": sum(1 for m in mesures.values() if m["ref"] < VOLUME_MIN),
+        "pages_sans_dossier": sum(1 for s in liens if not _dossier(pages or {}, s)),
+        "liens_illisibles": sum(1 for js in liens.values() if not isinstance(js, dict))}
     for cle, m in mesures.items():
         if cle in inc:
             if m["veille"] >= SEUIL_RETABLI * inc[cle]["ref"]:
@@ -265,6 +312,12 @@ def _ligne_chute(i: Dict[str, Any]) -> str:
     return t
 
 
+def _liste(cles: List[str], ligne: Callable[[str], str]) -> str:
+    t = "\n".join(ligne(k) for k in cles[:LIGNES_MAX])
+    n = len(cles) - LIGNES_MAX
+    return t + (f"\n… et {n} autre{'s' if n > 1 else ''} dossier{'s' if n > 1 else ''}" if n > 0 else "")
+
+
 def _ordre(cles: List[str], inc: Dict[str, Any]) -> List[str]:
     """L'ensemble d'abord, puis les plus grosses pertes."""
     return sorted(cles, key=lambda k: (k != TOUT, inc[k]["veille"] - inc[k]["ref"]))
@@ -284,7 +337,7 @@ def messages(inc: Dict[str, Any], m: str) -> List[Tuple[List[str], str, bool]]:
         d = inc["releve"].get("dernier")
         out.append((["releve"],
                     "⏸️ Relevé des clics arrêté\n"
-                    + (f"Dernier relevé : {_heure(d)}.\n" if d else "Le fichier des clics est introuvable.\n")
+                    + (f"Dernier relevé : {_heure(d)}.\n" if d else "Le fichier des clics est introuvable ou vide.\n")
                     + "Les clics affichés sur le site ne bougent plus. Les liens, eux, marchent peut-être.\n"
                     "À faire : relancer openscale-clics sur le VPS.", False))
     if "silence" in neufs:
@@ -299,7 +352,7 @@ def messages(inc: Dict[str, Any], m: str) -> List[Tuple[List[str], str, bool]]:
     for jour, cles in sorted(par_jour.items()):
         cles = _ordre(cles, inc)
         out.append((cles, f"📉 Clics en chute le {_date(jour)}\n"
-                    + "\n".join(_ligne_chute(inc[k]) for k in cles), False))
+                    + _liste(cles, lambda k: _ligne_chute(inc[k])), False))
 
     if "releve" in finis:
         out.append((["releve"], "✅ Le relevé des clics est reparti", True))
@@ -307,8 +360,8 @@ def messages(inc: Dict[str, Any], m: str) -> List[Tuple[List[str], str, bool]]:
         out.append((["silence"], "✅ Les clics sont revenus sur les liens", True))
     cles = _ordre([k for k in finis if k.startswith("chute:")], inc)
     if cles:
-        out.append((cles, "✅ Clics remontés\n" + "\n".join(
-            f"• {inc[k]['nom']} : {_n(inc[k]['retour'])} clics" for k in cles), True))
+        out.append((cles, "✅ Clics remontés\n" + _liste(
+            cles, lambda k: f"• {inc[k]['nom']} : {_n(inc[k]['retour'])} clics"), True))
     return out
 
 
@@ -326,7 +379,7 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
 
 
-_DERNIERE_ERREUR = {"texte": ""}
+_DERNIERE_ERREUR = {"texte": "", "avert": ""}
 
 
 def tour(maintenant: Optional[float] = None,
@@ -375,6 +428,10 @@ def tour(maintenant: Optional[float] = None,
     if erreur and erreur != _DERNIERE_ERREUR["texte"]:       # pas une ligne par tour
         print(f"[alertes-clics] réessai au prochain tour : {erreur}", flush=True)
     _DERNIERE_ERREUR["texte"] = erreur
+    a = " | ".join(avert)
+    if a and a != _DERNIERE_ERREUR["avert"]:
+        print(f"[alertes-clics] {a}", flush=True)
+    _DERNIERE_ERREUR["avert"] = a
     etat["dernier_tour"] = {"quand": _iso(maintenant), "avertissements": avert, **bilan}
     _ecrire(FICHIER, etat)
     return bilan
@@ -417,6 +474,9 @@ def main(args: List[str]) -> int:
     print(f"Mode : {mode()}")
     for a in avert:
         print(f"({a})")
+    if etat.get("non_suivis"):
+        print("(suivis dans l'ensemble seulement : " + ", ".join(
+            f"{k.replace('_', ' ')} {n}" for k, n in etat["non_suivis"].items()) + ")")
     for _, texte, _ in messages(etat["incidents"], mode()) or [([], "Rien à dire.", False)]:
         print(f"---\n{texte}")
     return 0
