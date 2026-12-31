@@ -10,6 +10,8 @@ sont ceux de la suite d'origine.
         suppressions (jb_tombstones.json) et le backup d'avant /jailbreakreset.
   M-04  Text Pool : le bouton « Copier » de chaque texte portait un JSON non
         échappé dans onclick="…" ; il ne copiait jamais rien.
+  M-05  thème clair : l'alerte « Relevé il y a 9 h » (Trends Instagram) restait
+        ambre sur la page claire, contraste 1,6.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -335,9 +337,339 @@ def bloc_m04():
           sorted(recus) == sorted(textes), recus)
 
 
+# ══ Thèmes — la couleur et le fond qui GAGNENT, calculés ════════════════════
+# CLAUDE.md : « calculer la spécificité, ne pas l'estimer ». Petit moteur de
+# cascade : importance, puis spécificité, puis ordre dans la page, héritage et
+# variables CSS. Il lit les sélecteurs que le site emploie (balise, .classe,
+# #id, [attribut], :état, :not(), :where(), descendant, enfant direct) ; tout
+# sélecteur qu'il ne sait pas lire et qui cite une classe de l'élément visé est
+# REMONTÉ, jamais ignoré. Le 31/12/2026, ses résultats ont été comparés à ceux
+# d'un vrai navigateur (getComputedStyle) sur tous les styles en ligne du code
+# et dans les quatre thèmes proposés : voir la note mini-bugs.md.
+_VIDES = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+          "param", "source", "track", "wbr"}
+_JETON = re.compile(r"""\.([\w-]+)|\#([\w-]+)
+    |\[\s*([\w-]+)\s*(?:([*^$~|]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))\s*)?\]
+    |(::?[\w-]+)(\()?|([a-zA-Z][\w-]*|\*)""", re.X)
+
+
+def _couper(t, seps):
+    """Coupe `t` sur un caractère de `seps`, hors guillemets, crochets et parenthèses."""
+    out, prof, guil, depuis = [], 0, "", 0
+    for i, ch in enumerate(t):
+        if guil:
+            guil = "" if ch == guil else guil
+        elif ch in "\"'":
+            guil = ch
+        elif ch in seps and not prof:                         # d'abord : « ) » peut être le séparateur
+            out.append(t[depuis:i])
+            depuis = i + 1
+        elif ch in "([":
+            prof += 1
+        elif ch in ")]":
+            prof -= 1
+    return out + [t[depuis:]]
+
+
+def _compose(t):
+    """Un sélecteur composé (sans espace), ou None s'il n'est pas lu ici."""
+    c, i = {"balise": None, "classes": set(), "ids": set(), "attrs": [], "etats": [], "listes": []}, 0
+    while i < len(t):
+        m = _JETON.match(t, i)
+        if not m:
+            return None
+        i = m.end()
+        if m.group(1):
+            c["classes"].add(m.group(1))
+        elif m.group(2):
+            c["ids"].add(m.group(2))
+        elif m.group(3):
+            c["attrs"].append((m.group(3), m.group(4), next((g for g in m.group(5, 6, 7) if g is not None), None)))
+        elif m.group(8) and m.group(9):
+            dedans = _couper(t[i:], ")")[0]                   # la parenthèse qui ferme celle-ci
+            i += len(dedans) + 1
+            if m.group(8) in (":not", ":where", ":is"):
+                liste = [_compose(x.strip()) for x in _couper(dedans, ",")]
+                if None in liste:
+                    return None
+                c["listes"].append((m.group(8), liste))
+            else:
+                c["etats"].append(f"{m.group(8)}({dedans})")
+        elif m.group(8):
+            c["etats"].append(m.group(8))
+        else:
+            c["balise"] = None if m.group(10) == "*" else m.group(10).lower()
+    return c
+
+
+def _poids(c):
+    a, b, d = len(c["ids"]), len(c["classes"]) + len(c["attrs"]), int(bool(c["balise"]))
+    for e in c["etats"]:
+        a, b, d = (a, b, d + 1) if e.startswith("::") else (a, b + 1, d)
+    for nom, liste in c["listes"]:
+        if nom != ":where":                                  # :where() ne pèse rien
+            x = max(_poids(y) for y in liste)
+            a, b, d = a + x[0], b + x[1], d + x[2]
+    return a, b, d
+
+
+def _va(c, e):
+    if (c["balise"] and c["balise"] != e["balise"]) or not c["classes"] <= e["classes"] \
+            or not c["ids"] <= {e.get("id")} or any(x not in e.get("etats", ()) for x in c["etats"]):
+        return False                                          # ::before, :focus… : non
+    for nom, op, val in c["attrs"]:
+        v = e.get("attrs", {}).get(nom)
+        if v is None or (op and not {"=": v == val, "*=": val in v, "^=": v.startswith(val),
+                                     "$=": v.endswith(val), "~=": val in v.split(),
+                                     "|=": (v + "-").startswith(val + "-")}[op]):
+            return False
+    return all(any(_va(x, e) for x in liste) != (nom == ":not") for nom, liste in c["listes"])
+
+
+def _declarations(corps):
+    d = {}
+    for morceau in _couper(corps, ";"):
+        nom, deux, valeur = morceau.partition(":")
+        if deux and nom.strip():
+            nom = nom.strip() if nom.strip().startswith("--") else nom.strip().lower()
+            important = bool(re.search(r"!\s*important\s*$", valeur, re.I))
+            valeur = re.sub(r"!\s*important\s*$", "", valeur, flags=re.I).strip()
+            nom = "fond" if nom in ("background", "background-color") else nom
+            if nom not in d or important or not d[nom][1]:
+                d[nom] = (valeur, important)
+    return d
+
+
+def regles_css(page):
+    """([(ordre, sélecteur, maillons lus ou None, déclarations)], [texte des blocs @media…])."""
+    css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", page, re.S))
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    regles, conditionnels, i, n = [], [], 0, len(css)
+    while i < n:
+        j = css.find("{", i)
+        if j < 0:
+            break
+        prelude, prof, k = css[i:j].strip(), 1, j + 1
+        while k < n and prof:
+            prof += {"{": 1, "}": -1}.get(css[k], 0)
+            k += 1
+        corps, i = css[j + 1:k - 1], k
+        if prelude.startswith("@"):
+            if not prelude.startswith(("@keyframes", "@-webkit-keyframes", "@font-face")):
+                conditionnels.append(corps)
+            continue
+        d = _declarations(corps)
+        if not any(x in ("color", "fond") or x.startswith("--") for x in d):
+            continue
+        nu = re.sub(r"\"[^\"]*\"|'[^']*'", "", prelude)       # hors guillemets : [style*="rgba("] est valide
+        if "*/" in nu or nu.count("(") != nu.count(")"):
+            continue                  # un seul sélecteur cassé : le navigateur jette toute la règle (M-19)
+        for sel in _couper(prelude, ","):
+            sel = " ".join(sel.split())
+            if sel:
+                parts = [x for x in _couper(re.sub(r"\s*([>+~])\s*(?![^\[]*\])", r" \1 ", sel), " ") if x]
+                maillons, lien = [], " "
+                for x in parts:
+                    if x in (">", "+", "~"):
+                        lien = x
+                        continue
+                    maillons.append((lien, _compose(x)))
+                    lien = " "
+                lisible = all(c is not None and li in " >" for li, c in maillons)
+                regles.append((len(regles), sel, maillons if lisible else None, d))
+    return regles, conditionnels
+
+
+def _accorde(maillons, chaine):
+    def aller(k, j):
+        if not _va(maillons[k][1], chaine[j]):
+            return False
+        if k == 0:
+            return True
+        if maillons[k][0] == ">":
+            return j > 0 and aller(k - 1, j - 1)
+        return any(aller(k - 1, x) for x in range(j - 1, -1, -1))
+    return aller(len(maillons) - 1, len(chaine) - 1)
+
+
+def gagnante(regles, chaine, propriete):
+    """(valeur, sélecteur gagnant, sélecteurs non lus qui citent une classe de l'élément)."""
+    cible, candidats, non_lus = chaine[-1], [], []
+    for ordre, sel, maillons, d in regles:
+        if propriete not in d:
+            continue
+        if maillons is None:
+            if any(re.search(r"\." + re.escape(c) + r"(?![\w-])", sel) for c in cible["classes"]):
+                non_lus.append(sel)
+        elif _accorde(maillons, chaine):
+            poids = tuple(map(sum, zip(*(_poids(c) for _, c in maillons))))
+            candidats.append(((d[propriete][1], poids, ordre), d[propriete][0], sel))
+    en_ligne = _declarations(cible.get("attrs", {}).get("style", ""))
+    if propriete in en_ligne:
+        candidats.append(((en_ligne[propriete][1], (9, 9, 9), 10 ** 9), en_ligne[propriete][0], "(style en ligne)"))
+    if not candidats:
+        return None, None, non_lus
+    _, valeur, sel = max(candidats, key=lambda c: c[0])
+    return valeur, sel, non_lus
+
+
+def valeur_de(regles, chaine, propriete, herite):
+    """La valeur gagnante, héritée du parent s'il le faut, variables CSS résolues."""
+    for k in range(len(chaine), 0, -1):
+        v = gagnante(regles, chaine[:k], propriete)[0]
+        if v is not None and v.lower() not in ("inherit", "unset"):
+            m = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)", v)
+            if m:
+                return valeur_de(regles, chaine[:k], m.group(1), True) or (m.group(2) or "").strip() or None
+            return v
+        if v is None and not herite:
+            return None
+    return None
+
+
+_NOMMEES = {"white": (255, 255, 255, 1), "black": (0, 0, 0, 1), "transparent": (0, 0, 0, 0), "none": (0, 0, 0, 0),
+            "initial": (0, 0, 0, 0), "red": (255, 0, 0, 1)}
+
+
+def teintes(v):
+    """[(r, g, b, a)] : une teinte, ou les étapes d'un dégradé. [] si illisible ici."""
+    out = []
+    for m in re.finditer(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|rgba?\(([^()]*)\)|\b(%s)\b"
+                         % "|".join(_NOMMEES), v or ""):
+        if m.group(1):
+            h = m.group(1) if len(m.group(1)) > 4 else "".join(x * 2 for x in m.group(1))
+            out.append((*(int(h[k:k + 2], 16) for k in (0, 2, 4)), int(h[6:8], 16) / 255 if len(h) == 8 else 1))
+        elif m.group(2):
+            x = [float(y) for y in re.split(r"[\s,/]+", m.group(2).strip()) if re.fullmatch(r"-?[\d.]+", y)]
+            if len(x) < 3:                                    # rgba(var(--…),.1) ou style à trous
+                continue
+            out.append((*x[:3], x[3] if len(x) > 3 else 1))
+        else:
+            out.append(_NOMMEES[m.group(3)])
+        if "gradient" not in v:
+            break
+    return out
+
+
+def poser(dessus, dessous):
+    a = dessus[3]
+    return (*(dessus[k] * a + dessous[k] * (1 - a) for k in range(3)), 1)
+
+
+def contraste(c1, c2):
+    def lum(c):
+        c = teintes(c)[0] if isinstance(c, str) else c
+        v = [x / 255 for x in c[:3]]
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    a, b = sorted((lum(c1), lum(c2)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def rendu(regles, chaine, base):
+    """(contraste moyen texte / fond, texte, fonds) de l'élément posé sur `base`, ou None."""
+    texte = teintes(valeur_de(regles, chaine, "color", True))
+    fonds = teintes(valeur_de(regles, chaine, "fond", False)) or [(0, 0, 0, 0)]
+    if not texte:
+        return None
+    fonds = [poser(f, base) for f in fonds]
+    k = [contraste(poser(texte[0], f), f) for f in fonds]
+    return sum(k) / len(k), texte[0], fonds
+
+
+def chaine_de(page, identifiant):
+    """Les ancêtres réels (balise, classes, id) de l'élément #identifiant, du <body> à lui."""
+    from html.parser import HTMLParser
+    trouve = []
+
+    class Lecteur(HTMLParser):
+        pile = []
+
+        def handle_starttag(self, tag, attrs):
+            if trouve:
+                return
+            d = dict(attrs)
+            el = {"balise": tag, "classes": set((d.get("class") or "").split()), "id": d.get("id"),
+                  "attrs": {k: v or "" for k, v in attrs}}
+            if tag not in _VIDES:
+                self.pile.append(el)
+            if d.get("id") == identifiant:
+                trouve.extend(self.pile if tag not in _VIDES else self.pile + [el])
+
+        def handle_endtag(self, tag):
+            if trouve:
+                return
+            for k in range(len(self.pile) - 1, -1, -1):
+                if self.pile[k]["balise"] == tag:
+                    del self.pile[k:]
+                    break
+
+    Lecteur(convert_charrefs=True).feed(page)
+    depuis = next((k for k, e in enumerate(trouve) if e["balise"] == "body"), 0)
+    return [dict(e, classes=set(e["classes"])) for e in trouve[depuis:]]
+
+
+# Les quatre thèmes clairs du site (classes posées sur <body> par setTheme) et
+# le fond de page mesuré dans un navigateur pour chacun.
+THEMES_CLAIRS = {"clair": ({"light"}, "#f9fafb"), "Apple": ({"light", "apple"}, "#f2f2f7"),
+                 "Claude": ({"light", "claude"}, "#f4f2ea"),
+                 "Infloww clair": ({"light", "inflowwlight"}, "#f5f5f5")}
+_PAGE = []
+
+
+def page_proprietaire():
+    """Le tableau de bord rendu pour le propriétaire, une fois pour la suite."""
+    if not _PAGE:
+        # Le relevé de l'accueil se calcule dans un fil de fond et y demande
+        # le taux EUR/USD au réseau (api.frankfurter.dev). Doublé pour le reste
+        # de la suite : ce fil peut tourner après la réponse, et une suite qui
+        # interdit le réseau ne doit pas le voir essayer.
+        import mypuls
+        mypuls.get_eur_usd_rate = lambda *a, **k: {"rate": 1.14, "date": "", "cached_age_h": 0.0,
+                                                   "source": "banc d'essai"}
+        with journal():
+            _PAGE.append(client_admin().get("/?tab=home").get_data(as_text=True))
+    return _PAGE[0]
+
+
+# ══ M-05, M-06 : thème clair, l'alerte du relevé et la croix des toasts ════
+def bloc_m05():
+    page = page_proprietaire()
+    regles, conditionnels = regles_css(page)
+    check("thème clair : la page rendue est bien le tableau de bord, avec son CSS",
+          len(page) > 100_000 and len(regles) > 500, (len(page), len(regles)))
+    chaine = chaine_de(page, "ig-releve-info")
+    check("relevé Instagram : l'élément est sur la page, dans son vrai contexte",
+          len(chaine) >= 2 and chaine[0]["balise"] == "body" and chaine[-1]["balise"] == "span",
+          [(e["balise"], sorted(e["classes"])) for e in chaine][-4:])
+    if len(chaine) < 2:
+        return
+
+    def couleur(classes_body, retard):
+        c = [dict(e) for e in chaine]
+        c[0] = dict(c[0], classes=set(classes_body))
+        c[-1] = dict(c[-1], classes={"ig-releve-info"} | ({"retard"} if retard else set()))
+        return gagnante(regles, c, "color")
+
+    sombre, _, non_lus = couleur({"infloww"}, True)
+    check("relevé Instagram : aucune règle illisible pour ce contrôle ne vise l'élément",
+          not non_lus and not any("ig-releve-info" in c for c in conditionnels), non_lus[:3])
+    check("relevé Instagram : en thème sombre l'alerte reste ambre", sombre == "#fbbf24", sombre)
+    for nom, (classes, fond) in THEMES_CLAIRS.items():
+        alerte, sel, _ = couleur(classes, True)
+        normal, _, _ = couleur(classes, False)
+        check("relevé Instagram, thème %s : l'alerte est lisible (avant : ambre #fbbf24, contraste 1,6)" % nom,
+              bool(alerte) and alerte.startswith("#") and contraste(alerte, fond) >= 4,
+              "%s par « %s », contraste %.2f sur %s" % (alerte, sel, contraste(alerte, fond) if alerte and alerte.startswith("#") else 0, fond))
+        check("relevé Instagram, thème %s : … et se distingue encore du texte normal" % nom,
+              bool(alerte) and alerte != normal and bool(normal) and contraste(normal, fond) >= 4,
+              (alerte, normal))
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
+bloc("M-05. Thème clair : l'alerte du relevé Instagram", bloc_m05)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

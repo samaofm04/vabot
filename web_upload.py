@@ -3084,6 +3084,14 @@ button[type=submit]:hover,.btn:hover{transform:translateY(-1px);box-shadow:0 4px
 .ig-releve-info{font-size:12px;color:#8b909a;white-space:nowrap}
 .ig-releve-info.retard{color:#fbbf24}
 body.light .ig-rafraichir{background:#f5f6f8;border-color:#dce0e5;color:#59616d}
+/* « Relevé il y a 9 h » en theme clair : l alerte restait ambre (#fbbf24) sur la
+   page claire, contraste 1,6 — illisible au moment ou elle doit alerter. Meme
+   teinte que l ambre pose en style inline (plus bas : #fbbf24 -> #a16207).
+   Specificite : la 2e regle (0,3,1) doit battre la 1re (0,2,1), qui bat deja
+   la regle sombre .ig-releve-info.retard (0,2,0) — sans elle l alerte
+   perdrait sa couleur. */
+body.light .ig-releve-info{color:#59616d}
+body.light .ig-releve-info.retard{color:#a16207}
 .ig-crea-ligne{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;margin:0;background:none;border:0;border-bottom:1px solid #1d1d1d;border-radius:0;color:#ddd;font-size:13px;font-weight:500;font-family:inherit;text-align:left;cursor:pointer}
 .ig-crea-ligne:last-child{border-bottom:0}
 .ig-crea-ligne:hover{background:#1c1c1c}
