@@ -940,15 +940,21 @@ def _discord_du_chatteur(pseudo: str, fiche: dict = None, reseau: bool = False) 
     }
 
 
-def _relier_discord_du_chatteur(nom: str, saisi: str) -> dict:
-    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit."""
+def _relier_discord_du_chatteur(nom: str, saisi: str, deja: bool = False) -> dict:
+    """Enregistre le Discord d'un chatteur et retient ce que Discord en dit.
+
+    `deja` : `saisi` vient de sa fiche (reverification), il n'est pas reecrit."""
     import mypuls
-    pseudo = mypuls.set_discord(nom, saisi)
+    pseudo = saisi if deja else mypuls.set_discord(nom, saisi)
     etat = _discord_du_chatteur(pseudo, None, reseau=True)
     if pseudo and (etat["trouve"] or etat["par_id"] or etat["verifiable"]):
         # Introuvable par identifiant : on retient AUSSI la verification (photo
         # vide), sinon la page reinterrogerait Discord a chaque ouverture.
-        mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
+        # Discord met des secondes a repondre : si un manager a change ce Discord
+        # entre-temps, ecrire ici remettait l'ancien.
+        with mypuls._CHATTERS_VERROU:
+            if mypuls.get_chatter_discord(nom) == pseudo:
+                mypuls.set_discord(nom, pseudo, avatar=etat["avatar"], nom=etat["affiche"])
     return etat
 
 
@@ -981,7 +987,9 @@ def _rafraichir_discord_des_chatteurs(noms, limite: int = 10) -> dict:
             continue
         essais += 1
         avant = _discord_du_chatteur(fiche["discord"], fiche)
-        apres = _relier_discord_du_chatteur(nom, fiche["discord"])
+        apres = _relier_discord_du_chatteur(nom, fiche["discord"], deja=True)
+        if mypuls.get_chatter_discord(nom) != fiche["discord"]:
+            continue                    # change pendant la lecture : cette photo n'est plus la sienne
         if (apres["trouve"], apres["avatar"], apres["verifiable"]) != (avant["trouve"], avant["avatar"], avant["verifiable"]):
             changes[nom] = apres
     return changes

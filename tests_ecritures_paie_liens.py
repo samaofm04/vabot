@@ -290,6 +290,11 @@ F._MYPULS_CACHE_FILE = TMP / "data" / "facture_mypuls_cache.json"
 F._MYPULS_MONTH_CACHE = {"__test__": 1}
 F._live_eur_usd = lambda: 1.1
 F._cur_month = lambda: "2026-12"
+f3 = factures(BONNES + ligne("7 déc. 2026", "Amelia", "F3", "39,00 €", "Payée")
+              + ligne("08/12/2026 10:00", "Julia", "F4", "Payée", "39,00 €")
+              + ligne("09/12/2026 10:00", "Lia", "F5", "0,00 €", "Payée"))
+check("date ou montant illisible : compté aussi (un vrai 0,00 €, non)", f3.get("ecartees") == 2, f3)
+factures(BONNES + ligne("07/12/2026 10:00", "Amelia · 39,00 €"))
 check("la Facture reçoit le compte", F.compute_state("2026-12").get("crm_ecartees") == 1)
 f2 = factures(BONNES)
 check("tout est lisible : zéro, et la Facture ne dit rien",
@@ -336,6 +341,20 @@ def flash():
     with c.session_transaction() as s:
         return s.get("flash_error"), str(s.get("flash_msg") or "")
 
+
+# un manager change le Discord pendant que la page attend la réponse de Discord
+ANCIEN, NEUF = "111111111111111111", "222222222222222222"
+vraie_lecture, w._discord_par_identifiant = w._discord_par_identifiant, lambda uid, reseau=False: (
+    reseau and mypuls.set_discord("Bob", NEUF), {"avatar_url": "https://x/vieux.png", "display_name": "Vieux"})[1]
+mypuls.set_discord("Bob", ANCIEN)
+ch = w._rafraichir_discord_des_chatteurs(["Bob"])
+check("Discord changé pendant la vérification de la photo : le nouveau reste",
+      fiches()["bob"].get("discord") == NEUF and "discord_avatar" not in fiches()["bob"] and not ch, (fiches()["bob"], ch))
+w._discord_par_identifiant = lambda uid, reseau=False: {"avatar_url": "https://x/neuf.png", "display_name": "Neuf"}
+w._rafraichir_discord_des_chatteurs(["Bob"])
+check("… et sans changement, la photo est bien retenue", fiches()["bob"].get("discord_avatar") == "https://x/neuf.png",
+      fiches()["bob"])
+w._discord_par_identifiant = vraie_lecture
 
 with DisquePlein(mypuls.CHATTERS_FILE):
     r = c.post("/mypuls/chatter/toggle_paid", data=PAYE, headers=H)

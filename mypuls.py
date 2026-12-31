@@ -3421,7 +3421,7 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
     _save_rotated_cookies(s)
 
     invoices: List[Dict[str, Any]] = []
-    # Lignes trop courtes pour etre lues : comptees, sinon le total de la
+    # Lignes illisibles : comptees, sinon le total de la
     # Facture baisse sans que rien ne le dise.
     ecartees = 0
     for headers, rows in _extract_tables(r.text):
@@ -3453,6 +3453,13 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
                     iso = f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
             except Exception:
                 pass
+            montant = str(row[i_mont] or "")
+            # Assez de colonnes, mais une date ou un montant qui ne se lit pas :
+            # la facture manque au total tout autant (Statut et Montant echanges,
+            # 04/12/2026). Un vrai « 0,00 » n'est pas compte.
+            if not iso or (not _parse_amount(montant)
+                           and (re.search(r"[1-9]", montant) or not re.search(r"\d", montant))):
+                ecartees += 1
             invoices.append({
                 "date": d,
                 "date_iso": iso,
@@ -3464,7 +3471,7 @@ def fetch_invoices(use_cache: bool = True) -> Dict[str, Any]:
     if not invoices:
         return {"ok": False, "error": "Tableau des factures introuvable sur /profil"}
     if ecartees:
-        print(f"[mypuls] factures : {ecartees} ligne(s) illisible(s), hors du total", flush=True)
+        print(f"[mypuls] factures : {ecartees} ligne(s) illisible(s), total peut-etre trop bas", flush=True)
     result = {"ok": True, "invoices": invoices, "ecartees": ecartees}
     _INVOICES_CACHE["ts"] = int(_t.time())
     _INVOICES_CACHE["data"] = result
