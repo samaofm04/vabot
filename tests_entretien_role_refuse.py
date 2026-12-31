@@ -93,7 +93,7 @@ def neuf(**kw):
     for k, v in kw.items():
         setattr(D, k, v)
     for f in TMP.iterdir():
-        f.unlink()
+        f.is_file() and f.unlink()
     for x in (ALERTES, LEVEES, eo._DIT, getattr(eo, "_REFUSES", {})):
         x.clear()
     REPONSE[0] = "envoye"
@@ -163,6 +163,22 @@ try:
     D.membres["5000"] = []
     tours(1)
     check("un nouvel arrivant n'attend pas la demi-heure", V in D.membres["5000"], D.membres["5000"])
+    neuf(pos_bot=9, refuses={"1000"})
+    tours(3)
+    for i in range(12):                  # douze arrivées dans la journée
+        D.membres[str(6000 + i)] = []
+        tours(60)
+    check("un seul membre refusé : chaque arrivée est servie, sans relancer l'alerte",
+          all(V in D.membres[str(6000 + i)] for i in range(12)) and LEVEES == [], (len(ALERTES), LEVEES))
+    del D.membres["1000"]
+    tours(1)
+    check("il quitte le serveur : la panne est levée", LEVEES == [eo.CLE_ALERTE] and "roles_refus" not in eo._etat(), LEVEES)
+    neuf()
+    tours(1)
+    D.membres.clear()
+    tours(2)
+    check("plus personne en attente, réglage encore mauvais : la panne reste notée",
+          LEVEES == [] and "roles_refus" in eo._etat(), LEVEES)
     neuf(pos_bot=9, panne=503)
     tours(5)
     check("Discord en panne : une demande par tour, pas d'alerte tout de suite",

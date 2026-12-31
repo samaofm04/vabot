@@ -430,9 +430,12 @@ def verifier_tous() -> Dict[str, Any]:
         return bilan
     sans = sans_role(membres, role)
     bilan["en_attente"] = len(sans)
-    if not sans:
-        return bilan
     bloque = _etat().get("roles_refus") or {}
+    if not sans:
+        # le membre refusé est parti, ou servi à la main
+        if bloque and not diagnostic({"code": bloque.get("code")})["cause"]:
+            _debloquer(bloque)
+        return bilan
     if bloque:
         diag = diagnostic({"code": bloque.get("code")})
         code = int(bloque.get("http") or 0)
@@ -466,7 +469,10 @@ def verifier_tous() -> Dict[str, Any]:
             bilan["partis"] += 1
         else:
             bilan["donnes"] += 1
-            if bloque:
+            # Cause introuvable et un membre déjà refusé attend encore : la
+            # panne est peut-être la sienne seule. La lever ici reposterait
+            # l'alerte à chaque arrivée.
+            if bloque and (bloque.get("cause") or not any(str(x["user"]["id"]) in _REFUSES for x in restants)):
                 _debloquer(bloque)
                 bloque = {}
         time.sleep(0.5)
