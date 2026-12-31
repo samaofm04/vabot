@@ -2875,9 +2875,17 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
     m, texte = model(cle), _texte(texte, 5000).strip()
     with _VERROU:
         d = lire(cle)
-        d["descriptions"][f"{src}:{i}"] = texte
-        chez = i if src == "oc" else d["paires"].get(i, "")
+        chez, autre = i if src == "oc" else d["paires"].get(i, ""), False
         if src == "mym" and chez:
+            # L'onglet Vault montre le texte du site ou celui de MyPuls, pas
+            # celui d'OnlyChat : le remplacer d'ici l'effacerait sans qu'il
+            # l'ait vu (relecture du 31/12/2026). Il se change dans l'onglet
+            # OnlyChat, où il se lit.
+            def connu(k: str) -> str:
+                return str(d["descriptions"].get(k, (d["medias"].get(k) or {}).get("description")) or "").strip()
+            autre = connu(f"oc:{chez}") not in ("", texte, connu(f"mym:{i}"))
+        d["descriptions"][f"{src}:{i}"] = texte
+        if src == "mym" and chez and not autre:
             d["descriptions"][f"oc:{chez}"] = texte
         elif src == "oc":
             for n in [k for k, v in d["paires"].items() if v == i]:
@@ -2885,6 +2893,8 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
         _ecrire(cle, d)
     if not (chez and oc.cles() and m["oc"]):
         return {"onlychat": False}
+    if autre:
+        return {"onlychat": False, "autre": True}
     oc.appeler("update_media", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaId": chez, "description": texte or None})
     return {"onlychat": True}
 

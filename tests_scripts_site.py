@@ -462,6 +462,17 @@ ok("médias d'OnlyChat", [m["type"] for m in r["medias"]] == ["photo", "photo", 
 r = post("decrire", m="emma", src="mym", id="77000001", texte=" robe verte ")
 ok("description, posée sur OnlyChat aussi", r[1]["onlychat"] and F.descriptions == {"oc1": "robe verte"})
 ok("description relue des deux côtés", next(m for m in c.get("/scripts/medias?m=emma&src=oc&dossier=dA").get_json()["medias"] if m["id"] == "oc1")["description"] == "robe verte")
+# ce que l'onglet Vault ne montre pas ne se remplace pas : OnlyChat garde le texte qu'il a déjà
+sc._ecrire("emma", {**sc.lire("emma"), "paires": {**sc.lire("emma")["paires"], "77000002": "oc2"}})
+F.medias["dA"][2]["description"] = "écrit chez OnlyChat"; sc._CACHE.clear()
+c.get("/scripts/medias?m=emma&src=oc&dossier=dA")
+ok("vault : le texte d'OnlyChat, pas montré, reste là-bas", post("decrire", m="emma", src="mym", id="77000002", texte="petit mot")[1] == {"ok": True, "onlychat": False, "autre": True} and "oc2" not in F.descriptions)
+ok("… et le texte tapé est gardé ici", next(m for m in c.get("/scripts/medias?m=emma&src=mym&dossier=900").get_json()["medias"] if m["id"] == "77000002")["description"] == "petit mot")
+ok("vault : champ vidé, celui d'OnlyChat reste aussi", post("decrire", m="emma", src="mym", id="77000002", texte="")[1].get("autre") and "oc2" not in F.descriptions)
+ok("dans l'onglet OnlyChat, où il se lit, il se change", post("decrire", m="emma", src="oc", id="oc2", texte="nouveau")[1]["onlychat"] and F.descriptions["oc2"] == "nouveau")
+ok("vault : un texte posé par le site se retouche d'ici", post("decrire", m="emma", src="mym", id="77000001", texte="robe verte claire")[1]["onlychat"] and F.descriptions["oc1"] == "robe verte claire")
+post("decrire", m="emma", src="mym", id="77000001", texte="robe verte"); F.descriptions.pop("oc2"); F.medias["dA"][2].pop("description", None)
+_d = sc.lire("emma"); _d["paires"].pop("77000002"); [_d["descriptions"].pop(k, None) for k in ("mym:77000002", "oc:oc2")]; (_d["medias"].get("oc:oc2") or {}).pop("description", None); sc._ecrire("emma", _d); sc._CACHE.clear()
 r = c.get("/scripts/vignette/emma/mym/77000001")
 ok("vignette réduite", r.status_code == 200 and Image.open(io.BytesIO(r.data)).size == (480, 640) and "private" in r.headers["Cache-Control"])
 _t, vus = sc._telecharger, []
