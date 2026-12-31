@@ -11,7 +11,9 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -221,6 +223,50 @@ try:
     code, txt, _ = lancer("donner")
     check("réglage encore mauvais : aucune demande, la cause est dite",
           code == 1 and D.puts == [] and "faire glisser" in txt, (code, D.puts, txt))
+
+    print("le script, avec le vrai verif_discord (Discord simulé à la requête)")
+    # Un processus à part, dans une copie : ni le .env ni le data/ du dépôt.
+    copie = TMP / "depot"
+    (copie / "scripts").mkdir(parents=True)
+    (copie / "data").mkdir()
+    for f in ICI.glob("*.py"):
+        if not f.name.startswith(("tests_", "web_upload")):
+            shutil.copy(f, copie / f.name)
+    shutil.copy(chemin, copie / "scripts" / chemin.name)
+    (copie / ".env").write_text("SEVEN_BOT_TOKEN=jeton-essai\nVA_MACHINE_PROD=1\n", encoding="utf-8")
+    (copie / "data" / "verif_config.json").write_text('{"role_verifie": "77"}', encoding="utf-8")
+    (copie / "data" / "entretien_parrainages.json").write_text(json.dumps({"en_attente": {"1000": {"parrain": "7"}}}),
+                                                               encoding="utf-8")
+    (copie / "essai.py").write_text(f"""
+import json, os, runpy, sys, types
+import requests
+def req(methode, url, headers=None, **kw):
+    assert headers["Authorization"] == "Bot jeton-essai"
+    c = url.split("/v10", 1)[1]
+    if methode == "PUT":
+        print("PUT", c); r = {{}}
+    elif c.endswith("/roles"):
+        r = [{{"id": "{eo.ROLE_BOT}", "name": "bot", "position": 9, "permissions": "8"}},
+             {{"id": "77", "name": "V", "position": 1, "permissions": "0"}}]
+    elif "/members?" in c:
+        r = [{{"user": {{"id": "1000", "username": "u"}}, "roles": []}}]
+    else:
+        r = {{"roles": ["{eo.ROLE_BOT}"]}}
+    return types.SimpleNamespace(status_code=200, text="x", json=lambda: r)
+requests.request = req
+sys.argv = ["rattraper", "donner"]
+try:
+    runpy.run_path("scripts/{chemin.name}", run_name="__main__")
+finally:
+    print("PROD", os.environ.get("VA_MACHINE_PROD"))
+""", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("SEVEN_BOT_TOKEN", "VA_MACHINE_PROD")}
+    r = subprocess.run([sys.executable, "essai.py"], cwd=copie, env=env, capture_output=True, text=True, timeout=120)
+    txt = r.stdout + r.stderr
+    check("le jeton du bot est trouvé même s'il n'est que dans .env", "membres illisibles" not in txt, txt[-600:])
+    check("il donne le rôle réglé dans verif_config.json, comme le bot",
+          f"PUT /guilds/{G}/members/1000/roles/77" in txt, txt[-600:])
+    check("il ne se fait pas passer pour la machine de production", "PROD None" in txt, txt[-600:])
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

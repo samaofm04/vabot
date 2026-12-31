@@ -20,6 +20,7 @@ Sur le VPS, à lancer sous l'utilisateur du bot, jamais en root.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -37,6 +38,19 @@ MOT = "donner"
 def _nom(m) -> str:
     u = m.get("user") or {}
     return str(m.get("nick") or u.get("global_name") or u.get("username") or u.get("id"))
+
+
+def _preparer() -> None:
+    """Ce que le bot a déjà chargé quand il tourne, et pas un script : son
+    jeton s'il n'est que dans .env, et le rôle réglé dans verif_config.json.
+    Le jeton seul : avec VA_MACHINE_PROD, ce processus se prendrait pour le bot."""
+    import verif_discord as vd
+    if not os.environ.get("SEVEN_BOT_TOKEN"):
+        from dotenv import dotenv_values
+        jeton = dotenv_values(RACINE / ".env").get("SEVEN_BOT_TOKEN")
+        if jeton:
+            os.environ["SEVEN_BOT_TOKEN"] = jeton
+    vd.configure(eo.GID)
 
 
 def main(args) -> int:
@@ -112,4 +126,5 @@ def _rattraper(attente, agir: bool) -> int:
 
 
 if __name__ == "__main__":
+    _preparer()
     sys.exit(main(sys.argv[1:]))
