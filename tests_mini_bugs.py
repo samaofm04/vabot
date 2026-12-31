@@ -25,6 +25,8 @@ sont ceux de la suite d'origine.
         bleu aussi ; accueil : « All » gris sur bleu dans les thèmes clairs.
   M-07  onboarding sur Drive : une lecture ratée (HTTP 500, 403…) était prise
         pour un dossier vide ; chaque étape recevait un second dossier.
+  M-08  onglets Bios et CTA : chaque survol ou clic d'identité envoyait la page
+        entière (1,5 Mo) au lieu de la section (~12 Ko).
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -1079,6 +1081,46 @@ def bloc_m07():
          odr.ETAT_FICHIER, odr.actif, odr.racine) = garde
 
 
+# ══ M-08 : galeries de la Bibliothèque ═══════════════════════════════
+def bloc_m08():
+    page = page_proprietaire()
+    c = client_admin()
+    with bibliotheque_d_essai(), journal():
+        lus = {}
+        for tab, cle in (("cloudbios", "cloud_bios_ident"), ("cloudctas", "cloud_ctas_ident")):
+            lus[tab] = fragment(c, tab, **{cle: "tst_essai_b"})
+        # toute la famille : une galerie dont la barre latérale appelle vaultGoTo
+        # doit avoir SON fragment, sinon chaque survol recharge tout le site
+        trop_gros, vues = [], 0
+        for tab in sorted(set(re.findall(r"id=[\"']form-((?:cloud|provault|v2|perfect)[a-z0-9_]*)[\"']", page))):
+            code, corps = fragment(c, tab)
+            if len(corps) < 300_000:
+                vues += 'vaultGoTo(event' in corps
+                continue
+            seul = c.get(f"/?lazy={tab}&tab={tab}", headers={"X-Tab-Ajax": "1"}).get_data(as_text=True)
+            if "vaultGoTo(event" in seul:
+                trop_gros.append(f"{tab} : {len(corps)} octets")
+    for tab, cat in (("cloudbios", "bios"), ("cloudctas", "ctas")):
+        code, corps = lus[tab]
+        check(f"onglet {tab} : changer d'identité ne renvoie que sa section (avant : la page entière, 1,5 Mo)",
+              code == 200 and len(corps) < 60_000, f"HTTP {code}, {len(corps)} octets")
+        check(f"onglet {tab} : … la bonne section, avec les textes de l'identité demandée et d'elle seule",
+              f"id='form-{tab}'" in corps and f"{cat} pour tst_essai_b" in corps
+              and f"{cat} pour tst_essai_a" not in corps and "</body>" not in corps, corps[:160])
+    check("galeries : aucune autre ne recharge la page entière au survol d'une identité",
+          not trop_gros and vues >= 15, (vues, trop_gros))
+    # le nouveau fragment passe APRÈS le contrôle des droits, comme les autres
+    import web_upload as w
+    garde = w._role_allowed_tabs
+    w._role_allowed_tabs = lambda role: {"saccount", "sprefs"}
+    try:
+        codes = [fragment(c, t)[0] for t in ("cloudbios", "cloudctas")]
+    finally:
+        w._role_allowed_tabs = garde
+    check("onglets Bios et CTA : un rôle sans ce droit n'obtient pas le fragment (403)",
+          codes == [403, 403], codes)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -1090,6 +1132,7 @@ bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
 bloc("M-19. Thème Claude : la règle des cartes, jetée en entier par le navigateur", bloc_m19)
 bloc("M-21. Menu et accueil : liens et choix lisibles", bloc_m21)
 bloc("M-07. Onboarding sur Drive : une lecture ratée n'est pas un dossier vide", bloc_m07)
+bloc("M-08. Bios et CTA : le fragment, pas la page entière", bloc_m08)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

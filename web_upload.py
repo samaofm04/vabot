@@ -66462,6 +66462,16 @@ def create_app():
                             f"{_render_cloud_captions_html()}</div>", 200)
                 except Exception:
                     return ("", 200)
+            if _tab in ("cloudbios", "cloudctas"):
+                # Bios et CTA MANQUAIENT aussi a cette route : chaque survol
+                # d'identite (160 ms) et chaque clic rendait et envoyait la page
+                # ENTIERE (1,5 Mo mesures) pour n'en garder que cette section
+                # (~12 Ko). Meme oubli que Video brut, plus haut.
+                try:
+                    return (f"<div class='form-section' id='form-{_tab}' style='display:block'>"
+                            f"{_render_textvault_html(_tab[len('cloud'):])}</div>", 200)
+                except Exception:
+                    return ("", 200)
             if _tab in ("clouddrive", "provaultdrive", "v2drive"):
                 # Drive : fragment léger pour vaultGoTo (sinon fallback pleine
                 # page dont la section drive est un placeholder lazy -> vide).
