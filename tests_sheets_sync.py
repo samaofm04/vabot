@@ -113,6 +113,20 @@ def pull(sheet_photo, pendant_la_lecture=None, force_delete=False):
     return ss.pull_and_merge(force_delete)
 
 
+def vu_par_le_sheet():
+    """Un premier pull où le Sheet montre TOUS les comptes de l'état courant.
+
+    POURQUOI : depuis 66eb6ef (10/09/2026) le Sheet ne peut plus supprimer un
+    compte qu'il n'a jamais vu — c'est ce pull-là qui pose la marque `vu_sheet`
+    et la sauvegarde. Sans lui, les bancs de suppression ci-dessous partaient de
+    comptes « jamais vus » : la règle les protégeait, et ils ne testaient plus
+    la suppression (ni le garde anti-effacement, jamais atteint). Même parade
+    que dans tests_jailbreak (« le Sheet voit d abord les comptes ») ; on passe
+    par un vrai pull plutôt que par une marque posée à la main, pour que la
+    sauvegarde de la marque soit vérifiée au passage."""
+    pull(onglet_identite(_JB.state))
+
+
 print("=" * 70)
 print("1) Comportement NORMAL (aucune écriture concurrente) — non-régression")
 print("=" * 70)
@@ -124,6 +138,7 @@ check("édition faite dans le Sheet appliquée", comptes(_JB)["u1"]["password"] 
       comptes(_JB)["u1"]["password"])
 
 _JB.state = etat_depart()
+vu_par_le_sheet()            # une suppression a une histoire : u2 ÉTAIT dans le Sheet (66eb6ef)
 sheet = {"lola": [ligne(_JB.state["lola"]["accounts"][0])]}      # u2 effacé du Sheet
 ch, summ = pull(sheet)
 check("suppression faite dans le Sheet appliquée", sorted(comptes(_JB)) == ["u1"], sorted(comptes(_JB)))
@@ -268,6 +283,7 @@ check("ligne périmée non ré-ajoutée : comptée et remontée", "non ré-ajout
 # une suppression VOULUE dans le Sheet reste appliquée même s'il y a eu une
 # édition concurrente sur un AUTRE compte
 _JB.state = etat_depart()
+vu_par_le_sheet()            # u2 a d'abord été VU par le Sheet, sinon rien ne le supprime (66eb6ef)
 sheet = {"lola": [ligne(_JB.state["lola"]["accounts"][0])]}      # u2 effacé du Sheet
 ch, summ = pull(sheet, pendant_la_lecture=_edit_site("password", "X"))
 check("suppression du Sheet toujours appliquée malgré une édition concurrente",
@@ -425,8 +441,20 @@ _JB.state = etat_depart()
 res = pull(onglet_identite(_JB.state), pendant_la_lecture=_cree_compte)
 _m = ss.pull_message(res)
 check("compte protégé : motif 'signale'", res.outcome == ss.PULL_SIGNALE, res.outcome)
-check("compte protégé : compteur porté", res.compteurs.get("proteges") == 1, res.compteurs)
+# Depuis 66eb6ef (10/09/2026), un compte créé pendant la lecture est d'abord un
+# compte que le Sheet n'a JAMAIS VU : c'est ce garde-là, placé avant celui de la
+# photo, qui le sauve et qui le compte (`jamais_vus`, et plus `proteges`).
+check("compte protégé : compteur porté", res.compteurs.get("jamais_vus") == 1, res.compteurs)
 check("compte protégé : remonté à l'écran", "protégé" in _m and "Rien de nouveau" not in _m, _m)
+# Le garde « photo » (`proteges`) agit toujours là où « jamais vu » s'efface :
+# le pull FORCÉ (/sheetsync pull force:True). Même forcé, un compte créé
+# pendant la lecture n'est pas supprimé ; c'est là que le compteur et la
+# phrase d'origine se vérifient encore.
+_JB.state = etat_depart()
+_resF = pull(onglet_identite(_JB.state), pendant_la_lecture=_cree_compte, force_delete=True)
+check("compte protégé (pull forcé) : gardé, compteur `proteges` porté, dit à l'écran",
+      "tout_neuf" in comptes(_JB) and _resF.compteurs.get("proteges") == 1
+      and "protégé" in ss.pull_message(_resF), (sorted(comptes(_JB)), _resF.compteurs))
 
 # d) ligne périmée non ré-ajoutée (compte renommé pendant la lecture)
 _JB.state = etat_depart()
@@ -437,6 +465,10 @@ check("ligne périmée : remontée à l'écran", "non ré-ajoutée" in _m, _m)
 
 # e) suppressions retenues par le garde anti-effacement, sans aucune écriture
 _JB.state = etat_gros()
+# Les 25 comptes ont d'abord été VUS par le Sheet : sans ça (66eb6ef), « jamais
+# vu » les sauvait un par un AVANT le garde anti-effacement, qui n'avait plus
+# rien à retenir — le banc passait à côté de ce qu'il teste.
+vu_par_le_sheet()
 res = pull({"lola": [ligne(_JB.state["lola"]["accounts"][0])]})
 _m = ss.pull_message(res)
 check("anti-effacement : aucune suppression appliquée",

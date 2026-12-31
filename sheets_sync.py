@@ -1716,6 +1716,17 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
         # ne voit jamais : le compte survit, mais le Sheet reste faux.
         _extra += (f" · {neufs} compte(s) trop récent(s) gardé(s) malgré leur "
                    f"absence du Sheet (push pas encore passé ?)")
+    if jamais_vus:
+        # LE COMPTEUR SANS PHRASE. Depuis « jamais vu, jamais supprimé »
+        # (10/09/2026), ce garde passe AVANT les deux autres : un compte créé à
+        # l'instant ou pendant la lecture est compté ici, et plus dans `neufs`
+        # ni `proteges`. Le compteur rendait bien le pull « signalé », mais
+        # aucune phrase ne suivait : l'écran disait « le pull a retenu des
+        # choses : » puis rien, et le journal une ligne « (signale) » vide —
+        # la panne de push que ce garde couvre restait invisible.
+        _extra += (f" · {jamais_vus} compte(s) absent(s) du Sheet mais jamais vu(s) "
+                   f"par lui : protégé(s) de la suppression (créé(s) à l'instant, push "
+                   f"vers le Sheet pas passé, ou ligne retirée avant d'avoir été lue ?)")
     if proteges:
         _extra += (f" · {proteges} compte(s) créé(s) pendant la lecture, protégé(s) "
                    f"de la suppression")
