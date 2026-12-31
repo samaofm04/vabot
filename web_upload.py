@@ -66908,6 +66908,9 @@ def create_app():
         identity = (request.form.get("identity") or "").strip().lower()
         if not identity:
             return jsonify({"ok": False, "error": "identité manquante"})
+        # Le nom devient un chemin : « ../ » sortait de data/identities.
+        if identity not in _list_identities():
+            return jsonify({"ok": False, "error": "identité inconnue"})
         refaire = (request.form.get("refaire") or "") in ("1", "true", "on")
         lance, msg = _lancer_scan_texte(identity, refaire)
         return jsonify({"ok": bool(lance), "message": msg,
@@ -66921,7 +66924,9 @@ def create_app():
             return jsonify({"ok": False, "error": "unauth"}), 401
         identity = (request.args.get("identity") or "").strip().lower()
         out = {"ok": True, "etat": scan_texte_etat()}
-        if identity:
+        if identity and identity not in _list_identities():
+            out.update(ok=False, error="identité inconnue")
+        elif identity:
             out["rapport"] = rapport_texte_brutes(identity)
         return jsonify(out)
 
@@ -69844,6 +69849,17 @@ def create_app():
         import hmac as _hmac
         return bool(tok and sent and _hmac.compare_digest(sent, tok))
 
+    def _sync_ident(ident: str) -> str:
+        """Le dossier du Vault PRO designe par l'agent, toujours nettoye.
+
+        Un nom qui commencait deja par « v2_ » passait tel quel : avec
+        « v2_x/../lea », le jeton lisait et remplissait le dossier d'une model
+        hors du Vault PRO. Un dossier qui existe est pris sous son nom exact
+        (un renommage peut depasser les 26 caracteres)."""
+        if ident in _list_v2_identities():
+            return ident
+        return V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident.removeprefix(V2_PREFIX))[:26]
+
     @app.route("/sync/list")
     def sync_list():
         """Noms des fichiers d'une identité (jamais leur contenu)."""
@@ -69851,8 +69867,7 @@ def create_app():
         if not _sync_auth():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "posts").strip().lower()
         if kind not in _SYNC_SUBDIRS:
             return jsonify({"ok": False, "error": f"type inconnu : {kind}"}), 400
@@ -69873,8 +69888,7 @@ def create_app():
         if not _sync_auth():
             return abort(403)
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "posts").strip().lower()
         if kind not in _SYNC_SUBDIRS:
             return abort(404)
@@ -69895,8 +69909,7 @@ def create_app():
         if not _sync_auth():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.args.get("identity") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         kind = (request.args.get("kind") or "bios").strip().lower()
         out = []
         if kind in ("bios", "ctas", "names", "usernames"):
@@ -69936,8 +69949,7 @@ def create_app():
             return jsonify({"ok": False, "error": "jeton invalide"}), 403
         ident = (request.form.get("identity") or "").strip().lower()
         kind = (request.form.get("kind") or "").strip().lower()
-        if not ident.startswith(V2_PREFIX):
-            ident = V2_PREFIX + re.sub(r"[^a-z0-9_\-]", "", ident)[:26]
+        ident = _sync_ident(ident)
         if kind not in _SYNC_SUBDIRS:
             return jsonify({"ok": False, "error": f"type inconnu : {kind}"}), 400
         sub, exts = _SYNC_SUBDIRS[kind]
@@ -77770,7 +77782,11 @@ def create_app():
         if not st.get("running"):
             st["running"] = True
             import threading
-            threading.Thread(target=_ensure_video_worker, args=(sc, url),
+            # Jamais l'adresse recue : seul le code du reel compte. Avec
+            # « http://127.0.0.1:8795/convs#/p/abc », le serveur allait lire
+            # ses propres services internes et rangeait la reponse en video.
+            threading.Thread(target=_ensure_video_worker,
+                             args=(sc, f"https://www.instagram.com{m.group(0)}/"),
                              daemon=True).start()
         return jsonify({"ready": False, "downloading": True})
 
@@ -84509,7 +84525,8 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
                 import yt_dlp as _ytdl
                 with _ytdl.YoutubeDL({"quiet": True, "no_warnings": True,
                                       "skip_download": True, "cookiefile": _ck}) as _yd:
-                    _info = _yd.extract_info(url, download=False)
+                    # adresse refaite : celle recue pouvait viser un service interne
+                    _info = _yd.extract_info(f"https://www.instagram.com{m.group(0)}/", download=False)
                 _desc = (_info.get("description") or "").strip()
                 if _desc:
                     _remember(_desc)

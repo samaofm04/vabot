@@ -4814,14 +4814,20 @@ class Welcome(commands.Cog):
                     ephemeral=True,
                 )
                 return
-            target = INTRO_IMAGES_DIR / name
-            if not target.exists() or not target.is_file():
+            # Seulement une photo de la liste : colle au dossier, le nom
+            # « ../../.env » effacait n'importe quel fichier du serveur.
+            target = next((p for p in list_intro_images() if p.name == name.strip()), None)
+            if target is None:
                 await interaction.response.send_message(
                     f"`{name}` introuvable.", ephemeral=True
                 )
                 return
             try:
-                target.unlink()
+                # A la corbeille, comme sur le site : jamais efface pour de bon.
+                import doublons_vault as _dv
+                rates = _dv.supprimer([target])["echecs"]
+                if rates:
+                    raise RuntimeError("; ".join(f"{n} : {r}" for n, r in rates)[:300])
             except Exception as e:
                 await interaction.response.send_message(f"Erreur: {e}", ephemeral=True)
                 return
