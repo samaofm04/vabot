@@ -155,10 +155,15 @@ def _createurs(force: bool = False) -> List[Dict[str, Any]]:
     try:
         l = oc.createurs()
     except oc.Erreur:
+        # En panne : un seul nouvel essai par minute. Sans ça, chaque requête
+        # de l'onglet (une par vignette) refaisait trois essais réseau, et tout
+        # l'écran attendait, même pour une model qui ne passe pas par OnlyChat.
         if c:
+            _CACHE["createurs"] = (time.time() - VAULT_S + 60, c[1])
             return c[1]
         garde = safe_json.load(DOSSIER / "createurs.json", None)
         if isinstance(garde, list):
+            _CACHE["createurs"] = (time.time() - VAULT_S + 60, garde)
             return garde
         raise
     _CACHE["createurs"] = (time.time(), l)
@@ -373,12 +378,71 @@ def _cle_nom(nom: Any) -> str:
     return _norme(x) or x
 
 
+def _etape_nue(e: Dict[str, Any]) -> bool:
+    """L'étape n'a que ce que MyPuls connaît : ni message d'avant, ni promo,
+    ni messages d'après, ni rythme à elle."""
+    return (not e["avant"].strip() and not e["promo"] and not e["apres"] and e["rythme"] == "normal"
+            and not e["suite"] and bool(e["attendre"]))
+
+
 def _nu(s: Dict[str, Any]) -> bool:
     """Le script n'a que ce que MyPuls connaît (nom, messages, prix, médias) :
     rien de ce qui ne vit que sur OnlyChat n'y a encore été écrit ici."""
     return (not s["description"].strip() and not s["strict"] and float(s["heures"]) == 1.5 and not s["depensiers"]
-            and all(not e["avant"].strip() and not e["promo"] and not e["apres"] and e["rythme"] == "normal"
-                    and not e["suite"] and e["attendre"] for e in s["etapes"]))
+            and all(_etape_nue(e) for e in s["etapes"]))
+
+
+_ADRESSE = re.compile(r"(?:https?://|\burl:\s*)\S+", re.I)
+
+
+def _sans_adresse(e: BaseException, texte: bool = True) -> str:
+    """Une erreur, pour le journal : son type, son code HTTP et, si `texte`,
+    son message sans aucune adresse. L'adresse d'un média est signée (48 h) :
+    « 403 Client Error … for url: <adresse> » la recopiait en clair dans le
+    journal du bot. Pour un téléchargement, pas de message du tout : une
+    coupure réseau porte le chemin et la signature sans « https:// » devant."""
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    dit = _ADRESSE.sub("<adresse>", str(e))[:300] if texte else ""
+    return " ".join(x for x in (type(e).__name__, str(code or ""), dit) if x)
+
+
+#: Ce qui a déjà été dit au journal : une ligne quand ça change, pas une par relecture.
+_DEJA_DIT: Dict[str, str] = {}
+
+
+def _dire(quoi: str, texte: str) -> None:
+    if _DEJA_DIT.get(quoi) != texte:
+        _DEJA_DIT[quoi] = texte
+        if texte:
+            print(texte, flush=True)
+
+
+def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
+    """`s`, relié à OnlyChat et travaillé ici, et `c`, la copie brute que MyPuls
+    vient de donner sous le même nom avec la marque, ne font qu'un script. `s`
+    garde son contenu et son lien, prend le titre de MyPuls et son suivi ; `c`
+    part à la corbeille du site. Comme pour un script de « Tout importer »
+    rebaptisé là-bas (_ranger_mypuls)."""
+    inverse = {v: k for k, v in d["paires"].items()}
+    _jeter(d, c, "réunie au script déjà relié à OnlyChat")
+    _jeter(d, s, "avant de prendre le titre ONLYCHAT de MyPuls")
+    sans_place = list(c.get("orphelins") or [])
+    if _ici(s, inverse)[1] == _la(c["mp"].get("base") or {})[1]:
+        # mêmes étapes : chacune est celle de MyPuls à la même place, ses transitions viennent aussi
+        for a, b in zip(s["etapes"], c["etapes"]):
+            a["mp_id"] = b.get("mp_id") or ""
+            a["entre"] = (a.get("entre") or []) + [x for x in b.get("entre") or [] if x not in (a.get("entre") or [])]
+    else:
+        # pas les mêmes étapes : les transitions de la copie n'ont pas de place
+        # sûre ici. Rien de bleu ne se perd : elles attendent dans « orphelins ».
+        sans_place += [x for e in c["etapes"] for x in e.get("entre") or []]
+    connues = {x for e in s["etapes"] for x in e.get("entre") or []} | set(s.get("orphelins") or [])
+    s["orphelins"] = (s.get("orphelins") or []) + [x for x in dict.fromkeys(sans_place) if x.strip() and x not in connues]
+    for k in ("debut", "fin"):
+        s[k] = (s.get(k) or []) + [x for x in c.get(k) or [] if x not in (s.get(k) or [])]
+    s["nom"], s["mp"], s["v"] = c["nom"], c["mp"], s.get("v", 1) + 1
+    s["vault"] = s.get("vault") or c.get("vault") or ""
+    del d["scripts"][c["cle"]]
 
 
 def _comme_mypuls(s: Dict[str, Any], r: Dict[str, Any], paires: Dict[str, str]) -> bool:
@@ -404,31 +468,72 @@ def _miroir(s: Dict[str, Any]) -> bool:
                 and not any(e.get("nego") or e.get("entre") for e in s["etapes"]) and forme(s) == forme(s["base"]))
 
 
-def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, Any]], attente: Any = ()) -> Dict[str, int]:
+def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, Any]], attente: Any = (),
+             depuis: Optional[float] = None) -> Dict[str, int]:
     """Range dans le site ce que montre OnlyChat. Rend ce qui s'est passé.
     `attente` : les noms dont la copie de MyPuls n'a pas encore ses médias
-    appariés ; leur script d'OnlyChat ne change pas de main ce tour-là."""
-    n = {"nouveaux": 0, "suivis": 0, "conflits": 0, "absents": 0, "relies": 0}
+    appariés ; leur script d'OnlyChat ne change pas de main ce tour-là.
+    `depuis` : quand cette lecture d'OnlyChat a commencé. Un script envoyé
+    d'ici depuis est plus neuf que ce qu'elle a lu : il attend le tour suivant
+    (sinon l'ancienne version revenait sur le site, dite « pareil », et le
+    script tout juste créé passait pour effacé là-bas).
+    Une ligne `leger` (relecture après un bouton de la liste) ne porte que les
+    réglages du script : eux seuls sont repris."""
+    n = {"nouveaux": 0, "suivis": 0, "conflits": 0, "absents": 0, "relies": 0, "ambigus": 0}
+    ambigus: List[str] = []
+
+    def parti(s: Dict[str, Any]) -> bool:
+        return bool(depuis and float(s.get("envoye") or 0) >= depuis)
     with _VERROU:
         d = lire(cle)
         par_oc = {s["oc_id"]: s for s in d["scripts"].values() if s.get("oc_id")}
+        la_bas = {r["oc_id"] for r in distants}
         for r in distants:
+            s = par_oc.get(r["oc_id"])
+            if s is not None and parti(s):
+                continue
+            if r.get("leger"):
+                if s is not None:
+                    for k in _LIBRES:
+                        s[k] = r[k]
+                    s.pop("absent", None)
+                continue
             nr = _cle_nom(r["nom"])
             seul = sum(1 for x in distants if _cle_nom(x["nom"]) == nr) == 1
-            libres = [x for x in d["scripts"].values() if not x.get("oc_id") and not x.get("prive")]
+            # Sans lien — ou dont le script d'OnlyChat n'existe plus : effacé
+            # là-bas puis refait sous le même nom, la copie restait « Effacé sur
+            # OnlyChat » pour toujours, et le script vivant, sans la marque,
+            # caché derrière « Les voir ». (Déjà vu absent à une lecture
+            # d'avant : une liste incomplète, une fois, ne fait changer personne
+            # de script.)
+            libres = [x for x in d["scripts"].values() if not x.get("prive")
+                      and (not x.get("oc_id") or (x.get("absent") and x["oc_id"] not in la_bas and not parti(x)))]
             # la copie de MyPuls (ou un script du site) qui porte ce nom, marque à part
             marques = [x for x in libres if marque(x["nom"]) and _cle_nom(x["nom"]) == nr]
-            s = par_oc.get(r["oc_id"])
+            if seul and len(marques) > 1 and (s is None or not marque(s["nom"])):
+                # plusieurs titres marqués pour un seul script là-bas : le site ne choisit pas, et le dit
+                n["ambigus"] += 1
+                ambigus.append(f"« {r['nom']} » ({len(marques)})")
             # (pas ce tour-ci si la copie attend ses paires : elle prendrait le lien
             # sans pouvoir se comparer, et resterait en « deux versions » pour de bon)
-            if s is not None and seul and len(marques) == 1 and not marque(s["nom"]) and _miroir(s) and nr not in attente:
-                # le script d'OnlyChat était arrivé ici avant sa copie de MyPuls :
-                # son reflet, jamais retouché, laisse le lien à la copie
-                _jeter(d, s, "remplacé par sa copie ONLYCHAT de MyPuls")
-                marques[0]["vault"] = marques[0].get("vault") or s.get("vault") or ""
-                del d["scripts"][s["cle"]]
-                del par_oc[r["oc_id"]]
-                s = None
+            if s is not None and seul and len(marques) == 1 and not marque(s["nom"]) and nr not in attente:
+                c = marques[0]
+                if _miroir(s):
+                    # le script d'OnlyChat était arrivé ici avant sa copie de MyPuls :
+                    # son reflet, jamais retouché, laisse le lien à la copie
+                    _jeter(d, s, "remplacé par sa copie ONLYCHAT de MyPuls")
+                    c["vault"] = c.get("vault") or s.get("vault") or ""
+                    del d["scripts"][s["cle"]]
+                    del par_oc[r["oc_id"]]
+                    s = None
+                elif not s.get("mp") and c.get("mp") and not c.get("oc_id") and not c.get("touche") and not c["mp"].get("conflit"):
+                    # Retouché ici (ou avec des messages bleus) : il garde son
+                    # travail et son lien, et prend le titre et le suivi de la
+                    # copie, restée brute. Avant : la copie brute à l'écran,
+                    # « Pas encore sur OnlyChat », son envoi refusé, et le script
+                    # travaillé — celui qui tourne là-bas — caché derrière « Les voir ».
+                    _reunir(d, s, c)
+                    n["relies"] += 1
             if s is None:
                 # Relié par le nom, mais seulement à un script qui porte la
                 # marque : sans ça, un homonyme sans marque (les anciens dossiers
@@ -444,6 +549,17 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
                     d["scripts"][s["cle"]] = s
                 else:
                     n["relies"] += 1
+                    if s.get("oc_id"):
+                        # son script d'OnlyChat a été effacé, celui-ci porte son nom :
+                        # c'est sa suite. Le contenu reste, pas les numéros de l'ancien
+                        # (étapes, messages d'après) ni ce qu'on savait de lui.
+                        par_oc.pop(s["oc_id"], None)
+                        for k in ("base", "conflit", "absent"):
+                            s.pop(k, None)
+                        for e in s["etapes"]:
+                            e["id"] = ""
+                            for q in e["apres"]:
+                                q["id"] = ""
                 s["oc_id"] = r["oc_id"]
                 s.pop("tente", None)
                 par_oc[r["oc_id"]] = s
@@ -472,17 +588,26 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
                 _greffer(s, r)
                 n["suivis"] += 1
             s["base"], s["v"] = r, s.get("v", 0) + 1
-        la = {r["oc_id"] for r in distants}
         for i, s in par_oc.items():
-            if i not in la and not s.get("absent"):
+            if i not in la_bas and not s.get("absent") and not parti(s):
                 s["absent"] = time.time()
                 n["absents"] += 1
         d["dossiers"], d["lu"] = dossiers, time.time()
         _ecrire(cle, d)
+    _dire(f"ambigus-{cle}", f"[scripts] {cle} : plusieurs scripts du site portent le même nom avec la marque, aucun n'est relié à OnlyChat : "
+                             f"{', '.join(sorted(ambigus))}" if ambigus else "")
     return n
 
 
-def _lire_onlychat(m: Dict[str, Any]) -> Dict[str, int]:
+def _lire_onlychat(m: Dict[str, Any], leger: bool = False) -> Dict[str, int]:
+    """`leger` : après un bouton de la liste (allumer, premier, ranger). Seuls
+    les réglages ont pu bouger, et ils sont dans la ligne de list_scripts
+    (vérifié le 31/12/2026 sur 15 scripts ; get_script, lui, ne rend ni
+    l'ordre, ni le dossier, ni « premier »). Un script déjà connu n'est donc
+    pas relu en entier. Sans ça chaque clic relisait tous les scripts un par
+    un : à 30 scripts, le troisième clic de la minute restait pendu au
+    limiteur d'OnlyChat (90 lectures par minute)."""
+    t0 = time.time()
     qui = {"creatorId": m["oc"], "platform": m["plateforme"]}
     dossiers = [{"id": str(x.get("id")), "nom": str(x.get("name") or ""), "ordre": x.get("order") or 0,
                  "actif": bool(x.get("isActive", True))} for x in oc.liste(oc.appeler("list_script_folders", qui), "folders") if x.get("id")]
@@ -490,6 +615,10 @@ def _lire_onlychat(m: Dict[str, Any]) -> Dict[str, int]:
     connus = {s["oc_id"]: s["base"] for s in lire(m["cle"])["scripts"].values() if s.get("oc_id") and s.get("base")}
     for x in oc.pages("list_scripts", qui, "scripts"):
         garde = connus.get(str(x.get("id")))
+        if garde and leger:
+            distants.append({"oc_id": str(x["id"]), "nom": str(x.get("name") or garde["nom"]), "leger": True,
+                             **{k: v for k, v in oc.script({**x, "steps": []}, m["plateforme"]).items() if k in _LIBRES}})
+            continue
         if garde and x.get("updatedAt") and garde["maj"] == x["updatedAt"]:
             # pas retouché depuis : inutile de le relire en entier
             r = {**garde, **{k: v for k, v in oc.script({**x, "steps": []}, m["plateforme"]).items() if k in _LIBRES}}
@@ -502,8 +631,14 @@ def _lire_onlychat(m: Dict[str, Any]) -> Dict[str, int]:
     # Avant de ranger : comparer une copie de MyPuls au script d'OnlyChat du
     # même nom demande de savoir quel média du vault est lequel sur OnlyChat.
     noms, ici, attente = {_cle_nom(r["nom"]) for r in distants}, lire(m["cle"])["scripts"], set()
+    la_bas = {r["oc_id"] for r in distants}
     for s in list(ici.values()):
-        if s.get("mp") and not s.get("oc_id") and not s.get("prive") and marque(s["nom"]) and _cle_nom(s["nom"]) in noms:
+        # (aussi la copie dont le script d'OnlyChat a disparu : elle peut reprendre un script du même nom)
+        if (s.get("mp") and (not s.get("oc_id") or (s.get("absent") and s["oc_id"] not in la_bas)) and not s.get("prive")
+                and marque(s["nom"]) and _cle_nom(s["nom"]) in noms):
+            if leger:
+                attente.add(_cle_nom(s["nom"]))     # pas d'appariement dans la requête d'un clic : au prochain tour
+                continue
             try:
                 _apparier(m, [x["id"] for e in s["etapes"] for x in e["medias"] if x["src"] == "mym"],
                           [sans_marque(s["nom"])], [s.get("vault") or ""])
@@ -515,9 +650,9 @@ def _lire_onlychat(m: Dict[str, Any]) -> Dict[str, int]:
                 print(f"[scripts] {m['cle']} « {s['nom']} » : médias pas encore appariés ({ex}), relié au prochain tour", flush=True)
     relies = {s.get("oc_id") for s in ici.values()}
     n = recevoir(m["cle"], [r for r in distants if r["oc_id"] in relies or _cle_nom(r["nom"]) not in attente],
-                 sorted(dossiers, key=lambda z: z["ordre"]), attente)
+                 sorted(dossiers, key=lambda z: z["ordre"]), attente, depuis=t0)
     n["attente"] = len(attente)
-    _reconnaitre(m, distants)
+    _reconnaitre(m, [r for r in distants if not r.get("leger")])
     return n
 
 
@@ -611,7 +746,10 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
 
     def lignes(ici: List[str], la: List[str], connues: List[str]) -> List[str]:
         parties = [x for x in connues if x not in la]
-        return [x for x in ici if x not in parties] + [x for x in la if x not in ici]
+        # Ne s'ajoute que ce qui est NEUF là-bas. Une ligne que MyPuls avait
+        # déjà et qui n'est plus ici a été retirée ou réécrite ici exprès : elle
+        # revenait (à côté de sa version réécrite) dès qu'un prix changeait là-bas.
+        return [x for x in ici if x not in parties] + [x for x in la if x not in ici and x not in connues]
     neuves, repris = [], set()
     for k, em in enumerate(sm["etapes"]):
         v = par_mp.get(em.get("mp_id") or "")
@@ -777,6 +915,19 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any]) -> Dict
                 avant = copy.deepcopy(s)
                 for a, b in zip(s["etapes"], (base if ici == _la(base) else neuf)["etapes"]):
                     a["mp_id"] = b["mp_id"]         # même place, même contenu : c'est la même étape
+                # Suivre, oui — sauf si une étape travaillée ici (message
+                # d'avant, messages d'après, promo, rythme : MyPuls ne les
+                # connaît pas, « pas touché » ne les regarde pas) n'y survit
+                # pas : refaite là-bas sous un autre numéro avec un texte
+                # corrigé, ou vidée de ses médias, elle arrivait brute et son
+                # travail partait sans un mot. Là, les deux versions attendent.
+                essai = copy.deepcopy(s)
+                _suivre(essai, sm, paires, base)
+                gardees = {e["cle"] for e in essai["etapes"]}
+                if any(e["cle"] not in gardees and not _etape_nue(e) for e in s["etapes"]):
+                    mp["conflit"] = sm
+                    n["conflits"] += 1
+                    continue
                 _suivre(s, sm, paires, base)
                 mp["base"] = neuf
                 mp.pop("conflit", None)
@@ -808,18 +959,26 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any]) -> Dict
                 base["nom"] = titre
             mp.update(titre=str(x.get("name") or ""), maj=str(x.get("updated_at") or ""), actif=bool(x.get("active")), ligne="")
         d["importes"], d["lu_mp"] = sorted(faits), time.time()
+        # ceux que MyPuls a sans la marque : pas copiés (c'est la règle), mais comptés et dits
+        ici = {str(y.get("mypuls") or "") for y in d["scripts"].values()} | set(par_mp)
+        n["hors"] = sum(1 for x in tous if not marque(x.get("name")) and str(x["id"]) not in ici)
         _ecrire(cle, d)
+    _dire(f"autres-{cle}", f"[scripts] {cle} : {n['autres']} script(s) de MyPuls sans ONLYCHAT dans le titre ne sont pas suivis "
+                            f"(dont {n['hors']} absents du site)" if n["autres"] else "")
     return n
 
 
-def synchroniser(cle: str, attendre: bool = False, force: bool = False, entier: bool = False, mypuls: bool = True) -> Dict[str, Any]:
+def synchroniser(cle: str, attendre: bool = False, force: bool = False, entier: bool = False, mypuls: bool = True,
+                 leger: bool = False) -> Dict[str, Any]:
     """Relit MyPuls puis OnlyChat pour une model, en fond, une seule fois à la
     fois. MyPuls d'abord : ses copies ONLYCHAT doivent être sur le site avant
     que les scripts d'OnlyChat cherchent à qui se relier. Si MyPuls échoue,
     OnlyChat n'est pas lu ce tour-là — sinon chaque script d'OnlyChat se
     ferait un reflet sans marque, à défaire ensuite. `entier` : relire tous les
     scripts de MyPuls, même ceux dont la ligne n'a pas bougé. `mypuls=False` :
-    après un clic qui n'a touché qu'OnlyChat (un interrupteur), lui seul."""
+    après un clic qui n'a touché qu'OnlyChat (un interrupteur), lui seul.
+    `leger` : ce clic n'a touché qu'un réglage, la liste d'OnlyChat suffit
+    (voir _lire_onlychat)."""
     e = _SYNCHRO.setdefault(cle, {"en_cours": False, "erreur": "", "fait": 0, "bilan": {}, "mypuls": {}})
     limite = time.time() + ATTENTE_S
     while True:
@@ -843,12 +1002,12 @@ def synchroniser(cle: str, attendre: bool = False, force: bool = False, entier: 
             if mypuls and m["onlychat"] and "mypuls" in m:
                 e["mypuls"] = _lire_mypuls(m, entier)
             if m["oc"] and oc.cles():
-                e["bilan"] = _lire_onlychat(m)
+                e["bilan"] = _lire_onlychat(m, leger)
             e["erreur"] = ""
         except (oc.Erreur, Refus) as ex:
             e["erreur"] = str(ex)
         except Exception as ex:                                    # noqa: BLE001
-            print(f"[scripts] lecture de MyPuls et d'OnlyChat pour {cle} : {type(ex).__name__} {ex}", flush=True)
+            print(f"[scripts] lecture de MyPuls et d'OnlyChat pour {cle} : {_sans_adresse(ex)}", flush=True)
             e["erreur"] = f"La lecture de MyPuls et d'OnlyChat a échoué ({type(ex).__name__})."
         finally:
             # aussi après une panne : sinon la page relance toutes les 5 s
@@ -1269,9 +1428,31 @@ def _relier(cle: str) -> Dict[str, Any]:
     return m
 
 
+#: Les envois en route : (model, script). En mémoire — le site tourne dans un seul processus.
+_ENVOIS: set = set()
+
+
 def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     """`essai` : dit seulement ce qui changerait. Sinon l'envoie, puis relit
     OnlyChat, qui a le dernier mot sur ce qui est enregistré."""
+    if essai:
+        return _envoyer(cle, sid, v, True)
+    # Un seul envoi à la fois par script : deux clics à une seconde d'écart
+    # (deux onglets, deux admins) passaient tous deux le contrôle du nom et
+    # créaient deux scripts sur OnlyChat. Le second, arrivé après la fin du
+    # premier, tombe sur le contrôle de version. (`tente` ne sert pas à ça : il
+    # reste posé après une réponse perdue et bloquerait le nouvel essai.)
+    with _VERROU:
+        if (cle, sid) in _ENVOIS:
+            raise Refus("Un envoi de ce script est déjà en cours : attends qu'il finisse.")
+        _ENVOIS.add((cle, sid))
+    try:
+        return _envoyer(cle, sid, v, False)
+    finally:
+        _ENVOIS.discard((cle, sid))
+
+
+def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     m = _relier(cle)
     s = lire(cle)["scripts"].get(sid)
     if not s or int(v or 0) != int(s.get("v", 1)):
@@ -1353,7 +1534,9 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
             # met à jour ce script au lieu d'en créer un deuxième
             d = lire(cle)
             if sid in d["scripts"]:
-                d["scripts"][sid]["oc_id"] = oid
+                # (l'heure aussi : une relecture commencée avant la création ne
+                # l'a pas dans sa liste, elle le dirait « effacé sur OnlyChat »)
+                d["scripts"][sid].update(oc_id=oid, envoye=time.time())
                 d["scripts"][sid].pop("tente", None)
                 _ecrire(cle, d)
     r = oc.script(oc.objet(oc.appeler("get_script", {**qui, "scriptId": oid}), "script"), m["plateforme"])
@@ -1367,6 +1550,7 @@ def envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         for k in _LIBRES:
             x[k] = r[k]
         x["base"], x["v"], x["envoye"] = r, x.get("v", 1) + 1, time.time()
+        x.pop("absent", None)           # il vient d'être relu là-bas : il y est
         _ecrire(cle, d)
     # ce qu'OnlyChat a gardé autrement que demandé se voit, au lieu de passer
     ecarts = differences(s, r)
@@ -1406,8 +1590,11 @@ def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any
             oc.appeler("duplicate_script", {**ce, "name": _nom_oc(s)[:190] + " (copie)"})
         else:
             raise Refus("Action inconnue.")
-    synchroniser(cle, attendre=True, force=True, mypuls=False)
-    return {}
+    e = synchroniser(cle, attendre=True, force=True, mypuls=False, leger=True)
+    # Le clic est parti ; si la relecture n'a pas pu suivre (une autre dure
+    # encore, ou OnlyChat n'a pas répondu), l'écran le dit au lieu de montrer
+    # l'ancien état comme si le clic n'avait rien fait.
+    return {"pas_relu": True} if e.get("en_cours") or e.get("erreur") else {}
 
 
 def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
@@ -1423,6 +1610,13 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
         elif action == "corbeille":
             if s.get("oc_id") and not s.get("absent"):
                 raise Refus("Ce script vit sur OnlyChat : efface-le là-bas, il partira d'ici aussi.")
+            mp = s.get("mp") or {}
+            if mp and not mp.get("absent") and marque(mp.get("titre")):
+                # Retirée d'ici, la copie revenait brute à la lecture suivante
+                # (deux minutes au plus) : le travail fait sur le site restait
+                # dans la corbeille, que rien ne sait rouvrir.
+                raise Refus("Ce script suit sa copie de MyPuls : retiré d'ici, il reviendrait à la prochaine lecture. "
+                            "Pour l'enlever, retire ONLYCHAT de son titre sur MyPuls, ou efface-le là-bas.")
             _jeter(d, s, "retiré")
             del d["scripts"][sid]
         elif action == "copier":
@@ -1588,9 +1782,12 @@ def _secondes(v: Any) -> Optional[int]:
 
 def _instant(v: Any) -> Optional[float]:
     try:
-        return datetime.datetime.fromisoformat(str(v or "").strip().replace("Z", "+00:00")).timestamp()
+        t = datetime.datetime.fromisoformat(str(v or "").strip().replace("Z", "+00:00"))
     except ValueError:
         return None
+    # sans fuseau : lue en UTC, pas à l'heure du serveur — les dates de MyPuls
+    # et d'OnlyChat se comparent entre elles
+    return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
 
 
 def _genre(t: Any) -> str:
@@ -1668,15 +1865,18 @@ def _vault_entier(m: Dict[str, Any], dossier: str) -> List[Dict[str, Any]]:
             for k, x in sorted(vus.items(), key=lambda z: (len(z[0]), z[0]))]
 
 
-def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -> None:
+def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], frais: bool = False) -> None:
     """Apparie le dossier du vault `c` au dossier OnlyChat du même nom `f`, et
-    note dans la fiche ce qui a été fait, ou pourquoi rien ne l'a été."""
+    note dans la fiche ce qui a été fait, ou pourquoi rien ne l'a été.
+    `frais` : un nouvel essai après un refus relit la liste d'OnlyChat au lieu
+    de la reprendre du cache de 10 min (le refus « passager » durait sinon un
+    quart d'heure : la même liste rendait le même refus)."""
     A: List[Dict[str, Any]] = []
     B: List[Dict[str, Any]] = []
     refus = "" if f.get("mym") else "sur OnlyChat, ce dossier ne vient pas du vault MYM"
     if not refus:
         A = _vault_entier(m, c["id"])
-        l = medias_onlychat(m, f["id"])
+        l = medias_onlychat(m, f["id"], force=frais)
         if len(l) != f["n"]:
             l = medias_onlychat(m, f["id"], force=True)
         B = [{"id": y["id"], "genre": _genre(y["type"]), "duree": _secondes(y["duree"]), "quand": _instant(y.get("cree"))} for y in l]
@@ -1704,7 +1904,8 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
                 # autre numéro, en tête de liste : pris pour un nouveau, il était
                 # relié au premier média du vault qui attendait — une paire fausse.
                 # Dès qu'un jumeau connu manque, l'ordre du dossier ne prouve plus rien.
-                refus = f"{partis} média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat : l'ordre n'y est pas sûr"
+                refus = (f"{partis} média(s) déjà reliés n'ont pas (ou plus) leur jumeau dans ce dossier sur OnlyChat : l'ordre n'y est pas sûr. "
+                         "Si une fiche a été déplacée là-bas, remets-la dans ce dossier")
             elif (len(ra) < len(A) or len(rb) < len(B)) and (ra != A[len(A) - len(ra):] or rb != B[:len(rb)]):
                 # déjà apparié en partie : seuls des médias arrivés après, des
                 # deux côtés, peuvent encore l'être
@@ -1721,6 +1922,13 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
                     refus = "OnlyChat ne liste plus ces médias du plus récent au plus ancien"
                 elif ib and ib[0] - ib[-1] > LOT_S:
                     refus = "importé en plusieurs fois sur OnlyChat : l'ordre n'est pas sûr"
+                elif ia and ib and max(ia) >= min(ib):
+                    # Une photo retirée du vault et une autre déposée après
+                    # l'import : même nombre des deux côtés, et entre photos rien
+                    # d'autre ne se contrôle — quatre paires fausses sur six à
+                    # l'essai. Un média déposé après la création des fiches
+                    # d'OnlyChat ne peut pas être l'une d'elles.
+                    refus = "un média du vault a été déposé après l'import de ce dossier sur OnlyChat : les deux ne se répondent plus, réimporte-le"
                 else:
                     neuves, f2, refus = _rangs(ra, rb)
                     if not refus:
@@ -1733,7 +1941,9 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any]) -
         essais = 0 if not refus else int(vieux.get("essais") or 0) + 1 if vieux.get("refus") and vieux.get("vu") == [c["n"], f["n"]] else 1
         d["apparies"][c["id"]] = {"oc": f["id"], "nom": c["nom"], "vu": [c["n"], f["n"]], "n": len(A), "n_oc": len(B),
                                   "faits": sum(1 for x in A if x["id"] in paires), "flous": flous[:500], "flous_oc": flous_oc[:500],
-                                  "refus": refus, "essais": essais, "le": time.time()}
+                                  "refus": refus, "essais": essais, "le": time.time(),
+                                  # refusé : ses numéros, pour savoir qu'un script attend ce dossier-là même s'il porte un autre nom
+                                  **({"ids": [x["id"] for x in A][:3000]} if refus and A else {})}
         _ecrire(m["cle"], d)
     if refus or flous:
         print(f"[scripts] {m['cle']} dossier « {c['nom']} » : {refus or f'{len(flous)} média(s) à la place incertaine, laissés sans jumeau'}", flush=True)
@@ -1788,15 +1998,22 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
             continue
         vu = lire(m["cle"])["apparies"].get(c["id"])
         connu = bool(vu and vu.get("oc") == eux[0]["id"] and vu.get("vu") == [c["n"], eux[0]["n"]])
+        # Le dossier qui tient un média encore voulu est celui du script, quel
+        # que soit son nom (« BAIN ONLYCHAT » rangé dans « 1. BAIN ROSE ») :
+        # sans ça son refus n'était ni réessayé ni dit, et la copie restait en
+        # « deux versions » sans raison à l'écran.
+        proche = proche or bool(vu and set(manque) & set(vu.get("ids") or []))
+        reessai = False
         if connu and proche and vu.get("refus") and time.time() - float(vu.get("le") or 0) > _attente_refus(vu):
             # Un refus peut être passager (juste après l'import, une vidéo
             # encore sans durée, une liste incomplète) : gardé pour toujours, le
             # script restait « médias manquants » sans fin. Le dossier du script
             # est réessayé ; les autres attendent que leur nombre bouge.
-            connu = False
+            connu, reessai = False, True
         if not connu:
-            _apparier_dossier(m, c, eux[0])
+            _apparier_dossier(m, c, eux[0], frais=reessai)
             vu = lire(m["cle"])["apparies"].get(c["id"]) or {}
+            proche = proche or bool(set(manque) & set(vu.get("ids") or []))
         n = sum(1 for i in manque if i in (vu.get("flous") or []))
         if vu.get("refus") and proche:
             pourquoi.append(f"« {c['nom']} » : {vu['refus']}")
@@ -1863,7 +2080,7 @@ def vignette(cle: str, src: str, i: str) -> Path:
             try:
                 b = _telecharger(_entier(m, i))
             except Exception as e:                                 # noqa: BLE001
-                print(f"[scripts] grande photo {i} : {type(e).__name__} {e}", flush=True)
+                print(f"[scripts] grande photo {i} : {_sans_adresse(e, texte=False)}", flush=True)
                 f = f.with_name(f.stem + "-p.jpg")   # la petite, sans prendre la place de la grande
                 if f.exists():
                     return f
@@ -2025,7 +2242,9 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
         mp = s.get("mp")
         if mp:
             # la copie de MyPuls : son interrupteur se lit ici, il ne se règle que là-bas
-            x["mp"] = {"id": mp["id"], "titre": mp.get("titre") or "", "actif": bool(mp.get("actif")), "etat": etat_mp(s, inverse)}
+            x["mp"] = {"id": mp["id"], "titre": mp.get("titre") or "", "actif": bool(mp.get("actif")), "etat": etat_mp(s, inverse),
+                       # MyPuls la redonnerait à la lecture suivante : la corbeille le dit avant de demander
+                       "suivi": bool(marque(mp.get("titre")) and not mp.get("absent"))}
             if mp.get("conflit"):
                 x["choix_mp"] = _ecarts_mp(s, mp["conflit"], inverse)
         scripts.append(x)
@@ -2171,7 +2390,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             r = jsonify({"ok": False, "erreur": str(e)})
             r.status_code = 400
         except Exception as e:                                     # noqa: BLE001
-            print(f"[scripts] {request.path} : {type(e).__name__} {e}", flush=True)
+            print(f"[scripts] {request.path} : {_sans_adresse(e)}", flush=True)
             r = jsonify({"ok": False, "erreur": f"Le site n'y arrive pas ({type(e).__name__})."})
             r.status_code = 500
         r.headers["Cache-Control"] = "no-store"
@@ -2216,7 +2435,7 @@ def register(app, deps: Dict[str, Any]) -> None:
             r = jsonify({"ok": False, "erreur": str(e), "etat": _CLE.etat()})
             r.status_code = 400
         except Exception as e:                                     # noqa: BLE001
-            print(f"[scripts] {request.path} : {type(e).__name__} {e}", flush=True)
+            print(f"[scripts] {request.path} : {_sans_adresse(e)}", flush=True)
             r = jsonify({"ok": False, "erreur": f"Le site n'y arrive pas ({type(e).__name__})."})
             r.status_code = 500
         r.headers["Cache-Control"] = "no-store"
@@ -2261,7 +2480,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         try:
             f = vignette(cle, src, i)
         except Exception as e:                                     # noqa: BLE001
-            print(f"[scripts] vignette {cle} {src} {i} : {type(e).__name__} {e}", flush=True)
+            print(f"[scripts] vignette {cle} {src} {i} : {_sans_adresse(e, texte=False)}", flush=True)
             abort(404)
         r = send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=86400)
         r.headers["Cache-Control"] = "private, max-age=86400"
@@ -2397,7 +2616,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         try:
             f = sd.vignette(_dk(model(cle)), i)
         except Exception as e:                                     # noqa: BLE001
-            print(f"[scripts] vignette Drive {cle} {i} : {type(e).__name__} {e}", flush=True)
+            print(f"[scripts] vignette Drive {cle} {i} : {_sans_adresse(e, texte=False)}", flush=True)
             abort(404)
         r = send_file(str(f), mimetype="image/jpeg", conditional=True, max_age=86400)
         r.headers["Cache-Control"] = "private, max-age=86400"
