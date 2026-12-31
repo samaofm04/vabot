@@ -86154,6 +86154,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
     except Exception as _am_e:
         log.error(f"assistant_models register échoué: {_am_e}")
 
+    # Brief du matin : le journal des briefs composes a 9 h (cogs/alertes.py) ;
+    # le proprietaire seul, lecture seule.
+    try:
+        import brief_direction
+        brief_direction.register(app, {"is_auth": is_auth, "is_proprio": _est_proprietaire})
+    except Exception as _bm_e:
+        log.error(f"brief_direction register échoué: {_bm_e}")
+
     # Playground de Bamboula (ChatNow) : il joue le fan, le vrai cerveau repond ;
     # le proprietaire seul, et rien ne part chez les fans.
     try:

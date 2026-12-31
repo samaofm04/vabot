@@ -27,6 +27,7 @@ from discord.ext import commands, tasks
 
 import alertes_clics
 import alertes_echeances as ae
+import brief_direction
 
 
 def _machine_prod() -> bool:
@@ -106,6 +107,12 @@ class Alertes(commands.Cog):
             # a part : une mesure Discord ratee ne doit pas taire les clics.
             # Mode essai tant que data/alertes_clics_reglage.json ne dit pas « reel »
             await asyncio.to_thread(alertes_clics.tour)
+        except Exception:
+            traceback.print_exc()
+        try:
+            # le brief du matin, une fois par jour, en essai par defaut. Son
+            # propre try : une alerte en panne ne doit pas l'emporter.
+            await asyncio.to_thread(brief_direction.tour)
         except Exception:
             traceback.print_exc()
 
