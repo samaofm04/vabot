@@ -176,6 +176,17 @@ il.CONFIG_FICHIER, il.ETAT_FICHIER = TMP / "il.json", TMP / "il_etat.json"
 I_ON = {"discord_actif": True}
 cas("infloww_liens", il.CONFIG_FICHIER, I_ON, il.discord_actif, {"discord_actif": False}, ({"discord_actif": "true"},), sans=False)
 
+# ─── noms_equipe : la liste des VA, dans le salon du POLE IG ───
+import noms_equipe as ne
+ne.ETAT = TMP / "noms.json"
+N_ON = {"racines": {"5": "Odin"}, "pole": {"ouvert": True, "salon": "9", "noms": {"5": True}}}
+N_OFF = {**N_ON, "pole": {**N_ON["pole"], "ouvert": False}}
+poser = cas("noms_equipe", ne.ETAT, N_ON, lambda: bool(ne.etat()["pole"].get("ouvert")), N_OFF, ({**N_ON, "pole": {**N_ON["pole"], "ouvert": "non"}},), sans=False)
+poser(None, N_ON)
+verifier("noms_equipe efface : les noms et le salon sont repris de la copie", ne.nom_pole("5") == "Odin" and ne.etat()["pole"]["salon"] == "9")
+ne.noter_proposes({"6": "Paul"})
+verifier("noms_equipe : le bot reecrit le fichier, la liste reste coupee", not ne.etat()["pole"].get("ouvert") and ne.ETAT.exists())
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)

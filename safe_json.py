@@ -246,7 +246,7 @@ def load(path, default: Any = None) -> Any:
 
 def load_reglages(path, default: Any = None, interrupteurs: tuple = ("mode",)) -> Any:
     """Comme load(), pour un fichier qui porte un INTERRUPTEUR (« mode », ou les
-    cles d'`interrupteurs`) : il ne vient jamais de la copie `.prev`.
+    cles d'`interrupteurs`, « a.b » pour une cle rangee dans « a ») : il ne vient jamais de la copie `.prev`.
 
     Pourquoi : le 31/12/2026, sur huit fonctions en essai, effacer ou abîmer le
     réglage pour couper RALLUMAIT la fonction. La copie disait encore « reel »,
@@ -280,7 +280,16 @@ def load_reglages(path, default: Any = None, interrupteurs: tuple = ("mode",)) -
             d = json.loads(p.with_suffix(p.suffix + ".prev").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return default
-        return {k: v for k, v in d.items() if k not in interrupteurs} if isinstance(d, dict) else default
+        if not isinstance(d, dict):
+            return default
+        for cle in interrupteurs:
+            *chemin, fin = cle.split(".")
+            la: Any = d
+            for k in chemin:
+                la = la.get(k) if isinstance(la, dict) else None
+            if isinstance(la, dict):
+                la.pop(fin, None)
+        return d
 
 
 _LUS: dict = {}
