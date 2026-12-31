@@ -69,6 +69,8 @@ SUIVIES = {1733: "Emma MYM", 1116: "Lola MYM", 2896: "Alicia MYM",
 _VERROU = threading.RLock()
 _PRIS: Dict[Tuple[int, str], Dict[str, Any]] = {}       # (compte, fan) -> {"at","uid","nom"}
 _JOURNAL = {"plein": False}
+#: La derniere lecture de chaque compte : {cid: {"t", "fans", "compte", "marche"}}.
+LECTURES: Dict[int, Dict[str, Any]] = {}
 _DIT: Dict[str, str] = {}
 
 
@@ -299,6 +301,9 @@ def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
                 _dire(f"lu{cle}", f"{c['pseudo']} illisible : {e}")
                 continue
             _dire(f"lu{cle}", "")
+            # Les red points des managers (red_points_managers) relisent cette
+            # lecture : MyPuls n'est interroge qu'une fois par minute.
+            LECTURES[int(c["id"])] = {"t": maintenant, "fans": list(fans), "compte": c, "marche": marche}
             if not fans:
                 if vieux.get("id"):
                     code, _ = api("DELETE", f"/channels/{salon}/messages/{vieux['id']}")

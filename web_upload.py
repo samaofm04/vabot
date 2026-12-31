@@ -74622,6 +74622,7 @@ def create_app():
             if marches:
                 pseudo = str(m.get("username") or "").lower()
                 sortie[pseudo] = {"affiche": str(m.get("affiche") or m.get("username") or pseudo),
+                                  "did": str(m.get("id") or ""),
                                   "marches": [x for x in ("OF", "MYM") if x in marches],
                                   "shifts": [x for x in ("2-8", "8-14", "14-20", "20-2") if x in shifts] or ["2-8", "8-14", "14-20", "20-2"],
                                   "shifts_dits": bool(shifts)}
@@ -74874,6 +74875,17 @@ def create_app():
                     _af._dire("tour", "")
                 except Exception as e:                  # noqa: BLE001
                     _af._dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                # Les red points des managers (31/12/2026) : relisent la lecture
+                # de la minute qu'alertes_fans vient de faire.
+                try:
+                    import red_points_managers as _rpm
+                    _rpm.un_tour(_rm_managers)
+                    _rpm._dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    try:
+                        _rpm._dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                    except NameError:
+                        print(f"[red-points] import impossible : {e}", flush=True)
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_fans, daemon=True, name="alertes-fans").start()
 
