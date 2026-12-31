@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""Un interrupteur coupe reste coupe, dans tous les modules qui ecrivent a des
+personnes. Le 31/12/2026 : effacer ou abimer le reglage RALLUMAIT la fonction,
+la copie de secours (.prev) disait encore « allume » et safe_json.load la
+remettait meme sur le disque. Rien ici ne touche data/ ni le reseau.
+    python tests_interrupteurs.py
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import safe_json
+
+TMP = Path(tempfile.mkdtemp())
+OK, KO = 0, []
+
+
+def verifier(nom, cond, detail=""):
+    global OK
+    if cond:
+        OK += 1
+    else:
+        KO.append(f"{nom} {detail}")
+
+
+def essayer(lire):
+    try:
+        return lire()
+    except Exception as e:                                # noqa: BLE001
+        return f"plante ({type(e).__name__})"
+
+
+def cas(module, fichier, allume, lire, eteint, faux_types=(), sans=None):
+    """`allume` / `eteint` : le contenu des deux etats ; `lire()` -> allume ?
+    `faux_types` : des valeurs qui ne doivent pas allumer ; `sans` : ce que la
+    fonction doit dire quand rien n'a jamais ete regle."""
+    fichier = Path(fichier)
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    prev = fichier.with_suffix(fichier.suffix + ".prev")
+
+    def poser(contenu, copie):
+        for _ in range(2):
+            safe_json.write(fichier, copie, backup=True)
+        fichier.unlink() if contenu is None else fichier.write_text(contenu, encoding="utf-8")
+
+    casses = [("efface", None), ("abime", json.dumps(allume)[:-1]), ("vide", ""), ("liste", json.dumps([allume]))]
+    casses += [(f"mauvais type {i + 1}", json.dumps(x)) for i, x in enumerate(faux_types)]
+    for nom, contenu in casses:
+        poser(contenu, allume)
+        # Lu DEUX fois : la premiere lecture remettait la copie a la place du fichier.
+        lus = [essayer(lire), essayer(lire)]
+        verifier(f"{module}, reglage {nom}, copie allumee : coupe", lus == [False, False], lus)
+        verifier(f"{module}, reglage {nom} : la lecture ne recree ni ne reecrit rien",
+                 not fichier.exists() if contenu is None else fichier.read_text(encoding="utf-8") == contenu)
+    poser(json.dumps(allume), eteint)
+    verifier(f"{module}, fichier sain allume : allume", lire() is True)
+    poser(json.dumps(eteint), allume)
+    verifier(f"{module}, fichier sain coupe : coupe", lire() is False)
+    if sans is not None:
+        fichier.unlink()
+        prev.unlink()
+        verifier(f"{module}, jamais regle : {'allume' if sans else 'coupe'}", lire() is sans)
+    return poser
+
+
+# ─── proxeasy : les logins des proxys, dans les salons des VA ───
+import proxeasy
+proxeasy.ETAT = TMP / "proxeasy_salons.json"
+P_ON = {"mode": "tous", "salons": {"101": {"messages": ["1"]}}, "alertes": {}}
+P_OFF = {**P_ON, "mode": "arret"}
+poser = cas("proxeasy", proxeasy.ETAT, P_ON, lambda: proxeasy.etat()["mode"] != "arret", P_OFF,
+            ({**P_ON, "mode": ["tous"]}, {**P_ON, "mode": "Tous"}), sans=False)
+poser(None, P_ON)
+verifier("proxeasy efface : les messages deja postes sont repris de la copie", proxeasy.etat()["salons"] == P_ON["salons"])
+VU = []
+proxeasy.cle, proxeasy.services = lambda: "k", lambda k: VU.append("lu") or []
+proxeasy.noter_test = lambda *a: None
+
+
+def parcourir(d, bilan, servs, k):
+    VU.append(d["mode"])
+    proxeasy.ETAT.unlink(missing_ok=True)                 # il efface pendant le releve
+    proxeasy._discord = lambda m, c, j=None, **k: {"id": "77", "content": (j or {}).get("content")}
+    proxeasy._tenir(d, "102", 2529, ["hote", "port", "nom", "mdp"])   # le salon suivant se poste
+
+
+proxeasy._parcourir = parcourir
+poser(json.dumps(P_ON), P_ON)
+proxeasy.synchroniser()
+verifier("proxeasy efface pendant un releve : la fin du releve ne rallume pas",
+         VU == ["lu", "tous"] and proxeasy.etat()["mode"] == "arret", VU)
+
+print(f"{OK} réussites, {len(KO)} échecs")
+for k in KO:
+    print("  -", k)
+sys.exit(1 if KO else 0)
