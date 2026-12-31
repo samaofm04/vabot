@@ -692,6 +692,26 @@
           box.appendChild(ligne);
         });
       }
+      if (S.admin) {
+        // le site refuse un nouveau jeton sous un nom déjà accepté : sans ce
+        // bouton, une machine réinstallée ne pourrait plus jamais revenir
+        (v.acceptees || []).forEach(function (nom) {
+          var ligne = document.createElement('div'), b = document.createElement('button');
+          ligne.style.marginTop = '8px';
+          ligne.appendChild(document.createTextNode(fmt(T.visage_deja, { nom: nom }) + ' '));
+          b.type = 'button'; b.className = 'sia-lien'; b.textContent = T.visage_retirer; b.style.marginLeft = '6px';
+          b.addEventListener('click', function () {
+            b.disabled = true;
+            post('/studio-ia/visage/machine/' + encodeURIComponent(nom) + '/refuser').then(function (d) {
+              if (d.visage) { S.visage = d.visage; }
+              if (!d.ok) { toast(d.erreur || T.erreur_reseau, 'error'); }
+              rendreMachine();
+            }).catch(function () { b.disabled = false; toast(T.erreur_reseau, 'error'); });
+          });
+          ligne.appendChild(b);
+          box.appendChild(ligne);
+        });
+      }
       if (S.admin && v.commande) {
         box.appendChild(document.createElement('br'));
         box.appendChild(document.createTextNode(T.visage_sans_machine_admin || ''));
