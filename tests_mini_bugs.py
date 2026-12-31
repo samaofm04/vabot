@@ -2,8 +2,9 @@
 Seuls les blocs des correctifs entrés dans cette sortie sont ici ; les numéros
 sont ceux de la suite d'origine.
 
-  M-02  web_upload._ventes_contexte : `mypuls` n'existait pas dans la fonction ;
-        le classeur des ventes sortait à 1,14 et à 0 % de commission.
+  M-02  classeur des ventes (l'Excel, et le Google Sheet après un envoi à la
+        main) : 1,14 et 0 % de commission pour tous. Le site calculait ça dans
+        une copie où `mypuls` n'existait pas ; il n'y a plus qu'une fonction.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -150,15 +151,30 @@ def client_admin():
 def bloc_m02():
     import mypuls
     import ventes_export
+    import ventes_sheet
     c = client_admin()
     recu = {}
     garde = (mypuls.fetch_team_stats, mypuls.get_eur_usd_rate, mypuls.get_chatter_meta,
              ventes_export.construire_xlsx)
+    garde_sheet = {n: getattr(ventes_sheet, n) for n in ("sheet_id", "disponible", "pousser", "pousser_async",
+                                                         "contexte_reel")}
     commissions = {"Alice": 12.5, "Bob": 8.0}
 
     def faux_xlsx(tx, **k):
         recu.update(k)
         return b"PK-faux-classeur"
+
+    def sorties():
+        """Les trois sorties du site : {nom: (code, ce que le classeur reçoit)} et le journal."""
+        out, dit = {}, ""
+        for nom, demande in (("Excel", lambda: c.get("/chatters/ventes.xlsx?start=2026-12-01&end=2026-12-15")),
+                             ("bouton Google Sheets", lambda: c.post("/chatters/ventes_sheet", data={})),
+                             ("adresse /ventes-sheet", lambda: c.get("/ventes-sheet"))):
+            recu.clear()
+            with journal() as j:
+                code = demande().status_code
+            out[nom], dit = (code, recu.get("commissions"), recu.get("eur_usd")), dit + j.getvalue()
+        return out, dit
 
     mypuls.fetch_team_stats = lambda *a, **k: {
         "ok": True, "totals": {}, "chatters": [], "diagnostic": {},
@@ -167,29 +183,38 @@ def bloc_m02():
     mypuls.get_eur_usd_rate = lambda *a, **k: {"rate": 1.0731}
     mypuls.get_chatter_meta = lambda nom: {"commission_pct": commissions[nom]}
     ventes_export.construire_xlsx = faux_xlsx
+    ventes_sheet.sheet_id, ventes_sheet.disponible = (lambda: "classeur-d-essai"), (lambda: True)
+    ventes_sheet.pousser = lambda tx, *a, **k: recu.update(k) or {"ok": True, "lignes": len(tx)}
+    ventes_sheet.pousser_async = lambda tx, *a, **k: recu.update(k) or True
     try:
-        with journal() as j:
-            r = c.get("/chatters/ventes.xlsx?start=2026-12-01&end=2026-12-15")
-        check("export Excel des ventes : la route répond 200", r.status_code == 200,
-              (r.status_code, r.get_data(as_text=True)[:200]))
-        check("… le classeur reçoit le taux EUR/USD du jour (avant : toujours 1,14)",
-              recu.get("eur_usd") == 1.0731, recu.get("eur_usd"))
-        check("… et la commission de CHAQUE chatteur (avant : aucune, donc 0 % pour tous)",
-              recu.get("commissions") == commissions, recu.get("commissions"))
-        check("… sans repli annoncé au journal", "[ventes]" not in j.getvalue(), j.getvalue()[:300])
+        out, _ = sorties()
+        for nom, (code, comm, taux) in out.items():
+            check(f"ventes, {nom} : le taux du jour et la commission de CHAQUE chatteur (avant : 1,14 et 0 %)",
+                  (code, comm, taux) == (200, commissions, 1.0731), (code, comm, taux))
         # un taux illisible ne passe plus en silence
-        recu.clear()
         mypuls.get_eur_usd_rate = lambda *a, **k: {}
-        with journal() as j:
-            r = c.get("/chatters/ventes.xlsx?start=2026-12-01&end=2026-12-15")
-        check("taux illisible : 1,14 par défaut, et c'est DIT au journal",
-              r.status_code == 200 and recu.get("eur_usd") == 1.14 and "[ventes] taux EUR/USD illisible" in j.getvalue(),
-              (r.status_code, recu.get("eur_usd"), j.getvalue()[:300]))
-        check("… les commissions, elles, restent lues", recu.get("commissions") == commissions,
-              recu.get("commissions"))
+        out, dit = sorties()
+        check("taux illisible : 1,14 par défaut, les commissions restent lues",
+              all(v == (200, commissions, 1.14) for v in out.values()), out)
+        check("… et c'est DIT au journal, à chaque sortie", dit.count("[ventes] taux EUR/USD illisible") == 3, dit[:300])
+        # une seule fiche abîmée ne met pas les autres chatteurs à 0 %
+        mypuls.get_eur_usd_rate = lambda *a, **k: {"rate": 1.0731}
+        mypuls.get_chatter_meta = lambda nom: {"commission_pct": "?" if nom == "Alice" else commissions[nom]}
+        out, dit = sorties()
+        check("une commission illisible : les autres chatteurs gardent la leur",
+              all(v == (200, {"Bob": 8.0}, 1.0731) for v in out.values()), out)
+        check("… et le journal nomme celui qui sort à 0 %", dit.count("commission illisible, comptee 0 % : Alice") == 3,
+              dit[:300])
+        # un seul endroit décide : les trois sorties prennent ce que rend contexte_reel
+        ventes_sheet.contexte_reel = lambda tx: ({"Alice": 1.0}, 9.99)
+        out, _ = sorties()
+        check("les trois sorties passent par ventes_sheet.contexte_reel, comme la boucle",
+              all(v == (200, {"Alice": 1.0}, 9.99) for v in out.values()), out)
     finally:
         (mypuls.fetch_team_stats, mypuls.get_eur_usd_rate, mypuls.get_chatter_meta,
          ventes_export.construire_xlsx) = garde
+        for n, v in garde_sheet.items():
+            setattr(ventes_sheet, n, v)
 
 
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)

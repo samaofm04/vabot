@@ -4687,7 +4687,8 @@ try:
     # A3 — le bouton de la page poussait les ventes SANS commissions ni taux :
     # l onglet « Paie quinzaine » sortait a 0 $ pour tout le monde et l onglet
     # « Site vs registre » accusait 100 % de l equipe d etre absente. La route
-    # soeur passait deja par _ventes_contexte ; deux chemins, un seul correct.
+    # soeur les passait deja ; deux chemins, un seul correct. (Le calcul, lui,
+    # est a un seul endroit : ventes_sheet.contexte_reel, voir tests_mini_bugs.)
     _iVs = _srcPd.index("def chatters_ventes_sheet(")
     _blocVs = _srcPd[_iVs:_iVs + 2600]
     check("classeur : le bouton transmet les commissions et le taux",

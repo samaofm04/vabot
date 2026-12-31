@@ -174,13 +174,23 @@ def contexte_reel(transactions) -> tuple:
     pour chaque chatteur. La boucle automatique, elle, les fournissait :
     les deux poussees ecrivaient donc des montants differents dans le meme
     onglet, selon qui avait pousse en dernier.
+
+    Le site en a tenu une copie (_ventes_contexte) ou `mypuls` n'etait pas
+    importe : du 16/08 au 31/12/2026, l'Excel et chaque envoi A LA MAIN sont
+    ressortis a 0 % et a 1,14, le Google Sheet jusqu'au passage suivant de la
+    boucle. L'Excel, les deux routes et la boucle passent maintenant tous par
+    ici, et un repli se dit au journal.
     """
     import mypuls
     try:
-        taux = float(mypuls.get_eur_usd_rate()["rate"]) or 1.14
-    except Exception:
+        taux = float(mypuls.get_eur_usd_rate()["rate"])
+        if taux <= 0:
+            raise ValueError("taux nul")
+    except Exception as e:
+        print("[ventes] taux EUR/USD illisible (%s: %s) : 1,14 pris par defaut"
+              % (type(e).__name__, e), flush=True)
         taux = 1.14
-    comm = {}
+    comm, rates = {}, []
     for nom in {(t.get("chatter") or "").strip() for t in (transactions or [])}:
         if not nom:
             continue
@@ -189,8 +199,11 @@ def contexte_reel(transactions) -> tuple:
         # suivants repartaient a 0 % de commission.
         try:
             comm[nom] = float(mypuls.get_chatter_meta(nom)["commission_pct"])
-        except Exception:
-            pass
+        except Exception as e:
+            rates.append("%s (%s)" % (nom, type(e).__name__))
+    if rates:
+        print("[ventes] commission illisible, comptee 0 %% : %s" % ", ".join(sorted(rates)),
+              flush=True)
     return comm, taux
 
 

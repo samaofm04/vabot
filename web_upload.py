@@ -70778,11 +70778,10 @@ def create_app():
         # « Paie quinzaine » sortait avec Commission % = 0 et A payer = 0 pour
         # TOUT LE MONDE, et l'onglet « Site vs registre » accusait 100 % de
         # l'equipe d'etre absente. Le bouton annoncait pourtant « Ventes
-        # envoyees ». La route soeur /ventes-sheet passait deja par
-        # _ventes_contexte ; celle-ci, appelee par le bouton de la page, ne le
-        # faisait pas — deux chemins pour la meme chose, un seul correct.
+        # envoyees ». Ce bouton, /ventes-sheet, l'Excel et la boucle lisent ce
+        # contexte au meme endroit : ventes_sheet.contexte_reel.
         _tx = res.get("transactions") or []
-        _comm, _taux = _ventes_contexte(_tx)
+        _comm, _taux = _vs.contexte_reel(_tx)
         _vs.pousser_async(_tx, periode=f"{start} -> {end}",
                           commissions=_comm, eur_usd=_taux,
                           chatters=res.get("chatters"),
@@ -70801,32 +70800,6 @@ def create_app():
                         **_vs.etat()})
 
 
-
-    def _ventes_contexte(tx):
-        """Taux EUR/USD et commissions REELS, pour que les montants du
-        classeur recoupent ceux de la page Paie."""
-        # mypuls n etait importe que DANS les routes appelantes : ici le nom
-        # n existait pas. NameError a chaque appel, avalee par les deux
-        # « except » : depuis le 16/08/2026 le classeur des ventes (Excel et
-        # Google Sheet) sortait au taux fixe de 1,14 et avec 0 % de commission
-        # pour tout le monde, sans un mot. Un repli se dit desormais au journal.
-        import mypuls
-        try:
-            taux = float(mypuls.get_eur_usd_rate()["rate"])
-        except Exception as e:
-            print(f"[ventes] taux EUR/USD illisible ({type(e).__name__}: {e}) : 1,14 pris par defaut",
-                  flush=True)
-            taux = 1.14
-        comm = {}
-        try:
-            noms = {(t.get("chatter") or "").strip() for t in (tx or [])}
-            for n in noms:
-                if n:
-                    comm[n] = float(mypuls.get_chatter_meta(n)["commission_pct"])
-        except Exception as e:
-            print(f"[ventes] commissions illisibles ({type(e).__name__}: {e}) : "
-                  f"{len(comm)} lue(s), les autres a 0 %", flush=True)
-        return comm, taux
 
     def _a_relire_liste(ecartes: list = None):
         """Les descriptions reprises d'un post et pas encore validees.
@@ -75763,7 +75736,7 @@ def create_app():
             tx, _err = [], str(e)[:200]
         # Commissions et taux du jour : sans eux, la feuille de paie tombait
         # sur les valeurs par defaut et n'avait plus rien a voir avec la page.
-        _comm, _taux = _ventes_contexte(tx)
+        _comm, _taux = _vs.contexte_reel(tx)
         out = _vs.pousser(tx, periode=f"{debut} -> {today.isoformat()}",
                           commissions=_comm, eur_usd=_taux,
                           chatters=(res.get("chatters") if not _err else None),
@@ -75852,8 +75825,9 @@ def create_app():
         except Exception:
             _tot = None
         import ventes_export as _ve
+        import ventes_sheet as _vs
         try:
-            _comm, _taux = _ventes_contexte(tx)
+            _comm, _taux = _vs.contexte_reel(tx)
             data = _ve.construire_xlsx(tx, periode=f"{start} -> {end}", total_annonce=_tot,
                                        commissions=_comm, eur_usd=_taux,
                                        chatters=res.get("chatters"),
