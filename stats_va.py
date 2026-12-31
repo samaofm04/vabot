@@ -474,6 +474,17 @@ def _conversion(of: List[str], d0: str, d1: str) -> Optional[float]:
         return None
 
 
+def _muets(of: List[str], d0: str, d1: str) -> Optional[Dict[str, int]]:
+    """Les nombres derrière ce pourcentage, pour la page de la direction
+    (abonnes_muets) ; JAMAIS affichés sur la page du VA."""
+    try:
+        import abonnes_muets
+        return abonnes_muets.compter(_codes(of, CREATRICE_INFLOWW), d0, d1)
+    except Exception as e:                                   # noqa: BLE001
+        print(f"[stats-va] abonnés muets illisibles : {type(e).__name__}: {e}", flush=True)
+        return None
+
+
 def chiffres(gid: str, uid: str, du: str = "", au: str = "",
              sans_clics: bool = False) -> Dict[str, Any]:
     """{numero, pseudo, du, au, us, glob, infloww, subs, communs,
@@ -575,6 +586,7 @@ def chiffres(gid: str, uid: str, du: str = "", au: str = "",
             "par_sub": (net / 100.0 / subs) if net is not None and subs else None,
             # part de ses abonnés qui ont écrit à la model (repérer les faux abonnés)
             "conversion": _conversion(of, d0, d1),
+            "muets": _muets(of, d0, d1),
             # le revenu net MyPuls de ses liens, en dollars : lu par la page de la
             # direction (stats_trust, Gain / perte), JAMAIS affiché sur la page du VA
             # (None sans tracking à lui ; revenu_partiel : une page retirée y manque)

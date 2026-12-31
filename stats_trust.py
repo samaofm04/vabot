@@ -43,6 +43,7 @@ import threading
 import time
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+import abonnes_muets
 import domaines
 import safe_json
 import stats_va as sv
@@ -716,7 +717,7 @@ def _ligne(p: Mapping[str, Any], d: Optional[Mapping[str, Any]],
             "numero": int(num) if num.isdigit() else None,
             "pseudo": str(d.get("pseudo") or p.get("pseudo") or ""),
             "lu": bool(d), "us": d.get("us"), "glob": d.get("glob"), "infloww": d.get("infloww"),
-            "subs": subs, "cvr": d.get("cvr"), "conversion": d.get("conversion"), "ltv": ltv, "gagne": gagne, "cout": cout,
+            "subs": subs, "cvr": d.get("cvr"), "conversion": d.get("conversion"), "muets": d.get("muets"), "ltv": ltv, "gagne": gagne, "cout": cout,
             "paye_sans_sub": paye_sans_sub, "revenu": revenu, "gain": gain,
             "revenu_partiel": bool(d.get("revenu_partiel")),
             "paiement": paiement,
@@ -771,7 +772,7 @@ def _e(s: Any) -> str:
     return _html.escape(str(s if s is not None else ""), quote=True)
 
 
-def _adresse(cle_: str, s: str, du: str, au: str, tri: str, sens: str) -> str:
+def _adresse(cle_: str, s: str, du: str, au: str, tri: str, sens: str, muets: bool = False) -> str:
     from urllib.parse import urlencode
     q: Dict[str, str] = {}
     if cle_:
@@ -784,6 +785,8 @@ def _adresse(cle_: str, s: str, du: str, au: str, tri: str, sens: str) -> str:
         q["tout"] = "1"
     if (tri, sens) != TRI_DEFAUT:
         q["tri"], q["sens"] = tri, sens
+    if muets:
+        q["muets"] = "1"
     return _e(CHEMIN + "?" + urlencode(q))
 
 
@@ -796,7 +799,8 @@ def _argent(v: Any, signe: bool = False) -> str:
     return il._dollars(v)
 
 
-def _formulaire(cle_: str, s: str, du: str, au: str, tri: str, sens: str, jour: dt.date) -> str:
+def _formulaire(cle_: str, s: str, du: str, au: str, tri: str, sens: str, jour: dt.date,
+                muets: bool = False) -> str:
     """La période, sans JavaScript, comme la page perso : un formulaire GET qui
     garde la clé, le serveur et le tri ; les raccourcis en simples liens."""
     import podium_discord as pod
@@ -805,11 +809,12 @@ def _formulaire(cle_: str, s: str, du: str, au: str, tri: str, sens: str, jour: 
         on = ""
         if (d, a) == (du, au) and not deja:
             on, deja = ' class="on" aria-current="page"', True
-        liens.append(f'<a href="{_adresse(cle_, s, d, a, tri, sens)}"{on}>{_e(lib)}</a>')
+        liens.append(f'<a href="{_adresse(cle_, s, d, a, tri, sens, muets)}"{on}>{_e(lib)}</a>')
     caches = "".join(f'<input type="hidden" name="{n}" value="{_e(v)}">'
                      for n, v in (("k", cle_), ("s", s if s != "tous" else ""),
                                   ("tri", tri if (tri, sens) != TRI_DEFAUT else ""),
-                                  ("sens", sens if (tri, sens) != TRI_DEFAUT else "")) if v)
+                                  ("sens", sens if (tri, sens) != TRI_DEFAUT else ""),
+                                  ("muets", "1" if muets else "")) if v)
     bornes = f'min="{_e(pod.ALLTIME_DEPUIS)}" max="{_e(jour.isoformat())}"'
     return (f'<form class="periode" method="get">{caches}<span class="lib">Période</span>'
             f'<input type="date" name="du" value="{_e(du)}" {bornes} aria-label="Date de début">'
@@ -831,6 +836,7 @@ body{max-width:1320px}
 .tris .lib{color:var(--faible);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-right:2px}
 .tris a{color:var(--faible);text-decoration:none;border:1px solid var(--bord);border-radius:999px;padding:4px 10px;font-size:12px;white-space:nowrap}
 .tris a.on{color:var(--acc);border-color:var(--acc)}
+.muets a{color:#fdba74;border-color:#f97316;font-weight:700} .muets .fl{color:var(--faible);font-size:12px}
 th a{color:inherit;text-decoration:none}
 th a.on{color:var(--acc)}
 td.rang{color:var(--faible);font-weight:600;font-size:12px;text-align:right;width:1%}
@@ -865,7 +871,7 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
               jour: dt.date, lien_mgr: Any = "", en_file: bool = False,
               essai_apres: float = 0.0, echec: str = "", verrou: str = "",
               adresses: Any = _A_LIRE, modifier: bool = False,
-              voisine: Optional[Tuple[str, str]] = None) -> str:
+              voisine: Optional[Tuple[str, str]] = None, muets: bool = False) -> str:
     """La page ; un seul script, le QR d'une adresse USDC en grand (stats_va.
     SCRIPT_ADRESSE), le reste marche sans. `adresses` : stats_va.paiements()
     ({« gid:uid » : {adresse, reseau}}, None si illisibles), lues ici, à
@@ -879,7 +885,9 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     th) : ni les autres serveurs, ni leurs VA, ni leurs comptes n'y
     paraissent. `lien_mgr` : un lien ou [(libellé, lien)]. `voisine` : (du, au)
     de `lot` quand ce n'est pas la période demandée mais celle d'hier
-    (lecture_voisine) : le bandeau le dit. Tout est échappé."""
+    (lecture_voisine) : le bandeau le dit. `muets` : seulement les VA « à
+    vérifier » (abonnes_muets) ; sans effet pour qui ne voit pas la pastille.
+    Tout est échappé."""
     import infloww_liens as il
     montre = lot or encours or {}
     if adresses is _A_LIRE:
@@ -893,6 +901,22 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     lignes_tous = [_ligne(p, (montre.get("lignes") or {}).get(f"{p['gid']}:{p['uid']}"),
                           sv.paiement_de(adresses, p["gid"], p["uid"])) for p in gens]
     lignes = [x for x in lignes_tous if s == "tous" or x["code"] == s]
+    regl = abonnes_muets.reglages()
+    voit_muets = abonnes_muets.visible(modifier, regl)
+    muets = muets and voit_muets         # un filtre invisible tairait des VA sans le dire
+    compte_muets = ""
+    if voit_muets and lignes:
+        for x in lignes:
+            x["muets_etat"] = abonnes_muets.etat(x["muets"], regl) if x["lu"] else "non_lu"
+            if x["muets_etat"] == "aucun" and x["subs"]:
+                # des subs à payer, mais aucun connu du relevé (fichier absent, abîmé
+                # ou en retard) : « Aucun VA à vérifier » le passait pour bon
+                x["muets_etat"] = "non_mesure"
+        compte_muets = abonnes_muets.compte(
+            lignes, _adresse(cle_, s, du, au, tri, sens, not muets), muets, regl,
+            fini=bool(lot))
+        if muets:
+            lignes = [x for x in lignes if x["muets_etat"] == "verifier"]
     lignes = trier(lignes, tri, sens)
     tot = totaux(lignes)
 
@@ -902,11 +926,11 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     for code, nom in serveurs_vus:
         n = sum(1 for x in lignes_tous if code == "tous" or x["code"] == code)
         on = ' class="on" aria-current="page"' if code == s else ""
-        onglets.append(f'<a href="{_adresse(cle_, code, du, au, tri, sens)}"{on}>{_e(nom)} <span>{n}</span></a>')
+        onglets.append(f'<a href="{_adresse(cle_, code, du, au, tri, sens, muets)}"{on}>{_e(nom)} <span>{n}</span></a>')
     puces = []
     for lib, t, se in RACCOURCIS_TRI:
         on = ' class="on" aria-current="true"' if (t, se) == (tri, sens) else ""
-        puces.append(f'<a href="{_adresse(cle_, s, du, au, t, se)}"{on}>{_e(lib)}</a>')
+        puces.append(f'<a href="{_adresse(cle_, s, du, au, t, se, muets)}"{on}>{_e(lib)}</a>')
 
     def entete(t: str) -> str:
         lib, sens_def = TRIS[t]
@@ -914,8 +938,8 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
             nouveau = "asc" if sens == "desc" else "desc"
             fl = " ↓" if sens == "desc" else " ↑"
             return (f'<th class="{"g" if t == "nom" else ""}"><a class="on" href="'
-                    f'{_adresse(cle_, s, du, au, t, nouveau)}">{_e(lib)}{fl}</a></th>')
-        return (f'<th class="{"g" if t == "nom" else ""}"><a href="{_adresse(cle_, s, du, au, t, sens_def)}">'
+                    f'{_adresse(cle_, s, du, au, t, nouveau, muets)}">{_e(lib)}{fl}</a></th>')
+        return (f'<th class="{"g" if t == "nom" else ""}"><a href="{_adresse(cle_, s, du, au, t, sens_def, muets)}">'
                 f'{_e(lib)}</a></th>')
 
     def nb(v: Any) -> str:
@@ -978,7 +1002,10 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
         corps_t.append(f'<tr{cls_tr}><td class="rang">{i}</td>'
                        f'<td class="nom">{qui}{det}</td>'
                        f'<td>{nb(x["us"])}</td><td>{nb(x["glob"])}</td><td>{nb(x["infloww"])}</td>'
-                       f'<td class="subs">{nb(x["subs"])}</td><td>{cvr}</td><td>{il._pct(x.get("conversion"))}</td><td>{ltv}</td>'
+                       f'<td class="subs">{nb(x["subs"])}</td><td>{cvr}</td>'
+                       + (abonnes_muets.cellule(il._pct(x.get("conversion")), x["muets"], x["muets_etat"])
+                          if voit_muets else f'<td>{il._pct(x.get("conversion"))}</td>')
+                       + f'<td>{ltv}</td>'
                        f'<td>{_argent(x["gagne"])}</td>'
                        + ('<td class="neg">payé, 0 sub</td><td class="neg">payé, 0 sub</td>'
                           if x.get("paye_sans_sub")
@@ -1068,10 +1095,10 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
              f'<p class="sous"><b>{_e(sv._titre_periode(du, au, jour))}</b></p>'
              # la feuille de paie (paie_va_trust) : comme « Modifier », jamais avec une clé
              + ('<nav class="raccourcis"><a href="/trust/liens/paie">💸 Paie des VA</a></nav>' if modifier else "")
-             + lienmgr + _formulaire(cle_, s, du, au, tri, sens, jour)
+             + lienmgr + _formulaire(cle_, s, du, au, tri, sens, jour, muets)
              + f'<nav class="onglets" aria-label="Serveurs">{"".join(onglets)}</nav>'
              + f'<nav class="tris" aria-label="Tri"><span class="lib">Trier</span>{"".join(puces)}</nav>'
-             + bandeau + tableau + pied + sv.SCRIPT_ADRESSE)
+             + compte_muets + bandeau + tableau + pied + sv.SCRIPT_ADRESSE)
     attente = int(essai_apres - time.time()) + 1 if essai_apres > time.time() and not encours else 0
     return _gabarit(titre, corps,
                     recharge=bool(encours) or en_file or not montre or attente > 0,
@@ -1130,7 +1157,8 @@ def page(args: Any, cle_: str = "", lien_mgr: Any = "", verrou: str = "",
         return 200, page_html(fait, e.get("encours"), cle_=cle_, s=s, du=du, au=au,
                               tri=tri, sens=sens, jour=jour, lien_mgr=lien_mgr, en_file=en_file,
                               essai_apres=float(e.get("essai_apres") or 0), echec=str(e.get("echec") or ""),
-                              verrou=verrou, modifier=modifier, voisine=voisine)
+                              verrou=verrou, modifier=modifier, voisine=voisine,
+                              muets=str(args.get("muets") or "") == "1")
     except Exception as e:                                   # noqa: BLE001
         return 200, _gabarit("VA TRUST", f'<h1>📊 VA TRUST</h1><div class="err"><b>Lecture impossible.</b>'
                              f'<br>{_e(type(e).__name__)} : {_e(str(e)[:200])}</div>', marque=_marque(verrou))
