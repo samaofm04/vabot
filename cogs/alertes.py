@@ -25,6 +25,7 @@ import traceback
 
 from discord.ext import commands, tasks
 
+import alertes_clics
 import alertes_echeances as ae
 
 
@@ -100,6 +101,12 @@ class Alertes(commands.Cog):
             await asyncio.to_thread(ae.tour, serveurs, avert)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
+            traceback.print_exc()
+        try:
+            # a part : une mesure Discord ratee ne doit pas taire les clics.
+            # Mode essai tant que data/alertes_clics_reglage.json ne dit pas « reel »
+            await asyncio.to_thread(alertes_clics.tour)
+        except Exception:
             traceback.print_exc()
 
     @boucle.before_loop
