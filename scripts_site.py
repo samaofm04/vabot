@@ -1842,10 +1842,11 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 s = next((s for s in libres if s.get("vault") == dos), None) or \
                     next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None) or \
-                    next((s for s in libres if not s.get("vault") and marque(s["nom"]) and _cle_nom(s["nom"]) == _cle_nom(e["dossier"]["nom"])
+                    next((s for s in libres if not s.get("vault") and not s.get("mp") and marque(s["nom"]) and _cle_nom(s["nom"]) == _cle_nom(e["dossier"]["nom"])
                           and not any(t["medias"] for t in s["etapes"])), None)
                 # (la dernière : « 41. BAIN · ONLYCHAT » fait par « Nouveau script », encore
-                # vide, est bien celui du dossier « 41. BAIN ». Déjà rempli, on n'y touche pas.)
+                # vide, est bien celui du dossier « 41. BAIN ». Déjà rempli, ou copie de MyPuls
+                # qui attend ses médias de là-bas : on n'y touche pas.)
             inverse = {v: k for k, v in d["paires"].items()}
 
             def numero(x: Dict[str, Any], inverse: Dict[str, str] = inverse) -> str:
@@ -1890,13 +1891,10 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     etapes.append(_etape(medias=l))
             if s is None and etapes:
-                nom = _texte(e["dossier"]["nom"], 200).strip() or "Script"
-                # Le marché d'OnlyChat ne montre que les titres marqués (31/12/2026) : un
-                # script créé ici sous le nom nu du dossier ne se retrouvait plus nulle part.
-                # Sauf si la liste en a déjà un de ce nom : deux lignes pareilles se confondraient.
-                if m.get("marche") == MARCHE_ONLYCHAT and not marque(nom) and not any(_cle_nom(x["nom"]) == _cle_nom(nom) for x in libres):
-                    nom = nom[:185].rstrip() + " · ONLYCHAT"
-                s = _vide(nom)
+                # (sans la marque ONLYCHAT, donc hors de la liste : la carte de l'envoi le dit,
+                # voir `hors_liste`. La lui donner ici empêchait la copie de MyPuls au même
+                # titre de se relier à OnlyChat : deux lignes pareilles, aucune ne partait.)
+                s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")
                 s["cree"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 d["scripts"][s["cle"]] = s
             elif etapes or ajouts:

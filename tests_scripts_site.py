@@ -1394,33 +1394,32 @@ r = sc.remplir(m_)
 ok("un envoi parti vers l'autre compte de la model n'est ni rangé ni noté ici", r == {} and not lu("930") and "env9" not in sc.lire("emma").get("remplis", {}))
 
 
-# le titre du script qu'un envoi crée ou remplit (31/12/2026 : la liste du marché d'OnlyChat ne montre que les titres marqués)
-def envoi_vers(n, dos, nom, medias, m=None):
+# quel script un envoi crée ou remplit (31/12/2026 : la liste du marché d'OnlyChat ne montre que les titres marqués)
+def envoi_vers(n, dos, nom, medias):
     MP_DOSSIERS[dos] = (nom, [(x, "", k) for k, x in enumerate(medias)])
     ARR[:] = [{"id": n, "dossier": {"id": dos, "nom": nom}, "suite": {"etapes": [list("abcdefgh"[:len(medias)])]}, "numeros": dict(zip("abcdefgh", medias))}]
-    sc.remplir(m or m_)
+    sc.remplir(m_)
     return {s["nom"]: [[x["id"] for x in e["medias"]] for e in s["etapes"]] for s in sc.lire("emma")["scripts"].values()}
 
 
 a_zero()
 sc.sd.te.comptes = lambda: {sc._dk(m_): sc._compte_mypuls(m_)}
 l = envoi_vers("env20", "940", "80. BAIN", ["9400", "9401"])
-ok("script créé par un envoi du Drive : son titre porte ONLYCHAT, la liste le montre", l == {"80. BAIN · ONLYCHAT": [["9400", "9401"]]})
-l = envoi_vers("env21", "940", "80. BAIN", ["9400", "9401", "9402"])
-ok("… et le 2e envoi le retrouve, sans jumeau", l == {"80. BAIN · ONLYCHAT": [["9400", "9401"], ["9402"]]})
+ok("script créé par un envoi du Drive : le nom du dossier, tel quel", l == {"80. BAIN": [["9400", "9401"]]})
 sc.ajouter("emma", "81. SALON · ONLYCHAT")
 l = envoi_vers("env22", "941", "81. SALON", ["9410"])
 ok("« Nouveau script » encore vide, au nom du dossier : c'est lui qui se remplit", l.get("81. SALON · ONLYCHAT") == [["9410"]] and "81. SALON" not in l)
+l = envoi_vers("env23", "941", "81. SALON", ["9410", "9411"])
+ok("… et le 2e envoi le retrouve, sans jumeau", l.get("81. SALON · ONLYCHAT") == [["9410"], ["9411"]] and "81. SALON" not in l)
 d_ = sc.lire("emma")
-s_ = {**sc._vide("82. LIT · ONLYCHAT"), "etapes": [sc._etape(medias=["9429"])]}
-d_["scripts"][s_["cle"]] = s_
+for nom_, plus_ in (("82. LIT · ONLYCHAT", {"etapes": [sc._etape(medias=["9429"])]}), ("83. NUIT · ONLYCHAT", {"mp": {"id": "999", "titre": "83. NUIT · ONLYCHAT", "maj": "", "actif": True}})):
+    s_ = {**sc._vide(nom_), **plus_}
+    d_["scripts"][s_["cle"]] = s_
 sc._ecrire("emma", d_)
-l = envoi_vers("env23", "942", "82. LIT", ["9420"])
-ok("déjà rempli : pas touché, et pas deux lignes au même titre", l.get("82. LIT · ONLYCHAT") == [["9429"]] and l.get("82. LIT") == [["9420"]])
-l = envoi_vers("env24", "943", "83. NUIT (only chat)", ["9430"])
-ok("un dossier déjà marqué garde son nom", l.get("83. NUIT (only chat)") == [["9430"]])
-l = envoi_vers("env25", "944", "84. PLAGE", ["9440"], {**m_, "marche": "us"})
-ok("marché US : le nom du dossier, tel quel", l.get("84. PLAGE") == [["9440"]])
+l = envoi_vers("env24", "942", "82. LIT", ["9420"])
+ok("déjà rempli : pas touché", l.get("82. LIT · ONLYCHAT") == [["9429"]] and l.get("82. LIT") == [["9420"]])
+l = envoi_vers("env25", "943", "83. NUIT", ["9430"])
+ok("copie de MyPuls encore sans médias : pas touchée, elle les attend de là-bas", l.get("83. NUIT · ONLYCHAT") == [] and l.get("83. NUIT") == [["9430"]])
 sc.sd.te.arrives, sc.sd.te.comptes = _arr0, _cpt0
 
 # ============ relecture du 31/12 au matin (paires, suivi de MyPuls, lien avec OnlyChat, pannes) ============

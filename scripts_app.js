@@ -326,7 +326,8 @@
     var tout = ad ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' : '';
     t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '">' + boutonOrdre(vus) + '<span class="sp"></span>' + (ad ? (tri ? '' : tout) + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
     if (tri) { t.push('<p class="ai regle">' + T.regle + '</p>'); }
-    t.push(cartes(vus, false));
+    // (jamais un écran blanc : une model sans aucun script marqué, dont les dossiers OnlyChat ne tiennent que des cachés)
+    t.push(cartes(vus, false) || '<div class="carte tab"><div class="videl">' + rienVu() + '</div></div>');
     if (!tri) { if (ad && surMp()) { t.push(vault()); } return t.join(''); }
     // jamais écartés en silence : comptés, et à un clic (sauf `SEULS` : il ne veut plus les voir du tout)
     // un script caché peut être allumé sur OnlyChat (ceux d'avant la règle du titre) : dit sur la ligne, pas seulement derrière le clic
