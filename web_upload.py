@@ -7536,8 +7536,8 @@ function scanTexteAfficher(rap){
     actives.forEach(function(x){
       var ex = (x.extraits || []).join(' · ');
       h += '<div style="padding:6px 0;border-top:1px solid #24242c">'
-         + '<code style="color:#f5c518">' + x.fichier + '</code>'
-         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + ex + ' »</div>') : '')
+         + '<code style="color:#f5c518">' + nxMEsc(x.fichier) + '</code>'
+         + (ex ? ('<div style="color:#9a9aa6;margin-top:2px">« ' + nxMEsc(ex) + ' »</div>') : '')
          + '</div>';
     });
     h += '</div>';
@@ -7673,9 +7673,12 @@ function lbCollectGallery(){
     if(!wrap) return;
     var oc = wrap.getAttribute('onclick') || '';
     var m = oc.match(/openLightbox\\("([^"]+)",(true|false),"([^"]*)",?"?([^"]*)"?,?"?([^"]*)"?\\)/);
+    // Un guillemet ou une apostrophe du nom arrive en \\u00XX (_js_attr) : sans
+    // ce decodage, le fileId ne retrouverait plus sa carte ni son fichier.
+    var lu = function(t){ try{ return JSON.parse('"' + (t || '') + '"'); }catch(e){ return t || ''; } };
     if(m) lbGallery.push({
-      url: m[1], isVideo: m[2]==='true', name: m[3],
-      fileId: m[4] || '', exampleUrl: m[5] || ''
+      url: lu(m[1]), isVideo: m[2]==='true', name: lu(m[3]),
+      fileId: lu(m[4]), exampleUrl: lu(m[5])
     });
   });
 }
@@ -26312,6 +26315,18 @@ def _story_type_chips(total: int, n: dict) -> str:
             + html + "</div>" + _STORY_TYPE_JS)
 
 
+def _js_attr(texte) -> str:
+    """Un texte pose entre guillemets dans le JavaScript d'un attribut onclick.
+
+    Deux lecteurs se suivent : le navigateur decode d'abord les entites HTML,
+    puis lit le JavaScript. Echapper pour un seul des deux laissait un nom de
+    fichier du Drive (ou un pseudo) fermer la chaine et ajouter du code. On
+    echappe donc pour le JS (guillemets en \\u00XX, relus par JSON.parse dans
+    lbCollectGallery), puis pour le HTML. Un nom ordinaire ressort identique."""
+    js = json.dumps(str(texte or ""), ensure_ascii=False)[1:-1]
+    return html_escape(js.replace('\\"', "\\u0022").replace("'", "\\u0027"), quote=True)
+
+
 def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, file_id: str = "", example_url: str = "", deferred: bool = False, is_banger: bool = False, is_disabled: bool = False, is_va_ready: bool = False, can_montage: bool = None, a_approuver: bool = False, is_fav_brute: bool = False, is_flash_trend: bool = False, vues: int = None, a_verifier: str = "", is_trash_trend: bool = False, story_type: str = None) -> str:
     """Carte preview style propre : juste un badge date en haut à gauche + thumbnail
     en grand. Plus de nom de fichier ni de taille en dessous (visible au hover via title).
@@ -26383,10 +26398,11 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
                     + (" verif-haute" if a_verifier in ("haute", "copie") else "")
                     + (" verif-copie" if a_verifier == "copie" else ""))
     is_video_js = "true" if is_video else "false"
-    fid_safe = file_id.replace("'", "\\'") if file_id else ""
-    example_safe = example_url.replace("'", "\\'") if example_url else ""
+    fid_safe = _js_attr(file_id)
+    example_safe = _js_attr(example_url)
+    thumb_url = html_escape(thumb_url, quote=True)
     # Pour le montage : URL de la vidéo EXEMPLE (media_url = l'exemple quand un exemple existe)
-    montage_ex_safe = media_url.replace("'", "\\'") if example_url else ""
+    montage_ex_safe = _js_attr(media_url) if example_url else ""
     # Skeleton placeholder + lazy image fade-in
     if deferred:
         img_tag = (
@@ -26406,8 +26422,8 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
             f"style='width:100%;height:100%;object-fit:cover;display:block'>"
         )
     media_html = (
-        f"<div onclick='openLightbox(\"{media_url}\",{is_video_js},\"{name}\",\"{fid_safe}\",\"{example_safe}\")' "
-        f"title='{name}' class='vault-card-bg{_va_cls}' data-fid='{fid_safe}' "
+        f"<div onclick='openLightbox(\"{_js_attr(media_url)}\",{is_video_js},\"{_js_attr(name)}\",\"{fid_safe}\",\"{example_safe}\")' "
+        f"title='{html_escape(name)}' class='vault-card-bg{_va_cls}' data-fid='{html_escape(file_id or '')}' "
         f"style='cursor:pointer;position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden'>"
         f"{img_tag}"
         f"{play_badge}"
@@ -26547,7 +26563,7 @@ def _preview_card(media_url: str, thumb_url: str, file_path, is_video: bool, fil
             f"{disable_btn}"
             f"<label class='sel-circle-wrap' onclick='event.stopPropagation()' style='cursor:pointer;display:block'>"
             f"<input type='checkbox' class='sel-cb' "
-            f"onchange='toggleSelect(\"{file_id}\", this.checked)' "
+            f"onchange='toggleSelect(\"{fid_safe}\", this.checked)' "
             f"style='position:absolute;opacity:0;pointer-events:none'>"
             f"<span class='sel-circle'></span>"
             f"</label>"
@@ -31207,8 +31223,8 @@ def _render_cloud_drive_html(sections=_DRIVE_SECTIONS, tab: str = "clouddrive",
             cards.append(
                 f"<div class='cloud-card{' is-reel-off' if p.name in eteints else ''}' "
                 "style='background:transparent;border:0;border-radius:10px;position:relative'>"
-                f"<div onclick='openLightbox(\"{url}\",{is_video_js},\"{p.name}\",\"\",\"\")' "
-                f"title='{p.name}' class='vault-card-bg' "
+                f"<div onclick='openLightbox(\"{url}\",{is_video_js},\"{_js_attr(p.name)}\",\"\",\"\")' "
+                f"title='{html_escape(p.name)}' class='vault-card-bg' "
                 "style='cursor:pointer;position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden'>"
                 f"<img src='{thumb}' loading='lazy' style='width:100%;height:100%;object-fit:cover;display:block'>"
                 + (play_badge if is_video else "")
@@ -42176,7 +42192,10 @@ def _render_jailbreak_html() -> str:
         row_extra_cls = " va-ig3-row-banned" if is_banned else ""
         row_extra_cls += " jb-row-not-scraped" if is_not_scraped else ""
 
-        a_json = json.dumps({
+        # Dans un data-*, jamais dans le onclick : le navigateur y rend les
+        # apostrophes AVANT de lire le JavaScript, et une note ecrite par un VA
+        # devenait du code dans la session de l'admin.
+        a_json = html_escape(json.dumps({
             "id": aid,
             "username": a.get("username", ""),
             "password": a.get("password", ""),
@@ -42185,19 +42204,20 @@ def _render_jailbreak_html() -> str:
             "two_fa_validated": bool(a.get("two_fa_validated")),
             "va": a.get("va", ""),
             "notes": a.get("notes", ""),
-        }, ensure_ascii=True).replace("'", "&#39;").replace('"', "&quot;")
+        }, ensure_ascii=True), quote=True)
         # Edit + delete groupes dans 1 cellule grid (.jb-row-actions)
         actions_html = (
             f"<div class='jb-row-actions'>"
             f"<button type='button' class='jb-row-btn' "
-            f"onclick=\"jbOpenEditModal('{html_escape(ident_lc_arg)}','{a_json}'); event.stopPropagation()\" "
+            f"data-compte='{a_json}' "
+            f"onclick=\"jbOpenEditModal('{_js_attr(ident_lc_arg)}',this.dataset.compte); event.stopPropagation()\" "
             f"title='Editer'>"
             f"<svg viewBox='0 0 24 24' width='13' height='13' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
             f"<path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/>"
             f"<path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z'/>"
             f"</svg></button>"
             f"<button type='button' class='jb-row-btn jb-row-btn-danger' "
-            f"onclick=\"jbRemoveAccount('{html_escape(ident_lc_arg)}',{aid},'{username}'); event.stopPropagation()\" "
+            f"onclick=\"jbRemoveAccount('{_js_attr(ident_lc_arg)}',{aid},'{_js_attr(raw_username)}'); event.stopPropagation()\" "
             f"title='Supprimer'>×</button>"
             f"</div>"
         )
@@ -42560,7 +42580,7 @@ def _render_jailbreak_html() -> str:
                     f"</div>"
                     f"<span class='jb-detail-count-badge'>{len(va_accts)} compte{'s' if len(va_accts)!=1 else ''}</span>"
                     f"<button type='button' class='jb-scrape-one' "
-                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{va_attr}')\" "
+                    f"onclick=\"jbScrapeScope(this,'{ident_safe}','{_js_attr(va_name)}')\" "
                     f"title='Scraper UNIQUEMENT les comptes de ce VA (bannis compris)'>"
                     f"↻ Scraper ce bloc</button>"
                     f"<button type='button' class='jb-detail-head-lien' "
@@ -42576,14 +42596,14 @@ def _render_jailbreak_html() -> str:
                     f"style='background:rgba(var(--ui-accent-rgb),.12);border:1px solid rgba(var(--ui-accent-rgb),.35);color:var(--ui-accent-text);"
                     f"width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:13px;flex-shrink:0;margin-right:6px'>✎</button>"
                     f"<button type='button' class='jb-detail-head-remove' "
-                    f"onclick=\"jbRemoveVa('{ident_safe}','{va_attr}')\" title='Retirer ce VA'>×</button>"
+                    f"onclick=\"jbRemoveVa('{ident_safe}','{_js_attr(va_name)}')\" title='Retirer ce VA'>×</button>"
                     f"</div>"
                     f"<div class='jb-detail-accounts'>{accounts_html}</div>"
                     f"<div class='jb-detail-actions'>"
                     f"<button type='button' class='jb-add-account-btn' "
-                    f"onclick=\"jbOpenAddModal('{ident_safe}','{va_attr}')\">+ Ajouter un compte sous {va_safe}</button>"
+                    f"onclick=\"jbOpenAddModal('{ident_safe}','{_js_attr(va_name)}')\">+ Ajouter un compte sous {va_safe}</button>"
                     f"<button type='button' class='jb-bulk-btn' "
-                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{va_attr}')\" title='Coller plusieurs usernames d un coup'>"
+                    f"onclick=\"jbOpenBulkModal('{ident_safe}','{_js_attr(va_name)}')\" title='Coller plusieurs usernames d un coup'>"
                     f"<svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2'>"
                     f"<rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/>"
                     f"<rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/>"
@@ -42984,7 +43004,7 @@ def _render_jailbreak_html() -> str:
         "}"
         "function jbOpenEditModal(identity, dataJson){"
         "  try{"
-        "    var d = JSON.parse(dataJson.replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\"));"
+        "    var d = JSON.parse(dataJson);"
         "    document.getElementById('jb-modal-title').textContent = 'Edit compte @' + d.username;"
         "    document.getElementById('jb-modal-form').action = '/jailbreak/edit_account';"
         "    document.getElementById('jb-modal-identity').value = identity;"
@@ -47459,10 +47479,12 @@ def _render_vtg_html() -> str:
         "      return;"
         "    }"
         "    let html = '<div style=\"font-size:11px;color:#888;margin:6px 0;letter-spacing:.5px;text-transform:uppercase;font-weight:700\">'+j.chats.length+' chat(s) détecté(s) - clique pour sélectionner</div>';"
+        # Le titre d'un groupe est ecrit par n'importe qui sur Telegram.
+        "    const vtgTxt = s => String(s).replace(/[&<>\"']/g, x => '&#' + x.charCodeAt(0) + ';');"
         "    for(const c of j.chats){"
         "      const typeBadge = c.type==='supergroup'||c.type==='group' ? '👥 GROUPE' : (c.type==='channel' ? '📣 CANAL' : '👤 '+c.type.toUpperCase());"
         "      html += `<div onclick=\"document.getElementById('vtg-chatid').value='${c.id}';this.parentNode.querySelectorAll('.vtg-chat-item').forEach(e=>e.style.borderColor='#2a2a2a');this.style.borderColor='#3b82f6'\" class=\"vtg-chat-item\" style=\"cursor:pointer;padding:10px 12px;background:#0f0f0f;border:1.5px solid #2a2a2a;border-radius:8px;margin-bottom:6px;transition:border-color .15s\">`;"
-        "      html += `<div style=\"display:flex;align-items:center;gap:8px\"><span style=\"font-weight:700;color:#fff;font-size:13px\">${c.title||c.username||'?'}</span><span style=\"font-size:9px;color:#888;background:#1a1a1a;padding:2px 6px;border-radius:4px;letter-spacing:.5px\">${typeBadge}</span></div>`;"
+        "      html += `<div style=\"display:flex;align-items:center;gap:8px\"><span style=\"font-weight:700;color:#fff;font-size:13px\">${vtgTxt(c.title||c.username||'?')}</span><span style=\"font-size:9px;color:#888;background:#1a1a1a;padding:2px 6px;border-radius:4px;letter-spacing:.5px\">${typeBadge}</span></div>`;"
         "      html += `<div style=\"font-family:monospace;color:#3b82f6;font-size:11px;margin-top:3px\">${c.id}</div>`;"
         "      html += '</div>';"
         "    }"
@@ -54680,7 +54702,8 @@ def _render_chatplanning_html() -> str:
     # Renommer/Supprimer EDT actif
     edt_actions = (
         f"<form method='POST' action='/chatting/rename_edt' style='display:inline;margin:0' "
-        f"onsubmit=\"const n=prompt('Nouveau nom ?', '{active_edt['name']}'); if(!n) return false; this.querySelector('[name=new_name]').value=n;\">"
+        f"data-nom='{html_escape(active_edt['name'])}' "
+        f"onsubmit=\"const n=prompt('Nouveau nom ?', this.dataset.nom); if(!n) return false; this.querySelector('[name=new_name]').value=n;\">"
         f"<input type='hidden' name='edt_id' value='{active_edt['id']}'>"
         f"<input type='hidden' name='new_name' value=''>"
         f"<button type='submit' style='background:#18181b;border:1px solid #2a2a2f;color:#e4e4e7;font-size:13px;cursor:pointer;padding:7px 14px;margin-right:6px'>Renommer</button>"
@@ -54779,7 +54802,7 @@ def _render_chatplanning_html() -> str:
     def _input_cell(row_id, field, value, placeholder=""):
         return (
             f"<input type='text' class='chat-cell' data-row='{row_id}' data-field='{field}' "
-            f"value='{(value or '').replace(chr(39), chr(39)+chr(39))}' placeholder='{placeholder}' "
+            f"value='{html_escape(str(value or ''))}' placeholder='{placeholder}' "
             f"onchange='saveCell(this)' "
             f"style='background:#1a1a1a;color:#fff;border:1px solid #2a2a2a;padding:6px 8px;"
             f"border-radius:6px;font-size:12px;width:120px'>"
@@ -54861,7 +54884,7 @@ def _render_chatplanning_html() -> str:
             f"{pastille}"
             f"<input type='text' class='chat-cell' data-row='{r['id']}' "
             f"data-field='discord_username' "
-            f"value='{handle.replace(chr(39), chr(39) + chr(39))}' placeholder='@discord' "
+            f"value='{html_escape(handle)}' placeholder='@discord' "
             f"onchange='saveCell(this)' "
             f"{" list='dl-discord'" if _dl_opts else ""}"
             f"style='background:#1a1a1a;color:#fff;border:1px solid {bord};"
@@ -54974,7 +54997,7 @@ def _render_chatplanning_html() -> str:
             f"<td style='padding:4px 6px;position:relative'>"
             f"<button type='button' class='mod-trigger' data-row='{r['id']}' onclick='modelOpen(this)' "
             f"style='width:150px;background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;padding:6px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
-            f"{display} ▾</button>"
+            f"{html_escape(display)} ▾</button>"
             f"<div class='mod-pop' style='display:none;position:absolute;top:100%;left:6px;z-index:60;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:4px;min-width:160px;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-top:4px'>"
             f"{chips_html}"
             f"</div>"
@@ -55078,7 +55101,7 @@ def _render_chatplanning_html() -> str:
                 f"<td style='padding:4px 6px;position:relative'>"
                 f"<button type='button' class='mod-trigger' data-row='{r['id']}' onclick='modelOpen(this)' "
                 f"style='width:150px;background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;padding:6px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
-                f"{display} ▾</button>"
+                f"{html_escape(display)} ▾</button>"
                 f"<div class='mod-pop' style='display:none;position:absolute;top:100%;left:6px;z-index:60;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:4px;min-width:160px;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-top:4px'>"
                 f"{chips_html}"
                 f"</div>"
@@ -55846,7 +55869,7 @@ async function addChatRow(creneau){
         "<div style='max-width:1500px'>"
         "<h2 style='margin:0 0 6px;font-size:20px'>💬 Emploi du temps chatteurs</h2>"
         "<p style='margin:0 0 16px;color:#888;font-size:13px'>"
-        f"Planning <b>{active_edt['name']}</b> — clique sur n importe quelle cellule pour la modifier. "
+        f"Planning <b>{html_escape(active_edt['name'])}</b> — clique sur n importe quelle cellule pour la modifier. "
         f"Les pseudos / statuts / modeles restent fixes, la <b>presence change par semaine</b>."
         "</p>"
         # Tabs EDTs
@@ -60022,7 +60045,7 @@ function mtTest(btn){
           e2+='<div style=\"display:flex;gap:9px;align-items:baseline\">'
             + '<span style=\"color:'+c+'\">'+(x.reecrit?'reecrit':'NON reecrit')+'</span>'
             + '<span style=\"color:#6b7280\">'+quand+'</span>'
-            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+x.fichier+'</span>'
+            + '<span style=\"color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px\">'+nxMEsc(x.fichier)+'</span>'
             + (x.raison?'<span style=\"color:#fb923c\">'+x.raison+'</span>':'')
             + '</div>';
         }
