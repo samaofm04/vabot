@@ -4,7 +4,9 @@ faux MyPuls. Rien ne sort sur le réseau, rien n'est écrit dans le vrai data/.
 
     python tests_scripts_drive.py
 """
+import contextlib
 import hashlib
+import io
 import re
 import sys
 import tempfile
@@ -30,7 +32,7 @@ TMP = Path(tempfile.mkdtemp())
 te.FICHIER, sc.DOSSIER, sd.TMP, sd.LIBRE = TMP / "envois.json", TMP / "scripts", TMP / "tmp", 0
 sd.td.SEMAINES = TMP / "semaines.json"
 sd.te.safe_json.write(sd.td.SEMAINES, {"root_id": "racine"})
-te.REGARD_S, te.RELIRE_S = 0, (0, 0)
+te.REGARD_S, te.RELIRE_S, te.RELIRE_VIDE_S = 0, (0, 0), (0,) * 6
 
 FICHIERS = {}
 
@@ -245,6 +247,26 @@ r = c.get("/scripts/drive/envoi?m=emma").get_json()
 ok("un numéro rendu pour deux médias : noté une seule fois, l'autre est inconnu",
    sorted(x["numero"] for x in te._lire()["envoyes"]["emma"][r["envoi"]["dossier"]["id"]].values()) == [0, MP.n - 1])
 ok("… et le script le compte manquant au lieu de le sauter en silence", r["rempli"].get("places") == 1 and r["rempli"].get("manquent") == 1)
+# Le suivi que le code d'avant a écrit ce matin-là est resté sur le serveur : le 5e fichier y porte le numéro
+# du 1er, le 6e le vrai numéro du 5e. Donné tel quel à l'écran, le script prenait 6 médias sur 7 et
+# répondait « manquent : 0 ».
+ids = ["p2", "p10", "v1", "fin", "q1", "q2", "f1"]
+r = post("drive/envoyer", m="emma", medias=ids, nouveau="Suivi du 31")
+while te.une(MP, None):
+    pass
+d0 = te._lire()
+la = d0["envoyes"]["emma"][r[1]["dossier"]["id"]]
+vrais = [la[i]["numero"] for i in ids]
+la["q1"]["numero"], la["q2"]["numero"] = vrais[0], vrais[4]
+te.safe_json.write(te.FICHIER, d0)
+dit = io.StringIO()
+with contextlib.redirect_stdout(dit):
+    r = [c.get("/scripts/drive/envoi?m=emma").get_json()["rempli"] for _ in (1, 2)][-1]
+poses = [x["id"] for e in sc.lire("emma")["scripts"].get(r.get("cle"), {}).get("etapes", []) for x in e["medias"]]
+ok("le suivi resté du 31/12, un numéro noté pour deux fichiers : le script compte un média manquant au lieu d'en sauter un sans le dire",
+   len(set(vrais)) == 7 and r.get("places") == 6 and r.get("manquent") == 1 and sorted(poses) == sorted(str(n) for n in vrais if n != vrais[5]))
+ok("… et le journal le dit, une seule fois, même si l'écran redemande",
+   dit.getvalue().count(f"a.png : le numero {vrais[0]} est deja celui de img 2.jpg") == 1)
 
 # --- garde-fous
 sd.LIBRE = 1 << 60

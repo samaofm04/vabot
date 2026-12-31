@@ -389,11 +389,20 @@ class MyPuls:
             return True
         numero, repere = str((e or {}).get("mediaId") or ""), int(suivi.rsplit("|", 1)[1])
         la = [x["id"] for x in self.contenu(compte, dossier)]
-        if not (int(numero) in la if numero.isdigit() else any(i > repere for i in la)):
+        plus = sorted({i for i in la if i > repere})
+        if not (int(numero) in la if numero.isdigit() else plus):
             self._actualiser(compte, dossier)
             return False
         self._suivis.pop(suivi, None)
-        self.numero = int(numero) if numero.isdigit() else min(i for i in la if i > repere)
+        if not numero.isdigit() and len(plus) > 1:
+            # un seul fichier est parti : un seul média devrait dépasser son
+            # repère. Plusieurs : le repère était trop bas, un fichier d'avant
+            # est arrivé en retard, ou un média a été ajouté à la main, et le
+            # numéro pris ici peut être celui d'un autre. Rien ne s'arrête ;
+            # sans cette ligne, rien ne le disait non plus (31/12/2026).
+            print(f"[tenues] dossier {dossier} : {len(plus)} medias au-dessus du repere {repere} pour un seul fichier parti "
+                  f"({plus[0]} a {plus[-1]}) ; le plus ancien, {plus[0]}, est pris pour lui", flush=True)
+        self.numero = int(numero) if numero.isdigit() else plus[0]
         return True
 
 
