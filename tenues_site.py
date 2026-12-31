@@ -887,14 +887,21 @@ def register(app, deps: Dict[str, Any]) -> None:
     def tenues_guichet():
         """Une vignette pas encore faite prend un guichet, ou repart aussitôt.
         Avant la route : celle de Scripts rend un 404 sur toute erreur."""
-        v = request.view_args or {}
+        v, relit = request.view_args or {}, False
         if request.endpoint == "tenues_photo" and request.args.get("vignette"):
             i = v["source"]
         elif request.endpoint == "scripts_drive_vignette":
             i = v["i"]
+            # toutes les 10 minutes, la première relit les dossiers du Drive et
+            # les autres l'attendent, même déjà faites : un guichet aussi
+            import scripts_drive as sd
+            import scripts_site as sc
+            # models([]) : sans aller demander sa liste à OnlyChat
+            m = next((x for x in sc.models([]) if x["cle"] == v["cle"]), None)
+            relit = bool(m) and time.time() - sd._CACHE.get(sc._dk(m), (0,))[0] > sd.FRAIS_S
         else:
             return None
-        if not request.cookies.get("vignettes") or (CACHE / (i + "-v.jpg")).is_file():
+        if not request.cookies.get("vignettes") or ((CACHE / (i + "-v.jpg")).is_file() and not relit):
             return None
         if _GUICHETS.acquire(blocking=False):
             g.tenues_guichet = True

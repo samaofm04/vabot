@@ -68,7 +68,9 @@ w._load_web_users = lambda: {"admin": {"role": "admin", "password": "x"}, "chat1
 w._load_role_definitions = lambda: {}
 app = w.create_app()
 sc._CLE = None                              # le verrou de l'empreinte n'est pas le sujet
-sd._medias = lambda cle: {f"s{n}": {"id": f"s{n}"} for n in range(60)}
+sd._parcourir = lambda cle: (ouvert.wait(20), {"groupes": [{"parts": [{"medias": [{"id": f"s{n}"} for n in range(60)]}]}]})[1]
+ouvert.set()
+sd.index("emma")
 safe_json.write(td.REGISTRE, {"emma": {"tenues": {}, "sources": {
     f"t{n}": {"cat": "Feed", "recu": "2026-10-01", "nom": f"Rouge 1 - Feed {n:02}.jpg", "tenue": "Rouge 1", "copie": f"c{n}"}
     for n in range(60)}}})
@@ -120,6 +122,16 @@ for nom, adresse, pre in (("Tenues", "/tenues/photo/emma/{}?vignette=1", "t"), (
     n = len(lus)
     client().get(adresse.format(f"{pre}0"))
     check(f"{nom} : une vignette faite ne retourne pas chez Google", len(lus) == n)
+
+# toutes les 10 minutes la liste des dossiers est relue : les vignettes déjà faites l'attendent aussi
+sd._CACHE["emma"] = (time.time() - sd.FRAIS_S - 1, sd._CACHE["emma"][1])
+vite, l = galerie("/scripts/drive/vignette/emma/{}", [f"s{n}" for n in range(40)])
+codes = [r.status_code for r in l]
+check("Scripts > Drive : la liste des dossiers se relit, une autre page répond quand même", vite)
+check(f"Scripts > Drive : quatre attendent cette lecture, les autres repartent ({codes.count(200)} / {codes.count(503)})",
+      codes.count(200) == 4 and codes.count(503) == 36)
+check("Scripts > Drive : liste relue, les vignettes déjà faites reviennent toutes",
+      [client().get(f"/scripts/drive/vignette/emma/s{n}").status_code for n in range(40)] == [200] * 40)
 
 # les places se rendent, même quand Google échoue
 vrai, td._miniature = td._miniature, lambda *a: 1 / 0
