@@ -132,6 +132,10 @@ def actif() -> bool:
     return config().get("actif", True) is not False
 
 
+class LectureRatee(Exception):
+    """Le contenu d'un dossier Drive n'a pas pu être lu (réponse autre que 200)."""
+
+
 def _enfants(session, parent: str) -> List[Dict[str, Any]]:
     r = session.get(API, params={"q": f"'{parent}' in parents and trashed = false",
                                  "fields": "files(id,name,mimeType,size,createdTime)",
@@ -140,7 +144,13 @@ def _enfants(session, parent: str) -> List[Dict[str, Any]]:
                                  "supportsAllDrives": "true"}, timeout=60)
     if r.status_code != 200:
         print(f"[drive] lecture de {parent} : HTTP {r.status_code}", flush=True)
-        return []
+        # « Pas lu » n'est pas « vide ». Cette fonction rendait [] : une seule
+        # réponse 500 ou 403 de Google sur le dossier racine faisait croire à
+        # un Drive sans aucun dossier, et CHAQUE étape recevait un second
+        # dossier à côté du premier (Drive accepte deux noms identiques, et ce
+        # module ne supprime rien). Pareil pour le Doc d'une étape. On lève :
+        # l'appelant le dit dans son bilan et ne crée rien ce tour-ci.
+        raise LectureRatee(f"lecture du Drive impossible (HTTP {r.status_code})")
     return r.json().get("files", [])
 
 
@@ -180,8 +190,15 @@ def scanner() -> Dict[str, Any]:
     change = False
     # Une etape neuve n'a pas encore de dossier : on le cree, sinon son texte
     # n'aurait jamais de Doc et il faudrait y penser a la main.
-    _creer_dossiers_manquants(session, etapes, bilan)
-    for d in _enfants(session, racine()):
+    try:
+        _creer_dossiers_manquants(session, etapes, bilan)
+        dossiers = _enfants(session, racine())
+    except LectureRatee as e:
+        # Racine illisible : on ne sait pas quels dossiers existent. Rien
+        # n'est cree, rien n'est ramasse ; le prochain tour reessaie.
+        bilan["rates"].append(f"{e} : rien créé, rien ramassé ce tour-ci")
+        return bilan
+    for d in dossiers:
         if not str(d.get("mimeType", "")).endswith("folder"):
             continue
         n = _rang(d.get("name"))
@@ -196,7 +213,13 @@ def scanner() -> Dict[str, Any]:
         except Exception as e:
             bilan["rates"].append(f'texte de {etape.get("title")} : '
                                   f'{type(e).__name__}: {e}')
-        for f in _enfants(session, d["id"]):
+        try:
+            fichiers = _enfants(session, d["id"])
+        except LectureRatee as e:
+            # ce dossier-la n'a pas pu etre lu : on le dit et on passe aux autres
+            bilan["rates"].append(f'vidéos de {etape.get("title")} : {e}')
+            continue
+        for f in fichiers:
             if not str(f.get("mimeType", "")).startswith(MEDIA):
                 continue
             etape = ob.get_step(etape["id"]) or etape      # relire : on vient d'ecrire

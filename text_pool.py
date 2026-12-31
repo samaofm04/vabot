@@ -15,7 +15,9 @@ Structure :
 """
 from __future__ import annotations
 
+import functools
 import json
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -62,6 +64,21 @@ CATEGORY_META = {
         "max_len": 200,
     },
 }
+
+
+_VERROU = threading.RLock()
+
+
+def _d_un_seul_tenant(f):
+    """Lire, changer, ecrire : une demande a la fois. « Supprimer » envoie une
+    demande par texte coche, toutes ensemble : chacune relisait le fichier
+    d'avant les autres et le reecrivait. Sur 12 textes supprimes, 11 revenaient
+    (mesure du 31/12/2026)."""
+    @functools.wraps(f)
+    def tenu(*a, **k):
+        with _VERROU:
+            return f(*a, **k)
+    return tenu
 
 
 def _load() -> Dict[str, Any]:
@@ -112,6 +129,7 @@ def norm_texte(t: str) -> str:
     return _re.sub(r"\s+", " ", t).strip()
 
 
+@_d_un_seul_tenant
 def add_entry(category: str, text: str, identity: str = "") -> Dict[str, Any]:
     """Ajoute une entree au pool (identity optionnelle : onglets par identité
     du site ; vide = pool commun, comme avant). Retourne l entry ou l erreur."""
@@ -164,6 +182,7 @@ def add_bulk(category: str, raw_text: str, identity: str = "") -> Dict[str, Any]
     return {"ok": True, "added": added, "duplicates": dupes}
 
 
+@_d_un_seul_tenant
 def delete_entry(category: str, entry_id: str) -> bool:
     if category not in CATEGORIES:
         return False
@@ -176,6 +195,7 @@ def delete_entry(category: str, entry_id: str) -> bool:
     return False
 
 
+@_d_un_seul_tenant
 def mark_used(category: str, entry_id: str, identity: str) -> bool:
     """Marque une entree comme utilisee par une identite (ou None pour reset)."""
     if category not in CATEGORIES:
