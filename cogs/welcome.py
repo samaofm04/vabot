@@ -5,6 +5,7 @@ Click → posts step 1 of onboarding.
 import os
 import json
 import asyncio
+import functools
 import logging
 import random
 import threading
@@ -1220,6 +1221,15 @@ def _salon_voulu(base, suffix) -> bool:
     return suffix != "generateur-de-lien" or gdl_ouvert(base)
 
 
+#: Noms gardes en memoire par _us_norm et nom_sans_decor. Le recap des numeros
+#: relit le nom de TOUS les salons de TOUS les serveurs a chaque tour : ce
+#: calcul, refait pour rien, etait dans pres d'une centaine des 197 gels du
+#: recap releves fin 12/2026. Le resultat ne depend que du nom ; un salon renomme
+#: est un autre nom.
+NOMS_EN_MEMOIRE = 16384
+
+
+@functools.lru_cache(maxsize=NOMS_EN_MEMOIRE)
 def _us_norm(nm):
     """Normalise un nom de salon pour comparaison : minuscules, NFKC, TOUS les
     tirets sosies unicode ramenés au '-' ASCII, caractères invisibles retirés.
@@ -1247,6 +1257,7 @@ def _us_norm(nm):
 PREFIXES_SALONS_SERVICE = ("all-",)
 
 
+@functools.lru_cache(maxsize=NOMS_EN_MEMOIRE)
 def nom_sans_decor(nom) -> str:
     """Le nom normalise, sans ce qu'on ajoute DEVANT a la main (emoji, « ・ »).
 

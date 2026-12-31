@@ -41,6 +41,7 @@ import io
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -356,6 +357,9 @@ class NumerosCog(commands.Cog):
         self._registre_neuf_le = None
         self._recap_connus = {}
         self._figer_aggs = {}
+        # _recap_serveurs : (etat des serveurs, serveurs du recap) du tour en
+        # cours (_serveurs_du_tour).
+        self._recap_serveurs = None
         # _recap_sans_image : salons ou l'image a ete refusee NET (droit
         # « Joindre des fichiers » absent, charge refusee) -- le recap y part
         # en texte pour ce processus, sans retenter l'image a chaque edition.
@@ -1540,6 +1544,22 @@ class NumerosCog(commands.Cog):
                     "message a 0 SMS pour lui", getattr(g, "id", "?"), type(e).__name__, e)
         return out
 
+    def _serveurs_du_tour(self):
+        """_serveurs_du_recap, calcule UNE fois par tour : chaque journee
+        ouverte relisait tous les salons de tous les serveurs, et un serveur
+        sans « debrief-day » en tient sept ouvertes en permanence -- huit
+        lectures par minute dans la boucle commune aux deux bots.
+
+        Recalcule en cours de tour si un serveur est apparu, parti, tombe ou
+        revenu : _chercher_zeros compare cette liste aux « unavailable » du
+        moment, et un serveur revenu entre les deux n'aurait ete dans aucune
+        (sa journee close sans avoir cherche son message a 0)."""
+        etat = tuple((getattr(g, "id", None), bool(getattr(g, "unavailable", False)))
+                     for g in list(getattr(self.bot, "guilds", None) or []))
+        if self._recap_serveurs is None or self._recap_serveurs[0] != etat:
+            self._recap_serveurs = (etat, self._serveurs_du_recap())
+        return set(self._recap_serveurs[1])
+
     def _zero_manquant(self, gid, fiche):
         """Le serveur du recap `gid` n'a pas (ou plus) son message a 0 du jour :
         aucune fiche, ou une fiche a 0 dont le salon n'est plus le sien -- un
@@ -1672,6 +1692,7 @@ class NumerosCog(commands.Cog):
         # La generation AVANT toute lecture : un evenement note pendant le tour
         # (les envois Discord rendent la main) laisse le recap « a refaire ».
         gen = _HISTO_GEN[0]
+        self._recap_serveurs = None         # les salons ont pu changer
         bilan = {"postes": [], "edites": [], "finalises": [], "replis": [], "attente": [],
                  "sans_salon": [], "vides": [], "echecs": [], "retenu": False,
                  "reveil": None}
@@ -1691,7 +1712,7 @@ class NumerosCog(commands.Cog):
             # (« seulement la veille ») ne tenait qu'UN tour : il enregistrait
             # la cle « jours », le suivant (60 s plus tard) n'etait plus
             # « premier » et reprenait les 7 jours (6 doublons simules).
-            entrees = _histo_cloturer(now)
+            entrees = await asyncio.to_thread(_histo_cloturer, now)
             if entrees is None:
                 return bilan
             # Le plancher est la VEILLE, meme quand l'historique nait
@@ -1801,7 +1822,7 @@ class NumerosCog(commands.Cog):
         # « manquant » : il est retente au tour suivant (RECAP_PAS_SEC, ou plus
         # tot sur un evenement), dit une fois -- pas de boucle serree, et sans
         # relire l'historique (_direct_agg).
-        panneaux = self._serveurs_du_recap() if direct else set()
+        panneaux = self._serveurs_du_tour() if direct else set()
         jr_auj = jours_reg.get(aujourdhui.isoformat())
         jr_auj = jr_auj if isinstance(jr_auj, dict) else {}
         manquants = sorted(gid for gid in panneaux if self._zero_manquant(gid, jr_auj.get(gid)))
@@ -1841,21 +1862,31 @@ class NumerosCog(commands.Cog):
         a_lire = [j for j in a_finir if self._agg_fini(j, gen) is None]
         if entrees is None and (a_lire or (vif_histo and a_corriger)
                                 or (vif and direct and agg is None)):
-            entrees = _histo_cloturer(now)
+            entrees = await asyncio.to_thread(_histo_cloturer, now)
             if entrees is None:
                 return bilan
+        # Les bilans se calculent dans un fil : l'historique (plusieurs Mo) est
+        # parcouru une fois par journee ouverte, et la boucle est commune aux
+        # deux bots -- aucun bouton ne repondait pendant ce temps.
+        a_faire = [j for j in a_voir if j in a_finir or (vif_histo and j in a_corriger)]
+        bilans, expire_le = {}, None
+        if entrees is not None:
+            jours = a_faire + ([aujourdhui] if vif and direct and agg is None else [])
+            bilans, expire_le = await asyncio.to_thread(_bilans_recap, entrees, jours, now)
         if vif:
             # Remis a zero AVANT les editions : un echec pendant ce tour le
             # repose, et l'edition repart au tour suivant.
             self._direct_a_refaire = False
         corrige = False
-        for jour in a_voir:
-            if jour in a_finir or (vif_histo and jour in a_corriger):
-                agg_j = self._agg_fini(jour, gen) if entrees is None else None
-                if agg_j is None:
-                    agg_j = _sans_rest(agreger(entrees, jour, now))
-                    self._figer_aggs[jour.isoformat()] = (gen, agg_j)
-                corrige |= await self._figer_jour(jour, agg_j, reg, bilan, now)
+        for jour in a_faire:
+            agg_j = bilans.get(jour)
+            if agg_j is None:
+                # Historique non relu a ce tour : ces journees ont toutes leur
+                # bilan en memoire (a_lire vide).
+                agg_j = self._agg_fini(jour, gen)
+            else:
+                self._figer_aggs[jour.isoformat()] = (gen, agg_j)
+            corrige |= await self._figer_jour(jour, agg_j, reg, bilan, now)
         if not vif:
             return bilan
         self._direct_gen = gen
@@ -1863,7 +1894,7 @@ class NumerosCog(commands.Cog):
         zero_echec = False
         if direct:
             if agg is None:
-                agg = _sans_rest(agreger(entrees, aujourdhui, now))
+                agg = bilans[aujourdhui]
             self._direct_agg = (cle_auj, gen, agg)
             fiches_auj = reg["jours"].get(cle_auj)
             fiches_auj = fiches_auj if isinstance(fiches_auj, dict) else {}
@@ -1906,9 +1937,7 @@ class NumerosCog(commands.Cog):
         if edite:
             self._direct_edite_le = now
         if entrees is not None:
-            attentes = [_ts(e.get("pris_le")) + DUREE_NUMERO_SEC for e in entrees
-                        if _issue(e, now) == "attente"]
-            self._direct_expire_le = min(attentes) if attentes else None
+            self._direct_expire_le = expire_le
         if self._direct_a_refaire or zero_echec:
             bilan["reveil"] = now + RECAP_PAS_SEC
         elif self._direct_expire_le is not None:
@@ -2022,7 +2051,7 @@ class NumerosCog(commands.Cog):
         jours_reg = reg["jours"]
         fiches = jours_reg.get(cle)
         fiches = fiches if isinstance(fiches, dict) else {}
-        du_recap = self._serveurs_du_recap()
+        du_recap = self._serveurs_du_tour()
         # Un serveur « unavailable » : ses salons ne se lisent pas, impossible
         # de savoir s'il a un message a 0 -- il est retente, pas ecarte. Sauf
         # s'il a ete vu disponible HORS du recap dans ce processus, sans fiche
@@ -3816,6 +3845,12 @@ _HISTO_GEN = [0]
 #: recap s'y inscrit pour se reveiller tout de suite, au lieu d'attendre son
 #: tour suivant.
 _ECOUTEURS_HISTO = []
+#: Tenu de la lecture a l'ecriture par tout ce qui MODIFIE l'historique : le
+#: recap y ecrit les expirations depuis un fil, les cartes de
+#: numeros_x_discord depuis les leurs. Sans lui, une prise notee entre leur
+#: lecture et leur ecriture etait effacee -- un numero paye, absent du recap et
+#: de la limite du jour. Reentrant : _histo_lire le prend aussi.
+_HISTO_VERROU = threading.RLock()
 
 
 def _histo_signaler():
@@ -3884,7 +3919,10 @@ def _ts(v) -> float:
 
 
 def _histo_lire() -> list:
-    d = _lire_dict(_histo_fichier())
+    # Sous le verrou : _lire_dict met de cote un fichier illisible, et ne doit
+    # pas prendre pour tel celui qu'un autre fil vient de creer.
+    with _HISTO_VERROU:
+        d = _lire_dict(_histo_fichier())
     acts = d.get("activations") or []
     if not isinstance(acts, list):
         raise ValueError("historique : « activations » n'est pas une liste")
@@ -3942,14 +3980,15 @@ def histo_prise(actif, channel=None, user=None, maintenant=None) -> bool:
             "serveur": getattr(getattr(channel, "guild", None), "id", None),
             "pris_le": int(actif.get("pris_le") or now),
         }
-        acts = _histo_lire()
-        limite = now - HISTO_JOURS * 86400
-        gardes = [a for a in acts if _ts(a.get("pris_le")) >= limite]
-        if len(gardes) != len(acts):
-            log.info("numgen: historique : %d activation(s) de plus de %d jours retiree(s)",
-                     len(acts) - len(gardes), HISTO_JOURS)
-        gardes.append(entree)
-        _histo_ecrire(gardes)
+        with _HISTO_VERROU:
+            acts = _histo_lire()
+            limite = now - HISTO_JOURS * 86400
+            gardes = [a for a in acts if _ts(a.get("pris_le")) >= limite]
+            if len(gardes) != len(acts):
+                log.info("numgen: historique : %d activation(s) de plus de %d jours retiree(s)",
+                         len(acts) - len(gardes), HISTO_JOURS)
+            gardes.append(entree)
+            _histo_ecrire(gardes)
         _histo_signaler()
         return True
     except Exception as e:                                   # noqa: BLE001
@@ -3964,22 +4003,23 @@ def histo_evenement(kind, act_id, quoi, maintenant=None, **extra) -> bool:
     code » ne decale pas l'heure du premier). Ne leve jamais."""
     try:
         now = int(time.time() if maintenant is None else maintenant)
-        acts = _histo_lire()
-        k = kind or "sms"
-        cible = None
-        for a in reversed(acts):
-            if str(a.get("id")) == str(act_id) and (a.get("type") or "sms") == k:
-                cible = a
-                break
-        if cible is None:
-            # Un numero pris avant l'historique (deploiement du 27/09/2026),
-            # ou dont la prise n'a pas pu s'ecrire : on le dit.
-            log.warning("numgen: historique : %s de %s %s sans prise notee -- ignore",
-                        quoi, k, act_id)
-            return False
-        cible.setdefault(quoi + "_le", now)
-        cible.update(extra)
-        _histo_ecrire(acts)
+        with _HISTO_VERROU:
+            acts = _histo_lire()
+            k = kind or "sms"
+            cible = None
+            for a in reversed(acts):
+                if str(a.get("id")) == str(act_id) and (a.get("type") or "sms") == k:
+                    cible = a
+                    break
+            if cible is None:
+                # Un numero pris avant l'historique (deploiement du 27/09/2026),
+                # ou dont la prise n'a pas pu s'ecrire : on le dit.
+                log.warning("numgen: historique : %s de %s %s sans prise notee -- ignore",
+                            quoi, k, act_id)
+                return False
+            cible.setdefault(quoi + "_le", now)
+            cible.update(extra)
+            _histo_ecrire(acts)
         _histo_signaler()
         return True
     except Exception as e:                                   # noqa: BLE001
@@ -4005,27 +4045,53 @@ def _issue(e, maintenant) -> str:
     return "sans_code"
 
 
-def _histo_cloturer(maintenant):
-    """Les activations, les expirees marquees « expire » au passage (aucun
-    evenement ne les ferme : elles meurent chez le fournisseur). None si
-    l'historique est illisible -- journalise."""
-    try:
-        acts = _histo_lire()
-    except Exception as e:                                   # noqa: BLE001
-        log.error("numgen: historique illisible (%s: %s) : pas de recap", type(e).__name__, e)
-        return None
+def _marquer_expirees(acts, maintenant) -> bool:
+    """Marque « expire » les activations mortes sans evenement ; vrai s'il y
+    en a eu."""
     change = False
     for a in acts:
         if (not a.get("expire") and _issue(a, maintenant) == "sans_code"
                 and not (a.get("annule_le") or a.get("remplace_le"))):
             a["expire"] = True
             change = True
-    if change:
-        try:
-            _histo_ecrire(acts)
-        except Exception as e:                               # noqa: BLE001
-            log.warning("numgen: historique : expirations non ecrites (%s: %s)",
-                        type(e).__name__, e)
+    return change
+
+
+def _histo_signature():
+    """Ce qui change a chaque ecriture de l'historique, ou None (absent)."""
+    try:
+        st = _histo_fichier().stat()
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _histo_cloturer(maintenant):
+    """Les activations, les expirees marquees « expire » au passage (aucun
+    evenement ne les ferme : elles meurent chez le fournisseur). None si
+    l'historique est illisible -- journalise.
+
+    Appelee dans un fil (recap_tour). Le verrou n'est tenu que pour ECRIRE,
+    pas pour le parcours : la prise d'un numero, elle, se note sur la boucle
+    des bots et l'attendrait."""
+    try:
+        with _HISTO_VERROU:
+            acts, vu = _histo_lire(), _histo_signature()
+        if _marquer_expirees(acts, maintenant):
+            with _HISTO_VERROU:
+                if _histo_signature() != vu:
+                    # Un numero note entre-temps : repartir de lui, pas de la
+                    # copie d'avant, qui l'effacerait.
+                    acts = _histo_lire()
+                    _marquer_expirees(acts, maintenant)
+                try:
+                    _histo_ecrire(acts)
+                except Exception as e:                       # noqa: BLE001
+                    log.warning("numgen: historique : expirations non ecrites (%s: %s)",
+                                type(e).__name__, e)
+    except Exception as e:                                   # noqa: BLE001
+        log.error("numgen: historique illisible (%s: %s) : pas de recap", type(e).__name__, e)
+        return None
     return acts
 
 
@@ -4257,6 +4323,23 @@ def agreger(entrees, jour, maintenant):
         if e.get("nom"):
             va["nom"] = e["nom"]
     return out
+
+
+def _bilans_recap(entrees, jours, maintenant):
+    """({jour: bilan sans les serveurs du recap REST}, prochaine expiration) :
+    tout ce que recap_tour tire de l'historique, en un seul appel hors de la
+    boucle des bots. L'expiration est celle du premier numero qui attend
+    encore son code (None : aucun)."""
+    if jours:
+        # Une seule passe sur les 90 jours : les bilans n'en regardent que huit.
+        debut, fin = bornes_jour(min(jours))[0], bornes_jour(max(jours))[1]
+        proches = [e for e in entrees if debut <= _ts(e.get("pris_le")) < fin]
+    else:
+        proches = []
+    bilans = {j: _sans_rest(agreger(proches, j, maintenant)) for j in jours}
+    attentes = [_ts(e.get("pris_le")) + DUREE_NUMERO_SEC for e in entrees
+                if _issue(e, maintenant) == "attente"]
+    return bilans, (min(attentes) if attentes else None)
 
 
 def _decouper(lignes, limite):
