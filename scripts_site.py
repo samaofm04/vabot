@@ -2541,12 +2541,13 @@ def _vault_entier(m: Dict[str, Any], dossier: str) -> List[Dict[str, Any]]:
             for k, x in sorted(vus.items(), key=lambda z: (len(z[0]), z[0]))]
 
 
-def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], frais: bool = False) -> None:
+def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], frais: bool = False, noter: bool = True) -> Dict[str, str]:
     """Apparie le dossier du vault `c` au dossier OnlyChat du même nom `f`, et
     note dans la fiche ce qui a été fait, ou pourquoi rien ne l'a été.
-    `frais` : un nouvel essai après un refus relit la liste d'OnlyChat au lieu
-    de la reprendre du cache de 10 min (le refus « passager » durait sinon un
-    quart d'heure : la même liste rendait le même refus)."""
+    `frais` : relit la liste d'OnlyChat au lieu de la reprendre du cache de
+    10 min (le refus « passager » durait sinon un quart d'heure : la même liste
+    rendait le même refus). Sans `noter` : rend les paires trouvées, la fiche ne
+    bouge pas (voir _jumelles_du_dossier)."""
     # (le vault est lu même si le dossier ne sera pas apparié : ses numéros,
     # gardés avec le refus, disent quel script attend ce dossier-là)
     A: List[Dict[str, Any]] = _vault_entier(m, c["id"])
@@ -2678,6 +2679,8 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
                         neuves = {i: v for i, v in neuves.items() if i not in paires}
                         faits = set(neuves.values())
                         flous, flous_oc = flous + f2 + ailleurs, flous_oc + [y["id"] for y in rb if y["id"] not in faits]
+        if not noter:
+            return {} if refus else neuves
         if refus and refait:
             # pas réapparié : les anciennes paires restent, et le refus dit les deux
             paires.update(refait[0])
@@ -2700,6 +2703,7 @@ def _apparier_dossier(m: Dict[str, Any], c: Dict[str, Any], f: Dict[str, Any], f
               f"(les {len(refait[0])} d'avant menaient à des fiches qui n'y sont plus)", flush=True)
     if refus or sans:
         print(f"[scripts] {m['cle']} dossier « {c['nom']} » : {refus or f'{sans} média(s) à la place incertaine, laissés sans jumeau'}", flush=True)
+    return neuves
 
 
 def _attente_refus(vu: Dict[str, Any]) -> float:
@@ -2727,7 +2731,10 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
     if m["plateforme"] != "mym":
         return ["sur OnlyFans, le site ne sait pas encore relier un média du vault MyPuls à celui d'OnlyChat"]
     cs, la = vault(m), collections.defaultdict(list)
-    for f in dossiers_medias(m):
+    # (les listes d'OnlyChat se relisent ici : reprises de l'ouverture du choix,
+    # gardées dix minutes, elles dataient parfois d'avant la fin de l'import, et
+    # l'envoi d'une minute après était refusé pour rien)
+    for f in dossiers_medias(m, force=_vieille(f"ocd-{m['cle']}")):
         la[_norme(f["nom"])].append(f)
     ici = collections.Counter(_norme(c["nom"]) for c in cs)
     cibles = {_norme(n) for n in noms if _norme(n)}
@@ -2762,15 +2769,14 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
         # sans ça son refus n'était ni réessayé ni dit, et la copie restait en
         # « deux versions » sans raison à l'écran.
         proche = proche or bool(vu and set(manque) & set(vu.get("ids") or []))
-        reessai = False
         if connu and proche and vu.get("refus") and time.time() - float(vu.get("le") or 0) > _attente_refus(vu):
             # Un refus peut être passager (juste après l'import, une vidéo
             # encore sans durée, une liste incomplète) : gardé pour toujours, le
             # script restait « médias manquants » sans fin. Le dossier du script
             # est réessayé ; les autres attendent que leur nombre bouge.
-            connu, reessai = False, True
+            connu = False
         if not connu:
-            _apparier_dossier(m, c, eux[0], frais=reessai)
+            _apparier_dossier(m, c, eux[0], frais=True)
             vu = lire(m["cle"])["apparies"].get(c["id"]) or {}
             proche = proche or bool(set(manque) & set(vu.get("ids") or []))
         n = sum(1 for i in manque if i in (vu.get("flous") or []))
@@ -2792,22 +2798,31 @@ def _chez_oc(v: Dict[str, Any]) -> str:
 #: Ouvrir un dossier n'attend pas MyPuls plus longtemps que ça (il limite son
 #: débit, et _mp_patient peut patienter 24 s).
 JUMELER_S = 4.0
-_EN_LIEN: set = set()       # les dossiers qu'un fil relie en ce moment : rouvrir n'en lance pas un deuxième
+_EN_LIEN: set = set()       # les dossiers qu'un fil regarde en ce moment : rouvrir n'en lance pas un deuxième
+#: (model, dossier d'OnlyChat) -> (quand, ses photos, {média du vault MYM : le même là-bas}),
+#: trouvé en ouvrant ce dossier. Gardé en mémoire, jamais dans la fiche : écrit là, il
+#: comptait comme fait par un envoi, et le dossier refait sur OnlyChat avant ce premier
+#: envoi, le script partait avec les anciennes photos (relecture du 31/12/2026).
+_JUMELLES: Dict[Tuple[str, str], Tuple[float, List[str], Dict[str, str]]] = {}
 
 
-def _premier_lien(m: Dict[str, Any], f: Dict[str, Any], ids: List[str]) -> None:
-    """À la première ouverture d'un dossier d'OnlyChat (`f`, ses photos `ids`),
-    relie ses photos à celles du dossier du même nom dans le vault MYM : « Écrire
-    avec l'IA » et la copie MyPuls ont besoin du numéro MYM d'une photo choisie
-    là-bas, et la même photo reprise dans l'autre vault passait pour une autre.
-    Une seule fois : un dossier déjà relevé n'est jamais refait d'ici, ses
-    anciens numéros seraient oubliés et l'envoi refusé. Une panne n'empêche pas
-    de choisir."""
-    def libre() -> bool:
-        d = lire(m["cle"])
-        return not set(ids) & set(d["paires"].values()) and not any(_chez_oc(v) == f["id"] for v in d["apparies"].values())
-    k, moi = _norme(f["nom"]), (m["cle"], f["id"])
-    if not (m["plateforme"] == "mym" and f["mym"] and k and ids and len(ids) == f["n"] and libre()):
+def _paires_vues(cle: str, d: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Média du vault MYM, le même sur OnlyChat : les paires de la fiche, puis
+    celles vues en ouvrant un dossier (plus fraîches, donc en dernier). Pour
+    montrer et décrire ; l'envoi ne se sert que de celles de la fiche."""
+    return [*d["paires"].items(), *(x for (k, _), (_, _, p) in list(_JUMELLES.items()) if k == cle for x in p.items())]
+
+
+def _jumelles_du_dossier(m: Dict[str, Any], f: Dict[str, Any], ids: List[str]) -> None:
+    """En ouvrant un dossier d'OnlyChat (`f`, ses photos `ids`), retrouve les
+    mêmes dans le dossier du même nom du vault MYM : « Écrire avec l'IA » a
+    besoin du numéro MYM d'une photo choisie là-bas, et la même photo reprise
+    dans l'autre vault passait pour une autre. Une panne n'empêche pas de choisir."""
+    k, moi, d = _norme(f["nom"]), (m["cle"], f["id"]), lire(m["cle"])
+    vu = _JUMELLES.get(moi)
+    if not (m["plateforme"] == "mym" and f["mym"] and k and ids and len(ids) == f["n"] and set(ids) - set(d["paires"].values())):
+        return
+    if vu and vu[1] == ids and (vu[2] or time.time() - vu[0] < VAULT_S):
         return
     with _VERROU:
         if moi in _EN_LIEN:
@@ -2819,14 +2834,16 @@ def _premier_lien(m: Dict[str, Any], f: Dict[str, Any], ids: List[str]) -> None:
             ici = [c for c in vault(m) if _norme(c["nom"]) == k]
             if len(ici) != 1 or sum(_norme(x["nom"]) == k for x in dossiers_medias(m)) != 1:
                 return                  # deux dossiers de ce nom : lequel ?
-            if ici[0]["n"] != f["n"] or ici[0]["id"] in lire(m["cle"])["apparies"] or not libre():
-                return                  # pas le même nombre : l'import n'est pas fini
-            _apparier_dossier(m, ici[0], f, frais=_vieille(f"ocm-{m['cle']}-{f['id']}"))
+            if ici[0]["n"] != f["n"] or any(_chez_oc(v) == f["id"] for i, v in d["apparies"].items() if i != ici[0]["id"]):
+                return                  # l'import n'est pas fini, ou il est relié à un autre du vault (renommé depuis)
+            p = _apparier_dossier(m, ici[0], f, frais=_vieille(f"ocm-{m['cle']}-{f['id']}"), noter=False)
+            _JUMELLES.pop(moi, None)    # (la plus fraîche en dernier)
+            _JUMELLES[moi] = (time.time(), [x["id"] for x in medias_onlychat(m, f["id"])], p)
         except Exception as e:                                     # noqa: BLE001
-            print(f"[scripts] {m['cle']} dossier « {f['nom']} » pas relié au vault MYM à l'ouverture : {_sans_adresse(e)}", flush=True)
+            print(f"[scripts] {m['cle']} dossier « {f['nom']} » : ses photos pas retrouvées dans le vault MYM à l'ouverture : {_sans_adresse(e)}", flush=True)
         finally:
             _EN_LIEN.discard(moi)
-    fil = threading.Thread(target=faire, daemon=True, name=f"premier-lien-{m['cle']}")
+    fil = threading.Thread(target=faire, daemon=True, name=f"jumelles-{m['cle']}")
     fil.start()
     fil.join(JUMELER_S)
 
@@ -2896,7 +2913,7 @@ def en_grand(m: Dict[str, Any], src: str, i: str) -> Dict[str, str]:
             raise Refus("Ce média n'est plus sur OnlyChat.")
         return r
     d, souci, g = lire(m["cle"]), "", {}
-    la, genre = str(d["paires"].get(i) or ""), str((d["medias"].get(f"mym:{i}") or {}).get("type") or "")
+    la, genre = dict(_paires_vues(m["cle"], d)).get(i) or "", str((d["medias"].get(f"mym:{i}") or {}).get("type") or "")
 
     def ici() -> Dict[str, str]:
         x = _mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}
@@ -2970,7 +2987,7 @@ def raconter(cle: str, sid: str, finir: bool = False) -> Dict[str, Any]:
     if not s:
         raise Refus("Ce script n'existe plus : recharge la page.")
 
-    inverse = {v: k for k, v in d["paires"].items()}
+    inverse = {v: k for k, v in _paires_vues(cle, d)}
 
     def chez_mym(x: Dict[str, str]) -> str:
         """Le même média dans le vault : un script venu d'OnlyChat a ses numéros à lui."""
@@ -3032,7 +3049,7 @@ def decrire(cle: str, src: str, i: str, texte: str) -> Dict[str, Any]:
         vu = str(d["descriptions"].get(f"{src}:{i}", (d["medias"].get(f"{src}:{i}") or {}).get("description")) or "").strip()
         d["descriptions"][f"{src}:{i}"] = texte
         if src == "oc":
-            for n in [k for k, v in d["paires"].items() if v == i]:
+            for n in [k for k, v in _paires_vues(cle, d) if v == i]:
                 # un texte tapé dans l'onglet Vault, gardé ici seulement, reste
                 if str(d["descriptions"].get(f"mym:{n}") or "").strip() in ("", vu, texte):
                     d["descriptions"][f"mym:{n}"] = texte
@@ -3442,8 +3459,10 @@ def register(app, deps: Dict[str, Any]) -> None:
                     if f and len(l) != f["n"] and _vieille(f"ocm-{m['cle']}-{dos}"):
                         l = medias_onlychat(m, dos, force=True)     # lu pendant son import : il restait vide dix minutes
                     if f:
-                        _premier_lien(m, f, [x["id"] for x in l])
-                        l = medias_onlychat(m, dos)     # (la liste a pu être relue pour ce lien)
+                        _jumelles_du_dossier(m, f, [x["id"] for x in l])
+                        l = medias_onlychat(m, dos)     # (la liste a pu être relue pour ça)
+                    if f and f["n"] and not l:
+                        _CACHE.pop(f"ocd-{m['cle']}", None)     # refait là-bas sous un autre numéro : la liste gardée montrait un dossier vide dix minutes
                 except Exception as e:                             # noqa: BLE001
                     # la liste des dossiers en panne n'empêche pas de montrer celui-ci
                     print(f"[scripts] {m['cle']} dossiers d'OnlyChat pas relus : {_sans_adresse(e)}", flush=True)
@@ -3452,8 +3471,8 @@ def register(app, deps: Dict[str, Any]) -> None:
                 r = medias_vault(m, dos, str(request.args.get("suite") or ""))
             # `jumeau` : le numéro de la même photo dans l'autre vault, quand il est
             # connu — l'écran sait alors qu'elle est déjà dans l'étape
-            p = lire(m["cle"])["paires"]
-            p = {v: k for k, v in p.items()} if src == "oc" else p
+            p = _paires_vues(m["cle"], lire(m["cle"]))
+            p = {v: k for k, v in p} if src == "oc" else dict(p)
             for x in r["medias"]:
                 if x["id"] in p:
                     x["jumeau"] = p[x["id"]]
