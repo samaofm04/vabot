@@ -1,7 +1,7 @@
 """La feuille de paiement des VA TRUST (paie_va_trust) : /trust/liens/paie.
 
 Sans réseau, rien dans le vrai data/, aucun message envoyé.
-  1. Qui : un compte admin seulement ; ni clé, ni rôle restreint, ni trust-ofm.com.
+  1. Qui : en essai le propriétaire seul, en réel un compte admin ; ni clé, ni rôle restreint, ni trust-ofm.com.
   2. Le compte : reste, payé, liste à copier, sans adresse et illisibles comptés à part.
   3. Cocher : montant figé, refus si le montant a bougé, pas de réécriture, trace en décochant.
   4. Les pannes : registre illisible, écriture ratée, lecture d'avant la fin de la quinzaine.
@@ -111,7 +111,8 @@ import web_upload as wu         # noqa: E402
 app = wu.create_app()
 app.config["TESTING"] = True
 URL = "/trust/liens/paie"
-wu._load_web_users = lambda: {"chat1": {"role": "chatter"}, "admin": {"role": "owner"}, "boss": {"role": "admin"}}
+wu._load_web_users = lambda: {"chat1": {"role": "chatter"}, "admin": {"role": "owner"}, "boss": {"role": "admin"},
+                               "samaali": {"role": "owner"}}
 
 
 def client(role=None, nom="admin"):
@@ -138,7 +139,7 @@ def lire(f):
 
 
 print("1. Qui")
-owner, anonyme = client("owner"), client()
+owner, anonyme = client("owner", "samaali"), client()
 cle = st.cle()
 r = anonyme.get(f"{URL}?k={cle}")
 check("clé de manager : n'ouvre pas la page", r.status_code in (301, 302), r.status_code)
@@ -153,11 +154,66 @@ check("trust-ofm.com ne la sert pas", owner.get(URL, headers={"Host": "trust-ofm
       and owner.post(URL, data=corps([[A, 1250]]), headers={"Host": "trust-ofm.com"}).status_code == 404)
 check("après ces refus : rien d'écrit", not pv.REGISTRE.exists() and not pv.REGISTRE_ESSAI.exists())
 st._LOTS[tuple(sv.periode({}))] = {"encours": None, "fait": None}
-check("/trust/liens : le lien vers la paie pour l'admin, jamais avec une clé",
+check("/trust/liens : le lien vers la paie pour le propriétaire, jamais avec une clé",
       URL in owner.get("/trust/liens").get_data(as_text=True)
+      and URL not in owner.get(f"/trust/liens?k={cle}").get_data(as_text=True)
       and URL not in anonyme.get(f"/trust/liens?k={cle}").get_data(as_text=True))
 check("la page d'un VA n'en parle pas", "trust/liens" not in sv.page_html(
     {"gid": TW, "subs": 1, "gagne": 1.0, "du": Q[0], "au": Q[1]}, "", JOUR))
+
+# Les écrans en essai (31/12/2026 : ces trois-là répondaient à tous les admins)
+import abonnes_muets as am      # noqa: E402
+import rappel_adresse as ra     # noqa: E402
+am.FICHIER, ra.CONFIG, ra.JOURNAL = TMP / "muets.json", TMP / "rappel.json", TMP / "rappel_journal.json"
+ra.releve = lambda jour: ([], [], True)
+boss = client("admin", "boss")
+VA_MUET = {"subs": 49, "gagne": 49.0, "pseudo": "", "muets": {"total": 49, "relus": 49, "parlent": 2}}
+st._LOTS[tuple(sv.periode({}))] = {"encours": None, "fait": {
+    "debut": time.time(), "fin": time.time(), "gens": gens(A), "lignes": {A: VA_MUET}, "pannes": {}, "remarques": []}}
+
+
+def ecran(c, url="/trust/liens"):
+    r = c.get(url)
+    return r.status_code, r.get_data(as_text=True)
+
+
+def pastille(h):
+    return "47 muets sur 49" in h or "VA à vérifier" in h or 'class="tris muets"' in h
+
+
+code, h = ecran(boss)
+check("essai, autre admin : /trust/liens s'ouvre, sans lien de paie ni pastille",
+      code == 200 and "/trust/liens/adresse" in h and URL not in h and not pastille(h), code)
+h = ecran(boss, "/trust/liens?muets=1")[1]
+check("essai, autre admin : ?muets=1 ne montre rien et ne cache personne", not pastille(h) and f"va={TW}" in h)
+r1, r2 = boss.get(URL), boss.post(URL, data=corps([[A, 1250]]))
+check("essai, autre admin : la feuille de paie est refusée, en lecture et en écriture",
+      r1.status_code == 403 and r2.status_code == 403 and "$" not in r1.get_data(as_text=True)
+      and not pv.REGISTRE_ESSAI.exists(), (r1.status_code, r2.status_code))
+check("essai, autre admin : /rappel-adresses refusée", ecran(boss, ra.CHEMIN)[0] == 403)
+code, h = ecran(owner)
+check("essai, propriétaire : le lien, la pastille et la mention « toi seul »",
+      code == 200 and URL in h and "47 muets sur 49" in h and "1 VA à vérifier" in h and "Essai : toi seul le vois" in h)
+check("essai, propriétaire : les deux pages s'ouvrent", ecran(owner, URL)[0] == 200 and ecran(owner, ra.CHEMIN)[0] == 200)
+hk = ecran(anonyme, f"/trust/liens?k={cle}")[1]
+check("essai, clé de manager : ni lien ni pastille", URL not in hk and not pastille(hk))
+if os.environ.get("RENDUS"):         # pour regarder les pages produites
+    dossier = pathlib.Path(os.environ["RENDUS"])
+    for nom, c in (("admin", boss), ("proprietaire", owner)):
+        for page_, u in (("liens", "/trust/liens"), ("paie", URL), ("rappel", ra.CHEMIN)):
+            (dossier / f"{page_}_{nom}.html").write_text(ecran(c, u)[1], encoding="utf-8")
+for f in (pv.MODE_FICHIER, am.FICHIER, ra.CONFIG):
+    safe_json.write(f, {"mode": "reel"})
+code, h = ecran(boss)
+hk = ecran(anonyme, f"/trust/liens?k={cle}")[1]
+check("réel : un admin a le lien, la pastille et les deux pages", code == 200 and URL in h and "47 muets sur 49" in h
+      and "Essai" not in h and ecran(boss, URL)[0] == 200 and ecran(boss, ra.CHEMIN)[0] == 200)
+check("réel : le manager avec sa clé a la pastille, jamais la paie", "47 muets sur 49" in hk and URL not in hk)
+check("réel : un rôle restreint et un anonyme restent dehors", chat.get(URL).status_code == 403
+      and chat.get(ra.CHEMIN).status_code == 403 and anonyme.get(ra.CHEMIN).status_code == 403
+      and anonyme.get(URL).status_code in (301, 302))
+for f in (pv.MODE_FICHIER, am.FICHIER, ra.CONFIG):
+    f.unlink()
 
 print("2. Le compte")
 r = owner.get(URL)
@@ -193,7 +249,7 @@ r = owner.post(URL, data=corps([[A, 1250]], s="tw"))
 j = r.get_json()
 e = lire(pv.REGISTRE_ESSAI)["quinzaines"][QS][A]
 check("coché : montant, adresse, compte et date gardés", r.status_code == 200 and j["ok"] and e["cents"] == 1250
-      and e["adresse"] == SOL and e["par"] == "admin" and abs(e["le"] - time.time()) < 60, (j, e))
+      and e["adresse"] == SOL and e["par"] == "samaali" and abs(e["le"] - time.time()) < 60, (j, e))
 check("la réponse porte la ligne et le compte du serveur affiché", "checked" in j["lignes"][A]
       and re.search(r"<b>0,00.\$</b>reste à payer · 0 VA", j["haut"]) and "1 VA marqués payés" in j["dit"], j["haut"][:300])
 h = owner.get(URL).get_data(as_text=True)

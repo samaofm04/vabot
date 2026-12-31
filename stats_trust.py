@@ -871,7 +871,8 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
               jour: dt.date, lien_mgr: Any = "", en_file: bool = False,
               essai_apres: float = 0.0, echec: str = "", verrou: str = "",
               adresses: Any = _A_LIRE, modifier: bool = False,
-              voisine: Optional[Tuple[str, str]] = None, muets: bool = False) -> str:
+              voisine: Optional[Tuple[str, str]] = None, muets: bool = False,
+              proprietaire: bool = False) -> str:
     """La page ; un seul script, le QR d'une adresse USDC en grand (stats_va.
     SCRIPT_ADRESSE), le reste marche sans. `adresses` : stats_va.paiements()
     ({« gid:uid » : {adresse, reseau}}, None si illisibles), lues ici, à
@@ -887,6 +888,8 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     de `lot` quand ce n'est pas la période demandée mais celle d'hier
     (lecture_voisine) : le bandeau le dit. `muets` : seulement les VA « à
     vérifier » (abonnes_muets) ; sans effet pour qui ne voit pas la pastille.
+    `proprietaire` : son compte à lui, sans clé. Tant que la pastille ou la
+    feuille de paie sont en essai, lui seul les voit.
     Tout est échappé."""
     import infloww_liens as il
     montre = lot or encours or {}
@@ -902,7 +905,7 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
                           sv.paiement_de(adresses, p["gid"], p["uid"])) for p in gens]
     lignes = [x for x in lignes_tous if s == "tous" or x["code"] == s]
     regl = abonnes_muets.reglages()
-    voit_muets = abonnes_muets.visible(modifier, regl)
+    voit_muets = abonnes_muets.visible(proprietaire, regl)
     muets = muets and voit_muets         # un filtre invisible tairait des VA sans le dire
     compte_muets = ""
     if voit_muets and lignes:
@@ -1090,11 +1093,13 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     else:
         lienmgr = (f'<div class="lienmgr">Lien à donner aux managers (sans compte) : <code>{_e(lien_mgr)}</code></div>'
                    if lien_mgr else "")
+    import paie_va_trust                 # ici : ce module-là importe stats_trust
+    voit_paie = modifier and paie_va_trust.visible(proprietaire)
     titre = f"VA TRUST {_PAR_CODE[verrou][1].upper()} · clics et subs" if verrou else "VA TRUST · clics et subs"
     corps = (f'<h1>📊 {_e(titre)}</h1>'
              f'<p class="sous"><b>{_e(sv._titre_periode(du, au, jour))}</b></p>'
              # la feuille de paie (paie_va_trust) : comme « Modifier », jamais avec une clé
-             + ('<nav class="raccourcis"><a href="/trust/liens/paie">💸 Paie des VA</a></nav>' if modifier else "")
+             + ('<nav class="raccourcis"><a href="/trust/liens/paie">💸 Paie des VA</a></nav>' if voit_paie else "")
              + lienmgr + _formulaire(cle_, s, du, au, tri, sens, jour, muets)
              + f'<nav class="onglets" aria-label="Serveurs">{"".join(onglets)}</nav>'
              + f'<nav class="tris" aria-label="Tri"><span class="lib">Trier</span>{"".join(puces)}</nav>'
@@ -1111,7 +1116,7 @@ def _marque(verrou: str = "") -> str:
 
 
 def page(args: Any, cle_: str = "", lien_mgr: Any = "", verrou: str = "",
-         modifier: bool = False) -> Tuple[int, str]:
+         modifier: bool = False, proprietaire: bool = False) -> Tuple[int, str]:
     """(code HTTP, HTML) de la page pour `args` (s, du, au, tout, tri, sens).
     `verrou` (tw, ig, th) : la clé n'ouvre que ce serveur, `s` est ignoré.
     Lance la lecture en fond si besoin et rend tout de suite ce qui est lu.
@@ -1157,7 +1162,7 @@ def page(args: Any, cle_: str = "", lien_mgr: Any = "", verrou: str = "",
         return 200, page_html(fait, e.get("encours"), cle_=cle_, s=s, du=du, au=au,
                               tri=tri, sens=sens, jour=jour, lien_mgr=lien_mgr, en_file=en_file,
                               essai_apres=float(e.get("essai_apres") or 0), echec=str(e.get("echec") or ""),
-                              verrou=verrou, modifier=modifier, voisine=voisine,
+                              verrou=verrou, modifier=modifier, voisine=voisine, proprietaire=proprietaire,
                               muets=str(args.get("muets") or "") == "1")
     except Exception as e:                                   # noqa: BLE001
         return 200, _gabarit("VA TRUST", f'<h1>📊 VA TRUST</h1><div class="err"><b>Lecture impossible.</b>'

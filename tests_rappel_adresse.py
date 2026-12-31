@@ -247,12 +247,17 @@ check("envoi réel : ticket du VA, MP du chatteur",
 ra.CONFIG.unlink()
 ra.passage(J(30, 18))
 from flask import Flask                                      # noqa: E402
-app, admin = Flask("essai"), [False]
-ra.installer(app, lambda: admin[0])
+app, admin, proprio = Flask("essai"), [False], [False]
+ra.installer(app, lambda: admin[0], lambda: proprio[0])
 ra.maintenant_paris = lambda: J(30, 19)
 c = app.test_client()
 check("page : 403 sans compte admin", c.get(ra.CHEMIN).status_code == 403)
 admin[0] = True
+check("page en essai : 403 pour un admin qui n'est pas le propriétaire", c.get(ra.CHEMIN).status_code == 403)
+safe_json.write(ra.CONFIG, {"mode": "reel"})
+check("page en réel : ouverte à tous les admins", c.get(ra.CHEMIN).status_code == 200)
+ra.CONFIG.unlink()
+proprio[0] = True
 avant = ra.JOURNAL.read_bytes()
 rep = c.get(ra.CHEMIN)
 page = rep.get_data(as_text=True)

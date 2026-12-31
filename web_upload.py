@@ -73424,7 +73424,7 @@ def create_app():
         return r
 
     import rappel_adresse
-    rappel_adresse.installer(app, lambda: is_auth() and _is_admin())
+    rappel_adresse.installer(app, lambda: is_auth() and _is_admin(), _est_proprietaire)
 
     @app.route("/trust/liens")
     def trust_liens_page():
@@ -73468,8 +73468,9 @@ def create_app():
             except Exception as e:
                 # la page reste lisible ; seuls les liens à donner manquent
                 print(f"[stats-trust] clé non écrite : {type(e).__name__}: {e}", flush=True)
+        # avec une clé, la page est celle du manager, même ouverte par lui
         code, html = stats_trust.page(request.args, cle_=k, lien_mgr=lien_mgr, verrou=verrou,
-                                      modifier=modifier)
+                                      modifier=modifier, proprietaire=modifier and _est_proprietaire())
         return _entetes(_R(html, status=code, mimetype="text/html"))
 
     @app.route("/trust/liens/adresse", methods=["GET", "POST"])
@@ -73522,7 +73523,7 @@ def create_app():
 
     # /trust/liens/paie : qui est payé, reste à payer (la route est dans le module)
     import paie_va_trust
-    paie_va_trust.installer(app, is_auth, _is_admin)
+    paie_va_trust.installer(app, is_auth, _is_admin, _est_proprietaire)
 
     # ==================================================================
     # Coffre d'adresses Outlook du proprietaire (admin seulement).

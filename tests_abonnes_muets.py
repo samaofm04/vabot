@@ -6,8 +6,8 @@ de la direction (stats_trust).
   2. Le jugement : 0 sur 3 n'est pas 4 sur 49 ; hors liens de Lia = non mesuré.
   3. Les nombres : de conversion_va, liens de Lia seulement, par stats_va.
   4. La page : pastille, compte, filtre gardé dans chaque lien.
-  5. Qui voit : la direction en essai ; les managers seulement en « reel » ;
-     le VA jamais.
+  5. Qui voit : le propriétaire seul en essai ; les admins et les managers
+     seulement en « reel » ; le VA jamais.
   6. Rien d'écrit dans le vrai data/.
 
 Lancer depuis la racine du dépôt : python tests_abonnes_muets.py
@@ -168,7 +168,7 @@ LOT = {"debut": 0, "fin": time.time(), "gens": GENS, "lignes": LIGNES, "pannes":
 
 
 def rendre(lot=LOT, encours=None, **k):
-    o = dict(cle_="", s="tous", du=DU, au=AU, tri="subs", sens="desc", jour=JOUR, adresses={}, modifier=True)
+    o = dict(cle_="", s="tous", du=DU, au=AU, tri="subs", sens="desc", jour=JOUR, adresses={}, modifier=True, proprietaire=True)
     return st.page_html(lot, encours, **{**o, **k})
 
 
@@ -240,16 +240,19 @@ def rien(x):
     return not any(m in x for m in ("vérifier", "muets", "trop peu pour juger", "non mesuré", "qui parlent"))
 
 
-hm = rendre(modifier=False, cle_="k" * 32, muets=True)
+ho = rendre(proprietaire=False)
+check("essai, un autre admin : rien non plus", not re.search(r"muets sur|VA à vérifier|toi seul", ho) and rangee(ho, "muet_tw"))
+hm = rendre(modifier=False, proprietaire=False, cle_="k" * 32, muets=True)
 check("essai, manager avec sa clé : rien", rien(hm.replace(sv._STYLE + st._STYLE_EN_PLUS, "")
                                                 .replace("muet_", "").replace(".muets", "")), re.findall(r".{30}muets.{20}", hm)[:4])
 check("… et ?muets=1 ne lui cache aucun VA", all(rangee(hm, x["pseudo"]) for x in GENS))
-check("essai : la direction lit que les managers ne le voient pas", "Essai : les managers ne le voient pas" in h)
+check("essai : le propriétaire lit qu'il est seul à le voir", "Essai : toi seul le vois" in h)
 am.ouvrir("reel")
-hr = rendre(modifier=False, cle_="k" * 32)
+hr = rendre(modifier=False, proprietaire=False, cle_="k" * 32)
 check("réel : le manager voit la pastille, sans la mention « Essai »",
       "47 muets sur 49" in hr and "Essai" not in hr)
-hv = rendre(modifier=False, cle_="k" * 32, s="tw", verrou="tw")
+check("réel : un autre admin la voit aussi", "47 muets sur 49" in rendre(proprietaire=False))
+hv = rendre(modifier=False, proprietaire=False, cle_="k" * 32, s="tw", verrou="tw")
 check("réel, clé d'un seul serveur : seulement ses VA dans le compte", "1 VA à vérifier · 47 abonnés muets" in hv)
 hva = sv.page_html(dict(LIGNES[f"{TW}:1"], du=DU, au=AU, gid=TW, communs=[], paiement={}), "t", JOUR)
 check("la page du VA : son taux, jamais la pastille ni les nombres, même en réel",
@@ -258,11 +261,12 @@ am.ouvrir("essai")
 from flask import Flask, request   # noqa: E402
 st._LOTS[(DU, AU)] = {"fait": LOT, "encours": None}
 app = Flask("essai")
-app.add_url_rule("/p", "p", lambda: st.page(request.args, modifier=request.args.get("dir") == "1")[1])
+app.add_url_rule("/p", "p", lambda: st.page(request.args, modifier=request.args.get("dir") == "1",
+                                              proprietaire=request.args.get("dir") == "1")[1])
 c = app.test_client()
 q = f"/p?du={DU}&au={AU}"
 f1, f2 = c.get(q + "&dir=1&muets=1").get_data(as_text=True), c.get(q + "&muets=1").get_data(as_text=True)
-check("l'adresse ?muets=1 filtre pour la direction, pas pour un manager en essai",
+check("l'adresse ?muets=1 filtre pour le propriétaire, pas pour un manager en essai",
       rangee(f1, "muet_tw") and not rangee(f1, "bon_tw") and rangee(f2, "bon_tw"))
 
 print("6. Isolation")

@@ -14,8 +14,8 @@ de 20 abonnés, qui cachaient les 6 vrais cas (212 abonnés).
 - Jamais sur la page du VA : il ne doit pas savoir ce qui est surveillé.
 
 Réglages : data/abonnes_muets.json {"mode", "seuil", "minimum"}. Mode
-« essai » par défaut, et sans fichier : seul un compte du dashboard à accès
-complet voit la pastille, pas les managers entrés par leur clé. Pour ouvrir :
+« essai » par défaut, et sans fichier : seul le compte du propriétaire voit la
+pastille, ni les autres admins, ni les managers entrés par leur clé. Pour ouvrir :
     python -c "import abonnes_muets as a; a.ouvrir('reel')"
 """
 from __future__ import annotations
@@ -65,9 +65,10 @@ def ouvrir(mode: str) -> None:
         raise OSError(f"réglages non écrits ({FICHIER})")
 
 
-def visible(direction: bool, r: Mapping[str, Any]) -> bool:
-    """La pastille se montre-t-elle ? `direction` : compte à accès complet."""
-    return bool(direction) or r.get("mode") == "reel"
+def visible(proprietaire: bool, r: Mapping[str, Any]) -> bool:
+    """La pastille se montre-t-elle ? En essai, au propriétaire seul : un autre
+    admin la voyait (31/12/2026) alors que rien n'était encore ouvert."""
+    return bool(proprietaire) or r.get("mode") == "reel"
 
 
 def compter(codes: Iterable[Any], du: str, au: str) -> Optional[Dict[str, int]]:
@@ -167,5 +168,5 @@ def compte(lignes: Iterable[Mapping[str, Any]], lien: str, actif: bool, r: Mappi
         texte = f'<a href="{lien}"{on}>{texte}{" ✕" if actif else ""}</a>'
     else:
         texte = f'<span class="fl">{texte}</span>'
-    essai = '<span class="fl">Essai : les managers ne le voient pas</span>' if r.get("mode") != "reel" else ""
+    essai = '<span class="fl">Essai : toi seul le vois</span>' if r.get("mode") != "reel" else ""
     return f'<nav class="tris muets" aria-label="Abonnés muets">{texte}{essai}</nav>'

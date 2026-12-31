@@ -453,13 +453,14 @@ def page_html(quand: dt.datetime, gens: List[Dict[str, Any]], remarques: List[st
     return "".join(o) + "</main></html>"
 
 
-def installer(app, est_admin: Callable[[], bool]) -> None:
-    """La page, réservée aux comptes à accès complet. GET seulement."""
+def installer(app, est_admin: Callable[[], bool], est_proprietaire: Callable[[], bool]) -> None:
+    """La page, réservée aux comptes à accès complet ; en essai, au
+    propriétaire seul. GET seulement."""
     from flask import Response
 
     @app.route(CHEMIN)
     def rappel_adresses_page():
-        if not est_admin():
+        if not est_admin() or (mode() != "reel" and not est_proprietaire()):
             return Response("Réservé à l'administration.", status=403, mimetype="text/plain")
         quand = maintenant_paris()
         gens, remarques, _c = releve(quand.date())

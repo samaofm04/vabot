@@ -16,6 +16,7 @@ parmi 381, dont 35 sans adresse).
   versé.
 - Un compte admin et rien d'autre : aucune clé de manager ne l'ouvre, et
   trust-ofm.com ne la sert pas (domaines.CHEMINS_TRUST ne la liste pas).
+  Tant qu'elle est en essai : le propriétaire seul, un autre admin est refusé.
 - MODE ESSAI par défaut : les cases cochées vont dans un fichier à part, le
   vrai registre commence vide le jour où data/paie_va_trust_mode.json porte
   {"mode": "reel"}.
@@ -63,6 +64,12 @@ def mode() -> str:
         print(f"[paie-va] mode illisible, essai : {type(e).__name__}: {e}", flush=True)
         d = {}
     return "reel" if isinstance(d, dict) and d.get("mode") == "reel" else "essai"
+
+
+def visible(proprietaire: bool) -> bool:
+    """Le lien et la page s'ouvrent-ils à ce compte admin ? En essai, au
+    propriétaire seul."""
+    return bool(proprietaire) or mode() == "reel"
 
 
 def _fichier():
@@ -551,7 +558,8 @@ def repondre(form: Any, par: str, jour: Optional[dt.date] = None) -> Dict[str, A
             "lignes": {x["k"]: ligne_html(x) for x in toutes if x["k"] in touches}}
 
 
-def installer(app: Any, connecte: Callable[[], bool], admin: Callable[[], bool]) -> None:
+def installer(app: Any, connecte: Callable[[], bool], admin: Callable[[], bool],
+              proprietaire: Callable[[], bool]) -> None:
     """La route, posée ici pour que web_upload.py n'ait qu'une ligne. Rien
     dans _RESTRICTED_WRITE_ALLOW : un rôle restreint est refusé par défaut au
     before_request, et revérifié ici, comme /trust/liens/adresse."""
@@ -568,7 +576,7 @@ def installer(app: Any, connecte: Callable[[], bool], admin: Callable[[], bool])
         poste = request.method == "POST"
         if not connecte() and not poste:
             return redirect("/")
-        if not connecte() or not admin():
+        if not connecte() or not admin() or not visible(proprietaire()):
             if poste:
                 return _entetes(jsonify({"ok": False, "erreur": "Réservé à l'administration."})), 403
             return _entetes(Response("Réservé à l'administration.", status=403, mimetype="text/plain"))
