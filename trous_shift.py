@@ -17,8 +17,8 @@ site (_rm_chatteurs, celle des alertes fans et du rapport). Quelle model il
 travaille : alertes_fans.travaille. Les models suivies : alertes_fans.SUIVIES.
 
 PAS DE SIGNAL = PAS D'ALERTE. Un planning vide toute la journee est un planning
-mal lu ; un chatteur non relie a MyPuls n'est pas un absent. Les deux sont
-comptes dans le bilan du passage.
+mal lu ; un chatteur non relie a MyPuls n'est pas un absent. Ce qui n'a pas pu
+etre juge est garde dans « dernier » (etat) et montre par la commande ci-dessous.
 
 MODE ESSAI par defaut, et quand data/trous_shift.json manque : le message est
 prepare et ecrit dans le journal, rien ne part. Voir le journal :
@@ -43,6 +43,7 @@ PAS_S = 300                                     # la presence n'est relevee que 
 FIN_UTILE_MIN = 30                              # a la derniere demi-heure, il n'y a plus personne a trouver
 FRAIS_MIN = 20                                  # au-dela, « pas encore de message » date d'une MyPuls en panne
 JOURNAL_MAX, GARDE_JOURS = 300, 15
+RAISONS_MAX = 2                                 # neuf repos par ligne depassaient les 2000 signes de Discord
 
 _DIT: Dict[str, str] = {}
 _DERNIER = {"ts": 0.0}
@@ -62,15 +63,32 @@ def reglages() -> Dict[str, Any]:
     r = {**DEFAUT, **{k: v for k, v in (d if isinstance(d, dict) else {}).items() if k in DEFAUT}}
     # Tout ce qui n'est pas exactement « reel » reste un essai : une faute de
     # frappe ne doit pas faire partir des messages.
+    dire("mode", "" if r["mode"] in ("reel", "essai") else
+         f"mode {r['mode']!r} inconnu dans {REGLAGES.name} (essai ou reel) : pris pour essai")
     r["mode"] = "reel" if r["mode"] == "reel" else "essai"
+    # « 18h » au lieu de 18 arretait tout le passage
+    faux = []
+    for k, haut in (("heure_veille", 23), ("attente_min", 300)):
+        if not isinstance(r[k], int) or isinstance(r[k], bool) or not 0 <= r[k] <= haut:
+            faux.append(k)
+            r[k] = DEFAUT[k]
+    for k in ("veille", "pendant"):
+        if not isinstance(r[k], bool):
+            faux.append(k)
+            r[k] = DEFAUT[k]
+    if not isinstance(r["salons"], dict):
+        faux.append("salons")
+        r["salons"] = {}
+    dire("reglages", f"{REGLAGES.name} : {', '.join(faux)} mal écrit, valeur d'origine gardée" if faux else "")
     return r
 
 
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    d.setdefault("dits", {})
-    d.setdefault("journal", [])
+    for k, vide in (("dits", {}), ("journal", [])):
+        if not isinstance(d.get(k), type(vide)):
+            d[k] = vide
     return d
 
 
@@ -116,6 +134,26 @@ def couverture(marche: str, jour: str, shift: str, equipe: List[Dict[str, Any]])
     return res
 
 
+def a_verifier(marche: str, jour: str, shift: str, equipe: List[Dict[str, Any]]) -> List[str]:
+    """Ce que couverture() ne peut pas voir, en clair : une model ecrite d'une
+    facon inconnue ne couvre personne, et une absence validee ne se retire que
+    si la ligne du planning est reliee a son Discord."""
+    import absences_chatteurs as ab
+    import alertes_fans as af
+    import chatting
+    ou = f"{marche} {jour} {_heures(shift)}"
+    connues = chatting.MODELES_OF if marche == "OF" else chatting.MODELES_MYM
+    res = [f"{ou} : model « {c['modele']} » inconnue pour {c.get('nom') or '?'}" for c in equipe
+           if c.get("modele") and not any(af.travaille(c["modele"], m, marche) for m in connues)]
+    sans = [str(c.get("nom") or "?") for c in equipe if not c.get("did") and not c.get("repos")]
+    dids = {str(c.get("did")) for c in equipe if c.get("did")}
+    for uid, x in ab.du_shift(jour, marche, shift).items():
+        if sans and uid not in dids and x.get("statut") == "ok" and x.get("type") == "absent":
+            res.append(f"{ou} : absence validée d'un chatteur introuvable au planning, "
+                       f"lignes sans Discord : {', '.join(sans)}")
+    return res
+
+
 def presence(entree: Optional[Dict[str, Any]], maintenant: datetime) -> str:
     """« la », « absent », « attendu » (rien ecrit pour l'instant) ou « ? »."""
     e = entree or {}
@@ -147,6 +185,12 @@ def _nom(t: Any) -> str:
     return ab._propre(t, 40)
 
 
+def _raisons(retires: List[Tuple[str, str]]) -> str:
+    reste = len(retires) - RAISONS_MAX
+    return (", ".join(f"{_nom(a)} {b}" for a, b in retires[:RAISONS_MAX])
+            + (f" et {reste} autre{'s' if reste > 1 else ''}" if reste > 0 else "")) or "personne au planning"
+
+
 def texte_avant(marche: str, jour: str, trous: List[Dict[str, Any]], maintenant: datetime) -> str:
     import suivi_shifts as sv
     j = datetime.fromisoformat(jour)
@@ -155,8 +199,7 @@ def texte_avant(marche: str, jour: str, trous: List[Dict[str, Any]], maintenant:
     lignes = [f"🕳️ **{marche} · {quand} {sv.JOURS[j.weekday()]} {j:%d/%m}** : "
               f"{n} shift{'s' if n > 1 else ''} sans chatteur"]
     for t in trous:
-        pourquoi = ", ".join(f"{_nom(a)} {b}" for a, b in t["retires"]) or "personne au planning"
-        lignes.append(f"• {_heures(t['shift'])} · **{t['model']}** : {pourquoi}")
+        lignes.append(f"• {_heures(t['shift'])} · **{t['model']}** : {_raisons(t['retires'])}")
     return "\n".join(lignes)
 
 
@@ -169,7 +212,7 @@ def texte_pendant(marche: str, shift: str, trous: List[Dict[str, Any]]) -> str:
             qui = ", ".join(f"{_nom(n)} " + ("absent" if t["etats"][n] == "absent" else f"n’a rien écrit depuis {debut}")
                             for n in t["prevus"])
         else:
-            qui = ", ".join(f"{_nom(a)} {b}" for a, b in t["retires"]) or "personne au planning"
+            qui = _raisons(t["retires"])
         f = t.get("fans")
         lignes.append(f"• **{t['model']}** : {qui}" + (
             f" · {f} fan{'s' if f > 1 else ''} attend{'ent' if f > 1 else ''} une réponse" if f else ""))
@@ -227,7 +270,7 @@ def un_tour(lire_equipe: Lire, maintenant: Optional[datetime] = None, api=None,
     import rapport_managers as rp
     now = pt._maintenant(maintenant)
     r = reglages()
-    bilan: Dict[str, Any] = {"mode": r["mode"], "avant": 0, "pendant": 0, "non_verifiables": 0, "erreurs": []}
+    bilan: Dict[str, Any] = {"mode": r["mode"], "avant": 0, "pendant": 0, "non_verifiables": 0, "erreurs": [], "a_savoir": []}
     auj, demain = now.date().isoformat(), (now.date() + timedelta(days=1)).isoformat()
     jour_c, shift_c = rp.shift_courant(now)
     lus: Dict[Tuple[str, str], Dict[str, List[Dict[str, Any]]]] = {}
@@ -252,6 +295,7 @@ def un_tour(lire_equipe: Lire, maintenant: Optional[datetime] = None, api=None,
                 for shift, equipe in equipes(marche, jour).items():
                     if pt.bornes(jour, shift)[0] <= now:
                         continue
+                    bilan["a_savoir"] += a_verifier(marche, jour, shift, equipe)
                     trous += [{**t, "shift": shift} for t in couverture(marche, jour, shift, equipe)
                               if not t["prevus"] and cle("avant", marche, jour, shift, t["cid"]) not in dits]
                 if trous and _passer("avant", marche, [cle("avant", marche, jour, t["shift"], t["cid"]) for t in trous],
@@ -267,7 +311,9 @@ def un_tour(lire_equipe: Lire, maintenant: Optional[datetime] = None, api=None,
         try:
             dits, trous = etat()["dits"], []
             rapport = rp.charger(jour_c, marche, shift_c).get("chatteurs") or {}
-            for t in couverture(marche, jour_c, shift_c, equipes(marche, jour_c)[shift_c]):
+            equipe = equipes(marche, jour_c)[shift_c]
+            bilan["a_savoir"] += a_verifier(marche, jour_c, shift_c, equipe)
+            for t in couverture(marche, jour_c, shift_c, equipe):
                 if cle("pendant", marche, jour_c, shift_c, t["cid"]) in dits:
                     continue
                 t["etats"] = {n: presence(rapport.get(rp._cle_chatteur(rapport, rp.nettoyer_nom(n))), now) for n in t["prevus"]}
@@ -278,6 +324,8 @@ def un_tour(lire_equipe: Lire, maintenant: Optional[datetime] = None, api=None,
                         continue
                     if "?" in t["etats"].values():
                         bilan["non_verifiables"] += 1
+                        bilan["a_savoir"].append(f"{marche} {jour_c} {_heures(shift_c)} · {t['model']} : présence inconnue de "
+                                                 + ", ".join(n for n, e in t["etats"].items() if e == "?"))
                         continue
                 trous.append(t)
             if not trous:
@@ -294,6 +342,11 @@ def un_tour(lire_equipe: Lire, maintenant: Optional[datetime] = None, api=None,
         except Exception as e:                          # noqa: BLE001
             bilan["erreurs"].append(f"{marche} {jour_c} {shift_c} : {e}")
     dire("tour", " ; ".join(bilan["erreurs"]))
+    dire("a_savoir", " ; ".join(bilan["a_savoir"]))
+    d = etat()
+    dernier = {k: bilan[k] for k in ("erreurs", "a_savoir")}
+    if {k: (d.get("dernier") or {}).get(k) for k in dernier} != dernier:
+        safe_json.write(str(ETAT), {**d, "dernier": {"depuis": now.isoformat(timespec="minutes"), **dernier}})
     return bilan
 
 
@@ -312,5 +365,7 @@ def tour_du_site(lire_equipe: Lire) -> None:
 
 if __name__ == "__main__":
     print(f"Mode : {reglages()['mode']}")
+    for t in [t for k in ("erreurs", "a_savoir") for t in (etat().get("dernier") or {}).get(k) or []]:
+        print(f"Pas pu être jugé : {t}")
     for x in etat()["journal"][-20:]:
         print(f"\n{x['quand']} · {x['destinataire']} · {'envoyé' if x['envoye'] else 'préparé, pas envoyé'}\n{x['texte']}")

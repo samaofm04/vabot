@@ -208,6 +208,33 @@ ts.safe_json.write = vraie
 check("disque plein : rien n'est envoye", len(PARTIS) == n)
 check("aucun montant dans les textes", not any(s in x["texte"] for x in journal() for s in "€$"))
 
+# ─── relecture : reglages et donnees abimes, rien d'ecarte sans le dire ──────
+neuf(heure_veille="18h", attente_min=None, pendant="false", salons=["111"], veille=True)
+x = ts.reglages()
+check("reglage mal ecrit : valeur d'origine", (x["heure_veille"], x["attente_min"], x["pendant"], x["salons"]) == (18, 30, True, {}))
+check("et le passage tourne", ts.un_tour(lire_de(**sans_alicia), P(29, 19), api, fans)["avant"] == 1)
+neuf()
+ts.ETAT.write_text('{"dits": null, "journal": "x"}')
+check("etat abime : repart de zero", ts.un_tour(lire_de(**sans_alicia), P(29, 19), api, fans)["avant"] == 1 and len(journal()) == 1)
+neuf(pendant=False)
+b = ts.un_tour(lire_de(**{"MYM_8-14": [{"nom": "Tsiry", "modele": "Les 3...", "did": "2"}]}), P(29, 19), api, fans)
+check("model inconnue : dite, et gardee", any("Les 3..." in t for t in b["a_savoir"]) and ts.etat()["dernier"]["a_savoir"] == b["a_savoir"])
+b = ts.un_tour(lire_de(), P(29, 19, 5), api, fans)
+check("corrigee : plus rien a dire, le journal reste", not ts.etat()["dernier"]["a_savoir"] and len(journal()) == 1)
+neuf()
+demande()
+b = ts.un_tour(lire_de(**{"MYM_14-20": [{"nom": "Tsiry", "modele": "", "did": ""}]}), P(30, 9), api, fans)
+check("absence validee, ligne sans Discord : dite", b["avant"] == 0 and sum("absence validée" in t for t in b["a_savoir"]) == 1)
+neuf()
+foule = [{"nom": f"Chatteur numero {i} au nom long", "modele": "", "did": str(i), "repos": True} for i in range(12)]
+lourd = {f"{m}_{s}": foule for m in ("OF", "MYM") for s in rp.SHIFTS}
+ts.un_tour(lire_de(**lourd), P(29, 19), api, fans)
+check("tout le monde en repos : rien n'est coupe par Discord", all(len(x["texte"]) < 1800 for x in journal()) and "et 10 autres" in journal()[-1]["texte"])
+# l'heure de Paris, meme quand le serveur donne l'heure UTC
+neuf(pendant=False)
+utc = datetime(2026, 12, 29, 17, 5, tzinfo=ZoneInfo("UTC"))
+check("17h05 UTC = 18h05 a Paris : la veille part", ts.un_tour(lire_de(**sans_alicia), utc, api, fans)["avant"] == 1)
+
 # ─── la vraie lecture du planning (_rm_chatteurs) ────────────────────────────
 src = (Path(__file__).parent / "web_upload.py").read_text(encoding="utf-8")
 i = src.index("    def _rm_chatteurs(")
