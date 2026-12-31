@@ -36863,6 +36863,16 @@ def _clicrank_carte_html() -> str:
     return f"<div class='home-row home-row-pleine'>{corps}</div>" if corps else ""
 
 
+def _trous_planning_html(contenu_seul: bool = False) -> str:
+    """Les shifts vides des 7 jours a venir (trous_planning). En essai : le
+    proprietaire seul la voit."""
+    if not _est_proprietaire():
+        return ""
+    import trous_planning as _tp
+    _uid = lambda p: (_membre_chatting(p) or {}).get("id")      # noqa: E731
+    return _tp.grille(_tp.calculer(_uid)) if contenu_seul else _tp.bloc(_uid)
+
+
 def _barre_roles_planning_html() -> str:
     """La barre « Rôles Discord » du planning des chatteurs : ce que le dernier
     rangement a fait, ce qui manque, et les deux boutons.
@@ -55402,6 +55412,7 @@ async function saveCell(el){
     el.style.color = STA_COL[el.value][1];
   }
   const rep = await fetch('/chatting/update_cell', {method:'POST', body:fd});
+  if(window.chatTrous) chatTrous();
   // Le pseudo suit le Discord : la route renvoie le surnom serveur, on le
   // pose dans la case Pseudo de la MEME ligne sans rechargement. La bordure
   // dit tout de suite si le handle existe (vert), n existe pas (orange), ou
@@ -55478,7 +55489,7 @@ function saveDayValue(row, field, value){
   var fd=new FormData();
   fd.set('edt_id','""" + active_edt['id'] + """'); fd.set('row_id',row);
   fd.set('field',field); fd.set('value',value); fd.set('week_start','""" + active_week + """');
-  fetch('/chatting/update_cell',{method:'POST',body:fd});
+  fetch('/chatting/update_cell',{method:'POST',body:fd}).then(function(){ if(window.chatTrous) chatTrous(); });
 }
 function chatUpdateCountsFor(row){
   var DAYS=['lun','mar','mer','jeu','ven','sam','dim']; var ret=0, abs=0;
@@ -55556,7 +55567,7 @@ async function chatFillRow(value){
   var fd=new FormData();
   fd.set('edt_id','""" + active_edt['id'] + """'); fd.set('row_id',rid);
   fd.set('week_start','""" + active_week + """'); fd.set('value',value);
-  try{ await fetch('/chatting/fill_row',{method:'POST',body:fd});
+  try{ await fetch('/chatting/fill_row',{method:'POST',body:fd}); if(window.chatTrous) chatTrous();
     if(typeof showToast==='function')showToast('✓ Ligne remplie : '+value,'success',1500);
   }catch(e){ if(typeof showToast==='function')showToast('⚠ Erreur','error',2000); }
 }
@@ -55606,7 +55617,7 @@ async function deleteRow(rid){
   const fd = new FormData();
   fd.set('edt_id', '""" + active_edt['id'] + """');
   fd.set('row_id', rid);
-  await fetch('/chatting/delete_row', {method:'POST', body:fd});
+  await fetch('/chatting/delete_row', {method:'POST', body:fd}); if(window.chatTrous) chatTrous();
   const tr = document.querySelector('tr[data-rowid=\"'+rid+'\"]');
   if(!tr) return;
   // Si cette tr contient la cellule creneau rowspan, il faut la transferer a la suivante
@@ -55828,6 +55839,7 @@ async function addChatRow(creneau){
         "</div>"
         f"<div style='margin:0 0 14px;color:#666;font-size:11px'>{edt_actions}</div>"
         + _barre_roles_planning_html()
+        + _trous_planning_html()
         + week_nav
         + table
         + recap_html
@@ -74390,6 +74402,14 @@ def create_app():
                     _pld.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[planning-discord] passage : {type(e).__name__}: {e}", flush=True)
+                # les trous des jours a venir : prepare a 9 h, rien ne part en essai
+                try:
+                    import mes_revenus as _mr_tp
+                    import trous_planning as _tp
+                    _tp.un_tour(lambda p: (_membre_chatting(p) or {}).get("id"),
+                                lambda t: _mr_mp(_mr_tp.acces().get("proprietaire") or "", t))
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[trous-planning] passage : {type(e).__name__}: {e}", flush=True)
                 # les pseudos (nom, horaire, OF / MYM) et la liste des equipes
                 try:
                     import noms_equipe as _neq
@@ -82860,6 +82880,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         import chatting
         chatting.delete_edt((request.form.get("edt_id") or "").strip())
         return redirect("/?tab=chatplanning")
+
+    @app.route("/chatting/trous")
+    def chatting_trous():
+        """La grille des trous, refaite apres une case changee."""
+        if not is_auth() or not _est_proprietaire():
+            return ("", 403)
+        _frag = _trous_planning_html(contenu_seul=True)
+        return _traduire_html(_frag) if _langue_courante() == "en" else _frag
 
     # ---- Roles Discord du planning (planning_roles.py) ----------------------
     # Acces complets seulement : creer des roles sur le serveur Discord et
