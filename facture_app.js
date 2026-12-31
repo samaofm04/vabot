@@ -365,6 +365,7 @@
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:16px">' + kpis + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:16px">' +
       camembert('Où part le revenu' + mkTag, partsEtBenef, centreBenef) + camembert('Revenus par source' + mkTag, parts(true)) + '</div>' +
+      '<div id="fx-marge"></div>' +
       settleHtml + raBar + orphBar +
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px">' + mktChips +
       '<span style="width:1px;height:22px;background:#2a2a35;margin:0 4px"></span>' + chips +
@@ -376,6 +377,10 @@
       '<style>.fx-btn2{background:#15151d;border:1px solid #2a2a35;color:#ddd;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0}.fx-btn2:hover{background:#1d1d28;color:#fff}</style>';
 
     root().innerHTML = html;
+    /* « Par model » vit dans facture_marge.js. Les deux scripts peuvent finir
+       de charger dans n'importe quel ordre : l'appel est gardé pour lui. */
+    window.FxMargeAttente = [d, function () { load(S.month); }, S.market];
+    if (window.FxMarge) window.FxMarge();
 
     document.getElementById('fx-month').addEventListener('change', function () { load(this.value); });
     document.getElementById('fx-next').addEventListener('click', nextMonth);
