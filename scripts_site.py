@@ -3059,7 +3059,9 @@ def rendu_html(langue: str = "fr") -> str:
 
     Avec le verrou (scripts_cle) : scripts_cle.js passe d'abord, demande
     l'empreinte, et ne charge scripts_app.js qu'une fois le serveur d'accord.
-    Chaque ouverture de l'onglet referme : l'empreinte est redemandée."""
+    Déjà ouvert (7 jours) : l'écran se charge tout de suite. Ce code tourne à
+    chaque fois que l'onglet se dessine : il y refermait le verrou, et chaque
+    rechargement de la page redemandait l'empreinte."""
     css = (BOT_DIR / "scripts_app.css").read_text(encoding="utf-8")
     v = int((BOT_DIR / "scripts_app.js").stat().st_mtime)
     lg = "en" if langue == "en" else "fr"
@@ -3067,8 +3069,6 @@ def rendu_html(langue: str = "fr") -> str:
                 f'<div class="sco-attente"></div></div>')
     if _CLE is None:
         return coquille + f'<script src="/scripts/app.js?v={v}" defer></script>'
-    if _CLE.actif():
-        _CLE.fermer()
     vc = int((BOT_DIR / "scripts_cle.js").stat().st_mtime)
     etat = html.escape(json.dumps(_CLE.etat()), quote=True)
     return (f'<div class="sco sco-cle" id="sco-cle" data-langue="{lg}" data-etat="{etat}" data-app="/scripts/app.js?v={v}"></div>'
@@ -3111,11 +3111,30 @@ def register(app, deps: Dict[str, Any]) -> None:
     global _MYPULS, _COMPTES, _CLE
     _MYPULS, _COMPTES = deps.get("mypuls") or _MYPULS, deps.get("comptes") or _COMPTES
     sd.demarrer()
-    from flask import session
+    from flask import g, session
     import scripts_cle
+
+    def _jeton_cle(j: Optional[str] = None) -> str:
+        """Le jeton de l'empreinte : celui du navigateur, ou `j` à lui remettre
+        ("" le reprend). Celui qu'on vient d'écrire compte tout de suite :
+        « ouvrir » répond avec l'état, déjà ouvert."""
+        if j is not None:
+            g.scripts_jeton = j
+        ecrit = g.get("scripts_jeton")
+        return str(request.cookies.get(scripts_cle.Verrou.COOKIE) or "") if ecrit is None else ecrit
     if deps.get("proprietaire"):
         _CLE = scripts_cle.Verrou(lambda: scripts_cle.PROPRIETAIRE if deps["is_auth"]() and deps["proprietaire"]() else "",
-                                  lambda: session, lambda: request.host)
+                                  lambda: session, lambda: request.host, _jeton_cle)
+
+    @app.after_request
+    def _scripts_jeton(r):
+        # Un seul Set-Cookie, le dernier voulu, et seulement quand le verrou a
+        # changé : une autre réponse ne peut pas remettre l'ancien.
+        j = g.get("scripts_jeton")
+        if j is not None:
+            r.set_cookie(scripts_cle.Verrou.COOKIE, j, max_age=scripts_cle.MAX_S if j else 0, expires=None if j else 0,
+                         path="/", secure=True, httponly=True, samesite="Lax")
+        return r
 
     @app.after_request
     def _scripts_sans_cache(r):
