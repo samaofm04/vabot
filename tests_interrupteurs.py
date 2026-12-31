@@ -162,6 +162,14 @@ ma.lire_direct = eteindre_pendant
 ma.tour(2000.0)
 verifier("multi_appareils efface pendant un tour : la fin du tour ne rallume pas", not ma.charger()["couper"])
 
+# ─── onboarding_discord : le plan d'arrivee, dans le salon des VA ───
+import onboarding_discord as od
+od.CONFIG_FICHIER, od.ETAT_FICHIER = TMP / "onb.json", TMP / "onb_etat.json"
+O_ON = {"actif": True, "salon": "123"}
+poser = cas("onboarding_discord", od.CONFIG_FICHIER, O_ON, od.actif, {**O_ON, "actif": False}, ({**O_ON, "actif": "non"},), sans=False)
+poser(None, O_ON)
+verifier("onboarding_discord efface : rien n'est publie", od.publier()["rates"] == ["pont désactivé (data/onboarding_discord.json)"])
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
