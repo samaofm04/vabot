@@ -82,19 +82,36 @@ def jours() -> int:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(ETAT), default=None)
     d = d if isinstance(d, dict) else {}
-    d.setdefault("customs", {})
-    # par mode : le passage en reel repart de zero, sinon le tableau « posé »
-    # en essai ne serait jamais cree
-    d.setdefault("tableau", {})
-    d.setdefault("rappels", {})
+    # « tableau » et « rappels » par mode : le passage en reel repart de zero,
+    # sinon le tableau « posé » en essai ne serait jamais cree
+    for k in ("customs", "tableau", "rappels"):
+        if not isinstance(d.get(k), dict):
+            d[k] = {}
+    # une seule fiche abimee arretait le tableau et les rappels de toutes les
+    # autres : elle est dite, et relue dans son message
+    abimees = [k for k, c in d["customs"].items() if not _lisible(c)]
+    for k in abimees:
+        del d["customs"][k]
+    if abimees:
+        _RELIRE["a_faire"] = True
+        dire("abimees", f"{len(abimees)} demande(s) illisible(s) dans le fichier, relues sur Discord : {', '.join(abimees)}")
     return d
+
+
+def _lisible(c: Any) -> bool:
+    try:
+        return bool(c["histo"]) and all(h["etat"] in ETAPES and h["ts"] + 0 >= 0 and isinstance(h["par"], str) for h in c["histo"]) \
+            and isinstance(c["modele"], str) and isinstance(c["fan"], str) and c["bouge"] + 0 >= 0 and "paye" in c
+    except (KeyError, TypeError):
+        return False
 
 
 def _changer(faire: Callable[[Dict[str, Any]], Any]) -> Any:
     with _VERROU:
         d = etat()
         r = faire(d)
-        safe_json.write(str(ETAT), d)
+        if not safe_json.write(str(ETAT), d):           # sinon le clic dirait « Reçu » sans que rien soit garde
+            raise RuntimeError(f"{ETAT.name} pas enregistré")
         return r
 
 
@@ -182,6 +199,8 @@ def noter(msg: Dict[str, Any], corps: Dict[str, Any], par: str) -> None:
     manager qu'elle n'est pas passee : elle sera relue au prochain passage."""
     try:
         c = depuis_message({**msg, "content": corps["content"]}, par)
+        if not c:
+            raise ValueError("texte de la demande non reconnu")
         if corps.get("components"):
             c["reel"] = {"boutons": time.time()}
         _changer(lambda d: d["customs"].setdefault(str(msg["id"]), c))
@@ -370,8 +389,15 @@ def relire() -> int:
             c["bouge"] = time.time()                    # sinon tout l'ancien sonnerait d'un coup
         d["customs"].update(neufs)
         return len(neufs)
-    n = _changer(ajouter)
-    _RELIRE["a_faire"] = False
+    _RELIRE["a_faire"] = False                          # avant : une fiche abimee trouvee ici le redemande
+    try:
+        n = _changer(ajouter)
+    except Exception:
+        _RELIRE["a_faire"] = True
+        raise
+    autres = sum(1 for c in trouves.values() if not c)
+    dire("relus", " ; ".join(([f"{autres} message(s) du salon qui ne sont pas une demande"] if autres else [])
+                             + (["seuls les 100 derniers messages sont relus"] if len(lot) >= 100 else [])))
     return n
 
 
@@ -382,7 +408,7 @@ def _disparue(mid: str) -> None:
 
 
 def poser_boutons() -> None:
-    m = mode()
+    m, refus = mode(), []
     for mid, c in _en_cours(etat()):
         if (c.get(m) or {}).get("boutons"):
             continue
@@ -392,7 +418,9 @@ def poser_boutons() -> None:
         elif code in (200, 201):
             _changer(lambda d: d["customs"][mid].setdefault(m, {}).update(boutons=time.time()))
         else:
-            raise RuntimeError(f"boutons refusés ({code})")
+            refus.append(f"{mid} ({code})")             # les suivantes passent quand meme
+    if refus:
+        raise RuntimeError(f"boutons refusés sur {len(refus)} demande(s) : {', '.join(refus)}")
 
 
 def rappeler(maintenant: Optional[datetime] = None) -> List[str]:
@@ -405,14 +433,18 @@ def rappeler(maintenant: Optional[datetime] = None) -> List[str]:
         return []
     ts, n, faits = now.timestamp(), jours(), []
 
-    def en_retard(c):
+    def en_retard(c, depuis_rappel=False):
         x = c.get(m) or {}
         # le passage en reel ne fait pas sonner tout ce que l'essai a laisse
         # vieillir : personne n'avait encore de bouton
-        return ts - max(c["bouge"], x.get("boutons") or 0, x.get("rappel") or 0) >= n * 86400
+        return ts - max(c["bouge"], x.get("boutons") or 0, (x.get("rappel") or 0) if depuis_rappel else 0) >= n * 86400
 
     for marche, fiche in pt.MARCHES.items():
         lot = [(k, c) for k, c in _en_cours(etat()) if c["modele"].endswith(f" {marche}") and en_retard(c)]
+        # le nouveau rappel efface l'ancien : il reprend donc TOUT ce qui
+        # traine, sinon une demande rappelee la veille disparaissait avec lui
+        if not any(en_retard(c, True) for _, c in lot):
+            continue
         if lot and m == "reel":
             for k, _ in list(lot):
                 if pt._api("GET", f"/channels/{dc.etat()['salons'].get('customs')}/messages/{k}")[0] == 404:
@@ -446,6 +478,14 @@ def un_tour(maintenant: Optional[datetime] = None) -> None:
     """Appele toutes les 5 minutes par demandes_custom. Chaque etape a part :
     un rappel refuse n'arrete pas le tableau."""
     with _VERROU_TOUR:
+        try:
+            _changer(lambda d: None)
+            dire("fichier", "")
+        except Exception as e:                          # noqa: BLE001
+            # sans pouvoir retenir ce qui est pose, chaque passage recreerait
+            # un salon et un tableau, toutes les 5 minutes
+            dire("fichier", f"passage arrêté : {type(e).__name__}: {e}")
+            return
         for nom, faire in (("relecture", lambda: relire() if _RELIRE["a_faire"] else 0), ("boutons", poser_boutons),
                            ("rappels", lambda: rappeler(maintenant)),
                            ("tableau", lambda: tableau(maintenant.timestamp() if maintenant else None))):

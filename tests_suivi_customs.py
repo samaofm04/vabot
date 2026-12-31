@@ -176,6 +176,43 @@ t = sc.composer(d, time.time())["embeds"][0]
 check("60 customs : dans la limite, le reste compte", len(t["description"]) < 4096 and "autre(s)" in t["description"] and t["title"].endswith("60"))
 check("le plus vieux en haut, nom de fan sans mise en forme", "59 jours" in t["description"][:300] and "**x**" not in t["description"])
 
+# ── relecture du 31/12 ──
+def fiche(j, **k):
+    ts = (midi - timedelta(days=j)).timestamp()
+    return {"modele": "Emma MYM", "fan": "F", "paye": True, "bouge": ts, "histo": [{"etat": "demande", "ts": ts, "par": "9"}], **k}
+
+
+safe_json.write(str(sc.ETAT), {"customs": {"901": fiche(2), "902": fiche(1)}})
+REFUS[("PATCH", "/messages/901")] = 403; sc.un_tour(midi); REFUS.clear()
+check("boutons refuses sur une demande : les autres les ont", (sc.etat()["customs"]["902"].get("reel") or {}).get("boutons") and not sc.etat()["customs"]["901"].get("reel"))
+safe_json.write(str(sc.ETAT), {"salon": "20", "customs": {"901": fiche(3), "902": fiche(2)}})
+sc.rappeler(midi); APPELS.clear(); sc.rappeler(midi + timedelta(days=1, minutes=1))
+m = next(x[2]["content"] for x in APPELS if x[0] == "POST")
+check("le rappel du lendemain garde celle de la veille, qu'il efface", "/901)" in m and "/902)" in m)
+check("et rien le jour d'apres", sc.rappeler(midi + timedelta(days=2, minutes=2)) == [])
+safe_json.write(str(sc.ETAT), {"customs": {"901": fiche(1)}}); APPELS.clear()
+vrai, safe_json.write = safe_json.write, lambda p, *a, **k: False
+sc.un_tour(midi); sc.un_tour(midi)
+try:
+    clic("901", "recu"); rate = False
+except RuntimeError:
+    rate = True                                         # la route repond « Erreur, réessaie »
+safe_json.write = vrai
+check("fichier non inscriptible : ni salon ni tableau en boucle, et le clic ne ment pas", not ecrits() and rate)
+for abime in ({"customs": None}, {"customs": [], "tableau": None, "rappels": []}, {"customs": {"x": None, "y": {"histo": []}, "901": fiche(1)}}, []):
+    safe_json.write(str(sc.ETAT), abime); sc._RELIRE["a_faire"] = False
+    try:
+        d = sc.etat(); sc.composer(d, time.time()); sc._en_cours(d)
+        bon = set(d["customs"]) <= {"901"} and sc._RELIRE["a_faire"] == ("x" in ((abime or {}).get("customs") or {}))
+    except Exception:                                   # noqa: BLE001
+        bon = False
+    check(f"fichier abime : {str(abime)[:40]}", bon)
+sc.ETAT.write_text('{"customs": {"9', encoding="utf-8")
+check("fichier coupe : la copie d'avant est reprise", isinstance(sc.etat()["customs"], dict))
+ete = datetime(2026, 7, 1, 7, 59, tzinfo=pt._zone().__class__("UTC"))
+safe_json.write(str(sc.ETAT), {"salon": "20", "customs": {"901": {**fiche(0), "bouge": ete.timestamp() - 9 * 86400}}})
+check("heure de Paris : 9h59 non, 10h oui", sc.rappeler(ete) == [] and sc.rappeler(ete + timedelta(minutes=1)) == ["901"])
+
 print(f"{OK} OK / {len(KO)} ECHEC(S)")
 for k in KO:
     print("  -", k)
