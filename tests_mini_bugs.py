@@ -8,6 +8,8 @@ sont ceux de la suite d'origine.
   M-03  deux écritures JSON directes restaient hors du contrôle de tests_site
         (alias `_j`, jailbreak.py exclu par son nom) : le fichier des
         suppressions (jb_tombstones.json) et le backup d'avant /jailbreakreset.
+  M-04  Text Pool : le bouton « Copier » de chaque texte portait un JSON non
+        échappé dans onclick="…" ; il ne copiait jamais rien.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -278,8 +280,64 @@ def bloc_m03():
           not restants, ", ".join(restants[:6]))
 
 
+# ══ M-04 : Text Pool, le bouton « Copier » ═════════════════════════════════
+def attributs_on(page):
+    """Les attributs on…= d'une page, DÉCODÉS comme le fait un navigateur
+    (entités comprises) : c'est ce texte-là que le navigateur compile."""
+    from html.parser import HTMLParser
+    trouves = []
+
+    class Lecteur(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            trouves.extend((nom, valeur or "") for nom, valeur in attrs if nom.startswith("on"))
+
+    Lecteur(convert_charrefs=True).feed(page)
+    return trouves
+
+
+def bloc_m04():
+    import text_pool as tp
+    textes = ["simple",
+              "Je t'attends \"ici\" <3 & plus \\ fin",        # apostrophe, guillemets, <, &, antislash
+              "ligne 1\nligne 2",
+              "émoji 💋 et accents àéï"]
+    garde = tp.POOL_FILE
+    tp.POOL_FILE = TMP / "text_pool.json"
+    try:
+        for t in textes:
+            tp.add_entry("bios", t)
+        with journal():
+            page = client_admin().get("/textpool/render").get_data(as_text=True)
+    finally:
+        tp.POOL_FILE = garde
+    copier = [v for n, v in attributs_on(page) if n == "onclick" and v.startswith("tpCopy(")]
+    check("Text Pool : un bouton « Copier » par texte", len(copier) == len(textes), (len(copier), page[:200]))
+    # ce que le navigateur compile doit être « tpCopy(this, <chaîne JSON>) », entier
+    lus = []
+    for v in copier:
+        try:
+            lus.append(json.loads(v[len("tpCopy(this, "):-1]) if v.endswith(")") else None)
+        except ValueError:
+            lus.append(None)
+    check("… chaque bouton porte son texte ENTIER (avant : « tpCopy(this, » coupé au premier guillemet)",
+          sorted(map(str, lus)) == sorted(textes), copier[:2])
+    node = shutil.which("node")
+    if not node:
+        check("(node absent : la syntaxe des boutons n'est pas compilée ici)", True)
+        return
+    programme = ("const recus=[];const tpCopy=(b,t)=>recus.push(t);"
+                 "for(const c of JSON.parse(process.argv[process.argv.length-1])){"
+                 "try{new Function('tpCopy','event',c).call({},tpCopy,{});}catch(e){recus.push('ERREUR '+e.message);}}"
+                 "console.log(JSON.stringify(recus));")
+    r = subprocess.run([node, "-e", programme, json.dumps(copier)], capture_output=True, text=True, timeout=60)
+    recus = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else [r.stderr[:200]]
+    check("… et au clic, node compile chaque bouton et copie le texte exact (retour à la ligne compris)",
+          sorted(recus) == sorted(textes), recus)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
+bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

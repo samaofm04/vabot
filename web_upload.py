@@ -44376,7 +44376,11 @@ def _render_textpool_html() -> str:
             items_html += (
                 f"<div data-id='{eid}' data-cat='{cat}' style='display:flex;align-items:center;gap:6px;background:#0a0a0a;border:1px solid #1f1f1f;border-radius:8px;padding:9px 11px;margin-bottom:6px;opacity:{opacity}'>"
                 f"<div style='flex:1;min-width:0;color:#ddd;font-size:13px;word-break:break-word'>{used_badge}{text}</div>"
-                f"<button onclick=\"tpCopy(this, {json.dumps(e.get('text', ''))})\" "
+                # Le JSON du texte est ECHAPPE pour l attribut : json.dumps l entoure de
+                # guillemets doubles, qui fermaient onclick="…" au premier caractere.
+                # Le bouton valait « tpCopy(this, » — erreur de syntaxe au clic, pour
+                # TOUS les textes : rien n etait jamais copie, sans un message.
+                f"<button onclick=\"tpCopy(this, {html_escape(json.dumps(e.get('text', '')), quote=True)})\" "
                 f"style='background:transparent;border:0;color:#888;cursor:pointer;font-size:14px;padding:3px 6px' title='Copier'>⧉</button>"
                 f"<button onclick=\"tpToggleUsed('{cat}', '{eid}', this)\" "
                 f"style='background:transparent;border:0;color:#888;cursor:pointer;font-size:14px;padding:3px 6px' title='Marquer utilise / dispo'>{'↺' if used_by else '✓'}</button>"
