@@ -2778,9 +2778,14 @@ try:
 except oc.Erreur as ex:
     encore_ = str(ex)
 sc._CACHE["createurs_panne"] = (p_[0] - 61, *p_[1:])          # la minute est passée
+try:
+    revenu_ = sc._createurs()
+except oc.Erreur:
+    revenu_ = None
 ok("… dans la minute, la même erreur sans retenter ; la minute passée, dès qu'OnlyChat répond, la liste revient (et se garde sur le disque), l'échec retenu est oublié",
-   encore_ == p_[1] and sc._createurs() == l1_ and garde_.exists() and "createurs_panne" not in sc._CACHE)
+   encore_ == p_[1] and revenu_ == l1_ and garde_.exists() and "createurs_panne" not in sc._CACHE)
 sc._CACHE.pop("createurs", None)
+sc._CACHE.pop("createurs_panne", None)           # (si le test d'au-dessus échoue, la suite continue sans cet échec retenu)
 
 # --- le journal ne porte jamais l'adresse signée d'un média
 journal_ = io.StringIO()
