@@ -2509,6 +2509,111 @@ x = seul(relire(), cle=al["cle"])
 ok("… mais aligné à moitié (le prix diffère encore), le choix reste, avec sa seule différence",
    y["mp"]["etat"] == "conflit" and x["mp"]["etat"] == "conflit" and [(z["ou"], z["quoi"]) for z in x.get("choix_mp") or []] == [(1, "prix")])
 
+# aligné à la main sur la version de MyPuls, puis le travail continue avant la lecture entière suivante (dix minutes au plus)
+a_zero()
+MP_SCRIPTS[16880] = {"name": "170. ENCORE · ONLYCHAT", "steps": [pas_mp(881, "un", 0, "77000000"), pas_mp(882, "deux", 9, "77000001")]}
+x = seul(relire(), nom="170. ENCORE · ONLYCHAT")
+x["etapes"][0].update(message="un, version du site", entre=["BLEU D'ICI"])
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16880]["steps"] = [pas_mp(883, "un", 5, "77000000"), pas_mp(884, "BLEU DE MYPULS"), pas_mp(882, "deux", 9, "77000001")]    # refaite là-bas, une ligne bleue en plus
+x = seul(relire(), cle=x["cle"])
+avant_ = (x["mp"]["etat"], [(z["ou"], z["quoi"]) for z in x.get("choix_mp") or []])
+x["etapes"][0].update(message="un", prix=5)                                     # aligné à la main : le choix tombe
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+milieu_ = (x["mp"]["etat"], "choix_mp" in x)
+x["etapes"][1]["message"] = "deux, retouché ensuite"                            # … et il continue son travail
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+v_, n0_ = seul(etat(), cle=x["cle"])["v"], len(sc.lire("emma")["corbeille"])
+y = seul(relire(), cle=x["cle"])
+z = seul(relire(), cle=x["cle"])
+ok("aligné à la main puis retravaillé avant la relecture de MyPuls : le choix ne revient pas (MyPuls n'a pas bougé depuis), le travail reste, "
+   "la ligne bleue neuve de MyPuls arrive dans l'étape refaite là-bas",
+   avant_ == ("conflit", [(1, "message"), (1, "prix")]) and milieu_ == ("different", False) and y["mp"]["etat"] == "different" and "choix_mp" not in y
+   and [e["message"] for e in y["etapes"]] == ["un", "deux, retouché ensuite"] and y["etapes"][0]["entre"] == ["BLEU D'ICI", "BLEU DE MYPULS"] and y["orphelins"] == []
+   and y["v"] == v_ + 1 and len(sc.lire("emma")["corbeille"]) == n0_ + 1 and z["v"] == y["v"] and z["mp"]["etat"] == "different")
+MP_SCRIPTS[16880]["steps"][2]["price"] = 12
+x = seul(relire(), cle=x["cle"])
+ok("… et quand MyPuls change vraiment ensuite, le choix se pose, avec les vraies différences",
+   x["mp"]["etat"] == "conflit" and [(z["ou"], z["quoi"]) for z in x.get("choix_mp") or []] == [(2, "message"), (2, "prix")])
+MP_SCRIPTS[16881] = {"name": "171. ET ENCORE · ONLYCHAT", "steps": [pas_mp(885, "un", 0, "77000000"), pas_mp(886, "deux", 9, "77000001")]}
+x = seul(relire(), nom="171. ET ENCORE · ONLYCHAT")
+x["etapes"][0]["message"] = "un, version du site"
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16881]["steps"][0] = pas_mp(887, "un", 5, "77000000")                # l'étape refaite là-bas sous un autre numéro
+x = seul(relire(), cle=x["cle"])
+avant_ = x["mp"]["etat"]
+x["etapes"][0].update(message="un", prix=5, entre=["BLEU D'ICI"])
+post("enregistrer", m="emma", cle=x["cle"], script=x)                           # aligné, et rien de plus
+MP_SCRIPTS[16881]["steps"][0] = pas_mp(887, "un, corrigé", 6, "77000000")       # MyPuls change encore avant la lecture entière
+MP_SCRIPTS[16881]["steps"].append(pas_mp(888, "BLEU DE LA FIN"))
+x = seul(relire(), cle=x["cle"])
+ok("aligné à la main sans rien de plus, et MyPuls change encore avant la relecture : le site suit, sans nouveau choix, avec les lignes bleues des deux côtés",
+   avant_ == "conflit" and x["mp"]["etat"] == "pareil" and "choix_mp" not in x and x["etapes"][0]["message"] == "un, corrigé" and x["etapes"][0]["prix"] == 6
+   and x["etapes"][0]["entre"] == ["BLEU D'ICI"] and x["fin"] == ["BLEU DE LA FIN"] and x["orphelins"] == [])
+MP_SCRIPTS[16882] = {"name": "172. TITRE · ONLYCHAT", "steps": [pas_mp(889, "un", 0, "77000000"), pas_mp(890, "deux", 9, "77000001")]}
+x = seul(relire(), nom="172. TITRE · ONLYCHAT")
+x["etapes"][0]["message"] = "un, version du site"
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16882]["steps"][0]["price"] = 5
+x = seul(relire(), cle=x["cle"])
+x["etapes"][0].update(message="un", prix=5)
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+x["etapes"][1]["message"] = "deux, retouché ensuite"
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16882]["name"] = "172. NOUVEAU TITRE · ONLYCHAT"
+x = seul(relire(), cle=x["cle"])
+ok("… et si seul le titre a changé là-bas entre-temps : il suit, toujours sans choix",
+   x["nom"] == "172. NOUVEAU TITRE · ONLYCHAT" and x["mp"]["etat"] == "different" and "choix_mp" not in x and x["etapes"][1]["message"] == "deux, retouché ensuite")
+# le choix posé à la réunion : une étape changée puis remise là-bas ne l'efface pas
+a_zero()
+F.pose({"name": "173. ALLER RETOUR", "steps": [{"message": "version onlychat", "price": 0, "mediaIds": ["oc1"]}]})
+al = seul(relire(), nom="173. ALLER RETOUR")
+al["debut"] = ["BLEU DU REFLET"]
+post("enregistrer", m="emma", cle=al["cle"], script=al)
+MP_SCRIPTS[16883] = {"name": "173. ALLER RETOUR · ONLYCHAT", "steps": [pas_mp(891, "version mypuls", 7, "77000001")]}
+x = seul(relire(), cle=al["cle"])
+avant_ = (bool(x), ((x or {}).get("mp") or {}).get("etat"), bool((x or {}).get("choix_mp")))
+MP_SCRIPTS[16883]["steps"][0]["price"] = 9                                      # le prix change là-bas…
+milieu_ = [(z["ou"], z["quoi"], z["avant"], z["apres"]) for z in seul(relire(), cle=al["cle"]).get("choix_mp") or []]
+MP_SCRIPTS[16883]["steps"][0]["price"] = 7                                      # … puis revient
+x = seul(relire(), cle=al["cle"])
+ok("choix posé à la réunion, une étape changée puis remise sur MyPuls : le choix reste (personne n'a choisi), sur la version revenue",
+   avant_ == (True, "conflit", True) and (1, "prix", 0, 9) in milieu_ and bool(x) and x["mp"]["etat"] == "conflit"
+   and (1, "prix", 0, 7) in [(z["ou"], z["quoi"], z["avant"], z["apres"]) for z in x.get("choix_mp") or []]
+   and x["etapes"][0]["message"] == "version onlychat" and x["debut"] == ["BLEU DU REFLET"])
+MP_SCRIPTS[16883]["steps"][0]["price"] = 9
+relire()
+MP_SCRIPTS[16883]["steps"][0]["price"] = 7
+x = seul(relire(), cle=al["cle"])
+milieu_ = x["mp"]["etat"]
+post("agir", m="emma", action="garder_mp", cle=al["cle"], val="site")
+x = seul(relire(), cle=al["cle"])
+ok("… un deuxième aller-retour non plus ; et une fois tranché, il ne revient pas", milieu_ == "conflit" and x["mp"]["etat"] == "different" and "choix_mp" not in x)
+# aligné à la main, un script venu d'OnlyChat prend aussi les numéros d'étape de MyPuls : la suite les suit
+a_zero()
+F.pose({"name": "174. NUMEROS", "steps": [{"message": "version onlychat", "price": 0, "mediaIds": ["oc1"]}]})
+al = seul(relire(), nom="174. NUMEROS")
+al["etapes"][0]["entre"] = ["BLEU D'ICI"]
+post("enregistrer", m="emma", cle=al["cle"], script=al)
+MP_SCRIPTS[16884] = {"name": "174. NUMEROS · ONLYCHAT", "steps": [pas_mp(892, "version mypuls", 7, "77000001")]}
+x = seul(relire(), cle=al["cle"])
+avant_ = x["mp"]["etat"]
+x["etapes"][0].update(message="version mypuls", prix=7, medias=[{"src": "mym", "id": "77000001"}])
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(relire(), cle=al["cle"])
+milieu_ = x["mp"]["etat"]
+x["etapes"][0]["message"] = "retravaillée ici"
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16884]["steps"][0]["text"] = "version mypuls, corrigée"
+x = seul(relire(), cle=al["cle"])
+post("agir", m="emma", action="garder_mp", cle=al["cle"], val="mypuls")
+y = seul(etat(), cle=al["cle"])
+ok("un script venu d'OnlyChat aligné à la main sur MyPuls : ses étapes prennent les numéros de MyPuls, et plus tard « Prendre celle de MyPuls » garde ses lignes bleues dans leur étape",
+   avant_ == "conflit" and milieu_ == "pareil" and x["mp"]["etat"] == "conflit" and y["etapes"][0]["message"] == "version mypuls, corrigée"
+   and y["etapes"][0]["entre"] == ["BLEU D'ICI"] and y["orphelins"] == [] and y["mp"]["etat"] == "pareil")
+
 # --- cinquième relecture, zone « envoi » : la réponse d'update_script perdue, puis un nouvel « Envoyer »
 a_zero()
 o = F.pose({"name": "116. PERDUE", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}]})
@@ -2994,6 +3099,94 @@ del MP_SCRIPTS[16869]["steps"][2]                                               
 y = seul(relire(), cle=x["cle"])
 ok("une ligne que le site avait rangée sous une étape, effacée là-bas : elle attend à part (ce n'est pas une ligne que MyPuls tenait à cette étape, elle ne part pas avec elle)",
    [e["message"] for e in y["etapes"]] == ["un", "trois"] and [e["entre"] for e in y["etapes"]] == [[], []] and y["orphelins"] == ["SA TRANSITION"])
+
+# « Prendre celle de MyPuls » après avoir retiré ici une étape (l'éditeur la retire AVEC ses lignes) : ses lignes reviennent, là où MyPuls les tient maintenant
+def reprise_(num, nom, la_, ici_, la2_):
+    """La copie arrive, le site la retouche, MyPuls bouge : le choix se pose, il prend celle de MyPuls. Rend (le choix était posé ?, le script après)."""
+    MP_SCRIPTS[num] = {"name": f"{nom} · ONLYCHAT", "steps": la_}
+    z = seul(relire(), nom=f"{nom} · ONLYCHAT")
+    ici_(z)
+    post("enregistrer", m="emma", cle=z["cle"], script=z)
+    MP_SCRIPTS[num]["steps"] = la2_
+    pose = seul(relire(), cle=z["cle"])["mp"]["etat"]
+    post("agir", m="emma", action="garder_mp", cle=z["cle"], val="mypuls")
+    return pose == "conflit", seul(etat(), cle=z["cle"])
+
+
+def lignes_(z):
+    return z["debut"], {e["message"]: e["entre"] for e in z["etapes"]}, z["fin"], z["orphelins"]
+
+
+def sans_(i):
+    return lambda z: z["etapes"].pop(i)
+
+
+c_, y = reprise_(16871, "161. DEVENUE LA DERNIERE", [pas_mp(841, "un", 0, "77000000"), pas_mp(842, "deux", 9, "77000001"), pas_mp(843, "SA TRANSITION"), pas_mp(844, "trois", 12, "77000002")],
+                 sans_(1), [pas_mp(841, "un", 0, "77000000"), pas_mp(842, "deux", 9, "77000001"), pas_mp(843, "SA TRANSITION")])
+ok("étape retirée ici, devenue la dernière sur MyPuls : en prenant MyPuls, sa ligne revient avec elle, à la fin (elle n'arrivait nulle part, et n'arrivait plus jamais)",
+   c_ and lignes_(y) == ([], {"un": [], "deux": []}, ["SA TRANSITION"], []) and y["mp"]["etat"] == "pareil")
+c_, y = reprise_(16872, "162. REFAITE", [pas_mp(845, "un", 0, "77000000"), pas_mp(846, "SA TRANSITION"), pas_mp(847, "deux", 9, "77000001")],
+                 sans_(0), [pas_mp(848, "un", 0, "77000000"), pas_mp(846, "SA TRANSITION"), pas_mp(847, "deux", 9, "77000001")])
+ok("… refaite là-bas sous un autre numéro : elle revient avec sa ligne",
+   c_ and lignes_(y) == ([], {"un": ["SA TRANSITION"], "deux": []}, [], []) and y["mp"]["etat"] == "pareil")
+c_, y = reprise_(16873, "163. PASSEE AILLEURS", [pas_mp(849, "un", 0, "77000000"), pas_mp(850, "deux", 9, "77000001"), pas_mp(851, "SA TRANSITION"), pas_mp(852, "trois", 12, "77000002")],
+                 sans_(1), [pas_mp(849, "un", 0, "77000000"), pas_mp(851, "SA TRANSITION"), pas_mp(850, "deux", 9, "77000001"), pas_mp(852, "trois", 13, "77000002")])
+ok("… et si MyPuls a passé la ligne sous une autre étape entre-temps, elle revient là, une seule fois",
+   c_ and lignes_(y) == ([], {"un": ["SA TRANSITION"], "deux": [], "trois": []}, [], []))
+c_, y = reprise_(16874, "164. LA PREMIERE", [pas_mp(853, "un", 0, "77000000"), pas_mp(854, "SA TRANSITION"), pas_mp(855, "deux", 9, "77000001"), pas_mp(856, "trois", 12, "77000002")],
+                 sans_(0), [pas_mp(854, "SA TRANSITION"), pas_mp(855, "deux", 10, "77000001"), pas_mp(856, "trois", 12, "77000002")])
+ok("… effacée là-bas aussi, sa ligne laissée en tête du script : elle revient au début",
+   c_ and lignes_(y) == (["SA TRANSITION"], {"deux": [], "trois": []}, [], []))
+c_, y = reprise_(16875, "165. MEME MESSAGE", [pas_mp(857, "un", 0, "77000000"), pas_mp(858, "tu es là ?"), pas_mp(859, "deux", 9, "77000001"), pas_mp(860, "trois", 12, "77000002"),
+                                              pas_mp(861, "tu es là ?"), pas_mp(862, "quatre", 15, "77000003")],
+                 sans_(0), [pas_mp(857, "un", 0, "77000000"), pas_mp(858, "tu es là ?"), pas_mp(859, "deux", 9, "77000001"), pas_mp(861, "tu es là ?"), pas_mp(862, "quatre", 15, "77000003")])
+ok("… et le même message laissé sous une étape effacée là-bas : chacune des deux places a le sien",
+   c_ and lignes_(y) == ([], {"un": ["tu es là ?"], "deux": ["tu es là ?"], "quatre": []}, [], []))
+
+
+def rangee_(z):
+    z["debut"] = ["SA TRANSITION"]
+    z["etapes"].pop(1)
+
+
+c_, y = reprise_(16876, "166. RANGEE AVANT", [pas_mp(863, "un", 0, "77000000"), pas_mp(864, "deux", 9, "77000001"), pas_mp(865, "SA TRANSITION"), pas_mp(866, "trois", 12, "77000002")],
+                 rangee_, [pas_mp(863, "un", 0, "77000000"), pas_mp(864, "deux", 9, "77000001"), pas_mp(865, "SA TRANSITION")])
+ok("… mais la ligne que le site avait rangée ailleurs avant de retirer l'étape reste où il l'a mise, sans double",
+   c_ and lignes_(y) == (["SA TRANSITION"], {"un": [], "deux": []}, [], []))
+
+
+def a_part_(z):
+    z["orphelins"] = ["SA TRANSITION"]
+    z["etapes"].pop(1)
+
+
+c_, y = reprise_(16877, "167. A PART", [pas_mp(867, "un", 0, "77000000"), pas_mp(868, "deux", 9, "77000001"), pas_mp(869, "SA TRANSITION"), pas_mp(870, "trois", 12, "77000002")],
+                 a_part_, [pas_mp(867, "un", 0, "77000000"), pas_mp(868, "deux", 9, "77000001"), pas_mp(869, "SA TRANSITION")])
+ok("… et celle qui attendait à part quitte l'attente pour la place que MyPuls lui donne", c_ and lignes_(y) == ([], {"un": [], "deux": []}, ["SA TRANSITION"], []))
+
+
+def reecrite_(z):
+    z["etapes"].pop(0)
+    z["etapes"][0]["entre"] = ["tu es là ?, réécrit ici"]
+
+
+c_, y = reprise_(16878, "168. L'AUTRE EST REECRITE", [pas_mp(871, "un", 0, "77000000"), pas_mp(872, "tu es là ?"), pas_mp(873, "deux", 9, "77000001"), pas_mp(874, "tu es là ?"),
+                                                      pas_mp(875, "trois", 12, "77000002"), pas_mp(876, "quatre", 15, "77000003")],
+                 reecrite_, [pas_mp(871, "un", 0, "77000000"), pas_mp(872, "tu es là ?"), pas_mp(873, "deux", 9, "77000001"), pas_mp(875, "trois", 12, "77000002"), pas_mp(874, "tu es là ?"),
+                             pas_mp(876, "quatre", 15, "77000003")])
+ok("… l'étape revenue reprend SA ligne, pas en plus celle d'une autre étape, réécrite ici et changée de place là-bas : elle ne revient pas à côté de sa version réécrite",
+   c_ and lignes_(y) == ([], {"un": ["tu es là ?"], "deux": ["tu es là ?, réécrit ici"], "trois": [], "quatre": []}, [], []))
+# la même étape retirée des deux côtés : pas de choix, le site suit tout seul, et ce qu'il a réécrit ne se double pas
+MP_SCRIPTS[16879] = {"name": "169. SANS CLIC · ONLYCHAT", "steps": [pas_mp(877, "un", 0, "77000000"), pas_mp(878, "deux", 9, "77000001"), pas_mp(879, "SA TRANSITION"),
+                                                                      pas_mp(880, "trois", 12, "77000002")]}
+x = seul(relire(), nom="169. SANS CLIC · ONLYCHAT")
+x["etapes"][0]["entre"] = ["SA TRANSITION, réécrite ici"]
+x["etapes"].pop(1)
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+del MP_SCRIPTS[16879]["steps"][1]                                                # « deux » effacée là-bas aussi ; sa ligne y passe sous « un »
+y = seul(relire(), cle=x["cle"])
+ok("la même étape retirée ici et sur MyPuls : le site suit sans choix, et la ligne réécrite ici n'est pas doublée par l'ancienne",
+   y["mp"]["etat"] == "pareil" and "choix_mp" not in y and lignes_(y) == ([], {"un": ["SA TRANSITION, réécrite ici"], "trois": []}, [], []))
 
 # --- le titre : tant que le nom n'a pas été changé ici, il suit celui de MyPuls, sans choix à faire
 a_zero()
