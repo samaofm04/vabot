@@ -495,6 +495,12 @@ def _parcourir(d: dict, bilan: dict, servs: dict, k: str) -> None:
         ligne["actif"] = actif
         if not actif:
             continue
+        if _charger()["mode"] != mode:
+            # coupé par le fichier pendant ce relevé : les salons suivants
+            # recevaient quand même leurs logins
+            bilan["erreur"] = "réglage changé pendant le relevé : arrêté là"
+            print("[proxeasy] réglage changé pendant le relevé : arrêté là", flush=True)
+            break
         try:
             valeurs = identifiants(sid, k)
             lien = rotation(d, sid)
