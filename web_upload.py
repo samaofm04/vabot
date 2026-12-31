@@ -77880,11 +77880,50 @@ def create_app():
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)})
 
-    @app.route("/admin/backup_data")
+    _SAUVEGARDE_VERROU = threading.Lock()
+    _SAUVEGARDE_ETAT = {"erreur": ""}
+
+    def _page_sauvegarde(dest_dir):
+        """La page de /admin/backup_data : l'état, le bouton, les zips."""
+        en_cours = _SAUVEGARDE_VERROU.locked()
+        lignes = "".join(
+            f"<li>{html_escape(p.name)} · {p.stat().st_size / 1e6:.0f} Mo</li>"
+            for p in sorted(dest_dir.glob("checkpoint_*.zip"), reverse=True)[:20])
+        if en_cours:
+            action = ("<p><b>Sauvegarde en cours.</b> La page se met à jour "
+                      "toute seule.</p>")
+        else:
+            action = ('<form method="post" action="/admin/backup_data">'
+                      '<button type="submit">Lancer la sauvegarde</button></form>')
+            if _SAUVEGARDE_ETAT["erreur"]:
+                action = (f'<p style="color:#b91c1c">Dernière sauvegarde ratée : '
+                          f'{html_escape(_SAUVEGARDE_ETAT["erreur"])}</p>' + action)
+        return (
+            '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            + ('<meta http-equiv="refresh" content="10">' if en_cours else "")
+            + '<title>Sauvegarde des données</title><style>'
+            'body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:32px auto;'
+            'padding:0 16px;color:#111;background:#fff}'
+            'button{font:inherit;font-weight:600;padding:12px 18px;border:0;'
+            'border-radius:10px;background:#111;color:#fff;cursor:pointer}'
+            'li{overflow-wrap:anywhere}</style></head><body>'
+            '<h1 style="font-size:22px">Sauvegarde des données</h1>'
+            + action + '<h2 style="font-size:17px">Déjà faites</h2>'
+            + (f"<ul>{lignes}</ul>" if lignes else "<p>Aucune.</p>")
+            + '</body></html>')
+
+    @app.route("/admin/backup_data", methods=["GET", "POST"])
     def admin_backup_data():
         """CHECKPOINT des données du VPS : zippe data/ (hors médias lourds
         régénérables) dans data_backups/checkpoint_<horodatage>.zip.
-        ?list=1 pour lister les sauvegardes existantes."""
+        ?list=1 pour lister les sauvegardes existantes.
+
+        Le GET ne fait que MONTRER la page et son bouton ; seul le POST lance.
+        En GET, un lien ouvert par un admin (le cookie Lax le suit) ou un
+        onglet rechargé lançait un zip à chaque fois : le 21/07, deux de
+        1,48 Go à dix secondes d'écart. POST réservé aux accès complets par
+        « /admin/ » dans _ADMIN_ONLY_WRITE."""
         from flask import jsonify
         if not is_auth():
             return jsonify({"ok": False}), 401
@@ -77897,19 +77936,28 @@ def create_app():
             return jsonify({"ok": True, "sauvegardes": [
                 {"fichier": p.name, "taille_mo": round(p.stat().st_size / 1e6, 2)}
                 for p in lst[:20]]})
+        if request.method != "POST":
+            return _page_sauvegarde(dest_dir)
+        # Une seule à la fois. Verrou en mémoire et non « un .part existe » :
+        # un redémarrage en plein zip laisse un .part, et le bouton serait
+        # resté bloqué pour toujours.
+        if not _SAUVEGARDE_VERROU.acquire(blocking=False):
+            return redirect("/admin/backup_data", code=303)
+        _SAUVEGARDE_ETAT["erreur"] = ""
         stamp = _dtb.datetime.now().strftime("%Y%m%d_%H%M%S")
         dest = dest_dir / f"checkpoint_{stamp}.zip"
-        import threading
 
         def _zip_bg():
             # EN FOND : le zip de data/ peut dépasser le timeout du proxy (502
             # observé) — la requête rend la main immédiatement, l'état se lit
-            # avec ?list=1 (le .part disparaît quand c'est fini)
+            # sur la page (ou ?list=1 ; le .part disparaît quand c'est fini)
             skip_parts = {"videos", "tg_tmp", "thumbs"}
             skip_ext = {".mp4", ".mov", ".zip"}
             n = 0
             part = dest.with_suffix(".part")
             try:
+                for vieux in dest_dir.glob("checkpoint_*.part"):
+                    vieux.unlink()         # coupé par un redémarrage
                 with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
                     for p in Path("data").rglob("*"):
                         if p.is_dir():
@@ -77918,6 +77966,11 @@ def create_app():
                         if (any(prt in skip_parts for prt in rel.parts)
                                 or p.suffix.lower() in skip_ext):
                             continue
+                        # data/ pèse autant que la place libre du VPS : un zip
+                        # qui remplit le disque empêche le site d'écrire.
+                        if shutil.disk_usage(dest_dir).free < 5e9:
+                            raise OSError("plus assez de place sur le disque "
+                                          "(il doit rester 5 Go)")
                         try:
                             z.write(p, str(rel))
                             n += 1
@@ -77928,16 +77981,20 @@ def create_app():
                       f"{dest.stat().st_size / 1e6:.1f} Mo", flush=True)
             except Exception as e:
                 print(f"[backup] échec : {type(e).__name__}: {e}", flush=True)
+                _SAUVEGARDE_ETAT["erreur"] = str(e) or type(e).__name__
                 try:
                     part.unlink()
                 except Exception:
                     pass
+            finally:
+                _SAUVEGARDE_VERROU.release()
 
-        threading.Thread(target=_zip_bg, daemon=True).start()
-        return jsonify({"ok": True, "lance": True, "fichier": str(dest),
-                        "note": "Sauvegarde lancée en arrière-plan (~1-2 min). "
-                                "Vérifie avec /admin/backup_data?list=1 : le zip "
-                                "apparaît quand c'est terminé."})
+        try:
+            threading.Thread(target=_zip_bg, daemon=True).start()
+        except Exception:
+            _SAUVEGARDE_VERROU.release()
+            raise
+        return redirect("/admin/backup_data", code=303)
 
     @app.route("/mypuls/pushs_refresh_probe")
     def mypuls_pushs_refresh_probe():
