@@ -758,6 +758,109 @@ except Exception as _e:                                # pragma: no cover
 
 print()
 print("=" * 70)
+print("8) Une case vidée n'efface plus un accès ; une ligne sans pseudo ne supprime personne")
+print("=" * 70)
+# 31/12/2026, relecture : vider par erreur la case mot de passe ou 2FA effaçait
+# la valeur du site, annoncée « 1 modif(s) ». Vider la case pseudo faisait
+# sauter la ligne sans un mot, donc SUPPRIMER le compte : « -1 suppr. », sans nom.
+_ENT8 = ["username", "password", "email", "two_fa", "va", "notes", "statut"]
+_U1, _U2 = ["u1", "MDP1", "a@x.io", "2FA1", "Andry", "n1", ""], ["u2", "MDP2", "b@x.io", "2FA2", "Andry", "n2", ""]
+_VUE = lambda l: l[:4] + l[5:]                        # onglet d'un VA : sans la colonne va
+_acces = lambda u: tuple(comptes(_JB).get(u, {}).get(k) for k in ("password", "email", "two_fa"))
+
+
+def _feuille(*lignes, entete=_ENT8):
+    return ss._parse_values([entete, *lignes])
+
+
+def _depart8():
+    """L'état de départ, déjà vu par le Sheet et déjà poussé."""
+    _JB.state = etat_depart()
+    vu_par_le_sheet()
+    ss._last_hash.clear()
+    ss._last_hash.update({"lola": "poussé", "lola Andry": "poussé", "lola Bo7": "poussé", "emma": "poussé"})
+
+
+try:
+    _depart8()
+    res = pull({"lola": _feuille(["u1", "", "", "", "Andry", "n1"], _U2)})
+    _m = ss.pull_message(res)
+    check("case vidée : le mot de passe, l'e-mail et la 2FA restent sur le site",
+          _acces("u1") == ("MDP1", "a@x.io", "2FA1"), _acces("u1"))
+    check("case vidée : c'est dit, avec le compte et la case (avant : « 1 modif(s) »)",
+          res[0] is False and res.outcome == ss.PULL_SIGNALE and res.compteurs.get("vides") == 3
+          and "@u1" in _m and "mot de passe" in _m and "2FA" in _m and "MDP1" not in _m, _m)
+    check("case vidée : le classeur est à repousser, le Sheet retrouvera la valeur",
+          "lola" not in ss._last_hash and ss._last_hash.get("emma") == "poussé"
+          and ss._last_hash.get("lola Andry") == "poussé", dict(ss._last_hash))
+
+    _depart8()
+    res = pull({"lola": _feuille(_U1, _U2),
+                "lola Andry": _feuille(_VUE(["u1", "", "a@x.io", "2FA1", "", "n1", ""]), _VUE(_U2), entete=_VUE(_ENT8))})
+    check("case vidée dans l'onglet d'un VA : gardée aussi, et cet onglet-là est réécrit (lui seul)",
+          _acces("u1")[0] == "MDP1" and res.compteurs.get("vides") == 1
+          and sorted(ss._last_hash) == ["emma", "lola Bo7"], (_acces("u1"), dict(ss._last_hash)))
+
+    _depart8()
+    res = pull({"lola": _feuille(["u1", "NEUF", "a@x.io", "2FA1", "Andry", ""], _U2)})
+    check("un mot de passe changé et une note vidée s'appliquent toujours",
+          _acces("u1")[0] == "NEUF" and comptes(_JB)["u1"]["notes"] == "" and res.outcome == ss.PULL_APPLIQUE
+          and not res.compteurs.get("vides"), (comptes(_JB)["u1"], res.compteurs))
+
+    _depart8()
+    res = pull({"lola": _feuille(_U1, [""] + _U2[1:])})
+    _m = ss.pull_message(res)
+    check("pseudo vidé : le compte n'est PAS supprimé du site (avant : supprimé)",
+          sorted(comptes(_JB)) == ["u1", "u2"], sorted(comptes(_JB)))
+    check("pseudo vidé : c'est dit, avec l'onglet, la ligne et le compte gardé",
+          res.outcome == ss.PULL_SIGNALE and res.compteurs.get("sans_pseudo") == 1
+          and "« lola » ligne 3" in _m and "@u2" in _m, _m)
+    check("pseudo vidé : même un pull forcé ne supprime personne",
+          pull({"lola": _feuille(_U1, [""] + _U2[1:])}, force_delete=True) and sorted(comptes(_JB)) == ["u1", "u2"],
+          sorted(comptes(_JB)))
+    res = pull({"lola": _feuille(["u1", ""] + _U1[2:], [""] + _U2[1:])})
+    check("… et le classeur n'est pas réécrit : la ligne est peut-être en train d'être tapée",
+          res.compteurs.get("vides") == 1 and ss._last_hash.get("lola") == "poussé", (res.compteurs, dict(ss._last_hash)))
+    res = pull({"lola": _feuille(_U1)})
+    check("la ligne retirée pour de bon : la suppression s'applique, et le message NOMME le compte",
+          sorted(comptes(_JB)) == ["u1"] and "-1 suppr. (@u2)" in ss.pull_message(res), ss.pull_message(res))
+
+    # Un VA : sa feuille a un trou, celle d'à côté non.
+    _JB.state = etat_depart()
+    _JB.state["lola"]["accounts"].append({"id": 3, "username": "u3", "va": "Bo7", "password": "MDP3",
+                                          "email": "", "two_fa": "", "notes": ""})
+    vu_par_le_sheet()
+    res = pull({"lola Andry": _feuille(_VUE(_U1), _VUE([""] + _U2[1:]), entete=_VUE(_ENT8)),
+                "lola Bo7": _feuille(["u9", "P9"], entete=_VUE(_ENT8))})
+    check("trou dans l'onglet d'un VA : ses comptes sont gardés, ceux de l'autre VA suivent la règle",
+          sorted(comptes(_JB)) == ["u1", "u2", "u9"] and "« lola Andry » ligne 3" in ss.pull_message(res)
+          and "(@u3)" in ss.pull_message(res), (sorted(comptes(_JB)), ss.pull_message(res)))
+
+    # Ce qui n'est pas un trou.
+    _depart8()
+    res = pull({"lola": _feuille(_U1, [], ["", "", "", "", "", "", ""], ["", "", "", "", "", "", "🚫 BANNI"], _U2)})
+    check("lignes vides (ou au seul statut) : pas des trous, aucun message",
+          res.outcome == ss.PULL_RIEN and not res.compteurs, (res.outcome, res.compteurs))
+
+    # Un seul classeur (l'ancien réglage) : la même lecture, pas une copie.
+    _o8 = ss._open_sheet
+    ss._open_sheet = lambda: types.SimpleNamespace(worksheets=lambda: [
+        types.SimpleNamespace(title=" lola ", get_all_values=lambda: [_ENT8, _U1, [""] + _U2[1:]]),
+        types.SimpleNamespace(title="vide", get_all_values=lambda: [])])
+    try:
+        _lu8 = ss._pull_all_single()
+    finally:
+        ss._open_sheet = _o8
+    check("un seul classeur : la ligne sans pseudo y est vue aussi",
+          sorted(_lu8) == ["lola", "vide"] and [r["username"] for r in _lu8["lola"]] == ["u1"]
+          and tuple(_lu8["lola"].sans_pseudo) == (3,) and _lu8["vide"] == [], _lu8)
+except Exception as _e:                                # pragma: no cover
+    import traceback
+    check("cases vidées et lignes sans pseudo : testable", False, traceback.format_exc()[-400:])
+
+
+print()
+print("=" * 70)
 print(f"{len(OKS)} OK · {len(FAILS)} FAIL")
 if FAILS:
     for f in FAILS:

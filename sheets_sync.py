@@ -28,6 +28,9 @@ SA_FILE = DATA_DIR / "google_service_account.json"
 
 HEADER = ["username", "password", "email", "two_fa", "va", "notes", "statut"]
 _FIELDS = ("password", "email", "two_fa", "va", "notes")  # champs maj (username = la clé)
+# Les ACCÈS d'un compte : une case vidée dans le Sheet ne les efface plus sur le
+# site (elle se change, elle ne se vide pas). Une note ou un VA, si.
+_ACCES = {"password": "mot de passe", "email": "e-mail", "two_fa": "2FA"}
 
 # Statut BANNI : lu du cache du scraper Insta (va_insta_3_stats_cache.json, clé =
 # username). Colonne INFO en lecture seule (le pull ne la remonte pas au site).
@@ -953,21 +956,31 @@ def _parse_ws(ws) -> list:
     return _parse_values(ws.get_all_values())
 
 
-def _parse_values(values) -> list:
+class Lignes(list):
+    """Les comptes lus dans un onglet. `sans_pseudo` : les numéros des lignes
+    remplies mais SANS pseudo. Elles étaient sautées sans un mot ; or c'est un
+    compte dont la case a été vidée, ou une ligne en train d'être tapée."""
+    sans_pseudo: tuple = ()
+
+
+def _parse_values(values) -> Lignes:
+    accts, trous = Lignes(), []
     if not values:
-        return []
+        return accts
     header = [str(h).strip().lower() for h in values[0]]
-    accts = []
-    for r in values[1:]:
+    for n, r in enumerate(values[1:], start=2):       # n = le numéro affiché par Google
         d = {header[i]: (str(r[i]).strip() if i < len(r) else "")
              for i in range(len(header))}
         if not (d.get("username") or "").strip():
+            if any(d.get(f) for f in _FIELDS):
+                trous.append(n)
             continue
         # Colonnes REELLEMENT presentes : le merge ne doit ecraser QUE ces
         # champs. Sans ca, renommer/supprimer une colonne dans le Sheet vidait
         # les mots de passe / 2FA / emails de tous les comptes de l identite.
         d["__cols__"] = header
         accts.append(d)
+    accts.sans_pseudo = tuple(trous)
     return accts
 
 
@@ -1077,24 +1090,8 @@ def _pull_all_single() -> dict | None:
         sh = _open_sheet()
         out = {}
         for ws in sh.worksheets():
-            title = ws.title.strip()   # nom ORIGINAL (classification identité/VA dans le merge)
-            values = ws.get_all_values()
-            if not values:
-                out[title] = []
-                continue
-            header = [str(h).strip().lower() for h in values[0]]
-            accts = []
-            for r in values[1:]:
-                d = {header[i]: (str(r[i]).strip() if i < len(r) else "")
-                     for i in range(len(header))}
-                if not (d.get("username") or "").strip():
-                    continue
-                # MEME protection qu en mode dossier (_parse_ws) : sans __cols__,
-                # renommer/supprimer une colonne du Sheet en mode mono-classeur
-                # vidait password/2FA/email de tous les comptes de l identite.
-                d["__cols__"] = header
-                accts.append(d)
-            out[title] = accts
+            # nom ORIGINAL (classification identité/VA dans le merge)
+            out[ws.title.strip()] = _parse_ws(ws)
         return out
     except Exception as e:
         print(f"[sheets_sync] pull_all: {e}", flush=True)
@@ -1224,6 +1221,20 @@ def _valeur_perimee(photo_id: dict, u: str, champ: str, valeur_locale) -> bool:
     return (vals or "") != (valeur_locale or "")   # photo fournie à la main (bancs de test)
 
 
+def _noms(liste, maxi: int = 8) -> str:
+    """« @a, @b … +3 » : des noms, pas seulement un nombre."""
+    liste = [str(x) for x in liste]
+    return ", ".join(liste[:maxi]) + (f" … +{len(liste) - maxi}" if len(liste) > maxi else "")
+
+
+def _a_repousser(titres) -> None:
+    """Oublie ce qui a été poussé dans ces onglets : le prochain passage du
+    robot les réécrit d'après le site (cf. classeurs_en_retard)."""
+    bas = {str(t).strip().lower() for t in titres}
+    for k in [k for k in list(_last_hash) if str(k).strip().lower() in bas]:
+        _last_hash.pop(k, None)
+
+
 # ---------- Résultat d'un pull : ce qui s'est passé, pas seulement « ça a changé » ----------
 PULL_RIEN = "rien"          # lecture OK, le Sheet dit déjà la même chose que le site
 PULL_APPLIQUE = "applique"  # des comptes ont bougé
@@ -1293,7 +1304,9 @@ def pull_and_merge(force_delete: bool = False) -> PullResult:
         par ce VA.
     Règle : un compte est SUPPRIMÉ s'il est absent d'un onglet NON VIDE où il devrait
     figurer (identité OU son onglet VA) -> supprimer d'un côté supprime partout. Un
-    username nouveau -> ajouté. ANTI-WIPE : un onglet VIDE n'entraîne aucune suppression.
+    username nouveau -> ajouté. ANTI-WIPE : un onglet VIDE n'entraîne aucune suppression,
+    ni un onglet où une ligne remplie n'a pas de pseudo. Une case mot de passe, e-mail
+    ou 2FA VIDE n'efface pas la valeur du site : le push suivant la remet dans le Sheet.
     force_delete=True (action VOLONTAIRE /sheetsync pull force) : applique aussi
     les suppressions massives normalement retenues par le garde anti-effacement.
     Retourne un PullResult : le couple (changed, summary) comme avant, PLUS le
@@ -1420,6 +1433,10 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     jamais_vus = 0      # comptes que le Sheet n'a jamais vus : il ne peut pas les supprimer
     marques = 0         # premieres marques « vu dans le Sheet » posees ce cycle
     disparus = 0        # lignes du Sheet non ré-ajoutées (compte supprimé/renommé depuis)
+    vides = {}          # (identité, pseudo, champ) -> « @u1 (2FA) » : case vide, valeur gardée
+    trous = []          # (onglet, numéros) : lignes remplies mais sans pseudo
+    sauves = []         # comptes gardés à cause d'elles
+    supprimes = []      # pseudos supprimés : le résumé les nomme
     for identity in list(data.keys()):
         entry = data[identity]
         if not isinstance(entry, dict):
@@ -1433,6 +1450,14 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
 
         # Présences (onglets NON VIDES seulement = anti-wipe)
         id_rows = id_tabs.get(il)
+        # Une ligne remplie sans pseudo peut être n'importe quel compte de son
+        # onglet : tant qu'elle y est, une absence n'y vaut pas suppression.
+        trous_id = getattr(id_rows, "sans_pseudo", ())
+        trous_va = {vl: rows.sans_pseudo for vl, (_vd, rows) in va_meta.items()
+                    if getattr(rows, "sans_pseudo", ())}
+        trous += [(str(identity), trous_id)] if trous_id else []
+        trous += [(f"{identity} {va_meta[vl][0]}", n) for vl, n in trous_va.items()]
+        a_reecrire = set()   # onglets où une case vidée est à remettre
         id_present = None
         if id_rows:
             id_present = {(r.get("username") or "").strip().lower()
@@ -1540,6 +1565,9 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                 # lecture le faisait disparaitre au cycle suivant.
                 gone = False
                 proteges += 1
+            if gone and (trous_id or vx in trous_va):
+                gone = False
+                sauves.append(f"@{a.get('username')}")
             (to_delete if gone else kept).append(a)
         # GARDE-FOU anti-suppression massive : si un seul sync voudrait supprimer
         # BEAUCOUP de comptes d'une identité (>10 ET >40%), c'est louche (lecture
@@ -1560,6 +1588,7 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
             entry["accounts"] = kept
             accts = kept
             removed += len(to_delete)
+            supprimes += [f"@{a.get('username')}" for a in to_delete]
             deleted = {(a.get("username") or "").strip().lower()
                        for a in to_delete if (a.get("username") or "").strip()}
         by_uname = {}
@@ -1606,6 +1635,10 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                                 # Corrige sur le site pendant la lecture reseau :
                                 # la cellule lue est perimee, le site fait foi.
                                 conflits += 1
+                                continue
+                            if f in _ACCES and not v:
+                                vides[(il, u.lower(), f)] = f"@{u} ({_ACCES[f]})"
+                                a_reecrire.add(str(identity))
                                 continue
                             acct[f] = v
                             ch = True
@@ -1658,7 +1691,12 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                             if _valeur_perimee(photo_id, u.lower(), f, cur):
                                 conflits += 1   # meme arbitrage que l onglet identite
                                 continue
+                            if f in _ACCES and not v:
+                                vides[(il, u.lower(), f)] = f"@{u} ({_ACCES[f]})"
+                                a_reecrire.add(f"{identity} {vdisp}")
+                                continue
                             acct[f] = v
+                            vides.pop((il, u.lower(), f), None)
                             ch = True
                     if ch:
                         updated += 1
@@ -1672,6 +1710,11 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
                         accts.append(acct)
                         by_uname[u.lower()] = acct
                         added += 1
+
+        # La case vidée retrouve sa valeur au prochain passage. Pas s'il y a une
+        # ligne sans pseudo : réécrire l'onglet l'effacerait pendant qu'on la tape.
+        if a_reecrire and not (trous_id or trous_va):
+            _a_repousser(a_reecrire | {str(identity)})
 
         # Cohérence : les 'va' des comptes existent dans entry["vas"]
         vas = entry.setdefault("vas", [])
@@ -1733,6 +1776,14 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     if disparus:
         _extra += (f" · {disparus} ligne(s) du Sheet non ré-ajoutée(s) (compte supprimé "
                    f"ou renommé sur le site pendant la lecture)")
+    if vides:
+        _extra += (f" · {len(vides)} case(s) vide(s) dans le Sheet, valeur gardée sur le site : "
+                   f"{_noms(vides.values())} — pour l'effacer vraiment, fais-le sur le site")
+    if trous:
+        _ou = _noms(f"« {t} » ligne {', '.join(map(str, n[:5]))}{' …' if len(n) > 5 else ''}" for t, n in trous)
+        _extra += (f" · {sum(len(n) for _t, n in trous)} ligne(s) remplie(s) mais SANS PSEUDO : {_ou}. "
+                   f"Aucun compte n'y est supprimé tant que le pseudo manque"
+                   + (f" ({len(sauves)} gardé(s) : {_noms(sauves)})" if sauves else ""))
     if blocked_del:
         _extra += (f"" + chr(10) + f"⚠️ **{blocked_del} suppression(s) RETENUES** (garde anti-effacement : "
                    f"quasi-effacement total d'une identité). Si c'est VOULU, relance "
@@ -1743,11 +1794,13 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     # répondre « rien de nouveau » (constaté : les trois compteurs n'arrivaient
     # ni à l'écran ni au journal).
     retenus = (conflits + proteges + neufs + jamais_vus + disparus
-               + blocked_del + len(skipped_tomb))
+               + blocked_del + len(skipped_tomb) + len(vides) + len(trous))
     outcome = PULL_APPLIQUE if changed else (PULL_SIGNALE if retenus else PULL_RIEN)
     return PullResult(changed,
-                      f"+{added} ajout(s) · {updated} modif(s) · -{removed} suppr.{_extra}",
+                      f"+{added} ajout(s) · {updated} modif(s) · -{removed} suppr."
+                      + (f" ({_noms(supprimes)})" if supprimes else "") + _extra,
                       outcome, details=_extra,
                       conflits=conflits, proteges=proteges, neufs=neufs, disparus=disparus,
                       jamais_vus=jamais_vus, marques=marques,
-                      retenues=blocked_del, tombstones=len(skipped_tomb))
+                      retenues=blocked_del, tombstones=len(skipped_tomb), vides=len(vides),
+                      sans_pseudo=sum(len(n) for _t, n in trous), sauves=len(sauves))
