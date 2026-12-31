@@ -41,14 +41,14 @@
     orphelins: 'Messages à replacer (leur étape a été effacée, ou MyPuls les a et pas ce script)', enregistre: 'Enregistré', envoye: 'Envoyé sur OnlyChat', memeChose: 'OnlyChat a déjà cette version.', nonEnregistre: 'Modifications non enregistrées', quitter: 'Quitter sans enregistrer ?', oui: 'Oui', annuler: 'Annuler', fermer: 'Fermer',
     ceQuiPart: 'Ce qui part sur OnlyChat', actifAttention: 'Ce script est actif : l’IA l’utilise avec les fans tout de suite.', nouveauInactif: 'Le script sera créé éteint. Tu l’allumes ensuite.', envoyerOui: 'Envoyer',
     ajoutee: 'étape ajoutée', retiree: 'étape retirée', vide: '(vide)', leScript: 'Script',
-    manquent: '{n} médias de ce script n’ont pas de jumeau sur OnlyChat : rien n’est parti.', manquentDossier: 'OnlyChat doit d’abord prendre ce dossier du vault.', importer: 'Importer le dossier dans OnlyChat', importe: 'C’est demandé. Réessaie d’envoyer dans une minute.',
+    manquent: '{n} médias de ce script manquent sur OnlyChat : rien n’est parti.', manquentDossier: 'OnlyChat doit d’abord prendre ce dossier du vault.', importer: 'Importer le dossier dans OnlyChat', importe: 'C’est demandé. Réessaie d’envoyer dans une minute.',
     choixTitre: 'Changé des deux côtés', choixTexte: 'Ce script a changé ici et sur OnlyChat. Laquelle garder ?', choixPourquoi: 'Ses médias n’ont pas pu être comparés à ceux d’OnlyChat :', gardeSite: 'Garder celle de YouLab', gardeOC: 'Garder celle d’OnlyChat', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choisir',
     allumer: 'Allumer ce script ?', allumerTexte: 'L’IA l’utilisera tout de suite avec les vrais fans.', eteindre: 'Éteindre ce script ?', eteindreTexte: 'L’IA ne le proposera plus.', effacerTitre: 'Retirer ce script du site ?', effacerTexte: 'Il part dans la corbeille du site. OnlyChat n’est pas touché.',
     effacerOC: 'Ce script vit sur OnlyChat. Efface-le là-bas : il sera marqué effacé ici.', effacerMP: 'Ce script suit sa copie de MyPuls : retiré d’ici, il reviendrait à la prochaine lecture. Pour l’enlever, retire ONLYCHAT de son titre sur MyPuls, ou efface-le là-bas.', pasRelu: 'C’est fait sur OnlyChat, mais le site n’a pas pu le relire à l’instant : clique sur ⟳ dans une minute.',
     perdu: 'OnlyChat n’a pas répondu à temps : ton clic est peut-être passé quand même. Le site vient de relire : regarde l’état avant de recommencer.', perduPasRelu: 'OnlyChat n’a pas répondu à temps : ton clic est peut-être passé quand même. Clique sur ⟳ dans une minute pour voir le vrai état.',
     dosPlus: '+ {n} sans ONLYCHAT', dosCache1: 'Il contient aussi 1 script sans ONLYCHAT dans le titre, que cette liste ne montre pas : il suivra.', dosCaches: 'Il contient aussi {n} scripts sans ONLYCHAT dans le titre, que cette liste ne montre pas : ils suivront.', gardeIci: 'Garder seulement sur YouLab', gardePlus: 'Autoriser sur OnlyChat', nomDossier: 'Nom du dossier', renommer: 'Renommer', nomScript: 'Nom du script', creer: 'Créer', dossierToggle: 'Tout le dossier',
-    choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'OnlyChat', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
-    descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descAutre: 'Gardée ici seulement : OnlyChat a déjà un autre texte pour ce média. Il se change dans l’onglet OnlyChat.', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', tout: 'Tout importer', toutOui: 'Importer', toutTexte: 'Tous les scripts de MyPuls, avec leurs étapes, prix et messages, puis les dossiers de scripts du vault : {n}. Tout reste sur YouLab, rien ne part sur OnlyChat.', toutCours: '{m} ({i} sur {n})…', toutFini: 'C’est rangé', toutScripts: 'scripts MyPuls avec leurs étapes', toutDossiers: 'dossiers du vault, à répartir en étapes', toutMessages: 'listes de messages pour les chatteurs', toutDeja: 'déjà importés avant', toutDoubles: 'copies identiques laissées de côté', toutVides: 'vides, laissés de côté', msgPrets: 'Messages prêts pour les chatteurs', aFaire: 'À finir : textes, prix, étapes', montrer: 'Voir les images', cacher: 'Flouter', toucheVoir: 'Touche l’image pour la voir nette', lireVideo: 'Lire la vidéo', vidArrive: 'La vidéo arrive…', vidPanne: 'La vidéo ne répond pas. Ferme et rouvre-la.', vidNav: 'Ce navigateur ne lit pas cette vidéo : ouvre le site dans Chrome à jour ou dans Safari.', vidMyPuls: 'Cette vidéo n’est pas encore dans le vault OnlyChat : le site n’en a que l’image.', lireMyPuls: 'La lire sur MyPuls', vidSans: 'Le site n’a que l’image de cette vidéo.', vidBloquee: 'Le navigateur a bloqué la fenêtre de la vidéo : autorise les fenêtres pour ce site.', decritMyPuls: 'MyPuls regarde les médias du script…', decritReste: 'Encore {n} médias à décrire…', decritOC: 'Description écrite. Relis-la avant d’enregistrer.', decritMP: 'Description faite avec celles de MyPuls. Relis-la avant d’enregistrer.', decritSans: '{n} médias n’ont pas de description.', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
+    choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'Vault OnlyChat', pasDansOC: 'Ce dossier n’est pas encore dans le vault OnlyChat : voici celui du vault MYM.', pasDeDossier: 'Ce script n’a pas de dossier à son nom dans le vault OnlyChat : choisis-en un.', choisirDossier: 'Choisir un dossier', verifie: 'MyPuls ne répond pas : vérifie que c’est bien le dossier de ce script.', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
+    descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descAutre: 'Gardée ici seulement : OnlyChat a déjà un autre texte pour ce média. Il se change dans l’onglet Vault OnlyChat.', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', tout: 'Tout importer', toutOui: 'Importer', toutTexte: 'Tous les scripts de MyPuls, avec leurs étapes, prix et messages, puis les dossiers de scripts du vault : {n}. Tout reste sur YouLab, rien ne part sur OnlyChat.', toutCours: '{m} ({i} sur {n})…', toutFini: 'C’est rangé', toutScripts: 'scripts MyPuls avec leurs étapes', toutDossiers: 'dossiers du vault, à répartir en étapes', toutMessages: 'listes de messages pour les chatteurs', toutDeja: 'déjà importés avant', toutDoubles: 'copies identiques laissées de côté', toutVides: 'vides, laissés de côté', msgPrets: 'Messages prêts pour les chatteurs', aFaire: 'À finir : textes, prix, étapes', montrer: 'Voir les images', cacher: 'Flouter', toucheVoir: 'Touche l’image pour la voir nette', lireVideo: 'Lire la vidéo', vidArrive: 'La vidéo arrive…', vidPanne: 'La vidéo ne répond pas. Ferme et rouvre-la.', vidNav: 'Ce navigateur ne lit pas cette vidéo : ouvre le site dans Chrome à jour ou dans Safari.', vidMyPuls: 'Cette vidéo n’est pas encore dans le vault OnlyChat : le site n’en a que l’image.', lireMyPuls: 'La lire sur MyPuls', vidSans: 'Le site n’a que l’image de cette vidéo.', vidBloquee: 'Le navigateur a bloqué la fenêtre de la vidéo : autorise les fenêtres pour ce site.', decritMyPuls: 'MyPuls regarde les médias du script…', decritReste: 'Encore {n} médias à décrire…', decritOC: 'Description écrite. Relis-la avant d’enregistrer.', decritMP: 'Description faite avec celles de MyPuls. Relis-la avant d’enregistrer.', decritSans: '{n} médias n’ont pas de description.', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
     drive: 'Drive', drUn: 'média', drTitre: 'Scripts du Drive', drVides: '{n} dossiers de script sans média', drCopies: '{n} copies cachées', drAutres: '{n} fichiers ni photo ni vidéo', drRien: 'Aucun média dans ses dossiers de script.', drAbsent: 'Aucun dossier à son nom dans le Drive.', drRelire: 'Relire le Drive', drOuvrir: 'Ouvrir',
     drTout: '☑ Tout', drVers: 'Dossier du vault', drNeuf: '+ Nouveau dossier', drEnvoyer: 'Envoyer dans le vault', drDeja: 'Déjà dedans', drChoisis: 'Touche les médias dans l’ordre voulu, même dans plusieurs dossiers. Glisse-les en bas pour les déplacer.', drVider: 'Vider', drRemplir: 'Remplir le script', drOuvrirScript: 'Ouvrir le script', drRefus: 'Pas encore rangé dans un script : {r} Le site réessaiera ; tu peux aussi créer le script à la main.', drManquent: '{n} médias arrivés dans le vault, à mettre dans le script à la main', drDoubles: '{n} fichier(s) ont reçu le numéro d’un autre : pas mis dans le script, à ajouter à la main', drPartis: '{n} médias choisis ne sont plus dans le Drive', drLance: 'Envoi lancé. Tu peux fermer la page.', drVoir: 'Voir ses médias',
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: '{p} le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
@@ -86,21 +86,21 @@
     orphelins: 'Messages to place again (their step was deleted, or MyPuls has them and this script does not)', enregistre: 'Saved', envoye: 'Sent to OnlyChat', memeChose: 'OnlyChat already has this version.', nonEnregistre: 'Unsaved changes', quitter: 'Leave without saving?', oui: 'Yes', annuler: 'Cancel', fermer: 'Close',
     ceQuiPart: 'What goes to OnlyChat', actifAttention: 'This script is active: the AI uses it with fans right away.', nouveauInactif: 'The script is created turned off. You turn it on afterwards.', envoyerOui: 'Send',
     ajoutee: 'step added', retiree: 'step removed', vide: '(empty)', leScript: 'Script',
-    manquent: '{n} medias of this script have no twin on OnlyChat: nothing was sent.', manquentDossier: 'OnlyChat must take this vault folder first.', importer: 'Import the folder into OnlyChat', importe: 'Requested. Try sending again in a minute.',
+    manquent: '{n} medias of this script are missing on OnlyChat: nothing was sent.', manquentDossier: 'OnlyChat must take this vault folder first.', importer: 'Import the folder into OnlyChat', importe: 'Requested. Try sending again in a minute.',
     choixTitre: 'Changed on both sides', choixTexte: 'This script changed here and on OnlyChat. Which one to keep?', choixPourquoi: 'Its medias could not be compared with the OnlyChat ones:', gardeSite: 'Keep the YouLab one', gardeOC: 'Keep the OnlyChat one', ici: 'YouLab', labas: 'OnlyChat', voirChoix: 'Choose',
     allumer: 'Turn this script on?', allumerTexte: 'The AI will use it right away with real fans.', eteindre: 'Turn this script off?', eteindreTexte: 'The AI will stop offering it.', effacerTitre: 'Remove this script from the site?', effacerTexte: 'It goes to the site trash. OnlyChat is not touched.',
     effacerOC: 'This script lives on OnlyChat. Delete it there: it will be marked as deleted here.', effacerMP: 'This script follows its MyPuls copy: removed here, it would come back at the next read. To remove it, take ONLYCHAT out of its title on MyPuls, or delete it there.', pasRelu: 'Done on OnlyChat, but the site could not read it back just now: click ⟳ in a minute.',
     perdu: 'OnlyChat did not answer in time: your click may have gone through anyway. The site just read it again: check the state before trying again.', perduPasRelu: 'OnlyChat did not answer in time: your click may have gone through anyway. Click ⟳ in a minute to see the real state.',
     dosPlus: '+ {n} without ONLYCHAT', dosCache1: 'It also holds 1 script without ONLYCHAT in its title, not shown in this list: it will follow.', dosCaches: 'It also holds {n} scripts without ONLYCHAT in their title, not shown in this list: they will follow.', gardeIci: 'Keep on YouLab only', gardePlus: 'Allow on OnlyChat', nomDossier: 'Folder name', renommer: 'Rename', nomScript: 'Script name', creer: 'Create', dossierToggle: 'Whole folder',
-    choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
-    descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descAutre: 'Saved here only: OnlyChat already has another text for this media. Change it in the OnlyChat tab.', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', tout: 'Import everything', toutOui: 'Import', toutTexte: 'All the MyPuls scripts, with their steps, prices and messages, then the script folders of the vault: {n}. Everything stays on YouLab, nothing goes to OnlyChat.', toutCours: '{m} ({i} of {n})…', toutFini: 'All set', toutScripts: 'MyPuls scripts with their steps', toutDossiers: 'vault folders, to split into steps', toutMessages: 'lists of messages for the chatters', toutDeja: 'already imported before', toutDoubles: 'identical copies left out', toutVides: 'empty, left out', msgPrets: 'Ready messages for the chatters', aFaire: 'To finish: texts, prices, steps', montrer: 'Show images', cacher: 'Blur', toucheVoir: 'Tap the image to see it clearly', lireVideo: 'Play the video', vidArrive: 'The video is coming…', vidPanne: 'The video is not answering. Close it and open it again.', vidNav: 'This browser cannot play this video: open the site in an up-to-date Chrome or in Safari.', vidMyPuls: 'This video is not in the OnlyChat vault yet: the site only has its picture.', lireMyPuls: 'Play it on MyPuls', vidSans: 'The site only has the picture of this video.', vidBloquee: 'The browser blocked the video window: allow pop-ups for this site.', decritMyPuls: 'MyPuls is looking at the medias…', decritReste: '{n} medias left to describe…', decritOC: 'Description written. Read it before saving.', decritMP: 'Description made from the MyPuls ones. Read it before saving.', decritSans: '{n} medias have no description.', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
+    choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat vault', pasDansOC: 'This folder is not in the OnlyChat vault yet: here is the one from the MYM vault.', pasDeDossier: 'No folder in the OnlyChat vault has the name of this script: pick one.', choisirDossier: 'Pick a folder', verifie: 'MyPuls is not answering: check that this is the right folder for this script.', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
+    descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descAutre: 'Saved here only: OnlyChat already has another text for this media. Change it in the OnlyChat vault tab.', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', tout: 'Import everything', toutOui: 'Import', toutTexte: 'All the MyPuls scripts, with their steps, prices and messages, then the script folders of the vault: {n}. Everything stays on YouLab, nothing goes to OnlyChat.', toutCours: '{m} ({i} of {n})…', toutFini: 'All set', toutScripts: 'MyPuls scripts with their steps', toutDossiers: 'vault folders, to split into steps', toutMessages: 'lists of messages for the chatters', toutDeja: 'already imported before', toutDoubles: 'identical copies left out', toutVides: 'empty, left out', msgPrets: 'Ready messages for the chatters', aFaire: 'To finish: texts, prices, steps', montrer: 'Show images', cacher: 'Blur', toucheVoir: 'Tap the image to see it clearly', lireVideo: 'Play the video', vidArrive: 'The video is coming…', vidPanne: 'The video is not answering. Close it and open it again.', vidNav: 'This browser cannot play this video: open the site in an up-to-date Chrome or in Safari.', vidMyPuls: 'This video is not in the OnlyChat vault yet: the site only has its picture.', lireMyPuls: 'Play it on MyPuls', vidSans: 'The site only has the picture of this video.', vidBloquee: 'The browser blocked the video window: allow pop-ups for this site.', decritMyPuls: 'MyPuls is looking at the medias…', decritReste: '{n} medias left to describe…', decritOC: 'Description written. Read it before saving.', decritMP: 'Description made from the MyPuls ones. Read it before saving.', decritSans: '{n} medias have no description.', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
     drive: 'Drive', drUn: 'media', drTitre: 'Drive scripts', drVides: '{n} script folders without media', drCopies: '{n} copies hidden', drAutres: '{n} files that are not photo or video', drRien: 'No media in her script folders.', drAbsent: 'No folder with her name on the Drive.', drRelire: 'Read the Drive again', drOuvrir: 'Open',
     drTout: '☑ All', drVers: 'Vault folder', drNeuf: '+ New folder', drEnvoyer: 'Send to the vault', drDeja: 'Already in it', drChoisis: 'Tap the medias in the order you want, even from several folders. Drag them at the bottom to move them.', drVider: 'Clear', drRemplir: 'Fill the script', drOuvrirScript: 'Open the script', drRefus: 'Not stored in a script yet: {r} The site will try again; you can also create the script by hand.', drManquent: '{n} medias arrived in the vault, to add to the script by hand', drDoubles: '{n} file(s) got another file’s number: not put in the script, add them by hand', drPartis: '{n} picked medias are no longer on the Drive', drLance: 'Sending started. You can close the page.', drVoir: 'See its medias',
     drEnCours: 'Sending to {d}', drFini: 'Done sending to {d}', drArretE: 'Sending stopped', drSur: '{a} of {b}', drLaisse: '{n} not sent', drRange: '{p} is storing it…', drStop: 'Stop', drStopE: 'Stopping after this file', drReprendre: 'Try again', drSauter: 'Skip this one', drScript: 'Create the script'
   };
   var T = EN ? EN_T : FR_T;
 
-  var D = null, E = null, vue = 'liste', filtre = '', V = null, tousDossiers = false, touche = false, occupe = false, minuteur = null, ouverts = {};
+  var D = null, E = null, vue = 'liste', filtre = '', V = null, Vp = Promise.resolve(), tousDossiers = false, touche = false, occupe = false, minuteur = null, ouverts = {};
   // marché d'OnlyChat : la liste ne montre que les titres qui portent ONLYCHAT ;
   // `caches` : les autres sont dépliés. `vues` : les models déjà ouvertes dans cet onglet.
   var caches = false, vues = {};
@@ -144,15 +144,64 @@
   // « 19. LIT · ONLYCHAT » et le dossier « 19. LIT » du vault : le même nom
   function nu(t) { return norme(String(t || '').replace(/only\s*chat(?![a-zà-öø-ÿ])/ig, ' ')); }
   function marque(t) { return /only\s*chat(?![a-zà-öø-ÿ])/i.test(String(t || '')); }
+  // le même, emojis compris : « 3. BAIN 🛁 » et « 3. BAIN 🖤 » sont deux dossiers, `nu` n'en fait qu'un
+  function entierN(t) { return String(t || '').replace(/only\s*chat(?![a-zà-öø-ÿ])/ig, ' ').normalize('NFKD').replace(/[\s\p{P}\p{M}\p{Cf}]/gu, '').toLowerCase(); }
+  // parmi ces dossiers, celui qui porte ce nom : à l'emoji près, seulement s'il est seul (sinon, lequel ?)
+  function parmi(l, nom) {
+    var m = nu(nom) ? l.filter(function (d) { return nu(d.nom) === nu(nom); }) : [];
+    return m.filter(function (d) { return entierN(d.nom) === entierN(nom); })[0] || (m.length === 1 ? m[0] : undefined);
+  }
+  // Le dossier d'un script dans le vault MYM (`l`, la liste qui vient d'arriver) : le sien, sinon celui qui porte son nom.
+  function sien(s, l) { l = l || V && V.dossiers || []; return l.filter(function (d) { return s.vault && d.id === s.vault; })[0] || parmi(l, s.nom); }
+  // … MyPuls muet : son numéro, sans pouvoir vérifier.
+  function dansVault(s, l) { var c = sien(s, l); return c ? c.id : (l || V && V.dossiers || []).length ? '' : s.vault || ''; }
+  // Ce dossier d'OnlyChat (`d`) est-il celui d'un AUTRE dossier du vault MYM que `c` ? Celui où l'autre a ses photos
+  // (`oc`, que le serveur ne donne que si elles y sont reliées), ou qui porte son nom : « 2. LIT BLEU » renommé ANCIEN sur
+  // MYM garde son nom là-bas, et le nouveau « 2. LIT BLEU » s'ouvrait dessus. Les photos d'un autre script partaient, sans un mot.
+  function dunAutre(d, c) {
+    return (V && V.dossiers || []).some(function (x) {
+      if (c && x.id === c.id) { return false; }
+      if (x.oc === d.id) { return true; }
+      if (!c || c.oc === d.id || nu(x.nom) !== nu(d.nom)) { return false; }
+      return entierN(c.nom) !== entierN(d.nom) || entierN(x.nom) === entierN(d.nom);
+    });
+  }
+  // Le dossier d'un script dans le vault OnlyChat : celui qui porte le nom de son dossier MYM (« 2. LIT BLEU NOUVEAU » pour
+  // le script « 2. LIT BLEU · ONLYCHAT »), qu'OnlyChat garde en l'important ; sinon celui où ses photos ont leurs jumelles,
+  // même renommé depuis d'un seul côté ; sinon celui qui porte le nom du script. Aucun numéro n'est commun aux deux vaults.
+  // (un dossier encore vide ne compte pas : son import n'a pas fini, ou un autre du même nom est le bon)
+  function chezOC(s, l) {
+    var c = sien(s), a = l.filter(function (d) { return d.n && !dunAutre(d, c); }), lie = a.filter(function (d) { return c && c.oc === d.id; })[0], n = c && parmi(a, c.nom);
+    // (deux fois le même nom là-bas : celui où ses photos sont reliées)
+    return n && lie && entierN(n.nom) === entierN(lie.nom) ? lie : n || lie || parmi(a, s.nom);
+  }
   // sur le marché d'OnlyChat, un dossier du vault se montre quand un script de la
-  // liste porte son nom (le dossier « 19. LIT » du script « 19. LIT · ONLYCHAT »)
-  function duScript(c) { return marque(c.nom) || D.scripts.some(function (s) { return s.marque && (s.vault === c.id || nu(s.nom) === nu(c.nom)); }); }
+  // liste porte son nom (le dossier « 19. LIT » du script « 19. LIT · ONLYCHAT »),
+  // jamais quand il est à un autre script. `oc` : la liste est celle d'OnlyChat
+  function duScript(c, oc) {
+    return marque(c.nom) || D.scripts.some(function (s) {
+      var m = s.marque && sien(s), n = nu(c.nom);
+      if (!s.marque) { return false; }
+      if (!oc) { return s.vault === c.id || (!!n && nu(s.nom) === n && !D.scripts.some(function (x) { return x !== s && x.vault === c.id; })); }
+      return !dunAutre(c, m) && ((!!m && m.oc === c.id) || (!!n && (nu(s.nom) === n || (!!m && nu(m.nom) === n))));
+    });
+  }
+  // Où s'ouvre le choix des médias : dans le vault OnlyChat, c'est de là qu'ils
+  // partent (31/12/2026, « la présélection, elle va au début vers OnlyChat vault »).
+  // Celui de MYM reste pour une model pas reliée à OnlyChat, et sur le marché US,
+  // qui n'est pas branché dessus.
+  function dabord() { return horsOC() || (surMp() && !(D.cle && plat().relie)) ? 'mym' : 'oc'; }
+  // la même photo dans les deux vaults porte deux numéros sans rapport : le serveur
+  // donne son `jumeau` quand il le connaît, sinon elle s'ajoutait une deuxième fois
+  function meme(a, b) { return a.src === b.src ? a.id === b.id : (!!a.jumeau && a.jumeau === b.id) || (!!b.jumeau && b.jumeau === a.id); }
   function trie(o) { return SEULS && !horsOC() && o === B; }
   // (aucun dossier au nom d'un script de la liste, renommé d'un seul côté : tous,
   // plutôt que « aucun script avec ONLYCHAT » sous une liste qui en a treize)
   function aProposer(o) {
-    var l = o.dossiers || [], x = trie(o) ? l.filter(duScript) : l;
-    return x.length || !D.scripts.some(function (s) { return s.marque; }) ? x : l;
+    var l = o.dossiers || [], x = trie(o) ? l.filter(function (d) { return duScript(d, o.src === 'oc'); }) : l;
+    if (!x.length && D.scripts.some(function (s) { return s.marque; })) { return l; }
+    // (le dossier ouvert reste dans la liste : sans lui, le menu mettait le nom d'un autre au-dessus de ses photos)
+    return l.filter(function (d) { return x.indexOf(d) >= 0 || d.id === o.dossier; });
   }
   function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
@@ -514,22 +563,47 @@
 
   /* --- les médias et leurs descriptions */
   function options(o) {
-    return (o.src === 'mym' && !trie(o) ? '<option value="">' + T.toutVault + '</option>' : '') + aProposer(o).map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === o.dossier ? ' selected' : '') + '>' + h(d.nom) + (d.photos !== undefined ? ' (' + (d.photos + d.videos) + ')' : d.n ? ' (' + d.n + ')' : '') + '</option>'; }).join('');
+    return (o.src === 'mym' && !trie(o) ? '<option value="">' + T.toutVault + '</option>' : o.dossiers && o.dossiers.length && !o.dossier ? '<option value="">' + T.choisirDossier + '</option>' : '') + aProposer(o).map(function (d) { return '<option value="' + h(d.id) + '"' + (d.id === o.dossier ? ' selected' : '') + '>' + h(d.nom) + (d.photos !== undefined ? ' (' + (d.photos + d.videos) + ')' : d.n ? ' (' + d.n + ')' : '') + '</option>'; }).join('');
   }
   function sources(o) {
     var m = plat(), mym = m.plateforme === 'mym', la = D.cle && m.relie;
-    return mym && la ? '<div class="tabs"><button data-src="mym" class="' + (o.src === 'mym' ? 'on' : '') + '">' + T.sourceVault + '</button><button data-src="oc" class="' + (o.src === 'oc' ? 'on' : '') + '">' + T.sourceOC + '</button></div>' : '';
+    return mym && la ? '<div class="tabs"><button data-src="oc" class="' + (o.src === 'oc' ? 'on' : '') + '">' + T.sourceOC + '</button><button data-src="mym" class="' + (o.src === 'mym' ? 'on' : '') + '">' + T.sourceVault + '</button></div>' : '';
   }
-  function charger(o, encore) {
+  // Les dossiers du vault OnlyChat, une fois ceux de MYM connus : celui d'un script
+  // s'y reconnaît à leur nom, et choisi avant eux c'était celui d'un autre. La liste
+  // est gardée dix minutes : le dossier de `s` absent ou vide, elle se relit avant
+  // de le dire.
+  // `V` date de l'ouverture de la page : MyPuls l'avait refusée, ou le dossier du
+  // script est né depuis (un envoi du Drive) ? Elle se relit avant de conclure.
+  function vaultPour(s) {
+    return Vp.then(function () {
+      var l = V && V.dossiers || [];
+      var sans = (s ? [s] : D.scripts.filter(function (x) { return x.marque; })).some(function (x) { return x.vault && !l.some(function (d) { return d.id === x.vault; }); });
+      if (!D.admin || !surMp() || (V && !V.erreur && !sans)) { return; }
+      chercherVault(); return Vp;
+    });
+  }
+  function dossiersOC(s) {
+    var m = D.model;
+    function demande(o) { return api('dossiers-onlychat?' + q(o)).then(function (d) { return d.dossiers; }); }
+    return Promise.all([demande({ m: m }), vaultPour(s)]).then(function (r) { return !s || chezOC(s, r[0]) ? r[0] : demande({ m: m, frais: 1 }); });
+  }
+  function charger(o, encore, note) {
     // le changement de dossier pendant un chargement : la réponse en retard
     // ne doit pas se mélanger au dossier neuf
     var moi = o.tour = (o.tour || 0) + 1, model = D.model;
     o.charge = true; o.erreur = '';
-    if (!encore) { o.l = []; o.suite = ''; }
-    var debut = o.dossiers ? Promise.resolve() : api((o.src === 'mym' ? 'vault?' : 'dossiers-onlychat?') + q({ m: model })).then(function (d) {
+    if (!encore) { o.l = []; o.suite = ''; o.note = note || ''; }
+    var debut = o.dossiers ? Promise.resolve() : (o.src === 'mym' ? api('vault?' + q({ m: model })).then(function (d) { return d.dossiers; }) : dossiersOC(o.pour)).then(function (l) {
       if (moi !== o.tour) { return; }
-      o.dossiers = d.dossiers;
-      if (!o.dossier && (o.src === 'oc' || trie(o)) && aProposer(o)[0]) { o.dossier = aProposer(o)[0].id; }
+      o.dossiers = l;
+      if (o.src === 'mym' && o.pour && !l.some(function (d) { return d.id === o.dossier; })) { o.dossier = dansVault(o.pour, l); }
+      if (o.dossier || (o.src === 'mym' && !trie(o))) { return; }
+      // pour un script : le sien ou aucun. Le premier venu montrait les photos d'un autre.
+      var d = o.pour ? chezOC(o.pour, l) : aProposer(o)[0];
+      if (d) { o.dossier = d.id; } else if (o.pour) { o.note = (V && V.erreur) || T.pasDeDossier; }
+      // (sans la liste de MyPuls, seul le nom du script a servi : un autre dossier peut porter le même)
+      if (d && o.pour && V && V.erreur) { o.note = T.verifie; }
     });
     return debut.then(function () { return moi === o.tour && (o.dossier || (o.src === 'mym' && !trie(o))) ? api('medias?' + q({ m: model, src: o.src, dossier: o.dossier, suite: encore ? o.suite : '' })) : null; }).then(function (d) {
       if (moi !== o.tour || model !== D.model) { return false; }
@@ -541,20 +615,34 @@
       return true;
     }).catch(function (e) { if (moi !== o.tour) { return false; } o.charge = false; o.erreur = e.message; return true; });
   }
+  // À l'ouverture, `o` (le choix pour un script, ou la bibliothèque) est là où dabord()
+  // l'a mis. Dans le vault OnlyChat, s'il ne répond pas, s'il est vide ou si le dossier
+  // du script n'y est pas encore : celui du vault MYM, et une ligne qui le dit.
+  function ouvreVault(o, dessine) {
+    return charger(o).then(function (oui) {
+      if (!oui || o.src === 'mym' || !surMp()) { return oui; }
+      var la = o.pour ? dansVault(o.pour) : '';
+      if (!o.erreur && (o.dossier || (o.dossiers.length && (!la || (V && V.erreur))))) { return true; }
+      var note = o.erreur || (la ? T.pasDansOC : '');
+      o.src = 'mym'; o.dossiers = null; o.dossier = la;
+      var p = charger(o, false, note); dessine();
+      return p;
+    });
+  }
   function biblio() {
     var o = B;
     return '<div class="barre">' + sources(o) + '<select class="ch dossier" data-dossier aria-label="' + T.dossier + '">' + options(o) + '</select><label class="co"><input type="checkbox" data-sans' + (o.sans ? ' checked' : '') + '> ' + T.sansDesc + '</label><span class="sp"></span>' +
-      (o.src === 'mym' && o.dossier && D.cle && plat().relie ? '<button class="bt" data-a="importer" data-k="' + h(o.dossier) + '">' + T.importer + '</button>' : '') + '</div>' + (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : '') +
+      (o.src === 'mym' && o.dossier && D.cle && plat().relie ? '<button class="bt" data-a="importer" data-k="' + h(o.dossier) + '">' + T.importer + '</button>' : '') + '</div>' + (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : o.note ? '<div class="info">' + h(o.note) + '</div>' : '') +
       '<div class="bib">' + o.l.filter(function (m) { return !o.sans || !m.description; }).map(function (m) {
         return '<div class="bi"><button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.descMedia + '">' + vign(m) + '</button><textarea class="ch" rows="3" maxlength="5000" data-desc data-s="' + m.src + '" data-k="' + h(m.id) + '" placeholder="' + h(T.descMediaAide) + '">' + h(m.description) + '</textarea></div>';
       }).join('') + '</div>' + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-a="plus">' + T.plus + '</button>' : o.l.length || o.erreur ? '' : '<p class="videl">' + (trie(o) && !aProposer(o).length ? rienVu() : T.aucunMedia) + '</p>');
   }
   function ouvrirBiblio() {
-    B.dossiers = null; B.dossier = ''; B.src = surMp() ? 'mym' : 'oc';
+    B.dossiers = null; B.dossier = ''; B.src = dabord();
     // (`V.erreur` : MyPuls n'a pas donné ses dossiers à l'ouverture de la page ; ils se redemandent ici)
     if (B.src === 'mym' && V && !V.erreur && V.dossiers) { B.dossiers = V.dossiers; var l = aProposer(B), s = l.filter(function (d) { return d.script; })[0] || (trie(B) ? l[0] : null); if (s) { B.dossier = s.id; } }
-    if (B.src === 'oc' && !(D.cle && plat().relie)) { B.l = []; B.erreur = T.pasRelie; return; }
-    charger(B).then(redis);
+    if (B.src === 'oc' && !(D.cle && plat().relie)) { B.l = []; B.note = ''; B.erreur = T.pasRelie; return; }
+    ouvreVault(B, function () { redis(true); }).then(redis);
   }
   function redis(oui) { if (oui && vue === 'medias') { dessiner(); } }
   function garderDesc(src, id, texte) {
@@ -600,37 +688,38 @@
     f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
   }
   function choisir(chemin) {
-    var m = plat(), o = { src: surMp() ? 'mym' : 'oc', dossier: E.vault || '', l: [], suite: '', dossiers: null }, pris = [];
+    // `pour` : le script en cours, dont le dossier s'ouvre le premier
+    var o = { src: dabord(), l: [], suite: '', dossiers: null, pour: E, note: '' }, pris = [];
+    o.dossier = o.src === 'mym' ? dansVault(E) : '';
     var f = fenetre('<h2>' + T.choisirMedias + '</h2><div class="barre"></div><div class="gri"></div><div class="fp"><span class="nm"></span><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok></button></div>', true);
-    if (o.src === 'mym' && !o.dossier && V && V.dossiers) { var c = V.dossiers.filter(function (d) { return nu(d.nom) === nu(E.nom); })[0]; if (c) { o.dossier = c.id; } }
     function refais() {
       f.querySelector('.barre').innerHTML = sources(o) + '<select class="ch dossier" aria-label="' + T.dossier + '">' + options(o) + '</select>';
-      f.querySelector('.gri').innerHTML = (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : '') + o.l.map(function (x) {
-        var n = pris.map(function (y) { return y.src + y.id; }).indexOf(x.src + x.id);
+      f.querySelector('.gri').innerHTML = (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : o.note ? '<div class="info">' + h(o.note) + '</div>' : '') + o.l.map(function (x) {
+        var n = pris.findIndex(function (y) { return meme(x, y); });
         return '<div class="ckv"><button class="ck' + (n >= 0 ? ' on' : '') + '" data-s="' + x.src + '" data-k="' + h(x.id) + '" title="' + h(x.description) + '" aria-pressed="' + (n >= 0) + '">' + vign(x, n >= 0 ? '<em>' + (n + 1) + '</em>' : '') + '</button>' +
           (anime(x) ? '<button class="vl" data-vl="' + h(x.id) + '" data-s="' + x.src + '" aria-label="' + T.lireVideo + '" title="' + T.lireVideo + '">▶</button>' : '') + '</div>';
-      }).join('') + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-encore>' + T.plus + '</button>' : o.l.length || o.erreur ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
+      }).join('') + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-encore>' + T.plus + '</button>' : o.l.length || o.erreur || (o.src === 'oc' && !o.dossier) ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
       f.querySelector('[data-ok]').textContent = T.ajouterN + (pris.length ? ' (' + pris.length + ')' : '');
     }
-    function va(encore) { var p = charger(o, encore); refais(); p.then(function (oui) { if (oui && f.open) { refais(); } }); }
-    f.addEventListener('change', function (e) { if (e.target.matches('select')) { o.dossier = e.target.value; va(); } });
+    function suit(p) { refais(); p.then(function (oui) { if (oui && f.open) { refais(); } }); }
+    f.addEventListener('change', function (e) { if (e.target.matches('select')) { o.dossier = e.target.value; suit(charger(o)); } });
     f.addEventListener('click', function (e) {
       var s = e.target.closest('[data-src]'), k = e.target.closest('.ck');
-      if (s) { if (o.src !== s.dataset.src) { o.src = s.dataset.src; o.dossiers = null; o.dossier = o.src === 'mym' ? E.vault || '' : ''; va(); } }
-      else if (e.target.closest('[data-encore]')) { va(true); }
+      if (s) { if (o.src !== s.dataset.src) { o.src = s.dataset.src; o.dossiers = null; o.dossier = o.src === 'mym' ? dansVault(E) : ''; suit(charger(o)); } }
+      else if (e.target.closest('[data-encore]')) { suit(charger(o, true)); }
       else if (e.target.closest('.vl')) { var b = e.target.closest('.vl'); grand(b.dataset.s, b.dataset.vl, o.l.filter(function (y) { return y.src === b.dataset.s && y.id === b.dataset.vl; })[0]); }
       else if (k) {
-        var n = pris.findIndex(function (y) { return y.src === k.dataset.s && y.id === k.dataset.k; });
-        if (n >= 0) { pris.splice(n, 1); } else { pris.push({ src: k.dataset.s, id: k.dataset.k }); }
+        var c = { src: k.dataset.s, id: k.dataset.k }, x = o.l.filter(function (y) { return meme(c, y); })[0] || c, n = pris.findIndex(function (y) { return meme(x, y); });
+        if (n >= 0) { pris.splice(n, 1); } else { pris.push(x); }
         var g = f.querySelector('.gri').scrollTop; refais(); f.querySelector('.gri').scrollTop = g;
       } else if (e.target.closest('[data-ok]')) {
         var l = lire(chemin);
-        pris.forEach(function (x) { if (!l.some(function (y) { return y.src === x.src && y.id === x.id; })) { l.push(x); } });
+        pris.forEach(function (x) { if (!l.some(function (y) { return meme(x, y); })) { l.push({ src: x.src, id: x.id }); } });
         if (pris.length) { change(); }
         f.close(); dessiner();
       }
     });
-    va();
+    suit(ouvreVault(o, refais));
   }
 
   /* --- le script en cours */
@@ -708,9 +797,10 @@
   }
   function chercherVault() {
     var m = D.model;
-    V = null;
+    // (`Vp` : réglée quand ces dossiers sont là, ou que MyPuls a refusé)
+    V = null; Vp = Promise.resolve();
     if (!D.admin || !surMp()) { return; }
-    api('vault?' + q({ m: m })).then(function (d) { if (D.model === m) { V = d; if (vue === 'liste') { dessiner(); } } }).catch(function (e) { if (D.model === m) { V = { erreur: e.message, dossiers: [] }; if (vue === 'liste') { dessiner(); } } });
+    Vp = api('vault?' + q({ m: m })).then(function (d) { if (D.model === m) { V = d; if (vue === 'liste') { dessiner(); } } }).catch(function (e) { if (D.model === m) { V = { erreur: e.message, dossiers: [] }; if (vue === 'liste') { dessiner(); } } });
   }
   // (le clic est parti mais le site n'a pas pu relire OnlyChat : le dire, au lieu de montrer l'ancien état comme si rien ne s'était passé)
   function agir(action, k, val) { return api('agir', { m: D.model, action: action, cle: k, val: val }).then(function (r) { if (r.perdu || r.pas_relu) { mot(r.perdu ? (r.pas_relu ? T.perduPasRelu : T.perdu) : T.pasRelu, true); } return r; }); }
@@ -725,23 +815,25 @@
       return '<div class="df"><b>' + ou + ' · ' + nomme[x.quoi] + '</b><del>' + h(val(x.quoi, x.avant)) + '</del><ins>' + h(val(x.quoi, x.apres)) + '</ins></div>';
     }).join('') + '</div>';
   }
+  // des médias manquent sur OnlyChat, rien n'est parti : la raison, à l'essai comme à l'envoi (qui revenait sans un mot)
+  function manque(r) {
+    // le pourquoi de chaque dossier : pas le même nombre des deux côtés, déposés à la même seconde…
+    // importer le dossier n'aide que s'il n'est pas encore sur OnlyChat : le serveur le dit
+    var imp = r.dossier && r.importer !== false;
+    demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }) + ' ' + ((r.pourquoi || []).length ? r.pourquoi.join(' · ') : r.dossier ? T.manquentDossier : ''), imp ? T.importer : T.fermer).then(function () { if (imp) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
+  }
   function envoyer() {
     return garder().then(function () { return api('envoyer', { m: D.model, cle: E.cle, v: E.v, essai: true }); }).then(function (r) {
       if (r.souci) { fenetre('<h2>' + T.ceQuiPart + '</h2><ul>' + r.souci.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul><div class="fp"><button class="bt" data-ferme>' + T.fermer + '</button></div>'); return; }
       if (r.conflit) { return etat().then(function () { ouvrir(E.cle); choix(); }); }
-      if (r.manquent) {
-        // le pourquoi de chaque dossier : pas le même nombre des deux côtés, déposés à la même seconde…
-        // importer le dossier n'aide que s'il n'est pas encore sur OnlyChat : le serveur le dit
-        var imp = r.dossier && r.importer !== false;
-        demander(T.ceQuiPart, dit(T.manquent, { n: r.manquent }) + ' ' + ((r.pourquoi || []).length ? r.pourquoi.join(' · ') : r.dossier ? T.manquentDossier : ''), imp ? T.importer : T.fermer).then(function () { if (imp) { api('importer', { m: D.model, dossier: r.dossier }).then(function () { mot(T.importe); }).catch(faux); } });
-        return;
-      }
+      if (r.manquent) { manque(r); return; }
       if (!r.changes.length) { mot(T.memeChose); return etat(); }
       var f = fenetre('<h2>' + T.ceQuiPart + '</h2>' + (r.nouveau ? '<p>' + T.nouveauInactif + '</p>' : r.actif ? '<p class="att">' + T.actifAttention + '</p>' : '') + lignesDiff(r.changes) + '<div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.envoyerOui + '</button></div>', true);
       f.querySelector('[data-ok]').onclick = function () {
         f.close();
         seul(function () {
           return api('envoyer', { m: D.model, cle: E.cle, v: E.v, essai: false }).then(function (x) {
+            if (x.manquent) { manque(x); }
             if (x.conflit || x.souci || x.manquent) { return etat(); }
             mot(T.envoye); return etat();
           }, function (e) { faux(e); return etat(); });

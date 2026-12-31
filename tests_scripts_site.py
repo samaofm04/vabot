@@ -3797,6 +3797,320 @@ ok("liste vide : « ajoute ONLYCHAT au titre » attend une lecture finie et sans
    "D.synchro.en_cours ? T.relit : D.synchro.erreur || !D.lu ? T.rien : T.rienMarque" in js_ and js_.count("T.rienMarque") == 1
    and "[data-trouves]" in js_.split("function filtrer()")[1][:700] and js_.count("trouves: '") == 2 and js_.count("litCourt: '") == 2)
 
+# --- le choix des médias s'ouvre sur le vault OnlyChat, au dossier du script (31/12/2026 : il s'ouvrait sur celui de
+# MYM, et une photo déjà dans le script, reprise de l'autre vault, s'ajoutait une deuxième fois)
+choix_ = js_.split("function choisir(chemin)")[1].split("/* --- le script en cours */")[0]
+onglets_ = js_.split("function sources(o)")[1].split("\n  }")[0]
+ok("le choix et la bibliothèque s'ouvrent où dabord() le dit, l'onglet OnlyChat passe le premier, les deux vaults sont nommés dans les deux langues",
+   "src: dabord()" in choix_ and "suit(ouvreVault(o, refais));" in choix_ and "B.src = dabord()" in js_ and "ouvreVault(B, " in js_
+   and 0 < onglets_.find('data-src="oc"') < onglets_.find('data-src="mym"') and "sourceOC: 'Vault OnlyChat'" in js_ and "sourceOC: 'OnlyChat vault'" in js_
+   and all(js_.count(x) == 2 for x in ("pasDansOC: '", "pasDeDossier: '", "choisirDossier: '", "verifie: '")))
+ok("le numéro du dossier MYM ne part plus à OnlyChat comme si c'était le sien (models OnlyFans)",
+   "dossier: E.vault" not in choix_ and choix_.count("o.src === 'mym' ? dansVault(E) : ''") == 2)
+
+
+def fonctions_(*noms):
+    """Les fonctions de l'écran, telles quelles : une seule ligne, ou jusqu'à son « } » au même retrait."""
+    l, sorties = js_.split("\n"), []
+    for nom in noms:
+        i = next((k for k, x in enumerate(l) if x.startswith(f"  function {nom}(")), None)
+        if i is None:                    # renommée ou retirée : le contrôle qui s'en sert échoue, les suivants tournent
+            continue
+        sorties.append(l[i] if l[i].endswith("}") else "\n".join(l[i:l.index("  }", i) + 1]))
+    return "\n".join(sorties)
+
+
+if shutil.which("node"):
+    prog_ = "var SEULS = true, B = {}, V, D;\n" + fonctions_("plat", "horsOC", "surMp", "norme", "nu", "marque", "entierN", "parmi", "sien", "dansVault", "dunAutre", "chezOC", "duScript", "dabord", "trie", "aProposer") + """
+var M = [['mym', 1, 1], ['mym', 0, 1], ['onlyfans', 1, 1], ['onlyfans', 0, 0]].map(function (x, i) { return { cle: 'm' + i, plateforme: x[0], relie: !!x[1], onlychat: !!x[2] }; });
+function ou(i, cle) { D = { model: 'm' + i, models: M, cle: cle, scripts: [] }; return dabord(); }
+var r = { ou: [ou(0, true), ou(0, false), ou(1, true), ou(2, true), ou(3, true)] };
+var neuf = { id: 'n2', n: 3, nom: '2. 🌛 LIT BLEU 💙 NOUVEAU ✅' }, vieux = { id: 'v2', n: 3, nom: '2. 🌛 LIT BLEU 💙 ANCIEN' }, dix = { id: 'x', n: 3, nom: '10. AUTRE' }, simple = { id: 's2', n: 3, nom: '2. LIT BLEU' };
+var s2 = { nom: '2. 🌛 LIT BLEU 💙 · ONLYCHAT', vault: '100', marque: true }, id = function (c) { return c ? c.id : ''; };
+D = { model: 'm0', models: M, cle: true, scripts: [s2] };
+V = { dossiers: [{ id: '100', nom: neuf.nom }] };
+r.ici = [id(chezOC(s2, [dix, vieux, neuf])), id(chezOC(s2, [dix, vieux])), id(chezOC(s2, [simple, neuf])), id(chezOC(s2, [dix, simple]))];
+V = null; r.sans = [id(chezOC(s2, [neuf, simple])), id(chezOC({ nom: '', vault: '' }, [{ id: 'vide', n: 3, nom: '💙' }]))];
+V = { dossiers: [{ id: '100', nom: neuf.nom }] }; B = { src: 'oc', dossiers: [dix, vieux, neuf] }; r.biblio = aProposer(B).map(id);
+// le dossier renommé sur MYM après son import : son numéro là-bas (`oc`) le retrouve, tant qu'il existe et n'est pas vide
+V = { dossiers: [{ id: '100', nom: '2. LIT BLEU OK', oc: 'n2' }] };
+r.renomme = [id(chezOC(s2, [dix, simple, neuf])), id(chezOC(s2, [dix, simple])), id(chezOC(s2, [simple, { id: 'n2', n: 0, nom: neuf.nom }])), aProposer(B).map(id).join()];
+V = { dossiers: [{ id: '7', nom: '💙' }, { id: '8', nom: '2. LIT BLEU' }] }; r.emoji = [dansVault({ nom: '🌛 · ONLYCHAT', vault: '' }), dansVault({ nom: '2. LIT BLEU · ONLYCHAT', vault: '' })];
+// les dossiers des autres : `le(script, vault MYM, vault OnlyChat)` rend celui qui s'ouvre
+function le(s, mym, l) { D.scripts = [s]; V = { dossiers: mym }; return id(chezOC(s, l)); }
+function f(i, nom, oc) { return { id: i, nom: nom, n: 3, oc: oc || '' }; }
+function sc(nom, vault) { return { nom: nom + ' · ONLYCHAT', vault: vault || '', marque: true }; }
+var bleu = f('c101', '2. LIT BLEU'), gris = f('c100', '3. BAIN 🛁'), noir = f('c101', '3. BAIN 🖤'), bains = [f('100', '3. BAIN 🛁'), f('101', '3. BAIN 🖤')];
+r.croise = [le(sc('2. LIT BLEU 2026', '100'), [f('101', '2. LIT BLEU ANCIEN', 'c101'), f('100', '2. LIT BLEU')], [bleu]),          // l'ancien, renommé sur MYM, garde son nom là-bas
+  le(sc('2. LIT BLEU', '101'), [f('101', '2. LIT BLEU ANCIEN'), f('100', '2. LIT BLEU')], [f('c100', '2. LIT BLEU')]),                // le nom du script est celui du dossier d'un autre
+  le(sc('2. LIT BLEU'), [f('101', '2. LIT BLEU ANCIEN', 'c101')], [bleu])];                                                             // sans dossier à lui : celui d'un autre non plus
+r.emojis = [le(sc('3. BAIN 🛁', '100'), bains, [noir]), le(sc('3. BAIN 🛁', '100'), bains, [noir, gris]), le(sc('3. BAIN 🖤', '101'), bains, [gris, noir]), le(sc('3. BAIN 🖤'), bains, [gris, noir]),
+  le(sc('3. BAIN', '7'), [f('7', '3. BAIN')], [noir, gris]), le(sc('3. BAIN 🛁', '100'), [bains[0], f('102', '3. BAIN 🛁')], [gris])];
+r.liens = [le(sc('1. BAIN', '100'), [f('100', '2. LIT', 'c100'), f('101', '1. BAIN', 'c101')], [f('c100', '1. BAIN'), f('c101', '2. LIT')]),  // deux noms échangés sur MYM
+  le(sc('2. LIT BLEU', '100'), [f('100', '2. LIT BLEU', 'c100')], [f('c100', '2. LIT BLEU ANCIEN'), f('n100', '2. LIT BLEU')]),       // réimporté sous son nom, l'ancien import renommé
+  le(sc('2. LIT BLEU', '100'), [f('100', '2. LIT BLEU', 'c100')], [f('n100', '2. LIT BLEU'), f('c100', '2. LIT BLEU')])];              // deux fois le même nom : celui de ses photos
+// la bibliothèque : jamais le dossier d'un script qui n'est pas dans la liste
+D.scripts = [sc('2. LIT BLEU', '101'), { nom: '2. LIT BLEU 2026', vault: '100', marque: false }];
+V = { dossiers: [f('101', '2. LIT BLEU ANCIEN', 'c101'), f('100', '2. LIT BLEU', 'c100')] };
+r.autrui = [['oc', [f('c101', 'X'), f('c100', '2. LIT BLEU')]], ['mym', V.dossiers]].map(function (x) { B = { src: x[0], dossiers: x[1] }; return aProposer(B).map(id).join(); });
+// le dossier ouvert reste dans le menu, même hors de la liste
+D.scripts = [s2]; V = { dossiers: [{ id: '100', nom: neuf.nom }] }; B = { src: 'oc', dossiers: [dix, neuf], dossier: 'x' }; r.menu = aProposer(B).map(id).join();
+console.log(JSON.stringify(r));"""
+    r_ = subprocess.run(["node", "-e", prog_], capture_output=True, text=True)
+    vu_ = json.loads(r_.stdout) if r_.returncode == 0 else {"erreur": r_.stderr[-300:]}
+    ok("où s'ouvre le choix : OnlyChat pour une model reliée, le vault MYM sans clé, sans lien, et sur le marché US", vu_.get("ou") == ["oc", "mym", "mym", "oc", "mym"])
+    ok("le dossier du script chez OnlyChat : celui qui porte le nom de son dossier MYM, sinon le nom du script ; jamais « ANCIEN » ni un autre",
+       vu_.get("ici") == ["n2", "", "n2", "s2"] and vu_.get("sans") == ["s2", ""])
+    ok("la bibliothèque d'OnlyChat montre le dossier importé sous son nom du vault MYM", vu_.get("biblio") == ["n2"])
+    ok("dossier renommé sur MYM après son import : retrouvé chez OnlyChat par son numéro, dans le choix et dans la bibliothèque",
+       vu_.get("renomme") == ["n2", "s2", "s2", "n2"])
+    ok("un nom fait seulement d'emojis n'ouvre pas le dossier d'un autre", vu_.get("emoji") == ["", "8"])
+    ok("noms croisés : jamais le dossier d'OnlyChat d'un autre dossier du vault MYM, ni par le lien de ses photos ni par son nom", vu_.get("croise") == ["", "", ""])
+    ok("deux dossiers à l'emoji près : chacun le sien, et aucun quand le site ne peut pas choisir", vu_.get("emojis") == ["", "c100", "c101", "c101", "", ""])
+    ok("noms échangés, dossier réimporté, deux fois le même nom là-bas : le bon", vu_.get("liens") == ["c100", "n100", "c100"])
+    ok("la bibliothèque ne montre pas le dossier d'un script hors de la liste, dans aucun des deux vaults", vu_.get("autrui") == ["c101", "101"])
+    ok("… et le dossier ouvert reste dans son menu : sans lui, il portait le nom d'un autre", vu_.get("menu") == "x,n2")
+    r_ = subprocess.run(["node", "-e", fonctions_("meme") + """
+var oc = { src: 'oc', id: 'a', jumeau: '1' }, mym = { src: 'mym', id: '1', jumeau: 'a' };
+console.log(JSON.stringify([meme(oc, { src: 'mym', id: '1' }), meme({ src: 'oc', id: 'a' }, mym), meme(oc, { src: 'oc', id: 'a' }), meme(oc, { src: 'mym', id: '2' }), meme({ src: 'oc', id: '1' }, { src: 'mym', id: '1' }), meme({ src: 'oc', id: 'b' }, oc)]));"""],
+                        capture_output=True, text=True)
+    ok("la même photo se reconnaît dans les deux vaults par son jumeau, jamais par un numéro pareil", r_.stdout.strip() == "[true,true,true,false,false,false]")
+    # L'écran tel qu'il s'ouvre, avec un faux serveur qui répond quand on veut
+    prog_ = "var SEULS = true, B, V, Vp, D, vue, T = { pasDansOC: 'PAS DANS OC', pasDeDossier: 'PAS DE DOSSIER', toutVault: 'TOUT', choisirDossier: 'CHOISIR', verifie: 'VERIFIE' };\n" + fonctions_(
+        "plat", "horsOC", "surMp", "norme", "nu", "marque", "entierN", "parmi", "sien", "dansVault", "dunAutre", "chezOC", "duScript", "dabord", "trie", "aProposer", "q", "h", "options", "vaultPour", "dossiersOC", "charger", "ouvreVault",
+        "ouvrirBiblio", "redis", "chercherVault") + """
+function dessiner() {}
+var M = [{ cle: 'emma', plateforme: 'mym', relie: true, onlychat: true }, { cle: 'of', plateforme: 'onlyfans', relie: true, onlychat: true }], appels;
+var MYM = [{ id: '1', nom: '2. LIT NOUVEAU' }, { id: '2', nom: '9. BIKINI NOUVEAU' }], OC = [{ id: 'x', n: 5, nom: '10. LED ANCIEN' }, { id: 'n9', n: 4, nom: '9. BIKINI NOUVEAU' }];
+var s2 = { nom: '2. LIT · ONLYCHAT', vault: '1', marque: true }, s9 = { nom: '9. BIKINI · ONLYCHAT', vault: '2', marque: true }, main = { nom: '30. MAIN · ONLYCHAT', vault: '', marque: true };
+// `x` : ce que rendent les listes (une erreur en texte), et leur retard en ms
+function api(u) {
+  appels.push(u);
+  var r = u.indexOf('vault?') === 0 ? [X.mym, X.tardMym] : u.indexOf('dossiers-onlychat?') === 0 ? [u.indexOf('frais=1') > 0 && X.frais || X.oc, X.tardOC] : [null, 0];
+  return new Promise(function (oui, non) { setTimeout(function () {
+    if (typeof r[0] === 'string') { non(new Error(r[0])); return; }
+    var p = {}; u.split('?')[1].split('&').forEach(function (z) { p[z.split('=')[0]] = z.split('=')[1]; });
+    oui(r[0] ? { dossiers: r[0] } : { suite: '', medias: [{ src: p.src, id: p.dossier + '-1' }] });
+  }, r[1] || 0); });
+}
+var X;
+function debut(x, scripts, model) { X = Object.assign({ mym: MYM, oc: OC }, x); appels = []; vue = 'edition'; B = { l: [], suite: '', sans: false }; D = { model: model || 'emma', models: M, cle: true, admin: true, medias: {}, scripts: scripts || [s2, s9, main] }; chercherVault(); }
+// ce qu'on voit : l'onglet, le dossier ouvert, ses photos, la ligne, l'erreur, et le choix marqué dans le menu
+function vu(o) { return [o.src, o.dossier, o.l.map(function (m) { return m.src + ':' + m.id; }).join(), o.note, o.erreur, (options(o).match(/<option value="[^"]*"( selected)?>[^<]*/g) || []).filter(function (y, i, l) { return y.indexOf(' selected') > 0 || (i === 0 && !o.dossier); }).map(function (y) { return y.replace(/.*>/, ''); }).join()].join('|'); }
+function ouvre(s, x, model) { debut(x, [s2, s9, main], model); var o = { src: dabord(), l: [], suite: '', dossiers: null, pour: s, note: '' }; o.dossier = o.src === 'mym' ? dansVault(s) : ''; return ouvreVault(o, function () {}).then(function () { return o; }); }
+function dit(o) { return vu(o); }
+(async function () {
+  var r = {};
+  r.la = vu(await ouvre(s9));
+  r.lent = vu(await ouvre(s9, { tardMym: 60 }));
+  r.absent = vu(await ouvre(s2));
+  r.importe = vu(await ouvre(s2, { frais: OC.concat([{ id: 'n2', n: 3, nom: '2. LIT NOUVEAU' }]) }));
+  r.vide = vu(await ouvre(s2, { oc: OC.concat([{ id: 'n2', n: 0, nom: '2. LIT NOUVEAU' }]) }));
+  var o = await ouvre(s2); o.src = 'oc'; o.dossiers = null; o.dossier = ''; await charger(o); r.onglet = vu(o);
+  r.main = vu(await ouvre(main));
+  r.panne = vu(await ouvre(s2, { oc: 'OC EN PANNE' }));
+  r.mainPanne = vu(await ouvre(main, { oc: 'OC EN PANNE' }));
+  r.mypulsPanne = vu(await ouvre(s9, { mym: 'MYPULS EN PANNE' }));
+  r.muet = vu(await ouvre({ nom: '9. BIKINI NOUVEAU · ONLYCHAT', vault: '1', marque: true }, { mym: 'MYPULS EN PANNE' }));
+  r.neuve = [vu(await ouvre(main, { oc: [] })), vu(await ouvre(s2, { oc: [] }))];
+  // la liste des dossiers MYM lue à l'ouverture de la page est d'avant le dossier du script, ou MyPuls l'avait refusée
+  async function tard(s, avant, model) { debut(avant, [s2, s9, main], model); await Vp; X.mym = MYM; var o = { src: dabord(), l: [], suite: '', dossiers: null, pour: s, note: '' }; o.dossier = o.src === 'mym' ? dansVault(s) : ''; await ouvreVault(o, function () {}); return vu(o); }
+  M.push({ cle: 'us', plateforme: 'onlyfans', relie: false, onlychat: false });
+  r.depasse = [await tard(s2, { mym: [MYM[1]] }), await tard(s2, { mym: [MYM[1]] }, 'us'), await tard(s9, { mym: 'MYPULS EN PANNE' })];
+  r.efface = vu(await ouvre({ nom: '77. PARTI · ONLYCHAT', vault: '404', marque: true }));
+  r.of = vu(await ouvre({ nom: '9. BIKINI NOUVEAU · ONLYCHAT', vault: '777', marque: true }, {}, 'of'));
+  r.ofSans = vu(await ouvre({ nom: '8. AUTRE · ONLYCHAT', vault: '777', marque: true }, {}, 'of'));
+  // un onglet touché pendant l'attente : la réponse en retard ne reprend pas la main
+  debut({ tardOC: 40 }); o = { src: 'oc', l: [], suite: '', dossiers: null, dossier: '', pour: s2, note: '' }; var p = ouvreVault(o, function () {}); o.src = 'mym'; o.dossier = '2'; await charger(o); await p; r.touche = vu(o);
+  // la bibliothèque : le nom du menu est toujours celui des photos, même si MyPuls répond le dernier
+  async function biblio(x, scripts) { debut(x, scripts); vue = 'medias'; ouvrirBiblio(); await new Promise(function (f) { setTimeout(f, 200); }); return vu(B); }
+  r.biblio = [await biblio({}, [s2, s9]), await biblio({ tardMym: 60 }, [s2, s9]), await biblio({ oc: 'OC EN PANNE' }, [s2, s9]), await biblio({ oc: [] }, [s2, s9]), await biblio({ mym: 'MYPULS EN PANNE' }, [s2, s9]), await biblio({}, [])];
+  console.log(JSON.stringify(r));
+})().catch(function (e) { console.error(e.stack); process.exit(1); });"""
+    r_ = subprocess.run(["node", "-e", prog_], capture_output=True, text=True)
+    vu_ = json.loads(r_.stdout) if r_.returncode == 0 else {"erreur": r_.stderr[-600:]}
+    if "erreur" in vu_:
+        print("   ", vu_)
+    ok("le choix s'ouvre dans le vault OnlyChat au dossier du script, aussi quand MyPuls répond le dernier",
+       vu_.get("la") == vu_.get("lent") == "oc|n9|oc:n9-1|||9. BIKINI NOUVEAU (4)")
+    ok("… pas encore importé là-bas, ou encore vide : celui du vault MYM, et la ligne le dit",
+       vu_.get("absent") == vu_.get("vide") == "mym|1|mym:1-1|PAS DANS OC||2. LIT NOUVEAU")
+    ok("… importé depuis que la liste a été gardée : elle est relue avant de dire le contraire", vu_.get("importe") == "oc|n2|oc:n2-1|||2. LIT NOUVEAU (3)")
+    ok("jamais les photos d'un autre script : sans dossier à son nom, aucun n'est ouvert, le menu et la ligne demandent d'en choisir un",
+       vu_.get("onglet") == vu_.get("main") == vu_.get("efface") == vu_.get("ofSans") == "oc|||PAS DE DOSSIER||CHOISIR")
+    ok("OnlyChat en panne : le vault MYM et la raison, avec ou sans dossier ; MyPuls en panne : OnlyChat, et la raison",
+       vu_.get("panne") == "mym|1|mym:1-1|OC EN PANNE||2. LIT NOUVEAU" and vu_.get("mainPanne") == "mym||mym:-1|OC EN PANNE||TOUT" and vu_.get("mypulsPanne") == "oc|||MyPuls||CHOISIR".replace("MyPuls", "MYPULS EN PANNE"))
+    ok("… MyPuls en panne et un dossier au nom du script : il s'ouvre, avec une ligne qui demande de le vérifier", vu_.get("muet") == "oc|n9|oc:n9-1|VERIFIE||9. BIKINI NOUVEAU (4)")
+    ok("vault OnlyChat encore tout vide : celui de MYM s'ouvre, au dossier du script ou en entier",
+       vu_.get("neuve") == ["mym||mym:-1|||TOUT", "mym|1|mym:1-1|PAS DANS OC||2. LIT NOUVEAU"])
+    ok("dossier créé depuis l'ouverture de la page (envoi du Drive), ou MyPuls en panne à ce moment-là : la liste est relue",
+       vu_.get("depasse") == ["mym|1|mym:1-1|PAS DANS OC||2. LIT NOUVEAU", "mym|1|mym:1-1|||2. LIT NOUVEAU", "oc|n9|oc:n9-1|||9. BIKINI NOUVEAU (4)"])
+    ok("OnlyFans : le dossier du même nom ; un onglet touché pendant l'attente garde la main",
+       vu_.get("of") == "oc|n9|oc:n9-1|||9. BIKINI NOUVEAU (4)" and vu_.get("touche") == "mym|2|mym:2-1|||9. BIKINI NOUVEAU")
+    b_ = vu_.get("biblio") or [""] * 6
+    ok("la bibliothèque s'ouvre sur le dossier d'un script de la liste, et son menu porte le nom des photos montrées, MyPuls lent ou en panne",
+       b_[0] == b_[1] == "oc|n9|oc:n9-1|||9. BIKINI NOUVEAU (4)" and b_[4] == "oc|x|oc:x-1|||10. LED ANCIEN (5)" and b_[5] == "oc|||||CHOISIR")
+    ok("… OnlyChat en panne ou son vault vide : celui de MYM", b_[2] == "mym|1|mym:1-1|OC EN PANNE||2. LIT NOUVEAU" and b_[3] == "mym|1|mym:1-1|||2. LIT NOUVEAU")
+    # l'envoi réel refusé : la page revenait à la fiche sans un mot
+    r_ = subprocess.run(["node", "-e", "var T = { ceQuiPart: 'CE QUI PART', manquent: '{n} MANQUENT', envoye: 'PARTI', fermer: 'F', importer: 'I' }, D = { model: 'emma' }, E = { cle: 's', v: 1 }, dits = [], bouton = {}, tours = 0;\n"
+                         + fonctions_("dit", "envoyer", "manque") + """
+function garder() { return Promise.resolve(); } function seul(f) { return Promise.resolve().then(f); } function etat() { tours++; return Promise.resolve(); } function lignesDiff() { return ''; }
+function mot(t) { dits.push(t); } function faux(e) { dits.push(e.message); } function demander(t, x, b) { dits.push([x, b].join('|')); return new Promise(function () {}); }
+function fenetre() { return { close: function () {}, querySelector: function () { return bouton; } }; }
+var api = function (u, c) { return Promise.resolve(c.essai ? { changes: [{}] } : R); }, R = { manquent: 2, pourquoi: ['« LIT » : 5 dans le vault, 4 sur OnlyChat', 'autre'], dossier: '9', importer: false };
+envoyer().then(function () { bouton.onclick(); return new Promise(function (f) { setTimeout(f, 20); }); }).then(function () { R = { envoye: true }; bouton.onclick(); return new Promise(function (f) { setTimeout(f, 20); }); }).then(function () { console.log(JSON.stringify([dits, tours])); });"""],
+                        capture_output=True, text=True)
+    ok("envoi refusé après « Ce qui part » : le nombre et chaque raison se voient, et la fiche se relit",
+       r_.stdout.strip() and json.loads(r_.stdout) == [["2 MANQUENT « LIT » : 5 dans le vault, 4 sur OnlyChat · autre|F", "PARTI"], 2])
+ok("le choix compare par jumeau partout (tuile, clic, ajout) ; ▶ ouvre la vidéo de l'onglet montré, dans les deux vaults",
+   choix_.count("meme(") == 4 and "pris.push(x)" in choix_ and "y.src === x.src" not in choix_ and "grand(b.dataset.s, b.dataset.vl," in choix_ and "src === 'mym'" not in js_.split("function grand(src, id, vu)")[1].split("\n  }")[0])
+
+# --- les deux vaults, côté serveur : des lectures seulement (l'envoi n'est pas touché ici)
+QUI.update(auth=True, admin=True, onglets=None)
+a_zero()
+MP_PANNE.clear()
+
+
+def ouvre_(src, dos):
+    with contextlib.redirect_stdout(io.StringIO()) as dit_:
+        r_ = c.get(f"/scripts/medias?m=emma&src={src}&dossier={dos}")
+    ouvre_.dit = dit_.getvalue()
+    return r_.status_code, {x["id"]: x.get("jumeau") for x in r_.get_json().get("medias") or []}
+
+
+def pose_(p="ov", dos="d196", n=6, nom="196. 🌛 LIT VERT", mym=True):
+    """Le dossier « 196 » d'OnlyChat, fait de fiches neuves."""
+    F.dossiers_medias[:] = [x for x in F.dossiers_medias if x["id"] not in ("d196", "d199")] + [{"id": dos, "name": nom, "mediaCount": n, "fromMym": mym}]
+    F.medias[dos] = [F.fiche(f"{p}{i}", i, n, {2: 12, 4: 40}.get(i)) for i in range(n)]
+    sc._CACHE.clear()
+
+
+def oublie_():
+    sc._ecrire("emma", {**sc.lire("emma"), "paires": {}, "apparies": {}})
+    sc._CACHE.clear()
+
+
+def sans_lien_():
+    """Ouvre le dossier : les photos sont là, rien n'est relié ni noté."""
+    r_, d_ = ouvre_("oc", "d196"), sc.lire("emma")
+    return r_[0] == 200 and len(r_[1]) == len(F.medias["d196"]) and set(r_[1].values()) == {None} and not d_["paires"] and "9600" not in d_["apparies"]
+
+
+MP_DOSSIERS["9600"] = ("196. 🌛 LIT VERT", [(f"9600{i}", {2: "00:12", 4: "00:40"}.get(i, ""), i) for i in range(6)])
+pose_()
+deux_, rien_ = {f"ov{i}": f"9600{i}" for i in range(6)}, {f"ov{i}": None for i in range(6)}
+ok("première ouverture d'un dossier d'OnlyChat : chaque photo dit le numéro de la même dans le vault MYM", ouvre_("oc", "d196") == (200, deux_))
+MP_APPELS.clear()
+ok("… la fois d'après ne redemande rien à MyPuls", ouvre_("oc", "d196") == (200, deux_) and not MP_APPELS)
+ok("… et le vault MYM dit celui d'OnlyChat", ouvre_("mym", "9600") == (200, {v: k for k, v in deux_.items()}))
+DECRITS.clear()
+QUOTA[0] = 99
+sid_ = sc.ajouter("emma", "196. 🌛 LIT VERT · ONLYCHAT", "9600")["cle"]
+s_ = sc.lire("emma")["scripts"][sid_]
+post("enregistrer", m="emma", cle=sid_, script={**s_, "etapes": [{**sc._etape("texte", 9), "medias": [{"src": "oc", "id": "ov0"}, {"src": "oc", "id": "ov3"}]}]})
+r_ = post("agir", m="emma", action="decrire", cle=sid_)
+ok("… « Écrire avec l'IA » voit donc les photos choisies dans le vault OnlyChat", r_[0] == 200 and r_[1]["sans"] == 0 and DECRITS == {"96000", "96003"})
+a_zero()
+# un dossier déjà relevé n'est jamais refait en l'ouvrant : ses anciens numéros étaient oubliés, et l'envoi refusé
+ouvre_("oc", "d196")
+avant_ = sc.lire("emma")
+pose_("ow")
+MP_APPELS.clear()
+ok("dossier déjà relié, refait chez OnlyChat : l'ouvrir ne touche ni aux numéros gardés ni au relevé",
+   ouvre_("oc", "d196") == (200, {f"ow{i}": None for i in range(6)}) and sc.lire("emma")["paires"] == avant_["paires"] and sc.lire("emma")["apparies"] == avant_["apparies"] and not MP_APPELS)
+oublie_()
+pose_()
+d_ = sc.lire("emma")
+d_["apparies"]["9600"] = refus_ = {"oc": "d196", "nom": "196", "vu": [6, 6], "refus": "importé en plusieurs fois", "essais": 1, "le": time.time() - 9999, "par_ici": [], "ids": ["96000"], "chez": "d196", "faits": 0}
+sc._ecrire("emma", d_)
+ok("dossier déjà refusé : l'ouvrir n'est pas un essai de plus", ouvre_("oc", "d196") == (200, rien_) and sc.lire("emma")["apparies"]["9600"] == refus_)
+oublie_()
+d_ = sc.lire("emma")
+d_["apparies"]["777"] = {"oc": "d196", "chez": "d196", "vu": [6, 6], "refus": "", "par_ici": ["7770"], "faits": 1}
+sc._ecrire("emma", d_)
+ok("dossier d'OnlyChat déjà relié à un autre du vault (renommé depuis) : pas relié une deuxième fois", ouvre_("oc", "d196") == (200, rien_) and "9600" not in sc.lire("emma")["apparies"])
+oublie_()
+pose_(n=5)
+ok("pas le même nombre des deux côtés (import pas fini) : rien n'est noté", sans_lien_())
+pose_()
+MP_DOSSIERS["9601"] = ("196. 🌙 LIT VERT", [("96010", "", 1)])
+ok("deux dossiers de ce nom dans le vault MYM : rien n'est noté", sans_lien_())
+MP_DOSSIERS.pop("9601")
+pose_()
+F.dossiers_medias.append({"id": "d199", "name": "196. LIT VERT", "mediaCount": 1, "fromMym": True})
+ok("… ou chez OnlyChat : pareil", sans_lien_())
+pose_(mym=False)
+ok("dossier d'OnlyChat qui ne vient pas du vault MYM : pareil", sans_lien_())
+pose_()
+MP_PANNE[:] = [("list_media", "MyPuls ne répond pas")]
+ok("MyPuls en panne : le dossier s'ouvre quand même, sans jumeaux, et le journal le dit",
+   ouvre_("oc", "d196") == (200, rien_) and "196. 🌛 LIT VERT" in ouvre_.dit and "MyPuls ne répond pas" in ouvre_.dit and not sc.lire("emma")["apparies"])
+MP_PANNE.clear()
+garde_, sc._apparier_dossier, sc.JUMELER_S = (sc._apparier_dossier, getattr(sc, "JUMELER_S", 4.0)), (lambda *a, **k: (lents_.append(1), time.sleep(.8))), .1
+lents_, t_ = [], time.time()
+r_ = [ouvre_("oc", "d196"), ouvre_("oc", "d196")]
+ok("MyPuls lent : la fenêtre ne l'attend pas, et rouvrir n'en lance pas un deuxième", r_ == [(200, rien_)] * 2 and time.time() - t_ < .7 and lents_ == [1])
+time.sleep(.9)
+sc._apparier_dossier, sc.JUMELER_S = garde_
+ok("… l'attente est de 4 secondes au plus", sc.JUMELER_S == 4.0)
+
+
+def oc_de_(**vu_):
+    d_ = sc.lire("emma")
+    d_["apparies"] = {"9600": vu_} if vu_ else {}
+    sc._ecrire("emma", d_)
+    return {x["id"]: x["oc"] for x in c.get("/scripts/vault?m=emma").get_json()["dossiers"]}["9600"]
+
+
+ok("chaque dossier du vault MYM dit le sien chez OnlyChat, seulement quand ses photos y sont reliées",
+   [oc_de_(), oc_de_(oc="d196", chez="d196", faits=0, refus="6 dans le vault, 5 sur OnlyChat", par_ici=[]), oc_de_(oc="d9", chez="d196", faits=2, refus="renommé", par_ici=["96000"]),
+    oc_de_(oc="d196", faits=6, refus=""), oc_de_(oc="d196", faits=2, refus="un autre dossier")] == ["", "", "d196", "d196", ""])
+oublie_()
+# la liste des dossiers d'OnlyChat en panne : celui qu'on ouvre se montre quand même
+F.f_list_folders = lambda a: (_ for _ in ()).throw(ValueError("en panne"))
+r_ = ouvre_("oc", "d196")
+del F.f_list_folders
+ok("la liste des dossiers d'OnlyChat en panne : les photos de celui-ci se montrent quand même", r_ == (200, rien_))
+# ouvert pendant son import : la liste de ses photos est gardée dix minutes
+pose_()
+l_, F.medias["d196"] = F.medias["d196"], []
+r_ = [ouvre_("oc", "d196")]
+F.medias["d196"] = l_
+r_.append(ouvre_("oc", "d196"))
+q_ = sc._CACHE["ocm-emma-d196"]
+sc._CACHE["ocm-emma-d196"] = (q_[0] - 30, q_[1])
+ok("dossier ouvert pendant son import : ses photos sont relues dès que la liste gardée a plus de 20 secondes", r_ == [(200, {}), (200, {})] and set(ouvre_("oc", "d196")[1]) == set(rien_))
+
+
+def dossiers_(suite=""):
+    return [x["id"] for x in c.get("/scripts/dossiers-onlychat?m=emma" + suite).get_json()["dossiers"]]
+
+
+sc._CACHE.clear()
+avant_ = dossiers_()
+F.dossiers_medias.append({"id": "d197", "name": "77. NEUF", "mediaCount": 1, "fromMym": True})
+F.medias["d197"] = [F.fiche("on0", 0, 1)]
+juste_ = dossiers_("&frais=1")                 # la liste vient d'être lue : pas redemandée à chaque clic
+q_, l_ = sc._CACHE["ocd-emma"]
+sc._CACHE["ocd-emma"] = (q_ - 30, l_)
+ok("un dossier importé chez OnlyChat à l'instant : la liste gardée ne le voit pas, « frais » la relit si elle a plus de 20 secondes",
+   "d197" not in avant_ + juste_ + dossiers_() and "d197" in dossiers_("&frais=1"))
+F.dossiers_medias.append({"id": "d198", "name": "78. NEUF", "mediaCount": 1, "fromMym": True})
+F.medias["d198"] = [F.fiche("om0", 0, 1)]
+avant_ = dossiers_()
+relire()
+ok("… et le bouton « relire » aussi", "d198" not in avant_ and "d198" in dossiers_())
+sc._CACHE["ocm-emma-d196"] = sc._CACHE["ocm-lola-x"] = (time.time(), [])
+post("importer", m="emma", dossier="900")
+ok("… et l'import demandé depuis le site, sans toucher aux listes d'une autre model", "ocd-emma" not in sc._CACHE and "ocm-emma-d196" not in sc._CACHE and "ocm-lola-x" in sc._CACHE)
+F.dossiers_medias[:] = [x for x in F.dossiers_medias if x["id"] not in ("d197", "d198", "d199", "d196")]
+for k_ in ("d197", "d198", "d196"):
+    F.medias.pop(k_, None)
+MP_DOSSIERS.pop("9600")
+sc._CACHE.clear()
+a_zero()
+oc._PASSAGES.clear()             # ces lectures ne comptent pas dans la minute de la suite
+
 # --- lire une vidéo à l'écran : la vraie fonction grand(), avec un faux document
 _JOUE = r"""
 const fs = require('fs'), js = fs.readFileSync(process.argv[2], 'utf8');

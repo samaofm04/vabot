@@ -2165,6 +2165,7 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
 def agir(cle: str, action: str, sid: str = "", val: Any = None) -> Dict[str, Any]:
     """Les boutons de la liste. Chacun fait une chose, sur un clic."""
     if action == "synchroniser":
+        _oublier(cle)                   # « relire » : un dossier importé là-bas à l'instant se voit tout de suite
         return {"synchro": dict(synchroniser(cle, force=True, entier=True))}
     if action in ("prive", "corbeille", "garder", "garder_mp", "copier"):
         return _agir_ici(cle, action, sid, val)
@@ -2319,6 +2320,11 @@ def _garde(nom: str, duree: float, faire: Callable[[], Any], force: bool = False
     v = faire()
     _CACHE[nom] = (time.time(), v)
     return v
+
+
+def _vieille(nom: str) -> bool:
+    """Une liste gardée depuis plus de 20 s : elle date peut-être d'avant un import."""
+    return time.time() - (_CACHE.get(nom) or (0,))[0] > 20
 
 
 def _mp(outil: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -2754,6 +2760,56 @@ def _apparier(m: Dict[str, Any], voulus: Any, noms: Any = (), dossiers: Any = ()
     return pourquoi
 
 
+def _chez_oc(v: Dict[str, Any]) -> str:
+    """Le dossier d'OnlyChat où un dossier du vault MYM a vraiment des photos
+    reliées (`v`, son relevé), vide sinon. Un passage refusé note aussi celui
+    qu'il a regardé : le choix des photos s'ouvrait sur celui d'un autre script
+    (relecture du 31/12/2026)."""
+    return str(v.get("chez") or v.get("oc") or "") if v.get("par_ici") or (v.get("faits") and not v.get("refus")) else ""
+
+
+#: Ouvrir un dossier n'attend pas MyPuls plus longtemps que ça (il limite son
+#: débit, et _mp_patient peut patienter 24 s).
+JUMELER_S = 4.0
+_EN_LIEN: set = set()       # les dossiers qu'un fil relie en ce moment : rouvrir n'en lance pas un deuxième
+
+
+def _premier_lien(m: Dict[str, Any], f: Dict[str, Any], ids: List[str]) -> None:
+    """À la première ouverture d'un dossier d'OnlyChat (`f`, ses photos `ids`),
+    relie ses photos à celles du dossier du même nom dans le vault MYM : « Écrire
+    avec l'IA » et la copie MyPuls ont besoin du numéro MYM d'une photo choisie
+    là-bas, et la même photo reprise dans l'autre vault passait pour une autre.
+    Une seule fois : un dossier déjà relevé n'est jamais refait d'ici, ses
+    anciens numéros seraient oubliés et l'envoi refusé. Une panne n'empêche pas
+    de choisir."""
+    def libre() -> bool:
+        d = lire(m["cle"])
+        return not set(ids) & set(d["paires"].values()) and not any(_chez_oc(v) == f["id"] for v in d["apparies"].values())
+    k, moi = _norme(f["nom"]), (m["cle"], f["id"])
+    if not (m["plateforme"] == "mym" and f["mym"] and k and ids and len(ids) == f["n"] and libre()):
+        return
+    with _VERROU:
+        if moi in _EN_LIEN:
+            return
+        _EN_LIEN.add(moi)
+
+    def faire() -> None:
+        try:
+            ici = [c for c in vault(m) if _norme(c["nom"]) == k]
+            if len(ici) != 1 or sum(_norme(x["nom"]) == k for x in dossiers_medias(m)) != 1:
+                return                  # deux dossiers de ce nom : lequel ?
+            if ici[0]["n"] != f["n"] or ici[0]["id"] in lire(m["cle"])["apparies"] or not libre():
+                return                  # pas le même nombre : l'import n'est pas fini
+            _apparier_dossier(m, ici[0], f, frais=_vieille(f"ocm-{m['cle']}-{f['id']}"))
+        except Exception as e:                                     # noqa: BLE001
+            print(f"[scripts] {m['cle']} dossier « {f['nom']} » pas relié au vault MYM à l'ouverture : {_sans_adresse(e)}", flush=True)
+        finally:
+            _EN_LIEN.discard(moi)
+    fil = threading.Thread(target=faire, daemon=True, name=f"premier-lien-{m['cle']}")
+    fil.start()
+    fil.join(JUMELER_S)
+
+
 def _connaitre(m: Dict[str, Any], src: str, i: str, frais: bool = False) -> Dict[str, Any]:
     """Un média précis, relu chez son propriétaire quand on ne l'a pas (ou
     que l'adresse signée de sa vignette a expiré)."""
@@ -2987,9 +3043,15 @@ def importer_dossier(cle: str, dossier: str) -> Dict[str, Any]:
     if not x:
         raise Refus("OnlyChat ne voit pas ce dossier dans le Cloud MYM.")
     oc.appeler("sync_media", {**qui, "collectionIds": [str(x.get("id") or x.get("collectionId"))]})
-    for k in [k for k in _CACHE if k.startswith((f"ocd-{cle}", f"ocm-{cle}-"))]:
-        _CACHE.pop(k, None)
+    _oublier(cle)
     return {}
+
+
+def _oublier(cle: str) -> None:
+    """Les dossiers d'OnlyChat et leurs médias, gardés dix minutes : à relire."""
+    for k in list(_CACHE):
+        if k == f"ocd-{cle}" or k.startswith(f"ocm-{cle}-"):
+            _CACHE.pop(k, None)
 
 
 # ------------------------------------------------------------------ l'écran ----
@@ -3299,19 +3361,51 @@ def register(app, deps: Dict[str, Any]) -> None:
 
     @app.route("/scripts/vault")
     def scripts_vault():
-        return _repondre(lambda: {"dossiers": vault(model(_m()), request.args.get("force") == "1")})
+        def faire():
+            # `oc` : son dossier chez OnlyChat. Un dossier renommé sur MYM après son
+            # import ne se retrouvait plus là-bas par son nom.
+            m = model(_m())
+            l, vus = vault(m, request.args.get("force") == "1"), lire(m["cle"])["apparies"]
+            return {"dossiers": [{**c, "oc": _chez_oc(vus.get(c["id"]) or {})} for c in l]}
+        return _repondre(faire)
 
     @app.route("/scripts/dossiers-onlychat")
     def scripts_dossiers_onlychat():
-        return _repondre(lambda: {"dossiers": dossiers_medias(_relier(_m()))})
+        def faire():
+            # `frais` : le dossier du script n'est pas dans la liste, ou vide. Elle est
+            # gardée dix minutes : relue, sauf si elle vient de l'être.
+            m = _relier(_m())
+            return {"dossiers": dossiers_medias(m, force=bool(request.args.get("frais")) and _vieille("ocd-" + m["cle"]))}
+        return _repondre(faire)
 
     @app.route("/scripts/medias")
     def scripts_medias():
         def faire():
-            m, dos = model(_m()), str(request.args.get("dossier") or "")
-            if request.args.get("src") == "oc":
-                return {"medias": _retenir(m, "oc", medias_onlychat(_relier(m["cle"]), dos)), "suite": ""}
-            return medias_vault(m, dos, str(request.args.get("suite") or ""))
+            m, dos, src = model(_m()), str(request.args.get("dossier") or ""), request.args.get("src")
+            if src == "oc":
+                m = _relier(m["cle"])
+                l = medias_onlychat(m, dos)
+                try:
+                    f = next((x for x in dossiers_medias(m) if x["id"] == dos), None)
+                    if f and len(l) != f["n"] and _vieille(f"ocm-{m['cle']}-{dos}"):
+                        l = medias_onlychat(m, dos, force=True)     # lu pendant son import : il restait vide dix minutes
+                    if f:
+                        _premier_lien(m, f, [x["id"] for x in l])
+                        l = medias_onlychat(m, dos)     # (la liste a pu être relue pour ce lien)
+                except Exception as e:                             # noqa: BLE001
+                    # la liste des dossiers en panne n'empêche pas de montrer celui-ci
+                    print(f"[scripts] {m['cle']} dossiers d'OnlyChat pas relus : {_sans_adresse(e)}", flush=True)
+                r = {"medias": _retenir(m, "oc", l), "suite": ""}
+            else:
+                r = medias_vault(m, dos, str(request.args.get("suite") or ""))
+            # `jumeau` : le numéro de la même photo dans l'autre vault, quand il est
+            # connu — l'écran sait alors qu'elle est déjà dans l'étape
+            p = lire(m["cle"])["paires"]
+            p = {v: k for k, v in p.items()} if src == "oc" else p
+            for x in r["medias"]:
+                if x["id"] in p:
+                    x["jumeau"] = p[x["id"]]
+            return r
         return _repondre(faire)
 
     @app.route("/scripts/grand")
