@@ -58,7 +58,10 @@ for _l in (w.log, u.log):
 def poser(d, chemin=USERS):
     if chemin.exists():
         os.chmod(chemin, 0o644)
-    chemin.write_text(json.dumps(d), encoding="utf-8")
+    # Pas safe_json : il garderait une copie .prev et refuserait un fichier
+    # illisible, or c est justement ce que ce test eprouve. Ce faux fichier vit
+    # dans un dossier temporaire ; tests_site.py n accepte pas write_text ici.
+    chemin.write_bytes(json.dumps(d).encode("utf-8"))
 
 
 def lire(chemin=USERS):

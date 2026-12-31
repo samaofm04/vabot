@@ -41,6 +41,7 @@ socket.getaddrinfo = _reseau_interdit
 import mes_revenus as mr            # noqa: E402
 import mypuls                       # noqa: E402
 import revenus_chatteurs as rc      # noqa: E402
+import safe_json                    # noqa: E402
 import verif_discord as vd          # noqa: E402
 import web_upload as w              # noqa: E402
 
@@ -61,7 +62,9 @@ FICHIER_ACCES = TMP / "data" / "mes_revenus_acces.json"
 
 
 def poser_acces(modifier=(), voir=()):
-    FICHIER_ACCES.write_text(json.dumps({"proprietaire": PROPRIO, "modifier": list(modifier), "voir": list(voir)}))
+    # sans copie .prev : la partie 4 retire le fichier, la copie serait relue
+    safe_json.write(FICHIER_ACCES, {"proprietaire": PROPRIO, "modifier": list(modifier), "voir": list(voir)},
+                    backup=False)
 
 
 def poser_fiches():
