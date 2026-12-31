@@ -969,11 +969,244 @@ for x in fils:
 ok("un seul fil par model, et la deuxième demande n'est pas perdue", len(fils) == 1 and M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil" and not smp._FILS)
 smp._lancer = _l
 
+# =============================================================== la relecture du moteur (31/12/2026) ====
+NUIT = "50. NUIT · ONLYCHAT"
+
+# --- la fiche effacée du site pendant la création : MyPuls garderait un script ALLUMÉ, sans un mot
+for quand in (None, "perdue-apres"):
+    zero(creer=True)
+    sid, dit_ = fiche(NUIT, TROIS), []
+    F.panne = True                              # OnlyChat refuse : rien d'autre ne retient la fiche
+    M.pannes = [lambda o, a: quand if o == "create_script" else None]
+
+    def efface(faux, k):
+        try:
+            ss._agir_ici("emma", "corbeille", sid, None)
+        except ss.Refus as e:
+            dit_.append(str(e))
+    M.autre = lambda faux, k: (setattr(faux, "autre", None), efface(faux, k))
+    envoie(sid)
+    ok(f"en pleine création, la corbeille refuse et le dit ({quand or 'réponse reçue'}) ; le script finit rempli et éteint", len(dit_) == 1 and "en train de créer" in dit_[0]
+       and [x["active"] for x in M.scripts.values()] == [False] and M.flat(copie(sid)) == attendu(sid))
+for perdue in (False, True):
+    zero(creer=True)
+    sid = fiche(NUIT, TROIS)
+
+    def disparait(faux, k):
+        faux.autre = None
+        d = ss.lire("emma")
+        del d["scripts"][sid]
+        ss._ecrire("emma", d)
+    M.autre = disparait
+    M.pannes = [lambda o, a: "perdue-avant" if perdue and o == "update_script" else None]
+    envoie(sid)
+    ok(f"la fiche disparue quand même : le script tout juste créé est éteint, et c'est dit{' (malgré une réponse perdue)' if perdue else ''}",
+       [(x["active"], x["steps"]) for x in M.scripts.values()] == [(False, [])] and "a disparu du site" in muet.dit and "ALLUMÉ" not in muet.dit and not M.fautes)
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+M.autre = lambda faux, k: (disparait(faux, k), faux.scripts[max(faux.scripts)]["steps"].append(faux.etape("à eux")))
+envoie(sid)
+ok("… pas si quelqu'un l'a déjà rempli : il est à lui, et le journal dit qu'il est allumé", [x["active"] for x in M.scripts.values()] == [True] and "ALLUMÉ" in muet.dit)
+
+
+# --- le lien par le nom ne mélange pas les lignes bleues de MyPuls
+def melange(etapes, la, nego=(), ou=0, **k):
+    """La fiche déjà envoyée à OnlyChat, puis le même script vu chez MyPuls, création allumée, aucun clic."""
+    zero()
+    sid = fiche(NUIT, etapes, **k)
+    d = ss.lire("emma")
+    d["scripts"][sid]["etapes"][ou]["nego"] = list(nego)
+    ss._ecrire("emma", d)
+    envoie(sid)
+    i = M.pose(NUIT, la)
+    smp.reglage("emma", True)
+    M.appels.clear()
+    for _ in range(3):
+        relit()
+    return i, sid
+
+
+i, sid = melange([("un", 10, ["1"], ["b"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("a", 0, []), ("b", 0, []), ("deux", 10, ["2"])])
+ok("relié par le nom, MyPuls a une ligne de plus AVANT une commune : elle vient à sa place, MyPuls n'est pas réécrit",
+   le(sid)["etapes"][0]["entre"] == ["a", "b"] and not M.ecritures() and etat(sid)["etat"] == "pareil" and len(ss.lire("emma")["scripts"]) == 1)
+i, sid = melange([("un", 10, ["1"], ["transition"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("nego 1", 0, []), ("transition", 0, []), ("deux", 10, ["2"])], ["nego 1", "nego d'ici"])
+ok("… une négociation que MyPuls porte en ligne bleue : à sa place, ni en double ici, ni retirée là-bas ; celle qu'il n'a pas reste où elle est",
+   (le(sid)["etapes"][0]["nego"], le(sid)["etapes"][0]["entre"]) == (["nego d'ici"], ["nego 1", "transition"]) and not M.ecritures() and etat(sid)["etat"] == "pareil")
+i, sid = melange([("un", 10, ["1"]), ("deux", 10, ["2"])], [("ici", 0, []), ("là", 0, []), ("un", 10, ["1"]), ("deux", 10, ["2"]), ("nego 2", 0, []), ("fin", 0, [])], ["nego 2"], 1, debut=["là"], fin=["fin"])
+ok("… pareil au début et à la fin (la négociation de la dernière étape)", (le(sid)["debut"], le(sid)["fin"], le(sid)["etapes"][1]["nego"]) == (["ici", "là"], ["nego 2", "fin"], []) and not M.ecritures())
+i, sid = melange([("un", 10, ["1"], ["a", "b", "c"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("b", 0, []), ("deux", 10, ["2"])])
+ok("… ce que le site a en plus garde sa place autour des lignes de MyPuls, et part sans rien déplacer là-bas",
+   [x[0] for x in M.flat(i)] == ["un", "a", "b", "c", "deux"] and [o for o, _ in M.ecritures()] == ["add_script_step"] * 2 and etat(sid)["etat"] == "pareil")
+i, sid = melange([("un", 10, ["1"], ["x", "b", "y"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("a", 0, []), ("b", 0, []), ("deux", 10, ["2"])])
+ok("… même quand chacun a des lignes que l'autre n'a pas", [x[0] for x in M.flat(i)] == ["un", "x", "a", "b", "y", "deux"] and "reorder_script_steps" not in [o for o, _ in M.ecritures()] and etat(sid)["etat"] == "pareil")
+
+
+def melanges(n):
+    for g in range(n):
+        r = random.Random(g)
+        la, ici, nego = ([r.choice("abcd") for _ in range(r.randint(0, 5))] for _ in range(3))
+        e = {"entre": list(ici), "nego": list(nego)}
+        ss._meler(e, "entre", la, e)
+        suite, c = iter(e["entre"]), {x: (la.count(x), ici.count(x), nego.count(x)) for x in "abcd"}
+        if not all(x in suite for x in la) or any(e["entre"].count(x) != max(a, b) or e["nego"].count(x) != z - min(z, max(0, a - b)) for x, (a, b, z) in c.items()):
+            return g
+        if all(x in it for it in [iter(ici)] for x in la) and e["entre"] != ici:
+            return g
+    return None
+
+
+ok("de 3 000 mélanges au hasard : MyPuls garde son ordre, rien en double, rien de perdu, et rien ne bouge ici quand les deux ordres s'accordent", melanges(3000) is None)
+
+# --- des médias d'OnlyChat sans numéro connu : « pas comparable » n'est pas « différent »
+for plateforme in ("onlyfans", "mym"):
+    for la, voulu_ in (([("un", 0, ["1"]), ("deux", 10, ["2", "3"]), ("b", 0, [])], False), ([("un", 0, ["1"]), ("deux", 10, ["2"]), ("b", 0, [])], True),
+                       ([("un", 0, ["1"]), ("deux", 12, ["2", "3"]), ("b", 0, [])], True)):
+        zero(paires={})
+        MODEL["plateforme"] = plateforme
+        sid = fiche(NUIT, [("un", 0, ["1"]), ("deux", 10, ["2", "3"], ["b"])], src="oc")
+        envoie(sid)
+        M.pose(NUIT, la)
+        relit(); relit()
+        ok(f"{plateforme}, médias sans numéro MyPuls, {'un vrai écart' if voulu_ else 'les mêmes scripts'} : {'le choix est proposé' if voulu_ else 'relié sans choix à faire'}",
+           len(ss.lire("emma")["scripts"]) == 1 and bool(le(sid)["mp"].get("conflit")) is voulu_ and ss.etat_de(le(sid)) == "pareil")
+    # (dernier cas : différent. Le même : l'écran dit pourquoi il ne peut pas aller plus loin, pas « changé ici »)
+zero(paires={})
+sid = fiche(NUIT, [("un", 0, ["1"])], src="oc")
+envoie(sid)
+M.pose(NUIT, [("un", 0, ["1"])])
+relit()
+ok("… et l'état dit que le numéro n'est pas connu, pas « changé ici »", "Étape 1 : média choisi chez OnlyChat" in etat(sid)["raison"])
+MODEL["plateforme"] = "mym"
+
+
+# --- deux fiches déjà en double (la version d'avant) : réunies, si la copie n'a jamais été touchée
+def doubles(la, touche=False):
+    zero()
+    sid = fiche(NUIT, [("un", 10, ["1"], ["b", "c"]), ("deux", 5, ["2"], ["fin"])])
+    envoie(sid)
+    i = M.pose(NUIT, la)
+    d = ss.lire("emma")
+    c = ss._de_mypuls({"id": i, "name": NUIT}, M.f_get_script({"script_id": i}))
+    c["mp"] = {"id": str(i), "titre": NUIT, "maj": "", "actif": False, "base": ss._vu(c), "ligne": "", "lu": 0}
+    if touche:
+        c["touche"] = 1
+    d["scripts"][c["cle"]] = c
+    ss._ecrire("emma", d)
+    smp.reglage("emma", True)
+    relit()
+    return i, sid, ss.lire("emma")
+
+
+PAREIL = [("un", 10, ["1"]), ("a", 0, []), ("b", 0, []), ("c", 0, []), ("deux", 5, ["2"]), ("fin", 0, [])]
+i, sid, d = doubles(PAREIL)
+ok("deux fiches en double, la copie de MyPuls jamais touchée : une seule reste, reliée, lignes bleues dans l'ordre de là-bas ; l'autre est à la corbeille",
+   list(d["scripts"]) == [sid] and le(sid)["mp"]["id"] == str(i) and le(sid)["etapes"][0]["entre"] == ["a", "b", "c"] and le(sid)["fin"] == ["fin"] and not M.ecritures()
+   and etat(sid)["etat"] == "pareil" and any("réunie" in x["motif"] for x in d["corbeille"]))
+i, sid, d = doubles([("autre", 10, ["1"])])
+ok("… deux contenus : une seule fiche, le choix est proposé, rien n'est écrit là-bas", list(d["scripts"]) == [sid] and etat(sid)["etat"] == "conflit" and not M.ecritures())
+i, sid, d = doubles(PAREIL, True)
+ok("… la copie a été travaillée aussi : les deux restent, et le refus dit quoi faire", len(d["scripts"]) == 2 and etat(sid)["etat"] == "refus" and "suit déjà une autre fiche" in etat(sid)["raison"] and not M.ecritures())
+
+# --- le débit limité longtemps sur les seules écritures : ce n'est pas un refus
+zero()
+i, sid = lie()
+edite(sid, lambda s: s["fin"].append("neuf"))
+t = H.t
+M.pannes = [f := lambda o, a: "debit" if o in M.ECRIT and H.t - t < 600 else None]
+f.reste = True
+porte(sid)
+ok("débit limité dix minutes : le fil attend et finit seul, sans page ouverte", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
+edite(sid, lambda s: s["fin"].append("neuf 2"))
+_r, smp.REESSAIS = smp.REESSAIS, 0
+M.pannes = [f := lambda o, a: "debit" if o in M.ECRIT else None]
+f.reste = True
+porte(sid)
+ok("… tant qu'il dure : en cours, dit en français, pas un refus", etat(sid)["etat"] == "en_cours" and "limite le nombre" in etat(sid)["raison"])
+M.pannes = []
+relit()
+ok("… et porté une fois, à la relecture suivante", M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
+
+# --- le délai avant de recréer compte depuis le dernier essai, pas depuis l'intention
+zero(creer=True)
+sid, n = fiche(NUIT, TROIS), []
+M.pannes = [f := lambda o, a: (n.append(1) or ("debit" if len(n) < 12 else "perdue-avant")) if o == "create_script" else None]
+f.reste = True
+envoie(sid)                                     # onze « débit », plus de quatre minutes, puis la réponse perdue
+M.pannes = []
+relit()
+ok("création longtemps refusée par le débit puis réponse perdue : pas recréé tout de suite", len(n) == 12 and not M.scripts and etat(sid)["etat"] == "en_cours")
+H.sleep(200)
+relit()
+ok("… recréé après le délai", len(M.scripts) == 1 and M.flat(copie(sid)) == attendu(sid))
+smp.REESSAIS = _r
+
+# --- sans compte MyPuls : un refus dit, pas un fil qui tourne à vide ; hors d'OnlyChat : dit pour ce que c'est
+zero(creer=True)
+sid, t, _c = fiche(NUIT, TROIS), H.t, ss._COMPTES
+ss._COMPTES = lambda: {}
+envoie(sid)
+ok("aucun compte MyPuls : dit tout de suite, sans réessayer un quart d'heure", H.t - t < 60 and etat(sid)["etat"] == "refus" and "pas de compte" in etat(sid)["raison"])
+ss._COMPTES = _c
+relit(); H.sleep(700); relit()
+ok("… et porté quand le compte est relié", M.flat(copie(sid)) == attendu(sid))
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+MODEL.update(onlychat=False)
+r = porte(sid, essai=True)
+MODEL.update(onlychat=True)
+ok("model hors d'OnlyChat : l'état ne promet pas « après l'envoi à OnlyChat »", r["porte"]["etat"] == "sans_copie" and "MyPuls y est la source" in r["porte"]["raison"])
+
+# --- confirmer : seulement la version montrée
+zero()
+i, sid = lie()
+M.scripts[i]["active"] = True
+edite(sid, lambda s: s["etapes"][0].update(message="montré"))
+envoie(sid)
+relit()
+vue = porte(sid, essai=True)["v"]
+edite(sid, lambda s: s["etapes"][0].update(message="jamais montré"))
+M.confirmes.add(i)
+try:
+    porte(sid, confirme=True, v=vue)
+    refuse = False
+except ss.Refus as e:
+    refuse = "changé" in str(e)
+ok("la fiche retouchée entre la fenêtre et le clic : refusé, rien n'est écrit", refuse and not M.ecritures() and etat(sid)["etat"] == "allume")
+porte(sid, confirme=True, v=porte(sid, essai=True)["v"])
+ok("… la version montrée, elle, part", M.flat(i) == attendu(sid))
+
+# --- un fil qui finit ne retire pas de la file le fil qui vient de prendre sa place
+class _Verrou:
+    """Un autre fil démarre juste quand celui-ci rend le verrou, sa model sortie de la file."""
+    pris = False
+
+    def __enter__(self):
+        return _v.__enter__()
+
+    def __exit__(self, *a):
+        _v.__exit__(*a)
+        if not self.pris and "emma" not in smp._FILS:
+            self.pris = True
+            smp._FILS.add("emma")
+
+
+_v, smp._FILS = ss._VERROU, {"emma"}
+ss._VERROU = _Verrou()
+muet(smp._tourner, "emma")
+ok("deux fils ne peuvent pas écrire à la fois pour une model", ss._VERROU.pris and smp._FILS == {"emma"})
+ss._VERROU = _v
+_af, smp._a_faire = smp._a_faire, lambda *a: 1 / 0
+with contextlib.suppress(ZeroDivisionError):
+    muet(smp._tourner, "emma")
+smp._a_faire = _af
+ok("… et un fil qui tombe rend sa place", not smp._FILS)
+
 # --- « voir » : lecture seule, dans un autre programme
 zero()
 i, sid = lie()
 edite(sid, lambda s: (s["etapes"][0].update(message="écrit ici"), s["fin"].append("neuf")))
 fiche("51. LIT · ONLYCHAT", [("x" * 501, 0, ["1"])])
+fiche(NUIT, TROIS)                              # le même nom qu'une fiche déjà reliée
 _VOIR = """
 import json, sys, types, pathlib
 appels = []
@@ -991,7 +1224,7 @@ print("APPELS", sorted(set(appels)))
 photo_ = lambda: {f.name: (f.stat().st_mtime_ns, f.read_bytes()) for f in TMP.rglob("*") if f.is_file()}
 avant = photo_()
 r = subprocess.run([sys.executable, "-B", "-c", _VOIR, str(TMP), json.dumps(list(M.scripts.values()))], capture_output=True, text=True, cwd=str(Path(smp.__file__).parent))
-ok("voir : ce qui changerait et les refus, sans rien écrire", r.returncode == 0 and "1 changer, 1 ajouter" in r.stdout and "REFUS Étape 1 : 501 caractères" in r.stdout
+ok("voir : ce qui changerait, les refus et les doubles, sans rien écrire", r.returncode == 0 and "DOUBLE : suivi par une autre fiche" in r.stdout and "1 changer, 1 ajouter" in r.stdout and "REFUS Étape 1 : 501 caractères" in r.stdout
    and "APPELS ['get_script', 'list_scripts']" in r.stdout and photo_() == avant)
 
 # --- le calcul seul : de n'importe quelle version à n'importe quelle autre, il finit, et rend la bonne suite
