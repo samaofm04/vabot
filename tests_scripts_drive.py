@@ -185,7 +185,10 @@ ok("rien de coché : refusé, sans créer de dossier", post("drive/envoyer", m="
 ok("dossier inconnu refusé", post("drive/envoyer", m="emma", medias=["p2"], dossier="99")[0] == 400)
 r = post("drive/envoyer", m="emma", medias=["p2", "p10", "v1", "fin"], nouveau="SCRIPT DUCHA")
 ok("dossier créé, envoi dans la file", r[1]["ok"] and r[1]["dossier"]["id"] == "11")
-ok("un seul envoi à la fois", "déjà en cours" in post("drive/envoyer", m="emma", medias=["fin"], dossier="10")[1]["erreur"])
+# 31/12/2026 : un envoi pendant un autre n'est plus refusé, il attend son tour
+r = post("drive/envoyer", m="emma", medias=["fin"], dossier="10")
+ok("un deuxième envoi attend son tour", r[1].get("ok") and te._lire()["envois"][-1]["etat"] == "file")
+d0 = te._lire(); d0["envois"].pop(); te.safe_json.write(te.FICHIER, d0)     # la suite du test ne le suit pas
 MP.rate = "clip.mov"
 while te.une(MP, lambda i: (_ for _ in ()).throw(AssertionError("lecture de Tenues"))):
     pass
