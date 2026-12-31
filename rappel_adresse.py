@@ -115,7 +115,15 @@ def releve_vas(jour: dt.date) -> Tuple[List[Dict[str, Any]], List[str], bool]:
     if adresses is None:
         # sans ça, un fichier abîmé ferait relancer tous ceux qui l'ont donnée
         return [], ["VA : adresses illisibles"], False
+    # ce que la lecture n'a pas su lire (fiches, départs) se dit ici aussi
+    rem = [f"VA : {r}" for r in lot.get("remarques") or []]
+    if not lot.get("gens"):
+        # des fiches illisibles rendent une lecture « complète » de zéro VA
+        return [], rem or ["VA : aucun VA dans la dernière lecture"], False
     tickets = tk._etat_lu().get("tickets") or {}
+    if not tickets:
+        # _etat_lu rend {} sur un fichier abîmé : tous paraîtraient sans ticket
+        return [], rem + ["VA : tickets illisibles"], False
     out, illisibles, partis = [], 0, 0
     for p in lot.get("gens") or []:
         cle = f"{p.get('gid')}:{p.get('uid')}"
@@ -133,7 +141,6 @@ def releve_vas(jour: dt.date) -> Tuple[List[Dict[str, Any]], List[str], bool]:
                     "nom": f"VA {p.get('numero') or '?'}", "gid": str(p.get("gid")), "uid": str(p.get("uid")),
                     "salon": str(f.get("salon") or ""),
                     "souci": "" if f.get("salon") else "pas de ticket"})
-    rem = []
     if illisibles:
         rem.append(f"{illisibles} VA au gain illisible, non relancés")
     if partis:
@@ -233,17 +240,22 @@ def _par_groupe(gens: List[Dict[str, Any]]) -> List[Tuple[str, List[Dict[str, An
 
 def texte_liste(gens: List[Dict[str, Any]], remarques: List[str], fin: dt.date) -> str:
     lignes = [f"💳 **Sans adresse de paiement : {len(gens)}** · clôture le {fin.strftime('%d/%m')}"]
-    for groupe, ps in _par_groupe(gens):
+    # les remarques avant les noms : en dernier, la coupe finale les emportait
+    lignes += [f"⚠️ {r[:200]}" for r in remarques[:5]]
+    if len(remarques) > 5:
+        lignes.append(f"⚠️ {len(remarques) - 5} autres remarques sur la page")
+    groupes = _par_groupe(gens)
+    place = min(380, (1800 - len("\n".join(lignes))) // max(1, len(groupes)) - 60)
+    for groupe, ps in groupes:
         noms = [p["nom"] + (f" ({p['souci']})" if p.get("souci") else "") for p in ps]
         # Discord refuse au-delà de 2000 caractères ; ce qui est coupé est compté
         vus: List[str] = []
         for n in noms:
-            if len(", ".join(vus + [n])) > 380:
+            if len(", ".join(vus + [n])) > place:
                 break
             vus.append(n)
         reste = len(noms) - len(vus)
         lignes.append(f"**{groupe} ({len(ps)})** : " + ", ".join(vus) + (f" … et {reste} autres" if reste else ""))
-    lignes += [f"⚠️ {r}" for r in remarques]
     return "\n".join(lignes)[:1850] + f"\n<https://youl4b.com{CHEMIN}>"
 
 
@@ -360,6 +372,8 @@ def passage(quand: Optional[dt.datetime] = None,
                 f = faits.get(p["cle"]) or {}
                 if f.get("etat") == "raté":
                     p["souci"] = f.get("souci") or "pas joint"
+                elif f.get("etat") == "en cours":        # coupé au milieu, jamais renvoyé
+                    p["souci"] = "envoi à vérifier"
             import mes_revenus
             proprio = str(mes_revenus.acces().get("proprietaire") or "")
             if proprio:

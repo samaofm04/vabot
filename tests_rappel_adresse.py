@@ -133,6 +133,19 @@ suivi_va.ETAT_FICHIER = TMP / "abime.json"
 suivi_va.ETAT_FICHIER.write_text("{coupé")
 check("adresses illisibles : personne relancé", ra.releve_vas(dt.date(2026, 12, 28))[0::2] == ([], False))
 suivi_va.ETAT_FICHIER = bon
+_t = dict(TICKETS)
+TICKETS.clear()
+g, r, lu = ra.releve_vas(dt.date(2026, 12, 28))
+check("tickets illisibles : personne, et c'est dit", (g, lu) == ([], False) and "VA : tickets illisibles" in r, r)
+TICKETS.update(_t)
+safe_json.write(stats_trust.LOTS_FICHIER, {"lots": {"2026-12-16|2026-12-28": {
+    "fin": time.time(), "gens": [], "lignes": {}, "remarques": ["fiches des VA illisibles : ValueError"]}}})
+g, r, lu = ra.releve_vas(dt.date(2026, 12, 28))
+check("lecture de zéro VA : pas « lue », et la raison", (g, lu) == ([], False) and "fiches des VA illisibles" in r[0], r)
+(TMP / "lots.json.prev").unlink()      # stats_trust n'en garde pas (backup=False)
+stats_trust.LOTS_FICHIER.write_text("{coupé")
+check("lecture abîmée : personne", ra.releve_vas(dt.date(2026, 12, 28))[0::2] == ([], False))
+poser_va()
 
 g, r, lu = ra.releve_chatteurs(dt.date(2026, 12, 28))
 par = {p["nom"]: p for p in g}
@@ -211,6 +224,15 @@ check("source muette : trois essais, puis la liste avec sa remarque", len(appels
       and "pas de lecture récente" in partis[-1][1]["content"])
 vider()
 
+# coupé pendant l'envoi : jamais renvoyé, mais la liste le montre
+un = {"cle": "va:1:1", "genre": "va", "groupe": "TRUST TWITTER", "nom": "VA 11", "uid": "1", "salon": "101", "souci": ""}
+safe_json.write(ra.JOURNAL, {"reel": {"2026-12-16": {"rappels": {"va:1:1": {"etat": "en cours", "essais": 1}}}}})
+n = len(partis)
+ra.passage(J(30, 18), lire=lambda jour: ([dict(un)], [], True), partir=partir)
+check("envoi coupé : pas de doublon, et la liste le dit", len(partis) == n + 1
+      and "VA 11 (envoi à vérifier)" in partis[-1][1]["content"], partis[-1])
+vider()
+
 # le vrai envoi, Discord simulé
 import verif_discord                                         # noqa: E402
 vus = []
@@ -242,7 +264,9 @@ tout = page + ra.JOURNAL.read_text() + json.dumps([x[1] for x in partis], ensure
 check("aucun montant nulle part", not re.search(r"[$€]|41[.,]5|77[.,]25|333", tout))
 check("aucun e-mail nulle part", "mail.test" not in tout)
 gros = [{"cle": str(i), "genre": "va", "groupe": f"TRUST {i % 4}", "nom": f"VA {i}", "souci": "pas de ticket"} for i in range(400)]
-t = ra.texte_liste(gros, ["remarque"], dt.date(2026, 12, 31))
+t = ra.texte_liste(gros, ["remarque " + "x" * 90 + str(i) for i in range(7)], dt.date(2026, 12, 31))
+check("liste longue : les remarques ne sont pas coupées", "x4" in t and "2 autres remarques" in t and "TRUST 3" in t
+      and t.count("… et") == 4, t)
 check("liste longue : sous 2000 caractères, le reste compté", len(t) < 2000 and "autres" in t and ": 400" in t, len(t))
 
 print(f"\n{len(OK)} OK / {len(KO)} ECHEC(S)")
