@@ -49,7 +49,8 @@ def _reglages() -> dict:
     l'enregistrement effacerait tous les rattachements déjà faits."""
     if not FICHIER.exists():
         return {"mode": "essai", "choix": {}}
-    d = safe_json.load_or_prev(FICHIER)
+    # les choix reviennent de la copie .prev si le fichier est abîmé, jamais le mode
+    d = safe_json.load_reglages(FICHIER)
     if not isinstance(d, dict):
         raise ValueError("facture_marge.json n'est pas un objet")
     choix = d.get("choix", {})

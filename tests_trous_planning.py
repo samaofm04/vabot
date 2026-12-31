@@ -150,6 +150,20 @@ check("un départ : une ligne pour tous les jours", "14h-20h, tous les jours : r
 n = len(tp.etat()["journal"])
 check("et il n'est dit qu'une fois", tour(M(1, 1, 2027)) == "aucun trou" and len(tp.etat()["journal"]) == n)
 
+# L'interrupteur : la copie de secours dit « en_ligne », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "en_ligne"'), ("vide", ""), ("liste", '["en_ligne"]'),
+                     ("mode d'un autre type", '{"mode": ["en_ligne"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        safe_json.write(tp.CONFIG, {"mode": "en_ligne"})
+    tp.CONFIG.unlink() if contenu is None else tp.CONFIG.write_text(contenu, encoding="utf-8")
+    lus = [tp.mode() for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+for mot in ("reel", "en_ligne"):
+    safe_json.write(tp.CONFIG, {"mode": mot})
+    check(f"fichier sain qui dit {mot} : en ligne", tp.mode() == "en_ligne")
+for f in tp.CONFIG.parent.glob(tp.CONFIG.name + "*"):
+    f.unlink()
 safe_json.write(tp.CONFIG, {"mode": "nimporte"})
 check("interrupteur illisible : essai", tp.mode() == "essai")
 safe_json.write(tp.CONFIG, {"mode": "en_ligne"})

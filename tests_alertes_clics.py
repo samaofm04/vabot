@@ -92,6 +92,20 @@ def test_mode():
     for brut in ('{"mode": "essai"}', '{"mode": "REEL?"}', "[]", "{cassé"):
         Monde(brut)
         check(f"réglage {brut} : essai", ac.mode() == "essai")
+    Monde()
+    # L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+    # Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+    for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                         ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+        for _ in range(2):
+            ac.safe_json.write(ac.REGLAGE, {"mode": "reel"})
+        ac.REGLAGE.unlink() if contenu is None else ac.REGLAGE.write_text(contenu, encoding="utf-8")
+        lus = [ac.mode() for _ in range(2)]
+        check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+    ac.safe_json.write(ac.REGLAGE, {"mode": "reel"})
+    check("fichier sain qui dit reel : reel", ac.mode() == "reel")
+    for f in ac.REGLAGE.parent.glob(ac.REGLAGE.name + "*"):
+        f.unlink()
     m = Monde()
     m.jour("2026-12-29", 10, 10, 2000, 50)
     m.tour("2026-12-30 10:00")

@@ -40,9 +40,9 @@ def reglages() -> Dict[str, Any]:
     """{mode, seuil, minimum} ; une valeur absente ou absurde rend celle par
     défaut, un mode inconnu rend « essai ». Ne lève pas."""
     try:
-        # fichier absent = essai : safe_json.load irait sinon reprendre un
-        # .prev, et un fichier effacé pour couper resterait en « reel »
-        d = safe_json.load(FICHIER, {}) if FICHIER.exists() else {}
+        # fichier absent ou abîmé = essai : safe_json.load irait sinon reprendre
+        # un .prev, et un fichier effacé pour couper resterait en « reel »
+        d = safe_json.load_reglages(FICHIER, {}) if FICHIER.exists() else {}
     except Exception as e:                                   # noqa: BLE001
         print(f"[abonnes-muets] réglages illisibles : {type(e).__name__}: {e}", flush=True)
         d = {}

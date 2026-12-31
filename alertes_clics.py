@@ -79,7 +79,7 @@ TOUT = "chute:*"
 
 def mode() -> str:
     """« reel » seulement si c'est écrit tel quel ; tout le reste vaut essai."""
-    d = safe_json.load(REGLAGE, None)
+    d = safe_json.load_reglages(REGLAGE)        # le mode : jamais de la copie .prev
     return "reel" if isinstance(d, dict) and d.get("mode") == "reel" else "essai"
 
 

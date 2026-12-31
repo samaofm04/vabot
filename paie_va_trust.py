@@ -58,7 +58,7 @@ class Refus(Exception):
 def mode() -> str:
     """« reel » seulement si le fichier le dit ; absent ou abîmé : « essai »."""
     try:
-        d = safe_json.load(MODE_FICHIER, {})
+        d = safe_json.load_reglages(MODE_FICHIER, {})        # jamais de la copie .prev
     except Exception as e:                                   # noqa: BLE001
         print(f"[paie-va] mode illisible, essai : {type(e).__name__}: {e}", flush=True)
         d = {}

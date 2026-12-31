@@ -39,6 +39,7 @@ def check(nom, cond, detail=""):
 
 import facture_marge as M                                  # noqa: E402
 import facture_web as F                                    # noqa: E402
+import safe_json                                           # noqa: E402
 
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="facture_marge_"))
 F.DATA_DIR = TMP
@@ -233,6 +234,38 @@ M.FICHIER.unlink()
 check("deux fois le même rattachement : un seul", post("samaali", {"ligne:app|L'Été d'\"Éva\"": "mp:1"}) == 200
       and post("samaali", {"ligne:app|L'Été d'\"Éva\"": "mp:1"}) == 200 and len(M._reglages()["choix"]) == 1)
 M.FICHIER.unlink()
+
+
+
+def mode_vu():
+    """« reel » si un autre admin que le proprietaire voit la marge : une liste
+    a la place des reglages est une erreur dite au proprietaire, pas un mode."""
+    return "reel" if "marge" in etat("andy") else "essai"
+
+
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        safe_json.write(M.FICHIER, {"mode": "reel"})
+    M.FICHIER.unlink() if contenu is None else M.FICHIER.write_text(contenu, encoding="utf-8")
+    lus = [mode_vu() for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+safe_json.write(M.FICHIER, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", mode_vu() == "reel")
+for f in M.FICHIER.parent.glob(M.FICHIER.name + "*"):
+    f.unlink()
+for _ in range(2):
+    safe_json.write(M.FICHIER, {"mode": "reel", "choix": {"ligne:app|GMS": "mp:1"}})
+M.FICHIER.write_text("{abime", encoding="utf-8")
+check("fichier abime : les rattachements sont repris de la copie, pas le mode",
+      M._reglages() == {"mode": "essai", "choix": {"ligne:app|GMS": "mp:1"}}, M._reglages())
+check("... et en rattacher un autre garde les anciens, sans rallumer",
+      post("samaali", {"ligne:app|X": "mp:2"}) == 200 and post("samaali", {"ligne:app|Y": "mp:2"}) == 200
+      and M._reglages()["mode"] == "essai" and len(M._reglages()["choix"]) == 3, M._reglages())
+for f in TMP.glob("facture_marge.json*"):
+    f.unlink()
 
 print("5. La page")
 check("la page charge les deux scripts", "/facture/app.js" in F.render_page() and "/facture/marge.js" in F.render_page())

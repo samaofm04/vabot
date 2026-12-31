@@ -66,7 +66,7 @@ def dire(cle: str, texte: str) -> None:
 
 
 def _reglages() -> Dict[str, Any]:
-    d = safe_json.load(str(REGLAGES), default=None)
+    d = safe_json.load_reglages(REGLAGES)       # le mode : jamais de la copie .prev
     return d if isinstance(d, dict) else {}
 
 

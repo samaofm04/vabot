@@ -77,6 +77,19 @@ def boutons(corps):
 
 # ── essai : le defaut ──
 check("sans fichier : essai, 3 jours", sc.mode() == "essai" and sc.jours() == 3)
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        safe_json.write(sc.REGLAGES, {"mode": "reel"})
+    sc.REGLAGES.unlink() if contenu is None else sc.REGLAGES.write_text(contenu, encoding="utf-8")
+    lus = [sc.mode() for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2)
+safe_json.write(sc.REGLAGES, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", sc.mode() == "reel")
+for f in sc.REGLAGES.parent.glob(sc.REGLAGES.name + "*"):
+    f.unlink()
 safe_json.write(str(sc.REGLAGES), {"mode": "autre", "jours": "x"})
 check("reglage illisible : essai, 3 jours", sc.mode() == "essai" and sc.jours() == 3)
 r, a = demander()

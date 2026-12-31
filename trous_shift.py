@@ -59,7 +59,7 @@ def dire(cle: str, texte: str) -> None:
 
 
 def reglages() -> Dict[str, Any]:
-    d = safe_json.load(str(REGLAGES), default=None)
+    d = safe_json.load_reglages(REGLAGES)       # le mode : jamais de la copie .prev
     r = {**DEFAUT, **{k: v for k, v in (d if isinstance(d, dict) else {}).items() if k in DEFAUT}}
     # Tout ce qui n'est pas exactement « reel » reste un essai : une faute de
     # frappe ne doit pas faire partir des messages.

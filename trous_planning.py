@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 import safe_json
 
 DATA = Path(__file__).resolve().parent / "data"
-CONFIG = DATA / "trous_planning_config.json"        # {"mode": "essai" | "en_ligne"}
+CONFIG = DATA / "trous_planning_config.json"        # {"mode": "essai" | "en_ligne"} ; « reel » = « en_ligne »
 ETAT = DATA / "trous_planning.json"
 MARCHES = ("OF", "MYM")
 NOMS = {"OF": "OnlyFans", "MYM": "MYM"}
@@ -52,8 +52,10 @@ def dire(cle: str, texte: str) -> None:
 
 
 def mode() -> str:
-    d = safe_json.load(CONFIG, default=None)
-    return "en_ligne" if isinstance(d, dict) and d.get("mode") == "en_ligne" else "essai"
+    """« en_ligne » ou « essai ». « reel » allume aussi : c'est le mot de toutes
+    les autres maquettes, l'écrire ici ne faisait rien, sans le dire."""
+    d = safe_json.load_reglages(CONFIG)         # le mode : jamais de la copie .prev
+    return "en_ligne" if isinstance(d, dict) and d.get("mode") in ("en_ligne", "reel") else "essai"
 
 
 def etat() -> Dict[str, Any]:

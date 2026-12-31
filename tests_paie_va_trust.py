@@ -297,6 +297,19 @@ check("les quinzaines passent l'année", tous == [("2026-12-16", "2026-12-31"), 
 
 print("5. Le mode")
 check("sans fichier : essai, et la page le dit", pv.mode() == "essai" and 'class="essai"' in owner.get(URL).get_data(as_text=True))
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        safe_json.write(pv.MODE_FICHIER, {"mode": "reel"})
+    pv.MODE_FICHIER.unlink() if contenu is None else pv.MODE_FICHIER.write_text(contenu, encoding="utf-8")
+    lus = [pv.mode() for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+safe_json.write(pv.MODE_FICHIER, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", pv.mode() == "reel")
+for f in pv.MODE_FICHIER.parent.glob(pv.MODE_FICHIER.name + "*"):
+    f.unlink()
 pv.MODE_FICHIER.write_text("{abime", encoding="utf-8")
 check("fichier abîmé : essai", pv.mode() == "essai")
 safe_json.write(pv.MODE_FICHIER, {"mode": "reel"})

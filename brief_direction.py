@@ -69,13 +69,13 @@ MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
 
 # ─── lire ────────────────────────────────────────────────────────────────────
 
-def _json(chemin) -> Dict[str, Any]:
+def _json(chemin, lire=safe_json.load) -> Dict[str, Any]:
     """Le fichier, {} s'il n'existe pas encore. LEVE s'il existe sans se lire :
     les lecteurs des modules rendent {} dans ce cas, et « rien n'attend »
     s'ecrirait alors sur un fichier casse."""
     if not Path(chemin).exists():
         return {}
-    d = safe_json.load(chemin, default=None)
+    d = lire(chemin, default=None)
     if not isinstance(d, dict):
         raise ValueError(f"{Path(chemin).name} illisible")
     return d
@@ -393,8 +393,8 @@ def _journal(etat: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def mode(reglages=None) -> str:
-    try:
-        return "reel" if _json(reglages or REGLAGES).get("mode") == "reel" else "essai"
+    try:                                                # le mode : jamais de la copie .prev
+        return "reel" if _json(reglages or REGLAGES, safe_json.load_reglages).get("mode") == "reel" else "essai"
     except Exception:                                   # noqa: BLE001
         return "essai"
 
@@ -410,7 +410,7 @@ def envoyer_prive(texte: str) -> Tuple[str, str]:
     # Telegram Business, sans code (_traiter_connexion). Des fans connaissent ce
     # bot : sans ce numero note a la main, les montants pourraient aller chez eux.
     try:
-        attendu = _json(REGLAGES).get("chat_id")
+        attendu = _json(REGLAGES, safe_json.load_reglages).get("chat_id")
     except ValueError as e:
         return "refuse", raison(e)
     if not attendu:

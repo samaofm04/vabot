@@ -87,6 +87,27 @@ am.FICHIER.unlink()
 R = am.reglages()
 check("fichier effacé : retour à l'essai, même s'il reste une copie", R == DEFAUT, R)
 
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        safe_json.write(am.FICHIER, {"mode": "reel"})
+    am.FICHIER.unlink() if contenu is None else am.FICHIER.write_text(contenu, encoding="utf-8")
+    lus = [am.reglages()["mode"] for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+safe_json.write(am.FICHIER, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", am.reglages()["mode"] == "reel")
+for f in am.FICHIER.parent.glob(am.FICHIER.name + "*"):
+    f.unlink()
+for _ in range(2):
+    safe_json.write(am.FICHIER, {"mode": "reel", "seuil": 12})
+am.FICHIER.write_text("{abime", encoding="utf-8")
+check("fichier abime : le seuil regle est repris de la copie, pas le mode",
+      am.reglages() == {**DEFAUT, "seuil": 12.0}, am.reglages())
+for f in TMP.glob("abonnes_muets.json*"):
+    f.unlink()
+
 print("2. Le jugement")
 
 

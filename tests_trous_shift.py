@@ -185,6 +185,20 @@ check("donne absent puis arrive : la", ts.presence({"etat_auto": "absent", "auto
 check("rapport vide : inconnu", ts.presence(None, P(30, 9)) == "?")
 
 # ─── essai / reel ────────────────────────────────────────────────────────────
+neuf()
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        ts.safe_json.write(ts.REGLAGES, {"mode": "reel"})
+    ts.REGLAGES.unlink() if contenu is None else ts.REGLAGES.write_text(contenu, encoding="utf-8")
+    lus = [ts.reglages()["mode"] for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2)
+ts.safe_json.write(ts.REGLAGES, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", ts.reglages()["mode"] == "reel")
+for f in ts.REGLAGES.parent.glob(ts.REGLAGES.name + "*"):
+    f.unlink()
 neuf(mode="Reel")
 check("mode mal ecrit = essai", ts.reglages()["mode"] == "essai")
 ts.REGLAGES.write_text("{casse")

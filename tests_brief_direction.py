@@ -247,6 +247,19 @@ check("arrêt pendant l'envoi : noté avant, pas de second message", dernier()["
 for contenu in ("{cassé", {"mode": "Réel"}, [], {"mode": True}):
     poser(bd.REGLAGES, contenu)
     check(f"réglage {contenu!r} : essai", bd.mode() == "essai")
+# L'interrupteur : la copie de secours dit « reel », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+for cas, contenu in (("efface", None), ("abime", '{"mode": "reel"'), ("vide", ""), ("liste", '["reel"]'),
+                     ("mode d'un autre type", '{"mode": ["reel"]}'), ("mot inconnu", '{"mode": "Reel"}')):
+    for _ in range(2):
+        bd.safe_json.write(bd.REGLAGES, {"mode": "reel"})
+    bd.REGLAGES.unlink() if contenu is None else bd.REGLAGES.write_text(contenu, encoding="utf-8")
+    lus = [bd.mode() for _ in range(2)]
+    check(f"reglage {cas}, copie de secours allumee : essai", lus == ["essai"] * 2, lus)
+bd.safe_json.write(bd.REGLAGES, {"mode": "reel"})
+check("fichier sain qui dit reel : reel", bd.mode() == "reel")
+for f in bd.REGLAGES.parent.glob(bd.REGLAGES.name + "*"):
+    f.unlink()
 garde = bd.FICHIER.read_text(encoding="utf-8")
 poser(bd.FICHIER, "{cassé")
 for p in TMP.glob("brief.json.prev*"):
