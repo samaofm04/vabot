@@ -294,6 +294,9 @@ def un_tour(lire_equipe: Callable[[str, str, str], List[Dict[str, Any]]],
             safe_json.write(str(ETAT), d)
     for k in [k for k in _equipes if k[:10] < (now.date() - timedelta(days=1)).isoformat()]:
         _equipes.pop(k)
+    if maintenant is None:                      # l'heure est donnee = un test : il n'ecrit pas dans data/
+        import trous_shift                      # une model sans chatteur : meme lecture du planning
+        trous_shift.tour_du_site(lire_equipe)
     return bilan
 
 
