@@ -173,32 +173,70 @@ def save_welcome_config(cfg):
     safe_json.write_text(WELCOME_CONFIG_FILE, json.dumps(cfg, indent=2, ensure_ascii=False))
 
 
-def load_users():
-    if not USERS_FILE.exists():
-        return {}
+class FichierIllisible(dict):
+    """Ce que rend la lecture d'un fichier qui existe mais ne se lit pas. Vide
+    pour qui affiche ; refuse a l'ecriture. Avec un {} ordinaire, le premier VA
+    qui enregistrait son paiement remplacait les 202 fiches par la sienne."""
+
+
+def lire_fiches(chemin):
+    """Le dictionnaire de `chemin` : {} s'il n'existe pas, FichierIllisible
+    s'il existe mais ne se lit pas (droits, JSON abime, disque)."""
     try:
-        return json.loads(USERS_FILE.read_text(encoding="utf-8"))
-    except Exception:
+        d = json.loads(chemin.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError(f"{type(d).__name__} au lieu d'un dictionnaire")
+        return d
+    except FileNotFoundError:
         return {}
+    except Exception as e:                                   # noqa: BLE001
+        _signaler_une_fois(("illisible", str(chemin)), logging.ERROR,
+                           "%s ILLISIBLE (%s: %s) : aucune ecriture tant que dure la panne",
+                           chemin.name, type(e).__name__, e)
+        return FichierIllisible()
 
 
-def save_users(users):
+def refus_illisible(chemin, donnees) -> bool:
+    """Vrai (et dit au journal) si `donnees` vient d'une lecture ratee."""
+    if not isinstance(donnees, FichierIllisible):
+        return False
+    log.error("%s : ecriture REFUSEE, le fichier n'a pas pu etre lu juste avant ; "
+              "l'ecraser perdrait toutes ses fiches", chemin.name)
+    return True
+
+
+def load_users():
+    return lire_fiches(USERS_FILE)
+
+
+def save_users(users) -> bool:
+    if refus_illisible(USERS_FILE, users):
+        return False
     USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    safe_json.write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
+    return safe_json.write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
 
 
 def load_pending():
-    if not PENDING_DELETIONS_FILE.exists():
-        return {}
-    try:
-        return json.loads(PENDING_DELETIONS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    return lire_fiches(PENDING_DELETIONS_FILE)
 
 
-def save_pending(pending):
+def save_pending(pending) -> bool:
+    if refus_illisible(PENDING_DELETIONS_FILE, pending):
+        return False
     PENDING_DELETIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    safe_json.write_text(PENDING_DELETIONS_FILE, json.dumps(pending, indent=2, ensure_ascii=False))
+    return safe_json.write_text(PENDING_DELETIONS_FILE,
+                                json.dumps(pending, indent=2, ensure_ascii=False))
+
+
+def archiver_fiche(uid, fiche) -> bool:
+    """Garde la fiche d'un VA parti (identite, paiement, comptes) avant de la
+    retirer de users.json : elle n'avait aucune corbeille."""
+    chemin = USERS_FILE.with_name("fiches_retirees.json")
+    archives = lire_fiches(chemin)
+    if refus_illisible(chemin, archives):
+        return False
+    archives.setdefault(str(uid), []).append({"retiree": int(time.time()), "fiche": fiche})
+    return safe_json.write(chemin, archives)
 
 
 #: Ce qui a deja ete dit une fois dans ce processus (fiche ignoree par
@@ -261,7 +299,9 @@ async def marquer_parti_fr(guild, uid, nom, channel_id) -> bool:
     lien, ticket prevenu (sans mention). Rien n'est supprime. Faux s'il
     etait deja marque."""
     uid = str(uid)
-    pending = load_pending() or {}
+    pending = load_pending()
+    if refus_illisible(PENDING_DELETIONS_FILE, pending):
+        return False      # non note : le ticket recevrait le message chaque heure
     if (pending.get(uid) or {}).get("garder"):
         return False
     quand = int(time.time())
@@ -2796,6 +2836,10 @@ async def setup_va_ticket(guild, member, bot=None, isoler=True):
     Si l'user a deja un salon valide, le renvoie tel quel.
     """
     users = load_users()
+    if isinstance(users, FichierIllisible):
+        # sa fiche existe peut-etre : sans la lire, on lui ferait un 2e salon
+        log.error("setup_va_ticket : %s sans ticket, users.json illisible", member.id)
+        return None, "Les fiches des VA sont illisibles pour l'instant. Préviens un admin."
     existing = users.get(str(member.id))
 
     # Si user a deja un salon valide, le re-utiliser
@@ -2906,7 +2950,11 @@ async def setup_va_ticket(guild, member, bot=None, isoler=True):
     if not channel:
         return None, "Le bot n'a pas la permission de créer un salon."
 
-    # Sauvegarder (FUSION : ne pas écraser paiement / comptes Insta / notes)
+    # Sauvegarder (FUSION : ne pas écraser paiement / comptes Insta / notes).
+    # RELU ici, sans await jusqu'a l'ecriture : la copie du debut date d'avant
+    # la creation du salon, la reecrire effacait ce qu'un autre VA venait
+    # d'enregistrer pendant ce temps.
+    users = load_users()
     _e = users.get(str(member.id))
     _entry = dict(_e) if isinstance(_e, dict) else {}
     _entry.update({"identity": identity, "channel_id": channel.id})
@@ -3481,7 +3529,8 @@ class Welcome(commands.Cog):
             "delete_at": delete_at.isoformat(),
             "user_name": str(member),
         }
-        save_pending(pending)
+        if save_pending(pending) is False:
+            return            # refus deja dit au journal
         log.info(f"on_member_remove: suppression de {data['channel_id']} planifiee pour {member.id} a {delete_at.isoformat()}")
 
     @tasks.loop(hours=1)
@@ -3511,8 +3560,18 @@ class Welcome(commands.Cog):
                 continue
             if delete_at > now:
                 continue
+            # Annulee pendant une suppression precedente de ce meme tour ?
+            if load_pending().get(user_id) != data:
+                continue
             # Suppression
             guild = self.bot.get_guild(data.get("guild_id"))
+            if guild and getattr(guild, "unavailable", False):
+                continue      # serveur en panne : ses membres sont inconnus, au prochain tour
+            if guild and guild.get_member(int(user_id)) is not None:
+                # revenu pendant un redemarrage : on_member_join ne l'a pas vu
+                log.warning(f"suppression annulee pour {user_id} : il est sur {guild.name}")
+                to_remove.append(user_id)
+                continue
             if guild:
                 channel = guild.get_channel(data.get("channel_id"))
                 if channel:
@@ -3528,14 +3587,25 @@ class Welcome(commands.Cog):
             u = users.get(user_id)
             repointe = (isinstance(u, dict) and u.get("channel_id")
                         and u.get("channel_id") != data.get("channel_id"))
+            if isinstance(users, FichierIllisible):
+                log.error(f"fiche de {user_id} non retiree : users.json illisible, au prochain tour")
+                continue
             if user_id in users and not repointe:
+                if not archiver_fiche(user_id, users[user_id]):
+                    log.error(f"fiche de {user_id} gardee : archive impossible, au prochain tour")
+                    continue
                 del users[user_id]
-                save_users(users)
+                if not save_users(users):
+                    continue      # refus deja dit au journal, au prochain tour
             to_remove.append(user_id)
-        for uid in to_remove:
-            pending.pop(uid, None)
         if to_remove:
-            save_pending(pending)
+            # relu : la copie du debut date d'avant les suppressions de salons,
+            # elle remettait un depart annule entre-temps
+            frais = load_pending()
+            for uid in to_remove:
+                if frais.get(uid) == pending.get(uid):
+                    frais.pop(uid, None)
+            save_pending(frais)
 
     @check_pending_deletions.before_loop
     async def before_check_deletions(self):
@@ -4229,6 +4299,11 @@ class Welcome(commands.Cog):
         if not await self.require_admin(interaction):
             return
         users = load_users()
+        if isinstance(users, FichierIllisible):
+            await interaction.response.send_message(
+                "⚠️ Les fiches des VA sont illisibles pour l'instant : rien n'a été touché.",
+                ephemeral=True)
+            return
         existing = users.get(str(user.id))
         deleted = False
         echec_salon = ""   # la suppression refusee etait avalee : l'admin croyait
@@ -4243,8 +4318,9 @@ class Welcome(commands.Cog):
                     echec_salon = (f"\n⚠️ **Son salon {channel.mention} n'a PAS pu être supprimé** "
                                    f"({type(e).__name__}) — supprime-le à la main, ou donne au bot "
                                    f"la permission **Gérer les salons**.")
+        users = load_users()      # relu : le salon vient d'etre supprime (attente Discord)
         users.pop(str(user.id), None)
-        save_users(users)
+        fiche_ok = save_users(users) is not False
         # Aussi clear les pending deletions
         pending = load_pending()
         pending.pop(str(user.id), None)
@@ -4254,7 +4330,8 @@ class Welcome(commands.Cog):
             await sync_general_channel_access(interaction.guild, user, "")
         except Exception:
             pass
-        msg = f"✅ {user.mention} reseté complètement."
+        msg = (f"✅ {user.mention} reseté complètement." if fiche_ok else
+               f"⚠️ La fiche de {user.mention} n'a PAS pu être effacée (fichier illisible).")
         if deleted:
             msg += " Salon supprimé."
         msg += echec_salon
