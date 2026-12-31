@@ -17,6 +17,8 @@ sont ceux de la suite d'origine.
   M-09  deux listes déroulantes s'affichaient vides : les marges générales des
         champs mangeaient leur hauteur (nombre de bios, ancien pool de PP).
   M-10  l'icône des « Générateurs SMS » avait un tracé cassé (espace perdue).
+  M-11  accueil en attente (« Actualisation… ») : fxApplyCur plantait sur des
+        lignes sans montant, à chaque période pas encore calculée.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -813,6 +815,90 @@ def bloc_m10():
           len(fixes) > 150 and not casses, (len(fixes), casses[:3]))
 
 
+# ══ M-11 : accueil en attente ══════════════════════════════════════════════
+# Un DOM minuscule, juste ce que fxApplyCur appelle, monté sur le HTML que le
+# serveur produit vraiment : la fonction testée est celle de la page servie.
+_MINI_DOM = """
+class El{constructor(n){this.attrs=n.a;this.style={};this.enfants=n.c.map(c=>typeof c==='string'?c:new El(c));
+ this.dataset={};for(const k in n.a)if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-(.)/g,(_,x)=>x.toUpperCase())]=n.a[k];}
+ _va(s){return [...s.matchAll(/\\.([\\w-]+)|#([\\w-]+)|\\[([\\w-]+)(?:="([^"]*)")?\\]/g)].every(m=>
+  m[1]?(this.attrs.class||'').split(/\\s+/).includes(m[1]):m[2]?this.attrs.id===m[2]:m[4]===undefined?m[3] in this.attrs:this.attrs[m[3]]===m[4]);}
+ querySelectorAll(s){const o=[],v=e=>{for(const c of e.enfants)if(typeof c!=='string'){if(c._va(s))o.push(c);v(c);}};v(this);return o;}
+ querySelector(s){return this.querySelectorAll(s)[0]||null;}
+ getElementById(i){return this.querySelector('#'+i);}
+ get textContent(){return this.enfants.map(c=>typeof c==='string'?c:c.textContent).join('');}
+ set textContent(v){this.enfants=[String(v)];}
+ set innerHTML(v){this.enfants=[String(v)];}
+ setAttribute(k,v){this.attrs[k]=v;}}
+const [arbre,source,mode]=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const document=new El(arbre),localStorage={getItem:k=>k==='vabot_dash_mode'?mode:null};
+let erreur=null;try{new Function('document','localStorage',source+';fxApplyCur();')(document,localStorage);}catch(e){erreur=String(e.message);}
+console.log(JSON.stringify({erreur,parts:document.querySelectorAll('.hpb-percentage').map(e=>e.textContent),
+ axe:document.querySelectorAll('.hsc-ylab').map(e=>e.textContent)}));
+"""
+
+
+def _arbre(html):
+    """{t, a, c} imbriqués, à partir du HTML."""
+    from html.parser import HTMLParser
+    racine = {"t": "#racine", "a": {}, "c": []}
+    pile = [racine]
+
+    class Lecteur(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            n = {"t": tag, "a": {k: v or "" for k, v in attrs}, "c": []}
+            pile[-1]["c"].append(n)
+            if tag not in _VIDES:
+                pile.append(n)
+
+        def handle_endtag(self, tag):
+            for k in range(len(pile) - 1, 0, -1):
+                if pile[k]["t"] == tag:
+                    del pile[k:]
+                    break
+
+        def handle_data(self, texte):
+            pile[-1]["c"].append(texte)
+
+    Lecteur(convert_charrefs=True).feed(html)
+    return racine
+
+
+def bloc_m11():
+    import dashboard_layout as dl
+    import dashboard_platforms as dp
+    node = shutil.which("node")
+    if not node:
+        print("     (node absent : rien à exécuter, bloc sauté)")
+        return
+    page = page_proprietaire()
+    debut = page.find("function fxApplyCur(){")
+    source = page[debut:page.find("function fxToggleCur(", debut)]
+    check("accueil : la fonction des montants est dans la page servie", debut > 0 and len(source) > 1500, len(source))
+
+    def passer(html, mode=None):
+        # un libellé d'axe APRÈS la répartition : il dit si la fonction va au bout
+        html += "<text class='hsc-ylab' data-usd='1200'></text>"
+        r = subprocess.run([node, "-e", _MINI_DOM], input=json.dumps([_arbre(html), source, mode]),
+                           capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.stdout.strip() else {"erreur": r.stderr[:300], "parts": [], "axe": []}
+
+    attente = passer(dl.render_pending("week", "all"))
+    check("accueil en attente : aucune erreur (avant : « Cannot read properties of null (reading 'dataset') »)",
+          attente["erreur"] is None, attente["erreur"])
+    check("… les trois plateformes gardent leur « — », et la suite de la fonction s'exécute",
+          attente["parts"] == ["—"] * 3 and attente["axe"] == ["$1,200"], attente)
+    # et le vrai calcul n'a pas bougé
+    bouton = "<button id='fx-cur-toggle' data-rate='1.14'></button>"
+    segments = {"mym": 100, "of_fr": 50, "of_us": 50}
+    net = passer(bouton + dp.render_breakdown(segments, .26, .20))
+    brut = passer(bouton + dp.render_breakdown(segments, .26, .20), "gross")
+    check("accueil calculé : la répartition sort juste, en net", net["erreur"] is None
+          and net["parts"] == ["50,0 %", "25,0 %", "25,0 %"], net)
+    check("… et en brut (100 / 0,74 = 135,14 contre deux fois 50 / 0,80 = 62,50)", brut["erreur"] is None
+          and brut["parts"] == ["51,9 %", "24,0 %", "24,0 %"], brut)
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
@@ -820,6 +906,7 @@ bloc("M-05. Thème clair : l'alerte du relevé Instagram", bloc_m05)
 bloc("M-06. Thème clair : la croix des toasts", bloc_m06)
 bloc("M-09. Listes déroulantes vides à l'écran", bloc_m09)
 bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
+bloc("M-11. Accueil en attente : la répartition par plateforme", bloc_m11)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

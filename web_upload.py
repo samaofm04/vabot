@@ -14467,8 +14467,15 @@ function fxApplyCur(){
     var rows=Array.from(panel.querySelectorAll('[data-platform-share]'));
     var values=rows.map(function(row){
       var amount=row.querySelector('.fx-amt');
-      return parseFloat((gross && amount.dataset.brut) ? amount.dataset.brut : amount.dataset.usd)||0;
+      return amount ? parseFloat((gross && amount.dataset.brut) ? amount.dataset.brut : amount.dataset.usd)||0 : null;
     });
+    /* Accueil en attente (« Actualisation… ») : render_pending() remplace les
+       montants par des cadres gris, sans .fx-amt. Rien a repartir : on laisse
+       les « — ». Avant, amount valait null et la fonction plantait a chaque
+       ouverture d une periode pas encore calculee. Garde placee ICI et pas en
+       tete de boucle : le patch dashboard-instant du VPS s accroche aux trois
+       premieres lignes de cette boucle. */
+    if(values.indexOf(null)>=0) return;
     var sum=values.reduce(function(a,b){return a+b;},0);
     var nonnegative=values.every(function(value){return value>=0;});
     rows.forEach(function(row,index){
