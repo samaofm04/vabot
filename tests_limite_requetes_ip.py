@@ -125,7 +125,8 @@ check("la machine rend sa vidéo de 9 Mo", r.status_code == 200 and RENDUS == [9
 r = admin().post("/_essai_gros", data=b"z" * (20 * 1024 * 1024), content_type="application/octet-stream")
 check("connecté au site : 20 Mo passent", r.status_code == 200 and r.get_json()["n"] == 20 * 1024 * 1024, r.status_code)
 r = anon.post("/_essai_gros", data=b"z" * (20 * 1024 * 1024), content_type="application/octet-stream")
-check("le même sans compte : 413", r.status_code == 413, r.status_code)
+check("le même sans compte : 413, et la page dit de se reconnecter",
+      r.status_code == 413 and "reconnecte-toi" in r.get_data(as_text=True), r.status_code)
 
 print("3. L'adresse écrite par le visiteur lui-même")
 DIRECT = {"REMOTE_ADDR": "203.0.113.9"}
@@ -198,6 +199,14 @@ check("deux personnes au même navigateur : deux sessions, avec leur adresse",
 check("la même personne revient : même session", a == a2)
 entre("<img src=x onerror=alert(1)>")
 check("un en-tête qui n'est pas une adresse n'est jamais écrit", "<img" not in fichier.read_text())
+
+for i in range(60):
+    entre(f"41.5.0.{i}")
+k = admin()
+k.application = app
+page = k.get("/?tab=ssecurity").get_data(as_text=True)
+check("60 sessions de plus : la plus ancienne se voit encore et se déconnecte",
+      "41.4.0.2" in page and f"value='{b}'" in page and page.count("41.5.0.") == 60, page.count("41.5.0."))
 
 print("6. Isolation")
 check("rien écrit dans le vrai data/",

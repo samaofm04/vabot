@@ -61156,7 +61156,9 @@ def _render_security_sessions_html() -> str:
         )
     rows = ["<div style='display:flex;flex-direction:column;gap:10px;margin-top:14px'>"]
     import datetime
-    for s in sessions[:20]:
+    # toutes : depuis que chacun a sa ligne, la 21e session ouverte sortait de
+    # la liste sans un mot et ne pouvait plus être déconnectée
+    for s in sessions:
         ts = s.get("last_seen", 0)
         try:
             last_seen = datetime.datetime.fromtimestamp(ts).strftime("%d/%m/%Y %H:%M")
@@ -64773,7 +64775,8 @@ def create_app():
             return None
         print(f"[secu] envoi trop gros sans compte : {taille} octets sur "
               f"{request.path[:20]} ({_login_ip()})", flush=True)
-        return ("Envoi trop gros", 413)
+        # souvent une session finie pendant l'envoi d'une vidéo : dire quoi faire
+        return ("Envoi trop gros sans être connecté : reconnecte-toi, puis recommence.", 413)
 
     # trust-ofm.com (07/11/2026) ne sert que les pages des VA de TRUST :
     # sans cette garde, sa racine ouvrait la connexion du dashboard.
@@ -66020,8 +66023,8 @@ def create_app():
                 if key not in seen:
                     seen[key] = s
             sessions = list(seen.values())
-            # Garder seulement les 50 plus recentes
-            sessions = sorted(sessions, key=lambda s: s.get("last_seen", 0), reverse=True)[:50]
+            # Garder seulement les 300 plus recentes (une par personne et par adresse)
+            sessions = sorted(sessions, key=lambda s: s.get("last_seen", 0), reverse=True)[:300]
             safe_json.write_text(DATA_DIR / "active_sessions.json", json.dumps(sessions, indent=2, ensure_ascii=False))
         except Exception:
             pass
