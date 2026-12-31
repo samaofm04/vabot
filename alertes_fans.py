@@ -25,7 +25,8 @@ UN SALON PAR MODEL, a sa demande (22/12, puis « remettre comme avant » le
 
 DEUX MODES (data/alertes_fans.json) : « essai » — salons visibles des seuls
 admins, mentions affichees sans notifier ; « en_ligne » — chatteurs et managers
-voient le salon et sont notifies. ouvrir() passe de l'un a l'autre.
+voient le salon et sont notifies. ouvrir() passe de l'un a l'autre. Fichier
+efface ou abime : essai, et les salons deja ouverts se referment d'eux-memes.
 
 UNE LECTURE RATEE N'EST PAS « TOUT LE MONDE A REPONDU » : le message de la
 model reste tel quel et l'erreur va au journal.
@@ -85,16 +86,30 @@ def _norm(t) -> str:
 
 
 def etat() -> Dict[str, Any]:
-    d = safe_json.load(str(FICHIER_ETAT), default=None)
+    """Le mode ne vient jamais de la copie .prev : elle disait encore
+    « en_ligne », et effacer le fichier pour couper rallumait les alertes. Les
+    salons et les messages, eux, en sont repris : sans eux, installer()
+    recreerait les six salons a cote des anciens."""
+    d = safe_json.load_reglages(FICHIER_ETAT)
     d = d if isinstance(d, dict) else {}
-    d.setdefault("mode", "essai")
-    d.setdefault("salons", {})
-    d.setdefault("messages", {})
+    # « reel » allume aussi : c'est le mot des autres fonctions en essai
+    d["mode"] = "en_ligne" if d.get("mode") in ("en_ligne", "reel") else "essai"
+    for k in ("salons", "messages"):
+        if not isinstance(d.get(k), dict):
+            d[k] = {}
     return d
 
 
 def _ecrire(d: Dict[str, Any]) -> None:
     safe_json.write(str(FICHIER_ETAT), d)
+
+
+def _garder(d: Dict[str, Any]) -> None:
+    """_ecrire, pour la boucle : elle a lu l'etat au debut du passage. Le mode
+    du disque l'emporte, sinon une coupure faite entre-temps etait effacee."""
+    mode = etat()["mode"]
+    # mis en ligne a la main ou avant ce suivi : a refermer aussi le jour ou on coupe
+    _ecrire({**d, "mode": mode, **({"droits": mode} if mode == "en_ligne" else {})})
 
 
 # ─── MyPuls ──────────────────────────────────────────────────────────────────
@@ -291,7 +306,7 @@ def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
                         continue                        # retente au prochain passage
                 d["messages"].pop(cle, None)
                 continue
-            m = composer(c, fans, equipe, pris, vieux.get("paliers") or {}, d["mode"])
+            m = composer(c, fans, equipe, pris, vieux.get("paliers") or {}, etat()["mode"])
             bilan[c["pseudo"]] = len(fans)
             if vieux.get("id") and not m["ping"]:
                 corps = {**m["corps"], "content": vieux.get("texte") or ""}
@@ -307,10 +322,10 @@ def passage(api: Callable[..., Tuple[int, Any]], comptes: List[Dict[str, Any]],
                 continue
             _dire(f"post{cle}", "")
             d["messages"][cle] = {"id": str(msg["id"]), "paliers": m["paliers"], "texte": m["corps"]["content"]}
-            _ecrire(d)                                  # sans attendre : un redemarrage ici doublerait le message
+            _garder(d)                                  # sans attendre : un redemarrage ici doublerait le message
             if vieux.get("id"):
                 api("DELETE", f"/channels/{salon}/messages/{vieux['id']}")
-        _ecrire(d)
+        _garder(d)
         return bilan
 
 
@@ -357,7 +372,7 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
                  "anciens_salons": {m: i for m, i in d["salons"].items() if m in MARCHES.values()},
                  **({"categorie": d["categorie"]} if d.get("categorie") else {})}
             d["a_ranger"] = list(d["salons"])
-            _ecrire(d)
+            _garder(d)
         manquants = [c for c in comptes if str(c["id"]) not in d["salons"]]
         if not manquants and not d.get("categorie") and not d.get("a_ranger"):
             return
@@ -381,12 +396,12 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
                 cats["MYM"] = d["categorie"]
             d["a_ranger"] = list(d["salons"])           # ceux des archives aussi, MYM compris
             d.pop("categorie")
-            _ecrire(d)
+            _garder(d)
         a_ranger = [d["salons"][k]["marche"] for k in d.get("a_ranger") or [] if k in d["salons"]]
         for m in sorted({MARCHES[c["platform"]] for c in manquants} | set(a_ranger)):
             if not cats.get(m):
                 cats[m] = creer({"name": CATEGORIES[m], "type": 4, "permission_overwrites": _droits(m, "essai"), **place})
-                _ecrire(d)
+                _garder(d)
         pris = {x.get("nom") for x in d["salons"].values()}
         for c in sorted(manquants, key=lambda c: (MARCHES[c["platform"]], _norm(c["pseudo"]))):
             m = MARCHES[c["platform"]]
@@ -398,7 +413,7 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
                 "topic": f"Les fans de {c['pseudo']} qui attendent une réponse depuis plus de 5 minutes. "
                          "Clique sur le fan pour ouvrir sa conversation."[:1000]})}
             pris.add(nom)
-            _ecrire(d)
+            _garder(d)
         for k in list(d.get("a_ranger") or []):
             if k in d["salons"]:
                 x = d["salons"][k]
@@ -408,7 +423,7 @@ def installer(comptes: List[Dict[str, Any]]) -> None:
                     _dire(f"range{k}", f"{x['nom']} non déplacé ({c})")
                     continue
             d["a_ranger"].remove(k)
-            _ecrire(d)
+            _garder(d)
 
 
 def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
@@ -419,13 +434,29 @@ def ouvrir(mode: str = "en_ligne") -> Dict[str, Any]:
         raise ValueError(mode)
     with _VERROU:
         d = etat()
+        if mode == "en_ligne" and d.get("droits") != mode:
+            d["droits"] = mode                      # avant d'ouvrir : un refus en route laisse des salons ouverts
+            _ecrire(d)
         for s in d["salons"].values():
             c, _ = pt._api("PATCH", f"/channels/{s['id']}", json={"permission_overwrites": _droits(s["marche"], mode)})
             if c != 200:
                 return {"ok": False, "erreur": f"{s['nom']} : Discord refuse ({c})"}
-        d["mode"] = mode
+        d["mode"] = d["droits"] = mode
         _ecrire(d)
     return {"ok": True, "mode": mode}
+
+
+def _refermer() -> bool:
+    """Coupe par le fichier alors que les salons etaient ouverts : on les
+    referme. Sans ca les chatteurs lisaient toujours les alertes, sans etre
+    notifies. Faux tant que Discord refuse : rien ne s'ecrit dans un salon
+    qu'ils voient encore."""
+    d = etat()
+    if d["mode"] == "en_ligne" or d.get("droits") != "en_ligne":
+        return True
+    r = ouvrir("essai")
+    _dire("referme", "" if r["ok"] else f"coupé, mais les salons restent visibles : {r['erreur']}")
+    return bool(r["ok"])
 
 
 def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str, Any]:
@@ -435,6 +466,8 @@ def un_tour(equipe_en_shift: Callable[[str], List[Dict[str, Any]]]) -> Dict[str,
     import pointage_discord as pt
     import presence_mypuls as pm
     from zoneinfo import ZoneInfo
+    if not _refermer():
+        return {}
     try:
         lire_prises()
     except Exception as e:                              # noqa: BLE001
