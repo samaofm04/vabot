@@ -172,10 +172,13 @@ print("4. Une sauvegarde coupée ne bloque pas la suivante")
 ZIPS.mkdir(exist_ok=True)
 (ZIPS / "checkpoint_20260101_000000.part").write_bytes(b"coupe")
 (ZIPS / "checkpoint_20260101_000000.zip").write_bytes(b"ancien")
+page = ad.get(URL).get_data(as_text=True)
+check("la page dit qu'elle a été coupée, avec le bouton", "coupée" in page and "<button" in page, page[-400:])
 ad.post(URL)
 au_repos()
 check("le morceau laissé par un redémarrage est retiré, le bouton remarche",
       not fichiers("*.part") and len(fichiers("*.zip")) == 2, fichiers())
+check("et le message s'en va", "coupée" not in ad.get(URL).get_data(as_text=True))
 check("les anciennes sauvegardes ne sont pas touchées", (ZIPS / "checkpoint_20260101_000000.zip").read_bytes() == b"ancien")
 vider()
 
@@ -195,6 +198,16 @@ check("l'ancien message a disparu", "place" not in ad.get(URL).get_data(as_text=
 vider()
 
 print("6. Qui peut")
+# Le POST ne protège du lien piégé que si le cookie ne suit pas un formulaire
+# envoyé depuis un autre site : c'est SameSite=Lax qui le garantit.
+check("le cookie ne suit pas un formulaire venu d'ailleurs", app.config["SESSION_COOKIE_SAMESITE"] in ("Lax", "Strict"))
+wu._save_web_users({"chat": {"role": "chatter", "password": "x"}, "bras": {"role": "admin", "password": "x"}})
+second = client("admin", "bras")
+check("un compte admin autre que le propriétaire : la page", second.get(URL).status_code == 200)
+r = second.post(URL)
+au_repos()
+check("un compte admin autre que le propriétaire : le clic marche", r.status_code == 303 and len(fichiers("*.zip")) == 1, (r.status_code, fichiers()))
+vider()
 for nom, cl, code in (("sans compte", client(), 401), ("rôle restreint", client("chatter", "chat"), 403)):
     for verbe in ("get", "post"):
         r = getattr(cl, verbe)(URL)

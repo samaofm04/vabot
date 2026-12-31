@@ -77898,6 +77898,13 @@ def create_app():
             if _SAUVEGARDE_ETAT["erreur"]:
                 action = (f'<p style="color:#b91c1c">Dernière sauvegarde ratée : '
                           f'{html_escape(_SAUVEGARDE_ETAT["erreur"])}</p>' + action)
+            elif any(dest_dir.glob("checkpoint_*.part")):
+                # Chaque mise en ligne redémarre le site, donc coupe le zip :
+                # sans ce mot, le morceau occupait le disque sans que rien ne
+                # le dise.
+                action = ('<p style="color:#b91c1c">La dernière sauvegarde a été '
+                          'coupée par un redémarrage. Son morceau prend encore de '
+                          'la place ; le prochain clic le retire.</p>' + action)
         return (
             '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
