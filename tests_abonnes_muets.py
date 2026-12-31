@@ -121,6 +121,12 @@ _d, cv.detail = cv.detail, lambda *a, **k: 1 / 0
 check("une panne ne casse pas la lecture du VA", sv._muets([LIA], DU, AU) is None)
 cv.detail = _d
 
+for nom, contenu in (("absent", None), ("abîmé", "{abime"), ("d'une autre forme", "[1, 2]")):
+    cv.FICHIER, cv._ETAT = TMP / "autre.json", None
+    if contenu is not None:
+        cv.FICHIER.write_text(contenu)
+    check(f"relevé {nom} : zéro abonné, sans lever", sv._muets([LIA], DU, AU) == n(0, 0, 0), sv._muets([LIA], DU, AU))
+
 print("4. La page")
 TW, IG, TH = sv.TWITTER_ID, sv.AGENCY_IG_ID, sv.THREADS_ID
 
@@ -188,6 +194,22 @@ check("première lecture pas finie : pas de faux « Aucun »",
 check("un VA pas encore lu : « — », pas « non mesuré »", "non mesuré" not in rangee(hp, "muet_tw"))
 check("lecture finie, rien sous le seuil : « Aucun VA à vérifier »",
       "Aucun VA à vérifier" in rendre(dict(LOT, gens=GENS[1:2])))
+# une lecture arrêtée en route (source muette) est quand même « finie » : 1 VA lu
+# sur 6 donnait « Aucun VA à vérifier » tout court, un faux feu vert avant la paie
+coupe = dict(LOT, incomplet=True, lignes={f"{TW}:2": LIGNES[f"{TW}:2"]})
+hc = rendre(coupe)
+check("lecture interrompue : le compte dit combien de VA n'ont pas été lus",
+      "Aucun VA à vérifier · 5 VA non lus" in hc, re.findall(r"[^>]*VA à vérifier[^<]*", hc))
+check("un VA hors liens de Lia est compté, pas tu", "1 VA non mesuré<" in h, re.findall(r"[^>]*à vérifier[^<]*", h)[:2])
+check("première lecture en cours : les VA à venir ne sont pas dits « non lus »", "non lus" not in hp)
+# relevé absent, abîmé ou en retard : zéro abonné connu, mais 49 subs à payer
+vide = dict(LOT, lignes={**LIGNES, f"{TW}:1": va(1, "muet_tw", 49, n(0, 0, 0), None)}, gens=GENS[:2])
+hz = rendre(vide)
+check("des subs mais aucun abonné dans le relevé : « non mesuré », et compté",
+      "non mesuré" in rangee(hz, "muet_tw") and "Aucun VA à vérifier · 1 VA non mesuré<" in hz,
+      re.findall(r"[^>]*à vérifier[^<]*", hz))
+zero = rendre(dict(vide, lignes={**LIGNES, f"{TW}:1": va(1, "muet_tw", 0, n(0, 0, 0), None)}))
+check("aucun sub du tout : rien à mesurer, pas compté", "non mesuré" not in zero)
 check("page vide : ne lève pas", "VA TRUST" in rendre(None) and "VA TRUST" in rendre(None, muets=True))
 
 print("5. Qui voit")

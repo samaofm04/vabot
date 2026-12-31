@@ -907,7 +907,11 @@ def page_html(lot: Optional[Mapping[str, Any]], encours: Optional[Mapping[str, A
     compte_muets = ""
     if voit_muets and lignes:
         for x in lignes:
-            x["muets_etat"] = abonnes_muets.etat(x["muets"], regl) if x["lu"] else "aucun"
+            x["muets_etat"] = abonnes_muets.etat(x["muets"], regl) if x["lu"] else "non_lu"
+            if x["muets_etat"] == "aucun" and x["subs"]:
+                # des subs à payer, mais aucun connu du relevé (fichier absent, abîmé
+                # ou en retard) : « Aucun VA à vérifier » le passait pour bon
+                x["muets_etat"] = "non_mesure"
         compte_muets = abonnes_muets.compte(
             lignes, _adresse(cle_, s, du, au, tri, sens, not muets), muets, regl,
             fini=bool(lot))

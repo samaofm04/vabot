@@ -87,7 +87,8 @@ def etat(n: Any, r: Mapping[str, Any]) -> str:
       "en_cours"    trop d'abonnés pas encore relus par la boucle horaire ;
       "peu"         moins de `minimum` abonnés relus : trop peu pour juger ;
       "verifier"    la part qui parle est sous le seuil ;
-      "ok"          le reste."""
+      "ok"          le reste.
+    La page y ajoute "non_lu" : le VA n'a aucune ligne dans la lecture."""
     if not isinstance(n, Mapping):
         return "non_mesure"
     import conversion_va
@@ -151,6 +152,16 @@ def compte(lignes: Iterable[Mapping[str, Any]], lien: str, actif: bool, r: Mappi
     attente = sum(1 for x in lignes if x["muets_etat"] == "en_cours")
     if attente:
         texte += f" · {attente} VA en cours de lecture"
+    # une lecture arrêtée en route compte comme finie : 1 VA lu sur 6 donnait
+    # « Aucun VA à vérifier » tout court, un faux feu vert avant la paie
+    non_lus = sum(1 for x in lignes if x["muets_etat"] == "non_lu") if fini else 0
+    if non_lus:
+        texte += f" · {non_lus} VA non lu{'s' if non_lus > 1 else ''}"
+    # ... et un VA hors liens de Lia n'est pas un bon VA (« pas encore
+    # mesurés » le dit déjà pour tous)
+    hors = sum(1 for x in lignes if x["muets_etat"] == "non_mesure")
+    if hors and not texte.startswith("Abonnés muets"):
+        texte += f" · {hors} VA non mesuré{'s' if hors > 1 else ''}"
     if v or actif:
         on = ' class="on" aria-current="true"' if actif else ""
         texte = f'<a href="{lien}"{on}>{texte}{" ✕" if actif else ""}</a>'
