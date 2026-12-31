@@ -552,8 +552,29 @@ ok("… jamais l'image donnée comme une vidéo", ".webp" not in r["video"])
 s_, r, mp_, oc_ = grand_("mym", "9104")
 ok("jumelle effacée sur OnlyChat : la page de MyPuls, pas une panne", s_ == 200 and not r["video"] and r["page"].endswith("/9104.m3u8") and oc_)
 _cp, sc._COMPTES = sc._COMPTES, lambda: {1733: {"nom": "Emmabrn", "plateforme": "MYM"}, 5001: {"nom": "Mia", "plateforme": "OnlyFans"}}
-s_, r, mp_, oc_ = grand_("mym", "4242", "mia-of"); sc._COMPTES = _cp
+s_, r, mp_, oc_ = grand_("mym", "4242", "mia-of")
 ok("model US : l'image, sans page inventée, et OnlyChat n'est pas appelé", s_ == 200 and r["genre"] == "video" and r["url"] and not r["video"] and not r["page"] and not oc_)
+sc._COMPTES = lambda: {9999: {"nom": "Emmabrn", "plateforme": "MYM"}}
+ok("compte rebranché sous un autre numéro : pas de bouton vers la page de l'ancien", (lambda x: x[0] == 200 and x[1]["url"] and not x[1]["page"])(grand_("mym", "9102")))
+sc._COMPTES = _cp
+# OnlyChat ne la donne pas (panne, ou fiche sans flux) : elle se lit encore sur MyPuls
+F2, oc._poster, dors, oc.time.sleep = oc._poster, lambda k, co: (_ for _ in ()).throw(TimeoutError()), oc.time.sleep, lambda s: None
+s_, r, mp_, oc_ = grand_("mym", "77000003"); oc._poster, oc.time.sleep = F2, dors
+ok("vidéo reliée, OnlyChat muet : l'image, la page de MyPuls et la raison", s_ == 200 and not r["video"] and r["url"] and r["page"].endswith("/77000003.m3u8") and "ne répond pas" in r["souci"])
+_ent, oc.entier = oc.entier, lambda f: {"url": "https://img.exemple/x.jpg", "video": ""}
+s_, r, mp_, oc_ = grand_("mym", "77000003"); oc.entier = _ent
+ok("… ou sa fiche là-bas sans flux : la page de MyPuls aussi", s_ == 200 and not r["video"] and r["page"].endswith("/77000003.m3u8") and not r["souci"])
+
+
+def faux_son(outil, a):
+    r = faux_mypuls(outil, a)
+    if outil == "get_media":
+        r["media"].update(type="audio", url="https://cdn.exemple/son.mp3")
+    return r
+
+
+sc._MYPULS = faux_son
+ok("un son du vault : son fichier dans le lecteur, pas dans une image", (lambda x: (x[1]["genre"], x[1]["video"], x[1]["url"], x[1]["page"]) == ("audio", "https://cdn.exemple/son.mp3", "", ""))(grand_("mym", "9107")))
 sc._MYPULS = _mp
 ok("média effacé sur OnlyChat : dit", (lambda x: x[0] == 400 and "plus sur OnlyChat" in x[1]["erreur"])(grand_("oc", "oc_parti")))
 ok("numéro bizarre ou vault inconnu : refusé, rien n'est demandé", all(x[0] == 400 and not x[2] and not x[3] for x in (grand_("oc", "..%2f1"), grand_("zz", "1"), grand_("mym", ""))))
@@ -809,6 +830,13 @@ x["etapes"][1]["nego"] = ["NEGO BLEUE"]
 post("enregistrer", m="emma", cle=x["cle"], script=x)
 x = seul(etat(), nom=COPIE)
 ok("retouché ici : à envoyer vers OnlyChat, et plus pareil que MyPuls", x["etat"] == "a_envoyer" and x["mp"]["etat"] == "different")
+# un dossier effacé puis réimporté là-bas : ses photos ont de nouveaux numéros, les anciens ne donnent plus rien
+_dos = next(k_ for k_, l_ in F.medias.items() if any(y["id"] == "ob3" for y in l_)); _garde = F.medias[_dos]
+F.medias[_dos] = [y for y in _garde if y["id"] != "ob3"]; F.appels.clear()
+r_ = [post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=e_)[1] for e_ in (True, False)]
+ok("photo effacée d'OnlyChat : l'envoi est refusé, avec son étape, à l'essai comme pour de vrai, et rien ne part",
+   all(y.get("manquent") == 1 and not y["importer"] and y["pourquoi"][0].startswith("étape 2 : ces médias n'existent plus sur OnlyChat") for y in r_) and not ecrits())
+F.medias[_dos] = _garde
 F.appels.clear()
 r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)[1]
 maj = next(a for n, a in F.appels if n == "update_script")
@@ -4135,6 +4163,7 @@ async function scene(o) { D = { model: 'emma', admin: o.admin !== false, medias:
   await scene({ medias: { 'oc:x': V }, rep: new Error('OnlyChat ne répond pas.') }); out.erreur = voit();
   await scene({ medias: { 'oc:x': V }, rep: { genre: 'video', url: 'https://i', video: '', page: 'https://mypuls.app/c/k/stream/1.m3u8' } }); out.page = voit(); fen.g.kids[2].onclick(); out.ouverte = [ouvertes.length, ouvertes[0][0], mots.slice()];
   await scene({ medias: { 'oc:x': V }, rep: { genre: 'video', url: '', video: '', page: '' } }); out.sans = voit();
+  await scene({ medias: { 'oc:x': V }, rep: { genre: 'video', url: '', video: '', page: 'https://mypuls.app/c/k/stream/1.m3u8', souci: 'OnlyChat ne répond pas.' } }); out.souci = voit();
   await scene({ medias: { 'oc:x': { type: 'photo' } }, rep: { genre: 'photo', url: 'https://i', video: '', page: '' } }); out.photo = voit();
   await scene({ medias: { 'oc:x': { type: 'audio' } }, rep: { genre: 'audio', url: '', video: 'https://f/s.mp3', page: '' } }); out.son = voit();
   o = await scene({ medias: { 'oc:x': V }, rep: R, clair: false }); out.flou = [voit(), appels.length]; await scene({ medias: { 'oc:x': V }, rep: R, clair: false, touche: true }); out.touche = voit();
@@ -4155,12 +4184,34 @@ if shutil.which("node"):
     ok("… pas chez OnlyChat : son image, la phrase, et le bouton vers MyPuls (fenêtre bloquée : dit)",
        g_.get("page") == ["img:https://i", "p:vidMyPuls", "button:lireMyPuls"] and g_.get("ouverte") == [1, "https://mypuls.app/c/k/stream/1.m3u8", ["vidBloquee"]])
     ok("… nulle part : le site le dit, sans lecteur vide", g_.get("sans") == ["v", "p:vidSans"])
+    ok("… OnlyChat ne la donne pas : sa raison, puis le bouton vers MyPuls", g_.get("souci") == ["v", "p:OnlyChat ne répond pas. vidMyPuls", "button:lireMyPuls"])
     ok("écran, photo et son : comme il faut, sans phrase", g_.get("photo") == ["img:https://i"] and g_.get("son") == ["audio:https://f/s.mp3"])
     ok("image floutée : rien n'est demandé avant de la toucher", g_.get("flou") == [["v", "small"], 0] and g_.get("touche") == ["video:https://f/x.m3u8"])
     ok("chatteur : l'image seule, aucune demande refusée", g_.get("chatteur") == [["v"], 0])
     ok("fenêtre fermée avant la réponse : aucun lecteur ne se crée", g_.get("fermee") == ["v", "p:vidArrive"])
     ok("ouverte depuis le choix : la vidéo se lit, et reste une vidéo quand on enregistre sa description", g_.get("choix") == [["video:https://f/x.m3u8"], "video"])
 ok("choix des médias : ▶ sur les vidéos, à côté du bouton qui la prend (jamais dedans)", "(anime(x) ? '<button class=\"vl\" data-vl=" in js_ and js_.count("lireVideo: '") == 2 and js_.count("vidNav: '") == 2)
+
+# --- un message se voit même quand une fenêtre est ouverte (elle couvre toute la page), et reste quand elle se ferme
+_MOT = r"""
+const fs = require('fs'), js = fs.readFileSync(process.argv[2], 'utf8');
+const bout = (a, b) => { const i = js.indexOf(a), j = js.indexOf(b, i); if (i < 0 || j < 0) { throw new Error('introuvable : ' + a); } return js.slice(i, j); };
+class El { constructor(t) { this.tag = t; this.kids = []; this.on = {}; this.parentNode = null; }
+  appendChild(e) { if (e.parentNode) { e.remove(); } this.kids.push(e); e.parentNode = this; return e; } remove() { this.parentNode.kids = this.parentNode.kids.filter(x => x !== this); this.parentNode = null; }
+  setAttribute() {} addEventListener(n, f) { (this.on[n] = this.on[n] || []).push(f); } showModal() { this.open = true; } close() { this.open = false; this.on.close.forEach(f => f()); }
+  tous() { return this.kids.flatMap(k => [k, ...k.tous()]); } querySelector(s) { return this.tous().find(k => '.' + String(k.className || '').split(' ')[0] === s) || null; }
+  querySelectorAll() { return this.tous().filter(k => k.tag === 'dialog' && k.open); } }
+const document = { createElement: t => new El(t) }, root = new El('racine'), clearTimeout = () => {}, setTimeout = () => 0; let motT;
+eval(bout('  function devant()', '  function faux(') + bout('  function fenetre(', '  function demander(') + ';globalThis.mot = mot; globalThis.fenetre = fenetre;');
+const ou = () => { const m = root.querySelector('.sco-mot'); return [m.parentNode === root ? 'page' : m.parentNode.nom, m.textContent, root.tous().filter(k => String(k.className).startsWith('sco-mot')).length]; }, out = [];
+mot('a'); out.push(ou()); const f1 = fenetre(''); f1.nom = 'choix'; mot('b'); out.push(ou()); const f2 = fenetre(''); f2.nom = 'video'; mot('c'); out.push(ou());
+f2.close(); out.push(ou()); f1.close(); out.push(ou()); console.log(JSON.stringify(out));
+"""
+if shutil.which("node"):
+    _f = TMP / "mot.js"; _f.write_text(_MOT, encoding="utf-8")
+    _r = subprocess.run(["node", str(_f), str(Path(sc.__file__).with_name("scripts_app.js"))], capture_output=True, text=True)
+    ok("un message : devant la fenêtre ouverte, et toujours là quand elle se ferme",
+       json.loads(_r.stdout or "[]") == [["page", "a", 1], ["choix", "b", 1], ["video", "c", 1], ["choix", "c", 1], ["page", "c", 1]])
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):

@@ -1944,6 +1944,17 @@ def _resoudre(m: Dict[str, Any], s: Dict[str, Any]) -> Tuple[List[str], List[str
     return manquent, pourquoi
 
 
+def _vivantes(m: Dict[str, Any], ids: Any) -> set:
+    """Celles de ces fiches qui existent encore sur OnlyChat. get_media_batch
+    laisse de côté, sans rien dire, celles qu'il ne connaît plus (relevé le
+    31/12/2026 chez sept créatrices)."""
+    ids, out = sorted(set(ids)), set()
+    for k in range(0, len(ids), LOT_MEDIAS):
+        out |= {str(y.get("id")) for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"],
+                                                                                 "mediaIds": ids[k:k + LOT_MEDIAS]}), "medias", "media")}
+    return out & set(ids)
+
+
 def controler(m: Dict[str, Any], s: Dict[str, Any]) -> List[str]:
     """Ce qui ferait refuser l'envoi, dit avant de partir."""
     out = [] if s["etapes"] else ["Il n'y a encore aucune étape."]
@@ -2106,6 +2117,16 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
                 "pourquoi": pourquoi or ["aucun dossier du vault déjà importé sur OnlyChat ne contient ces médias : "
                                          "importe d'abord leur dossier là-bas, sous le même nom"],
                 "importer": bool(s.get("vault")) and (any("pas encore importé" in x for x in pourquoi) or (not pourquoi and not la_bas))}
+    # Un dossier refait là-bas (effacé puis réimporté) donne de nouveaux numéros
+    # à ses photos : les anciens partaient sans un mot, l'étape arrivait vide
+    # chez les fans et la fiche disait « Comme sur OnlyChat ».
+    siens = {x["id"] for e in s["etapes"] for l in (e["medias"], *(p["medias"] for p in e["apres"])) for x in l}
+    partis = siens - _vivantes(m, siens)
+    if partis:
+        ou = [str(n) for n, e in enumerate(s["etapes"], 1) if any(x["id"] in partis for l in (e["medias"], *(p["medias"] for p in e["apres"])) for x in l)]
+        return {"manquent": len(partis), "dossier": s.get("vault") or "", "importer": False,
+                "pourquoi": [f"étape{'s' if len(ou) > 1 else ''} {', '.join(ou)} : ces médias n'existent plus sur OnlyChat (leur dossier a sans doute été "
+                             "refait là-bas). Retire-les du script, puis reprends-les dans « Choisir les médias »"]}
     # la marque ne sert qu'à MyPuls et au site : là-bas le script porte son nom nu
     s["nom"] = _nom_oc(s)
     changes = differences(la, s)
@@ -2857,35 +2878,47 @@ def en_grand(m: Dict[str, Any], src: str, i: str) -> Dict[str, str]:
     MyPuls ne donne d'une vidéo que son image (constaté le 31/12/2026 sur quatre
     comptes, MYM et OnlyFans) : mise dans un lecteur, elle ne se lisait jamais.
     La vidéo vient d'OnlyChat, où elle a sa fiche : la sienne, ou celle de sa
-    jumelle du vault. Sans jumelle (dossier pas encore importé là-bas), il
-    reste la page de MyPuls, comme dans Post Planning."""
+    jumelle du vault. Pas de jumelle connue (dossier pas importé, ou pas encore
+    relié), ou OnlyChat qui ne la donne pas (`souci`) : il reste la page de
+    MyPuls, comme dans Post Planning."""
     if src not in ("oc", "mym") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i):
         raise Refus("média inconnu")
-    d = lire(m["cle"])
-    genre = str((d["medias"].get(f"{src}:{i}") or {}).get("type") or "")
-    la = i if src == "oc" else str(d["paires"].get(i) or "")
-    image = ""
-    if src == "mym" and not (la and genre in ("video", "audio")):
-        g = _mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}
-        t = str(g.get("type") or genre or "photo").lower()
-        genre = "video" if "vid" in t else "audio" if "aud" in t or "voice" in t else "photo"
-        image = str(g.get("url") or "")
-        image = image if image.startswith("https://") else ""
-    if src == "mym" and genre == "photo":
-        return {"genre": genre, "url": image, "video": "", "page": ""}
-    if la:
+
+    def chez_oc(n: str) -> Dict[str, str]:
         _sur_onlychat(m)
-        f = next((y for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": [la]}), "medias", "media")
-                  if str(y.get("id") or "") == la), None)
-        if f:
-            r = oc.entier(f)
-            if r["url"] or r["video"]:
-                return {"genre": oc.media(f)["type"], **r, "page": ""}
-        if src == "oc":
+        f = next((y for y in oc.liste(oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": [n]}), "medias", "media")
+                  if str(y.get("id") or "") == n), None)
+        return {"genre": oc.media(f)["type"], **oc.entier(f), "page": ""} if f else {"genre": "", "url": "", "video": "", "page": ""}
+
+    if src == "oc":
+        r = chez_oc(i)
+        if not (r["url"] or r["video"]):
             raise Refus("Ce média n'est plus sur OnlyChat.")
+        return r
+    d, souci, g = lire(m["cle"]), "", {}
+    la, genre = str(d["paires"].get(i) or ""), str((d["medias"].get(f"mym:{i}") or {}).get("type") or "")
+
+    def ici() -> Dict[str, str]:
+        x = _mp("get_media", {"creator_id": _mypuls_id(m), "media_id": i}).get("media") or {}
+        t, u = str(x.get("type") or genre or "photo").lower(), str(x.get("url") or "")
+        return {"genre": "video" if "vid" in t else "audio" if "aud" in t or "voice" in t else "photo", "url": u if u.startswith("https://") else ""}
+    if not (la and genre in ("video", "audio")):
+        g = ici()
+        if g["genre"] == "photo":
+            return {**g, "video": "", "page": ""}
+    if la:
+        try:
+            r = chez_oc(la)
+            if r["video"]:
+                return r
+        except (Refus, oc.Erreur) as e:
+            souci = str(e)              # la même vidéo se lit encore sur MyPuls : l'erreur ne ferme pas ce chemin
+    g = g or ici()
+    if g["genre"] == "audio":           # d'un son, l'adresse de MyPuls est le son, pas une image
+        return {"genre": "audio", "url": "", "video": g["url"], "page": ""}
     import post_planning
-    code = next((str(x["page"]) for x in post_planning.MODELES.values() if x["id"] == m.get("mypuls")), "")
-    return {"genre": genre, "url": image, "video": "", "page": f"https://mypuls.app/c/{code}/stream/{i}.m3u8" if code and genre == "video" and i.isdigit() else ""}
+    code = next((str(x["page"]) for x in post_planning.MODELES.values() if x["id"] == _mypuls_id(m)), "")
+    return {**g, "video": "", "page": f"https://mypuls.app/c/{code}/stream/{i}.m3u8" if code and g["genre"] == "video" and i.isdigit() else "", "souci": souci}
 
 
 def vignette(cle: str, src: str, i: str) -> Path:
