@@ -92,6 +92,9 @@ check("une model tombée à 0 se voit", "• Zoe : 0 $ (-100 %)" in t, t)
 ETAT["2026-12-30"] = {"en_cours": True}
 t = "\n".join(bd._bloc_net({"ok": bd.lire_net(HIER)}, HIER))
 check("Infloww absent : dit, et aucun pourcentage", "sans Infloww" in t and "%" not in t, t)
+ETAT["2026-12-30"] = {"ecartees": 2}
+t = "\n".join(bd._bloc_net({"ok": bd.lire_net(HIER)}, HIER))
+check("ventes Infloww d'une autre devise : dites", "2 ventes Infloww dans une autre devise" in t, t)
 ETAT.clear()
 ETAT["2026-12-23"] = "panne"
 t = "\n".join(bd._bloc_net({"ok": bd.lire_net(HIER)}, HIER))
@@ -184,6 +187,8 @@ check("recrue et absence avec leur lien", f"channels/{rc.GID}/21/22" in t and "c
 poser(rc.FICHIER, "{cassé")
 t = decisions()
 check("un fichier cassé se dit, le reste reste", "— recrues : recrues.json illisible" in t and "décision : 2" in t, t)
+t = "\n".join(bd._bloc_decisions({"pages": {"ok": []}, "absences": {"ok": []}, "recrues": {"erreur": "x"}}, MATIN))
+check("rien de lu et une source en panne : « — », pas 0", "décision : —" in t and "recrues : x" in t, t)
 poser(rc.FICHIER, {})
 
 # ---- le message entier, l'essai, l'envoi ---------------------------------------
@@ -251,6 +256,17 @@ poser(bd.FICHIER, garde)
 v = bd.composer(HIER, {}, MATIN)
 check("aucune source : des « — », aucun zéro", v.count("—") >= 4 and "0 $" not in v and ": 0" not in v, v)
 
+long = {"pages": {"ok": [{"quoi": "x" * 1000, "ts": 0, "lien": ""}] * 6}}
+v = bd.composer(HIER, long, MATIN)
+check("message trop long : coupé à la ligne, et dit", len(v) <= 4000 and v.endswith("fin coupée"), len(v))
+v = bd.composer(HIER, {"net": {"ok": None}, "pages": {"ok": []}}, MATIN)
+check("une valeur mal formée n'emporte pas les autres blocs", "Net du chat : — (TypeError)" in v and "Absents" in v, v)
+dedans = []
+JX = J5 + timedelta(days=9)
+r = bd.tour(JX, sources={"net": lambda j: dedans.append(bd.tour(JX, envoyer=envoi()))}, envoyer=envoi())
+check("deux passages en même temps : le second s'arrête", dedans == ["deja en cours"], dedans)
+poser(bd.FICHIER, garde)
+
 # ---- le vrai canal : son prive, jamais le groupe --------------------------------
 print("Canal")
 faux = types.ModuleType("tg_perso")
@@ -258,6 +274,11 @@ vus = []
 faux.load_cfg = lambda: {"token": "T:SECRET", "proprio_chat_id": 42}
 faux._api = lambda token, methode, **k: vus.append((methode, k["chat_id"]))
 sys.modules["tg_perso"] = faux
+poser(bd.REGLAGES, {"mode": "reel"})
+check("sans chat_id noté à la main : refusé", bd.envoyer_prive("x")[0] == "refuse" and not vus, vus)
+poser(bd.REGLAGES, {"mode": "reel", "chat_id": 41})
+check("un autre compte s'est relié au bot : refusé", bd.envoyer_prive("x")[0] == "refuse" and not vus, vus)
+poser(bd.REGLAGES, {"mode": "reel", "chat_id": "42"})
 check("son Telegram privé, par sendMessage", bd.envoyer_prive("x") == ("envoye", "") and vus == [("sendMessage", 42)], vus)
 faux.load_cfg = lambda: {"token": "T:SECRET"}
 check("pas relié : refusé, et dit", bd.envoyer_prive("x")[0] == "refuse" and len(vus) == 1)
@@ -274,6 +295,7 @@ check("coupure : incertain, et le jeton ne sort pas", r == ("incertain", "OSErro
 
 # ---- la page ---------------------------------------------------------------------
 print("Page")
+poser(bd.REGLAGES, {})
 import flask
 app = flask.Flask("t")
 droits = {"auth": True, "proprio": True}
@@ -288,6 +310,9 @@ check("la page montre les briefs, liens cliquables", r.status_code == 200 and h.
       and f"<a href='https://discord.com/channels/{IG}/11/12'" in h, h[:300])
 check("tout est échappé", "<script>" not in h and "&lt;script&gt;" in h)
 check("la pastille dit Essai", "<span>Essai</span>" in h)
+for casse in ({"journal": "x"}, {"journal": [None, 3]}, {}):
+    poser(bd.FICHIER, casse)
+    check(f"journal {casse} : la page s'ouvre", c.get("/brief-matin").status_code == 200)
 droits["proprio"] = False
 r = c.get("/brief-matin")
 check("un autre admin : renvoyé à l'accueil, aucun montant", r.status_code == 302 and b"$" not in r.data)

@@ -9,7 +9,8 @@ second message chaque matin n'aurait presque rien dit.
 
 EN ESSAI PAR DEFAUT : le brief se compose et s'ecrit dans data/brief_direction.json,
 RIEN ne part. Il ne part que si data/brief_direction_reglages.json dit
-{"mode": "reel"} — fichier absent, illisible ou autre mot = essai.
+{"mode": "reel", "chat_id": <son Telegram>} — fichier absent, illisible ou
+autre mot = essai ; sans chat_id, ou s'il a change chez tg_perso, rien ne part.
 
 OU IL PARTIRAIT : le Telegram prive du proprietaire, deja relie a son bot perso
 par « /proprio <code> » (tg_perso, proprio_chat_id). JAMAIS le groupe des
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import html
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -54,6 +56,11 @@ ATTENTE_INFLOWW_S = 120
 #: La lecture des VA est refaite toutes les deux heures : plus vieille que ca, elle
 #: est en panne, et son nombre ne vaut plus rien.
 LOT_VIEUX_S = 36 * 3600
+TEXTE_MAX = 4000                    # Telegram coupe a 4096
+
+#: Un passage dure plusieurs minutes (Infloww) : le cog recharge pendant ce
+#: temps en lancerait un second, qui lirait le journal avant la note du premier.
+_TOUR = threading.Lock()
 
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
@@ -96,8 +103,9 @@ def lire_net(jour: date) -> Dict[str, Any]:
             manque = "sans Infloww, encore en lecture"
         elif i.get("erreurs"):
             manque = "Infloww incomplet"
+        autres = int(i.get("ecartees") or 0)
         return {"models": {k: {"nom": l["nom"], "net": l["total"]} for k, l in mat["lignes"].items()},
-                "manque": manque, "ecartees": mat["ecartees"]}
+                "manque": manque, "ecartees": mat["ecartees"], "autre_devise": autres}
     cur = un(jour)
     try:
         avant = un(jour - timedelta(days=7))
@@ -287,6 +295,9 @@ def _bloc_net(m: Dict[str, Any], jour: date) -> List[str]:
         out.append(f"• {len(reste)} autre{'s' if len(reste) > 1 else ''} : {_usd(sum(net[k] for k in reste))}")
     if cur["ecartees"]:
         out.append(f"⚠️ {cur['ecartees']} vente{'s' if cur['ecartees'] > 1 else ''} sans model, pas comptée{'s' if cur['ecartees'] > 1 else ''}")
+    n = cur.get("autre_devise") or 0
+    if n:
+        out.append(f"⚠️ {n} vente{'s' if n > 1 else ''} Infloww dans une autre devise, pas comptée{'s' if n > 1 else ''}")
     return out
 
 
@@ -342,7 +353,7 @@ def _bloc_decisions(mesures: Dict[str, Any], maintenant: datetime) -> List[str]:
     if not lot and not pannes:
         return []                           # rien n'attend : pas de ligne pour le dire
     lot.sort(key=lambda x: x["ts"] or 0)    # le plus vieux d'abord
-    out = [f"🗳️ Attend une décision : {len(lot) if lot or len(pannes) < 3 else '—'}"]
+    out = [f"🗳️ Attend une décision : {len(lot) or '—'}"]     # une source en panne : pas de 0
     for x in lot[:DEMANDES_MAX]:
         out.append(f"• {x['quoi']}{_depuis(x['ts'], maintenant)}")
         if x["lien"]:
@@ -355,15 +366,31 @@ def _bloc_decisions(mesures: Dict[str, Any], maintenant: datetime) -> List[str]:
 def composer(jour: date, mesures: Dict[str, Any], maintenant: datetime) -> str:
     """Le message. Pure : memes mesures, meme texte."""
     rate = {"erreur": "pas lu"}
+
+    def bloc(lib, faire, *a):
+        # une valeur mal formee ne doit pas emporter les autres blocs
+        try:
+            return faire(*a)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[brief] {lib} : {type(e).__name__}", flush=True)
+            return [f"⚠️ {lib} : — ({type(e).__name__})"]
     blocs = [[f"☀️ {JOURS[jour.weekday()].capitalize()} {jour.day} {MOIS[jour.month - 1]}"],
-             _bloc_net(mesures.get("net") or rate, jour),
-             _bloc_presence(mesures.get("presence") or rate),
-             _bloc_adresses(mesures.get("adresses") or rate),
-             _bloc_decisions(mesures, maintenant)]
-    return "\n\n".join("\n".join(b) for b in blocs if b)[:4000]      # Telegram coupe a 4096
+             bloc("Net du chat", _bloc_net, mesures.get("net") or rate, jour),
+             bloc("Absents et retards", _bloc_presence, mesures.get("presence") or rate),
+             bloc("VA à payer sans adresse", _bloc_adresses, mesures.get("adresses") or rate),
+             bloc("Attend une décision", _bloc_decisions, mesures, maintenant)]
+    texte = "\n\n".join("\n".join(b) for b in blocs if b)
+    if len(texte) > TEXTE_MAX:              # a la ligne, et dit
+        texte = texte[:TEXTE_MAX - 40].rsplit("\n", 1)[0] + "\n⚠️ message trop long, fin coupée"
+    return texte
 
 
 # ─── envoyer, ou pas ─────────────────────────────────────────────────────────
+
+def _journal(etat: Dict[str, Any]) -> List[Dict[str, Any]]:
+    j = etat.get("journal")
+    return [x for x in j if isinstance(x, dict)] if isinstance(j, list) else []
+
 
 def mode(reglages=None) -> str:
     try:
@@ -379,6 +406,17 @@ def envoyer_prive(texte: str) -> Tuple[str, str]:
     token, chat = str(cfg.get("token") or "").strip(), cfg.get("proprio_chat_id")
     if not token or not chat:
         return "refuse", "son Telegram n'est pas relié au bot (/proprio)"
+    # tg_perso prend pour proprietaire QUICONQUE relie ce bot a son compte par
+    # Telegram Business, sans code (_traiter_connexion). Des fans connaissent ce
+    # bot : sans ce numero note a la main, les montants pourraient aller chez eux.
+    try:
+        attendu = _json(REGLAGES).get("chat_id")
+    except ValueError as e:
+        return "refuse", raison(e)
+    if not attendu:
+        return "refuse", "chat_id absent de brief_direction_reglages.json"
+    if str(attendu) != str(chat):
+        return "refuse", "le Telegram relié au bot a changé : vérifier avant d'envoyer"
     try:
         tg_perso._api(token, "sendMessage", chat_id=chat, text=texte, disable_web_page_preview=True)
         return "envoye", ""
@@ -389,7 +427,17 @@ def envoyer_prive(texte: str) -> Tuple[str, str]:
         return "incertain", raison(e)
 
 
-def tour(maintenant: Optional[datetime] = None, *, fichier=None, reglages=None,
+def tour(maintenant: Optional[datetime] = None, **k) -> str:
+    """Un passage, un seul a la fois (« deja en cours » sinon). Voir _passage."""
+    if not _TOUR.acquire(blocking=False):
+        return "deja en cours"
+    try:
+        return _passage(maintenant, **k)
+    finally:
+        _TOUR.release()
+
+
+def _passage(maintenant: Optional[datetime] = None, *, fichier=None, reglages=None,
          sources: Optional[Dict[str, Callable]] = None,
          envoyer: Optional[Callable[[str], Tuple[str, str]]] = None) -> str:
     """Un passage. Rend ce qui s'est passe : « hors heures », « deja fait »,
@@ -404,7 +452,7 @@ def tour(maintenant: Optional[datetime] = None, *, fichier=None, reglages=None,
         # sans l'etat, impossible de savoir s'il est deja parti : on se tait
         print(f"[brief] {raison(e)} : aucun brief tant que ce fichier est cassé", flush=True)
         return "illisible"
-    journal = [x for x in etat.get("journal") or [] if isinstance(x, dict)]
+    journal = _journal(etat)
     aujourdhui = maintenant.date().isoformat()
     x = next((j for j in journal if j.get("le") == aujourdhui), None)
     m = mode(reglages)
@@ -468,7 +516,7 @@ def register(app, deps: Dict[str, Any]) -> None:
         if not deps["is_auth"]() or not deps["is_proprio"]():
             return redirect("/")
         try:
-            journal = _json(FICHIER).get("journal") or []
+            journal = _journal(_json(FICHIER))
         except ValueError as e:
             return Response(html.escape(raison(e)), status=500, mimetype="text/plain")
         r = Response(page_html(journal, mode()), mimetype="text/html")
