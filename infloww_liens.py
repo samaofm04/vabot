@@ -4861,8 +4861,10 @@ def messages_discord(t: Mapping[str, Any], url: str = "") -> List[Dict[str, Any]
 # ─── Discord : l'envoi ───────────────────────────────────────────────────
 def discord_actif() -> bool:
     """L'interrupteur du salon. Absent, illisible ou autre chose que `true` :
-    coupé. Le propriétaire : « le format du salon, on fait après »."""
-    return _lire_json(CONFIG_FICHIER).get("discord_actif") is True
+    coupé. Le propriétaire : « le format du salon, on fait après ». Jamais lu
+    dans la copie .prev : effacer le fichier pour couper rallumait l'envoi."""
+    d = safe_json.load_reglages(CONFIG_FICHIER, interrupteurs=("discord_actif",))
+    return isinstance(d, dict) and d.get("discord_actif") is True
 
 
 def jeton() -> str:

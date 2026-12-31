@@ -92,15 +92,26 @@ def _etat_vide() -> Dict[str, Any]:
 
 
 def charger() -> Dict[str, Any]:
-    e = safe_json.load(ETAT, None)
+    """« couper » ne vient jamais de la copie .prev : effacer le fichier pour
+    arreter rallumait la coupure automatique. Les appareils toleres et les
+    coupures en cours, eux, en sont repris."""
+    e = safe_json.load_reglages(ETAT, interrupteurs=("couper",))
     base = _etat_vide()
     if isinstance(e, dict):
         base.update(e)
+    base["couper"] = base["couper"] is True
     return base
 
 
 def sauver(e: Dict[str, Any]) -> None:
     safe_json.write(ETAT, e)
+
+
+def _garder(e: Dict[str, Any]) -> None:
+    """sauver, pour la boucle : elle a lu l'etat avant d'interroger MyPuls.
+    L'interrupteur du disque l'emporte, sinon elle effacait une extinction
+    faite entre-temps."""
+    sauver({**e, "couper": charger()["couper"]})
 
 
 # ------------------------------------------------------------ MyPuls ----
@@ -338,7 +349,7 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         if avant_ok is not False or etat["lecture"].get("erreur") != lu["erreur"]:
             msgs.append({"genre": "aveugle", "erreur": lu["erreur"]})
         etat["lecture"] = {"ok": False, "depuis": maintenant, "erreur": lu["erreur"]}
-        sauver(etat)
+        _garder(etat)
         return msgs
     if avant_ok is False:
         msgs.append({"genre": "revu"})
@@ -370,7 +381,7 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         info = None
         if verdict == "ip_manquante":
             raison_sans_coupe = "MyPuls ne donne pas l'IP d'un des appareils : impossible de dire si c'est le même endroit"
-        elif not etat.get("couper", False):
+        elif not charger()["couper"]:           # relu : eteint pendant la lecture de MyPuls compte
             raison_sans_coupe = "« Anti double appareil » est éteint"
         else:
             try:
@@ -405,7 +416,7 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
     # Les signalements de plus de deux jours ne servent plus a rien.
     etat["signales"] = {k: v for k, v in etat["signales"].items()
                         if maintenant - float(v) < 2 * 86400}
-    sauver(etat)
+    _garder(etat)
     return msgs
 
 

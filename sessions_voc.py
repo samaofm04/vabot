@@ -149,9 +149,13 @@ def config() -> dict:
     except OSError:
         sig = None
     if _CACHE["sig"] != sig or _CACHE["data"] is None:
-        brut = safe_json.load(FICHIER_CFG, default={}) or {}
-        if not isinstance(brut, dict):
-            brut = {}
+        brut = safe_json.load_reglages(FICHIER_CFG, {}, interrupteurs=("direct_actif", "resume_actif"))
+        if safe_json.reglage_perdu(FICHIER_CFG):
+            # Ces deux envois sont allumes par defaut : un reglage efface ou
+            # abime les rallumait alors qu'il disait « coupe ».
+            print(f"[sessions] {FICHIER_CFG.name} efface ou illisible : session en direct et bilan "
+                  f"coupes ; pour les rallumer : direct_actif et resume_actif a true dans ce fichier", flush=True)
+            brut = {**brut, "direct_actif": False, "resume_actif": False}
         _CACHE.update(sig=sig, data=_completer(brut))
     return dict(_CACHE["data"])
 
@@ -221,7 +225,7 @@ def _completer(brut: dict) -> dict:
         # le bilan des que le proprietaire a cree « session-bilan ».
         "salon_direct": str(brut.get("salon_direct") or "session"),
         "salon_bilan": str(brut.get("salon_bilan") or "bilan"),
-        "direct_actif": bool(brut.get("direct_actif", True)),
+        "direct_actif": brut.get("direct_actif", True) in (True, 1),
         # Toutes les combien de minutes le message en direct est reecrit.
         # Discord limite les editions ; quatre minutes est le rythme demande,
         # et il reste tres loin des plafonds.
@@ -238,7 +242,7 @@ def _completer(brut: dict) -> dict:
         # retenait n'etait pas le principe mais la destination : poster la
         # liste des absents dans le salon ou tout le monde parle n'est pas la
         # meme chose que la poser dans un salon fait pour ca.
-        "resume_actif": bool(brut.get("resume_actif", True)),
+        "resume_actif": brut.get("resume_actif", True) in (True, 1),
         # Heure du resume, dans le fuseau de reference.
         "resume_heure": _entier(brut.get("resume_heure"), 8, 0, 23),
     }
@@ -285,6 +289,7 @@ def ecrire_config(nouvelle: dict) -> dict:
     propre = _completer(nouvelle if isinstance(nouvelle, dict) else {})
     FICHIER_CFG.parent.mkdir(parents=True, exist_ok=True)
     safe_json.write(FICHIER_CFG, propre)
+    safe_json.garder_trace(FICHIER_CFG)
     _CACHE.update(sig=None, data=None)
     return propre
 

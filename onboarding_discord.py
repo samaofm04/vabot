@@ -89,12 +89,15 @@ def _lire(chemin: Path, defaut):
 
 
 def config() -> Dict[str, Any]:
-    return _lire(CONFIG_FICHIER, {})
+    # « actif » ne vient jamais de la copie .prev : effacer le fichier pour
+    # couper rallumait la publication dans le salon des VA.
+    d = safe_json.load_reglages(CONFIG_FICHIER, interrupteurs=("actif",))
+    return d if isinstance(d, dict) else {}
 
 
 def actif() -> bool:
     c = config()
-    return bool(c.get("actif")) and bool(c.get("salon"))
+    return c.get("actif") in (True, 1) and bool(c.get("salon"))      # « non » en toutes lettres n'allume pas
 
 
 def _etat() -> Dict[str, Any]:

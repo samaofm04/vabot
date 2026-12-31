@@ -268,10 +268,17 @@ def _nom_membre(uid: str, cache: dict) -> str:
 
 # ── L'état ──────────────────────────────────────────────────────────────────
 
+MODES = ("arret", "essai", "tous")
+
+
 def _charger() -> dict:
-    d = safe_json.load(ETAT, default={}) or {}
+    # Le mode : jamais de la copie .prev. Elle disait encore « tous », et
+    # effacer le fichier pour arrêter relançait l'envoi des logins. Les
+    # messages déjà postés, eux, en sont repris : sinon ils partiraient en double.
+    d = safe_json.load_reglages(ETAT)
     d = d if isinstance(d, dict) else {}
-    d.setdefault("mode", "arret")           # arret | essai | tous
+    if d.get("mode") not in MODES:
+        d["mode"] = "arret"
     d.setdefault("salons", {})
     d.setdefault("alertes", {})
     return d
@@ -282,12 +289,18 @@ def _sauver(etat: dict) -> None:
         print("[proxeasy] état non enregistré (écriture refusée)", flush=True)
 
 
+def _garder(etat: dict) -> None:
+    """_sauver, pour le relevé : il a lu l'état il y a plusieurs secondes. Le
+    mode du disque l'emporte, sinon il effaçait un arrêt fait entre-temps."""
+    _sauver({**etat, "mode": _charger()["mode"]})
+
+
 def etat() -> dict:
     return _charger()
 
 
 def choisir_mode(mode: str) -> tuple[bool, str]:
-    if mode not in ("arret", "essai", "tous"):
+    if mode not in MODES:
         return False, "mode inconnu"
     with _VERROU:
         d = _charger()
@@ -369,7 +382,7 @@ def _tenir(etat: dict, salon: str, sid: int, valeurs: list) -> str:
         # jeu au tour suivant et effacer ces deux-là, pas les laisser en double
         etat["salons"][salon] = {"service": sid, "messages": nouveaux, "poste_le": maintenant,
                                  "verifie_le": maintenant, "anciens": ids + restes}
-        _sauver(etat)
+        _garder(etat)
     for mid in ids + restes:
         try:
             _discord("DELETE", f"/channels/{salon}/messages/{mid}")
@@ -403,7 +416,7 @@ def _synchroniser() -> dict:
     k = cle()
     if not k:
         bilan["erreur"] = "aucune clé ProxEasy enregistrée"
-        _sauver(d)
+        _garder(d)
         return bilan
     try:
         servs = {}
@@ -423,14 +436,14 @@ def _synchroniser() -> dict:
             _alerter(d, "cle", f"⚠️ ProxEasy refuse la clé API ({e}) : les logins des salons proxy ne "
                                "sont plus mis à jour. Recolle-la sur youl4b.com › Settings › "
                                "Intégrations › Clé ProxEasy.")
-        _sauver(d)
+        _garder(d)
         return bilan
     try:
         _parcourir(d, bilan, servs, k)
     except Erreur as e:
         bilan["erreur"] = f"Discord : {e}"
         print(f"[proxeasy] relevé interrompu : {e}", flush=True)
-    _sauver(d)
+    _garder(d)
     return bilan
 
 
@@ -482,6 +495,12 @@ def _parcourir(d: dict, bilan: dict, servs: dict, k: str) -> None:
         ligne["actif"] = actif
         if not actif:
             continue
+        if _charger()["mode"] != mode:
+            # coupé par le fichier pendant ce relevé : les salons suivants
+            # recevaient quand même leurs logins
+            bilan["erreur"] = "réglage changé pendant le relevé : arrêté là"
+            print("[proxeasy] réglage changé pendant le relevé : arrêté là", flush=True)
+            break
         try:
             valeurs = identifiants(sid, k)
             lien = rotation(d, sid)
@@ -497,7 +516,7 @@ def _parcourir(d: dict, bilan: dict, servs: dict, k: str) -> None:
             if 0 <= e.statut < 500 and e.statut != 429:
                 _alerter(d, f"proxy:{cid}", f"⚠️ <#{cid}> : logins de pe-{sid} non tenus ({e}). "
                                             "Ils ne sont plus mis à jour.")
-        _sauver(d)
+        _garder(d)
     # un salon renommé ou supprimé ne garde pas son alerte ouverte pour toujours
     presents = {str(c["id"]) for _, _, c in salons}
     for cle_a in [a for a in d["alertes"] if ":" in a and a.split(":", 1)[1] not in presents]:

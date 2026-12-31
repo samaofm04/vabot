@@ -3,6 +3,7 @@
 ecrit dans un dossier temporaire.
     python tests_alertes_fans.py
 """
+import json
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -150,6 +151,106 @@ verifier("sortis des archives avec leurs droits, toujours caches",
              for k, x in d["salons"].items() for m, c, j in CREES if c == f"/channels/{x['id']}"))
 CREES.clear(); af.installer(C)
 verifier("ensuite, plus rien ne bouge", CREES == [])
+
+# ─── l'interrupteur ───
+# La copie de secours (.prev) dit « en_ligne », le fichier ne le dit plus.
+# Lu DEUX fois : safe_json.load remettait la copie a la place du fichier.
+F = af.FICHIER_ETAT
+SALONS = {"1733": {"id": "s", "marche": "MYM", "nom": "x"}}
+COPIE = {"mode": "en_ligne", "salons": SALONS, "messages": {}}
+
+
+def poser(contenu, copie=COPIE):
+    for _ in range(2):
+        af.safe_json.write(F, copie)
+    F.unlink() if contenu is None else F.write_text(contenu, encoding="utf-8")
+
+
+def mode_lu():
+    m = af.etat().get("mode")
+    return m if isinstance(m, str) else repr(m)
+
+
+CASSES = (("efface", None), ("abime", '{"mode": "en_ligne"'), ("vide", ""), ("liste", '["en_ligne"]'),
+          ("mode d'un autre type", '{"mode": ["en_ligne"]}'), ("mot inconnu", '{"mode": "Reel"}'))
+for cas, contenu in CASSES:
+    poser(contenu)
+    verifier(f"reglage {cas}, copie de secours allumee : essai", [mode_lu(), mode_lu()] == ["essai"] * 2)
+    verifier(f"... et la lecture ne reecrit rien ({cas})", not F.exists() if contenu is None
+             else F.read_text(encoding="utf-8") == contenu)
+    if cas in ("efface", "abime", "vide", "liste"):
+        verifier(f"... les salons sont repris de la copie, pas recrees ({cas})", af.etat()["salons"] == SALONS)
+    if contenu is None or "{" not in contenu:
+        FANS[:] = [("99", "Chris", T0)]
+        tour(5)
+        verifier(f"... un passage entier ne notifie personne ({cas})", [a[0] for a in APPELS] == ["POST"]
+                 and APPELS[0][2]["allowed_mentions"] == {"parse": []} and mode_lu() == "essai")
+for mot, attendu in (("en_ligne", "en_ligne"), ("reel", "en_ligne"), ("essai", "essai")):
+    poser(json.dumps({**COPIE, "mode": mot}), {**COPIE, "mode": "essai" if attendu == "en_ligne" else "en_ligne"})
+    verifier(f"fichier sain qui dit {mot} : {attendu}", mode_lu() == attendu)
+
+COUPE = json.dumps({**COPIE, "mode": "essai"})
+# Un passage dure le temps de lire MyPuls : couper pendant ce temps-la doit tenir.
+for geste in ("effacer", "ecrire essai"):
+    poser(json.dumps(COPIE))
+    APPELS.clear()
+
+    def lire_puis_couper(c, m):
+        F.unlink() if geste == "effacer" else F.write_text(COUPE, encoding="utf-8")
+        return [{"fan": "99", "nom": "Chris", "at": T0.isoformat(), "age": 5}]
+    af.passage(api, COMPTE, EQUIPE, T0 + timedelta(minutes=5), lire=lire_puis_couper, pris=pris)
+    verifier(f"{geste} pendant un passage : coupe, et la fin du passage ne rallume pas",
+             APPELS[0][2]["allowed_mentions"] == {"parse": []} and mode_lu() == "essai")
+
+# En ligne, les chatteurs VOIENT les salons : couper par le fichier doit aussi les refermer.
+import mypuls
+import presence_mypuls
+af.lire_prises, presence_mypuls.ids_par_nom, mypuls._load_chatters = lambda: None, lambda: {}, lambda: {}
+mypuls.api_creators_cached = lambda: [{"id": 1733, "pseudo": "Emmabrn", "platform": "mym", "active": True}]
+pt._id_role = lambda nom: "r" + str(len(nom))
+REFUS = [False]
+VUS = []
+
+
+def discord(m, c, json=None):
+    VUS.append((m, c, json))
+    return (500 if REFUS[0] and m == "PATCH" else 200), {"id": "1"}
+
+
+pt._api = discord
+poser(json.dumps({**COPIE, "mode": "essai"}), {**COPIE, "mode": "essai"})
+af.un_tour(lambda m: [])
+verifier("en essai depuis toujours : aucun droit touche", not any(m == "PATCH" for m, _c, _j in VUS))
+af.ouvrir("en_ligne"); af.ouvrir("en_ligne")
+F.unlink(); VUS.clear(); REFUS[0] = True
+af.en_attente = lambda c, m: [{"fan": "99", "nom": "Chris", "at": T0.isoformat(), "age": 5}]
+af.un_tour(lambda m: EQUIPE["MYM"])
+verifier("salon pas referme (Discord refuse) : rien n'y est ecrit", not any(m == "POST" for m, _c, _j in VUS))
+REFUS[0] = False; VUS.clear()
+af.un_tour(lambda m: EQUIPE["MYM"])
+droits = [j["permission_overwrites"] for m, _c, j in VUS if m == "PATCH"]
+verifier("efface apres une ouverture : les chatteurs ne voient plus le salon",
+         len(droits) == 1 and not any(o["type"] == 0 and o["id"] != "g" for o in droits[0]) and mode_lu() == "essai")
+VUS.clear(); af.un_tour(lambda m: EQUIPE["MYM"])
+verifier("... referme une seule fois", not any(m == "PATCH" and "permission_overwrites" in (j or {}) for m, _c, j in VUS))
+
+# Un salon supprime a la main, un autre refuse : les suivants se referment quand meme.
+TROIS = {n: {"id": n, "marche": "MYM", "nom": n} for n in ("s404", "s500", "sbon")}
+poser(None, {**COPIE, "salons": TROIS, "droits": "en_ligne"}); VUS.clear()
+CODES = {"/channels/s404": 404, "/channels/s500": 500}
+pt._api = lambda m, c, json=None: (VUS.append((m, c, json)), (CODES.get(c, 200) if m == "PATCH" else 200, {"id": "1"}))[1]
+ferme = af._refermer()
+verifier("un refus n'empeche pas de refermer les salons suivants",
+         "/channels/sbon" in [c for m, c, _j in VUS if m == "PATCH"] and ferme is False)
+CODES.pop("/channels/s500")
+verifier("un salon supprime ne bloque pas les alertes pour toujours", af._refermer() is True and af._refermer() is True)
+verifier("... mais ouvrir dit toujours qu'un salon manque", af.ouvrir("en_ligne")["ok"] is False)
+pt._api = discord
+
+poser(json.dumps(COPIE)); [af.un_tour(lambda m: EQUIPE["MYM"]) for _ in range(2)]; F.unlink(); VUS.clear()
+af.un_tour(lambda m: EQUIPE["MYM"])
+verifier("mis en ligne a la main, puis efface : referme aussi",
+         any(m == "PATCH" and "permission_overwrites" in (j or {}) for m, _c, j in VUS) and mode_lu() == "essai")
 
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:

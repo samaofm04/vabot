@@ -140,6 +140,12 @@ def _norm(t: Any) -> str:
 
 
 def _lire(p: Path) -> Dict[str, Any]:
+    if p == F_REGLAGES:
+        # « actif » ne vient jamais de la copie .prev : elle disait encore
+        # « active », et effacer le fichier pour arreter rallumait le bot. Le
+        # token, le lien et les textes, eux, en sont repris.
+        d = safe_json.load_reglages(p, interrupteurs=("actif",))
+        return {**d, "actif": d["actif"] is True} if isinstance(d, dict) and "actif" in d else d or {}
     d = safe_json.load(str(p), default=None)
     return d if isinstance(d, dict) else {}
 

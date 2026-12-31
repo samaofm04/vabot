@@ -54,12 +54,17 @@ def dire(cle: str, texte: str) -> None:
 
 
 def etat() -> Dict[str, Any]:
-    d = safe_json.load(str(ETAT), default=None)
+    # « pole.ouvert » (la liste des VA est publiee) ne vient jamais de la copie
+    # .prev : effacer le fichier pour couper la rallumait. Les noms valides et
+    # les anciens pseudos, eux, en sont repris.
+    d = safe_json.load_reglages(ETAT, interrupteurs=("pole.ouvert",))
     d = d if isinstance(d, dict) else {}
     for k in ("racines", "avant", "poses", "fermes", "salons", "messages", "pole"):
         d.setdefault(k, {})
     for k in ("noms", "proposes", "avant"):
         d["pole"].setdefault(k, {})
+    if "ouvert" in d["pole"]:
+        d["pole"]["ouvert"] = d["pole"]["ouvert"] in (True, 1)       # « non » en toutes lettres n'ouvre pas
     return d
 
 
