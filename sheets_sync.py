@@ -1221,7 +1221,7 @@ def _valeur_perimee(photo_id: dict, u: str, champ: str, valeur_locale) -> bool:
     return (vals or "") != (valeur_locale or "")   # photo fournie à la main (bancs de test)
 
 
-def _noms(liste, maxi: int = 8) -> str:
+def _noms(liste, maxi: int = 5) -> str:
     """« @a, @b … +3 » : des noms, pas seulement un nombre."""
     liste = [str(x) for x in liste]
     return ", ".join(liste[:maxi]) + (f" … +{len(liste) - maxi}" if len(liste) > maxi else "")
@@ -1775,7 +1775,16 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
         # Tout de suite, comme après une modification : au passage suivant, cinq
         # minutes plus tard, l'envoi écraserait ce qu'on a tapé entre-temps.
         push_all_async(data)
-    _extra = f" · {len(skipped_tomb)} bloqué(s) (supprimés sur le site il y a < 15 min — réessaie dans quelques minutes)" if skipped_tomb else ""
+    _extra = ""
+    if blocked_del:
+        # EN PREMIER : Discord coupe le message à 1990 caractères, et c'est la
+        # seule de ces lignes qui attend une décision.
+        _extra += ("\n" + f"⚠️ **{blocked_del} suppression(s) RETENUES** (garde anti-effacement : "
+                   f"quasi-effacement total d'une identité). Si c'est VOULU, relance "
+                   f"`/sheetsync pull force:True` pour les appliquer.")
+    if skipped_tomb:
+        _extra += (f" · {len(skipped_tomb)} bloqué(s) (supprimés sur le site il y a < 15 min — "
+                   f"réessaie dans quelques minutes)")
     if conflits:
         _extra += (f" · {conflits} valeur(s) du Sheet ignorée(s) (modifiées sur le site "
                    f"pendant la lecture des classeurs — le site fait foi, le push "
@@ -1816,10 +1825,6 @@ def _merge_sheet_into_data(sheet: dict, jb, force_delete: bool = False,
     if inconnus:
         _extra += (f" · {len(inconnus)} onglet(s) de comptes ignoré(s), leur nom ne dit ni une "
                    f"identité ni « identité VA » : {_noms(inconnus)}")
-    if blocked_del:
-        _extra += (f"" + chr(10) + f"⚠️ **{blocked_del} suppression(s) RETENUES** (garde anti-effacement : "
-                   f"quasi-effacement total d'une identité). Si c'est VOULU, relance "
-                   f"`/sheetsync pull force:True` pour les appliquer.")
     # Un cycle qui n'écrit RIEN n'est pas forcément un cycle sans histoire : la
     # protection anti-écrasement agit précisément dans ces cycles-là. Le motif
     # PULL_SIGNALE force l'appelant à remonter ses compteurs au lieu de

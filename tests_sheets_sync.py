@@ -881,6 +881,19 @@ try:
           res.outcome == ss.PULL_SIGNALE and res.compteurs.get("inconnus") == 1
           and "« lolla » (2)" in _m and "Mes notes" not in _m, _m)
 
+    # /sheetsync coupe son message à 1990 caractères (limite de Discord).
+    _JB.state = etat_gros(40)
+    vu_par_le_sheet()
+    _long = lambda i: f"compte.au.nom.tres.long.{i:05d}"
+    res = pull({"lola": _feuille(["a0", "", "", "", "Andry"], *[[_long(i), "P", "", "", "Andry"] for i in range(12)],
+                                 *[[_long(i), "Q", "", "", "Andry"] for i in range(12)]),
+                **{f"onglet au nom vraiment très long, numéro {i}": _feuille(_U1) for i in range(12)}})
+    _m = ss.pull_message(res)
+    check("message coupé par Discord : l'alerte « suppressions RETENUES » passe avant les listes de noms",
+          res.compteurs.get("retenues") == 39 and "RETENUES" in _m[:700] and "force:True" in _m[:700], (len(_m), _m))
+    check("… et les listes restent courtes : le tout tient dans un message",
+          len(_m) <= 1990 and "+7" in _m, len(_m))
+
     # Un seul classeur (l'ancien réglage) : la même lecture, pas une copie.
     _o8 = ss._open_sheet
     ss._open_sheet = lambda: types.SimpleNamespace(worksheets=lambda: [
