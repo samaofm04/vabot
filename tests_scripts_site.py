@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -132,7 +133,9 @@ class Faux:
         l = [{k: v for k, v in s.items() if k != "steps"} for s in self.scripts.values()]
         return {"data": l[a["pageIndex"] * a["pageSize"]:][:a["pageSize"]], "total": len(l)}
 
-    def f_get_script(self, a): return {"script": self.scripts[a["scriptId"]]}
+    def f_get_script(self, a):
+        # Comme le vrai (relevé le 31/12/2026) : ni « premier », ni l'ordre, ni le dossier ; seule la ligne de list_scripts les donne.
+        return {"script": {k: v for k, v in self.scripts[a["scriptId"]].items() if k not in ("firstScriptToUse", "sendOrder", "folderId")}}
     def f_list_script_folders(self, a): return {"folders": self.dossiers}
     def f_create_script(self, a): return {"script": self.pose(a)}
     def f_update_script(self, a): return self.pose(a, self.scripts[a["scriptId"]])
@@ -812,11 +815,14 @@ ok("réunis sans avoir les mêmes étapes : le travail d'ici reste, et les ligne
    bool(x) and x["cle"] == nuit["cle"] and x["oc_id"] == nuit["oc_id"] and [e["message"] for e in x["etapes"]] == ["tout autre chose"]
    and f_.get("debut") == ["BLEU DU SITE", "DEBUT DE MYPULS"] and f_.get("fin") == ["FIN DE MYPULS"] and f_.get("orphelins") == ["TRANSITION DE MYPULS"]
    and len([s for s in d["scripts"] if "38. NUIT" in s["nom"]]) == 1 and not ecrits())
+ok("… et les deux versions sont proposées (avant : « pas pareil que MyPuls », sans rien pour voir la sienne)",
+   bool(x) and x["mp"]["etat"] == "conflit" and ("tout autre chose", "un") in [(z["avant"], z["apres"]) for z in x.get("choix_mp") or []])
 d = relire()
 f_ = sc.lire("emma")["scripts"].get(nuit["cle"]) or {}
 ok("… et la lecture suivante n'y change rien (ni doublon de ligne, ni script en plus, ni étape perdue)",
    f_.get("orphelins") == ["TRANSITION DE MYPULS"] and f_.get("debut") == ["BLEU DU SITE", "DEBUT DE MYPULS"] and [e["message"] for e in f_.get("etapes") or []] == ["tout autre chose"]
-   and len([s for s in d["scripts"] if "38. NUIT" in s["nom"]]) == 1 and seul(d, cle=nuit["cle"])["mp"]["etat"] in ("different", "conflit") and not ecrits())
+   and len([s for s in d["scripts"] if "38. NUIT" in s["nom"]]) == 1 and seul(d, cle=nuit["cle"])["mp"]["etat"] == "conflit"
+   and "choix_mp" in seul(d, cle=nuit["cle"]) and not ecrits())
 
 # --- pas le même contenu des deux côtés : relié, mais deux versions à choisir
 F.pose({"name": "33. MATIN", "description": "desc OC", "steps": [{"message": "version onlychat", "price": 0, "mediaIds": ["oc2"]}]})
@@ -1215,7 +1221,106 @@ except sc.Refus:
 v_ = sc.lire("emma")["remplis"]["env4"]
 ok("MyPuls muet pendant un nouvel essai : dit, pas compté comme un essai, et pas relancé à chaque rafraîchissement",
    "panne d'essai" in dit_ and n1 == 1 and apres == 1 and v_.get("essais") == 1 and time.time() - v_["le"] < 60 and v_.get("restent") == ["u2"] and not MP_PANNE)
+ok("… la panne est comptée à part, et allonge l'attente du prochain essai", v_.get("pannes") == 1
+   and not sc._a_retenter({**v_, "le": time.time() - 200}, {"u2": "9331"}) and sc._a_retenter({**v_, "le": time.time() - 300}, {"u2": "9331"}))
+ok("MyPuls qui refuse à chaque nouvel essai : on n'insiste pas sans fin",
+   not sc._a_retenter({"restent": ["x"], "essais": 1, "pannes": 7, "le": 0}, {"x": "1"}) and sc._a_retenter({"restent": ["x"], "essais": 1, "pannes": 6, "le": 0}, {"x": "1"}))
 MP_PANNE[:] = []
+d_ = sc.lire("emma")
+d_["remplis"]["env4"]["le"] -= 300
+sc._ecrire("emma", d_)
+sc.remplir(m_)                          # MyPuls répond de nouveau ; le fichier manque toujours
+v2_ = sc.lire("emma")["remplis"]["env4"]
+ok("… et la panne reste comptée après un essai où MyPuls a répondu", v2_.get("essais") == 2 and v2_.get("pannes") == 1 and v2_.get("restent") == ["u2"])
+# un numéro en double et un retardataire dans la même étape du Drive
+MP_DOSSIERS["934"] = ("74. DOUBLE RETARD", [("9340", "", 0), ("9341", "", 1)])
+ARR[:] = [{"id": "env5", "dossier": {"id": "934", "nom": "74. DOUBLE RETARD"}, "suite": {"etapes": [["d1", "d2"], ["d3", "d4"]]},
+           "numeros": {"d1": "9340", "d2": "9341", "d3": "9340", "d4": "9343"}}]
+sc._CACHE.clear()
+sc.remplir(m_)
+sc._CHERCHE["env5"] -= 600
+r1 = sc.remplir(m_)
+MP_DOSSIERS["934"][1].append(("9343", "", 3))
+d_ = sc.lire("emma")
+d_["remplis"]["env5"]["le"] -= 300
+sc._ecrire("emma", d_)
+r2 = sc.remplir(m_)
+ok("un numéro en double et un retardataire dans la même étape : le retardataire ne suit pas le numéro faux dans l'étape d'un autre",
+   r1.get("restent") == ["d3", "d4"] and r2.get("restent") == ["d3"] and r2.get("doubles") == 1 and medias_de("74. DOUBLE RETARD") == [["9340", "9341"], ["9343"]])
+# un second envoi du Drive dans le même dossier, après l'envoi du script sur OnlyChat (ses médias y portent le numéro d'OnlyChat)
+MP_DOSSIERS["935"] = ("75. DEUX ENVOIS", [("9350", "", 0), ("9351", "", 1)])
+ARR[:] = [{"id": "env6", "dossier": {"id": "935", "nom": "75. DEUX ENVOIS"}, "suite": {"etapes": [["e1", "e2"]]}, "numeros": {"e1": "9350", "e2": "9351"}}]
+sc._CACHE.clear()
+sc.remplir(m_)
+d_ = sc.lire("emma")
+s_ = next(s for s in d_["scripts"].values() if s["nom"] == "75. DEUX ENVOIS")
+d_["paires"].update({"9350": "oc_u0", "9351": "oc_u1"})
+s_["etapes"][0]["medias"] = [{"src": "oc", "id": "oc_u0"}, {"src": "oc", "id": "oc_u1"}]       # comme au retour d'un envoi sur OnlyChat
+sc._ecrire("emma", d_)
+MP_DOSSIERS["935"][1].append(("9352", "", 2))
+ARR.append({"id": "env7", "dossier": {"id": "935", "nom": "75. DEUX ENVOIS"}, "suite": {"etapes": [["e1", "e2", "e3"]]},
+            "numeros": {"e1": "9350", "e2": "9351", "e3": "9352"}})
+sc._CACHE.clear()
+r = sc.remplir(m_)
+ok("second envoi du Drive dans le même dossier après l'envoi du script sur OnlyChat : ce qui y est déjà (sous son numéro OnlyChat) n'est pas remis",
+   r.get("places") == 1 and medias_de("75. DEUX ENVOIS") == [["oc_u0", "oc_u1"], ["9352"]])
+# le premier fichier d'une étape arrive en retard : il reprend sa place du Drive
+MP_DOSSIERS["936"] = ("76. ORDRE", [("9361", "", 1), ("9362", "", 2)])
+ARR[:] = [{"id": "env8", "dossier": {"id": "936", "nom": "76. ORDRE"}, "suite": {"etapes": [["o1", "o2", "o3"]]}, "numeros": {"o1": "9360", "o2": "9361", "o3": "9362"}}]
+sc._CACHE.clear()
+sc.remplir(m_)
+sc._CHERCHE["env8"] -= 600
+sc.remplir(m_)
+MP_DOSSIERS["936"][1].insert(0, ("9360", "", 0))
+d_ = sc.lire("emma")
+d_["remplis"]["env8"]["le"] -= 300
+sc._ecrire("emma", d_)
+r = sc.remplir(m_)
+ok("le premier fichier d'une étape arrive en retard : il reprend sa place du Drive, pas la fin de l'étape",
+   r.get("places") == 3 and r.get("restent") == [] and medias_de("76. ORDRE") == [["9360", "9361", "9362"]])
+# MyPuls refuse le dossier d'un envoi dès le premier essai : les envois suivants ne restent pas bloqués derrière lui
+MP_DOSSIERS["937"] = ("77. REFUSE", [("9370", "", 0)])
+MP_DOSSIERS["938"] = ("78. SUIVANT", [("9380", "", 0)])
+ARR[:] = [{"id": "env10", "dossier": {"id": "937", "nom": "77. REFUSE"}, "suite": {"etapes": [["v1"]]}, "numeros": {"v1": "9370"}},
+          {"id": "env11", "dossier": {"id": "938", "nom": "78. SUIVANT"}, "suite": {"etapes": [["w1"]]}, "numeros": {"w1": "9380"}}]
+sc._CACHE.clear()
+MP_PANNE[:] = [("list_media", "dossier introuvable")]
+MP_APPELS.clear()
+try:
+    sc.remplir(m_)
+    dit_ = ""
+except sc.Refus as ex:
+    dit_ = str(ex)
+r = sc.remplir(m_)                          # le passage d'après (la page redemande toutes les 6 s)
+ok("MyPuls refuse le dossier d'un envoi au premier essai : dit, pas redemandé tout de suite, et l'envoi suivant est rangé quand même",
+   "dossier introuvable" in dit_ and r.get("places") == 1 and medias_de("78. SUIVANT") == [["9380"]] and medias_de("77. REFUSE") is None
+   and len([1 for n, a in MP_APPELS if n == "list_media" and a.get("collection_id") == "937"]) == 1 and not MP_PANNE)
+ARR[:] = ARR[:1]
+r = sc.remplir(m_)
+ok("… tant qu'il attend, la carte dit pourquoi (pas « MYM le range… », qui ferait redemander la page toutes les 2 s)",
+   "dossier introuvable" in r.get("refus", "") and "attend" not in r)
+
+
+def plus_tard(s):
+    q = sc._REFUSE["env10"]
+    sc._REFUSE["env10"] = (q[0] - s, q[1], q[2])
+
+
+plus_tard(150)                              # deux minutes passées : nouvel essai, refusé encore
+MP_PANNE[:] = [("list_media", "dossier introuvable")]
+try:
+    sc.remplir(m_)
+    dit_ = ""
+except sc.Refus as ex:
+    dit_ = str(ex)
+plus_tard(150)                              # deux minutes après ce second refus : pas encore
+MP_APPELS.clear()
+r = sc.remplir(m_)
+ok("… un second refus allonge l'attente (2 min, 4, 8… une heure au plus)",
+   "dossier introuvable" in dit_ and sc._REFUSE["env10"][1] == 2 and "refus" in r and not [1 for n, a in MP_APPELS if n == "list_media"] and not MP_PANNE)
+plus_tard(600)
+sc.remplir(m_)
+ok("… et il est rangé dès que MyPuls le montre", medias_de("77. REFUSE") == [["9370"]] and "env10" not in sc._REFUSE)
 # la file envoie au vault d'un autre compte de la même model (sa fiche MYM) : cette fiche-ci ne range rien et ne note rien
 ARR[:] = [{"id": "env9", "dossier": {"id": "930", "nom": "70. DRIVE"}, "suite": {"etapes": [["k1"]]}, "numeros": {"k1": "9303"}}]
 sc.sd.te.comptes = lambda: {sc._dk(m_): 424242}
@@ -1392,6 +1497,31 @@ with contextlib.redirect_stdout(journal_):
 ok("deux titres ONLYCHAT pour un seul script d'OnlyChat : aucun n'est relié, et le journal le dit",
    [s["oc_id"] for s in d["scripts"] if s["marque"]] == ["", ""] and sc._SYNCHRO["emma"]["bilan"]["ambigus"] == 1
    and "même nom avec la marque" in journal_.getvalue() and "77. JUMEAUX" in journal_.getvalue())
+h_ = seul(d, nom="77. JUMEAUX")                          # le reflet, relié au script d'OnlyChat
+journal_ = io.StringIO()
+with contextlib.redirect_stdout(journal_):
+    relire()                                            # rien de neuf à dire
+    F.appels.clear()
+    s_, r = post("agir", m="emma", action="premier", cle=h_["cle"], val=True)      # un bouton de la liste : relecture légère
+    leger_ = "get_script" not in [n for n, _ in F.appels]
+    d = relire()
+ok("… dit une seule fois : ni la lecture suivante, ni un bouton de la liste (relecture légère) ne le font redire",
+   s_ == 200 and leger_ and "même nom avec la marque" not in journal_.getvalue() and sc._SYNCHRO["emma"]["bilan"]["ambigus"] == 1
+   and [s["oc_id"] for s in d["scripts"] if s["marque"]] == ["", ""])
+# un script relié et un script marqué du même nom que le site ne sait pas réunir : ils restent deux, et c'est dit
+a_zero()
+F.pose({"name": "92. DEUX", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}]})
+reflet = seul(relire(), nom="92. DEUX")
+reflet["debut"] = ["BLEU"]
+post("enregistrer", m="emma", cle=reflet["cle"], script=reflet)
+post("ajouter", m="emma", nom="92. DEUX · ONLYCHAT")     # fait à la main sur le site : pas une copie de MyPuls
+sc._DEJA_DIT.clear()
+journal_ = io.StringIO()
+with contextlib.redirect_stdout(journal_):
+    d = relire()
+    relire()
+ok("un script relié et un script marqué du même nom, que le site ne sait pas réunir : ils restent deux, et le journal le dit (une fois)",
+   len([s for s in d["scripts"] if "92. DEUX" in s["nom"]]) == 2 and journal_.getvalue().count("le site ne les réunit pas") == 1 and "92. DEUX" in journal_.getvalue())
 
 # --- envoi
 # une relecture de fond commencée avant un envoi ne remet pas l'ancienne version
@@ -1466,6 +1596,385 @@ ok("un envoi qui échoue libère la place", s_ == 400 and not sc._ENVOIS and not
 s_, r = post("envoyer", m="emma", cle=x["cle"], v=seul(etat(), cle=x["cle"])["v"], essai=False)
 ok("… et le suivant passe : un seul script créé", s_ == 200 and r.get("envoye") and len(F.scripts) == 1 and not sc._ENVOIS)
 
+# ============ relecture à l'envers de ces correctifs (31/12, fin de matinée) ============
+# --- lien avec OnlyChat : la réunion d'un script relié et de sa copie de MyPuls
+# pas le même contenu : rien n'est écrasé, et le choix est proposé
+a_zero()
+F.pose({"name": "37. MIDI", "steps": [{"message": "version onlychat", "price": 0, "mediaIds": ["oc1"]}]})
+midi = seul(relire(), nom="37. MIDI")
+midi["debut"] = ["BLEU DU REFLET"]
+post("enregistrer", m="emma", cle=midi["cle"], script=midi)
+MP_SCRIPTS[16708] = {"name": "37. MIDI · ONLYCHAT", "steps": [pas_mp(17, "version mypuls", 7, "77000001")]}
+x = seul(relire(), nom="37. MIDI · ONLYCHAT")
+ok("reflet retouché, copie de MyPuls au contenu différent : un seul script, rien n'est écrasé, les deux versions sont proposées",
+   bool(x) and x["cle"] == midi["cle"] and x["etapes"][0]["message"] == "version onlychat" and x["debut"] == ["BLEU DU REFLET"] and x["mp"]["etat"] == "conflit"
+   and ("version onlychat", "version mypuls") in [(z["avant"], z["apres"]) for z in x.get("choix_mp") or []])
+x = seul(relire(), cle=midi["cle"])
+ok("… et le choix tient après une relecture entière de MyPuls qui n'a pas bougé", bool(x) and x["mp"]["etat"] == "conflit" and "choix_mp" in x)
+post("agir", m="emma", action="garder_mp", cle=midi["cle"], val="mypuls")
+x = seul(etat(), cle=midi["cle"])
+ok("… prendre MyPuls : son texte et son prix arrivent, le message bleu et le lien OnlyChat restent",
+   x["etapes"][0]["message"] == "version mypuls" and x["etapes"][0]["prix"] == 7 and x["debut"] == ["BLEU DU REFLET"] and x["oc_id"] == midi["oc_id"]
+   and x["mp"]["etat"] == "pareil" and x["etat"] == "a_envoyer")
+# des médias qu'on ne sait pas comparer (jamais appariés, comme sur OnlyFans) : pas comparable n'est pas différent
+a_zero()
+F.pose({"name": "39. NUIT", "steps": [{"message": "bonsoir", "price": 0, "mediaIds": ["ox1"]}, {"message": "regarde", "price": 900, "mediaIds": ["ox2"]}]})
+nuit = seul(relire(), nom="39. NUIT")
+nuit["etapes"][0]["avant"] = "attends"
+post("enregistrer", m="emma", cle=nuit["cle"], script=nuit)
+MP_SCRIPTS[16713] = {"name": "39. NUIT · ONLYCHAT", "steps": [pas_mp(21, "bonsoir", 0, "88000001"), pas_mp(22, "TRANSITION BLEUE"), pas_mp(23, "regarde", 9, "88000002")]}
+x = seul(relire(), nom="39. NUIT · ONLYCHAT")
+ok("médias pas appariés : mêmes messages, mêmes prix, autant de médias — la transition de MyPuls va à son étape, pas dans « à replacer », et aucun choix n'est posé",
+   bool(x) and x["cle"] == nuit["cle"] and x["etapes"][0]["avant"] == "attends" and x["etapes"][0]["entre"] == ["TRANSITION BLEUE"] and not x["orphelins"]
+   and [e["mp_id"] for e in x["etapes"]] == ["21", "23"] and "choix_mp" not in x)
+# né de « Tout importer », travaillé ici, puis dupliqué sur MyPuls avec ONLYCHAT : ce qui a été retiré ou réécrit ici ne revient pas à sa place
+a_zero()
+d = sc.lire("emma")
+imp = {**sc._vide("38. SOIR"), "mypuls": "16711", "debut": ["intro de MyPuls"], "fin": ["fin de MyPuls"],
+       "etapes": [sc._etape("bonsoir", 0, ["77000001"], ["transition de MyPuls"]), sc._etape("regarde", 9, ["77000002"])]}
+d["scripts"][imp["cle"]], d["importes"] = imp, ["mypuls:16711"]
+sc._ecrire("emma", d)
+MP_SCRIPTS[16711] = {"name": "38. SOIR", "steps": [pas_mp(1, "intro de MyPuls"), pas_mp(2, "bonsoir", 0, "77000001"), pas_mp(3, "transition de MyPuls"),
+                                                  pas_mp(4, "regarde", 9, "77000002"), pas_mp(5, "fin de MyPuls")]}
+x = seul(etat(), cle=imp["cle"])
+x["debut"], x["etapes"][0]["entre"] = [], ["transition réécrite ici"]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
+MP_SCRIPTS[16712] = {"name": "38. SOIR · ONLYCHAT", "steps": [pas_mp(11, "intro de MyPuls"), pas_mp(12, "bonsoir", 0, "77000001"), pas_mp(13, "transition de MyPuls"),
+                                                             pas_mp(14, "regarde", 9, "77000002"), pas_mp(15, "fin de MyPuls")]}
+x = seul(relire(), cle=imp["cle"])
+ok("né de « Tout importer », travaillé ici, puis dupliqué là-bas avec ONLYCHAT : réuni ; ce qui a été retiré ou réécrit ici ne revient pas à sa place, et attend à part",
+   s_ == 200 and bool(r.get("envoye")) and bool(x) and x["nom"] == "38. SOIR · ONLYCHAT" and x["mp"]["id"] == "16712" and x["debut"] == []
+   and x["etapes"][0]["entre"] == ["transition réécrite ici"] and x["fin"] == ["fin de MyPuls"] and [e["mp_id"] for e in x["etapes"]] == ["12", "14"]
+   and x["orphelins"] == ["transition de MyPuls", "intro de MyPuls"])
+MP_SCRIPTS[16712]["steps"][3]["price"] = 12
+x = seul(relire(), cle=imp["cle"])
+ok("… ni quand MyPuls change ensuite un prix (et rien ne s'ajoute deux fois)",
+   x["etapes"][1]["prix"] == 12 and x["debut"] == [] and x["etapes"][0]["entre"] == ["transition réécrite ici"]
+   and x["orphelins"] == ["transition de MyPuls", "intro de MyPuls"])
+# effacé puis refait sur OnlyChat, et le reflet du script refait a été retouché avant la lecture suivante
+a_zero()
+MP_SCRIPTS[16740] = {"name": "79. REFAIT ENCORE · ONLYCHAT", "steps": [pas_mp(95, "un", 0, "77000000")]}
+o = F.pose({"name": "79. REFAIT ENCORE", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}]})
+x = seul(relire(), nom="79. REFAIT ENCORE · ONLYCHAT")
+del F.scripts[o["id"]]
+o2 = F.pose({"name": "79. REFAIT ENCORE", "steps": [{"message": "un", "price": 0, "mediaIds": ["oc0"]}]})     # effacé et refait là-bas
+reflet = seul(relire(), nom="79. REFAIT ENCORE")
+reflet["debut"] = ["BLEU DU REFLET"]
+post("enregistrer", m="emma", cle=reflet["cle"], script=reflet)          # retouché avant la lecture suivante
+F.appels.clear()
+d = relire()
+y = seul(d, nom="79. REFAIT ENCORE · ONLYCHAT")
+ok("script refait là-bas dont le reflet a été retouché : la copie ne reste pas « Effacé sur OnlyChat », un seul script, relié au nouveau, avec le travail du reflet",
+   bool(x) and x["oc_id"] == o["id"] and bool(y) and y["oc_id"] == o2["id"] and y["etat"] == "pareil" and y["debut"] == ["BLEU DU REFLET"] and y["mp"]["id"] == "16740"
+   and len([s for s in d["scripts"] if "79. REFAIT ENCORE" in s["nom"]]) == 1 and not ecrits())
+
+# --- suivi de MyPuls : une ligne bleue de MyPuls que le site n'a jamais reçue ne passe pas pour « connue »
+a_zero()
+trav2 = {**sc._vide("37. W"), "mypuls": "16709", "etapes": [sc._etape("un", 0, ["77000000"]), sc._etape("deux", 9, ["77000001"])], "v": 2, "touche": 1}
+trav2["etapes"][0]["avant"] = "travail du site"
+d = sc.lire("emma")
+d["scripts"][trav2["cle"]], d["importes"] = trav2, ["mypuls:16709"]
+sc._ecrire("emma", d)
+MP_SCRIPTS[16709] = {"name": "37. W · ONLYCHAT", "steps": [pas_mp(17, "un", 0, "77000000"), pas_mp(18, "TRANSITION DE MYPULS"), pas_mp(19, "deux", 9, "77000001"), pas_mp(20, "FIN DE MYPULS")]}
+x = seul(relire(), cle=trav2["cle"])
+ok("import retouché ici, relié à MyPuls : les lignes bleues de MyPuls qu'il n'a pas attendent à part (aucune ne se perd), son travail reste",
+   bool(x) and x["nom"] == "37. W · ONLYCHAT" and x["orphelins"] == ["TRANSITION DE MYPULS", "FIN DE MYPULS"] and x["etapes"][0]["entre"] == [] and x["fin"] == []
+   and x["etapes"][0]["avant"] == "travail du site" and [e["mp_id"] for e in x["etapes"]] == ["17", "19"] and x["mp"]["etat"] == "pareil")
+MP_SCRIPTS[16709]["steps"][2]["price"] = 12
+x = seul(relire(), cle=trav2["cle"])
+ok("… et y sont encore, une seule fois, quand MyPuls change autre chose",
+   x["etapes"][1]["prix"] == 12 and x["orphelins"] == ["TRANSITION DE MYPULS", "FIN DE MYPULS"] and x["etapes"][0]["entre"] == [] and x["fin"] == [])
+MP_SCRIPTS[16727] = {"name": "78. DEUX FOIS · ONLYCHAT", "steps": [pas_mp(72, "un", 0, "77000000"), pas_mp(73, "deux", 9, "77000001")]}
+x = seul(relire(), nom="78. DEUX FOIS · ONLYCHAT")
+x["etapes"][1]["message"] = "deux, version du site"
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16727]["steps"] = [pas_mp(72, "un", 0, "77000000"), pas_mp(74, "TRANSITION NEUVE DE MYPULS"), pas_mp(73, "deux, version mypuls", 9, "77000001")]
+x = seul(relire(), cle=x["cle"])
+post("agir", m="emma", action="garder_mp", cle=x["cle"], val="site")
+x = seul(etat(), cle=x["cle"])
+ok("garder le site quand MyPuls a aussi une transition neuve : elle arrive quand même, à son étape",
+   x["etapes"][1]["message"] == "deux, version du site" and x["etapes"][0]["entre"] == ["TRANSITION NEUVE DE MYPULS"] and x["mp"]["etat"] == "different")
+MP_SCRIPTS[16727]["steps"][2]["price"] = 15
+x = seul(relire(), cle=x["cle"])
+post("agir", m="emma", action="garder_mp", cle=x["cle"], val="mypuls")
+x = seul(etat(), cle=x["cle"])
+ok("… et prendre MyPuls au choix suivant ne la perd pas, ni ne la double",
+   x["etapes"][1]["message"] == "deux, version mypuls" and x["etapes"][1]["prix"] == 15 and x["etapes"][0]["entre"] == ["TRANSITION NEUVE DE MYPULS"]
+   and not x["orphelins"] and x["mp"]["etat"] == "pareil")
+MP_SCRIPTS[16730] = {"name": "80. POSEE · ONLYCHAT", "steps": [pas_mp(81, "un", 0, "77000000"), pas_mp(82, "TRANSITION D'ORIGINE"), pas_mp(83, "deux", 9, "77000001")]}
+x = seul(relire(), nom="80. POSEE · ONLYCHAT")
+x["orphelins"], x["etapes"] = ["TRANSITION D'ORIGINE"], x["etapes"][1:]      # étape effacée ici : la page met sa ligne bleue à part
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16730]["steps"][2]["price"] = 12
+x = seul(relire(), cle=x["cle"])
+avant_ = (x["mp"]["etat"], x["orphelins"], len(x["etapes"]))
+post("agir", m="emma", action="garder_mp", cle=x["cle"], val="mypuls")
+x = seul(etat(), cle=x["cle"])
+ok("étape effacée ici (sa ligne bleue mise à part), puis MyPuls repris : l'étape revient avec sa ligne, qui n'attend plus à part en double",
+   avant_ == ("conflit", ["TRANSITION D'ORIGINE"], 1) and [e["message"] for e in x["etapes"]] == ["un", "deux"]
+   and x["etapes"][0]["entre"] == ["TRANSITION D'ORIGINE"] and x["orphelins"] == [] and x["etapes"][1]["prix"] == 12)
+MP_SCRIPTS[16726] = {"name": "76. REFAITE PAREILLE · ONLYCHAT", "steps": [pas_mp(64, "un", 0, "77000000"), pas_mp(65, "transition de MyPuls"), pas_mp(66, "deux", 9, "77000001")]}
+x = seul(relire(), nom="76. REFAITE PAREILLE · ONLYCHAT")
+x["etapes"][0]["entre"] = ["transition réécrite ici"]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16726]["steps"][0] = pas_mp(67, "un", 0, "77000000")          # effacée puis refaite à l'identique là-bas : un autre numéro
+x = seul(relire(), cle=x["cle"])
+ok("une ligne bleue réécrite ici ne revient pas non plus quand son étape a été refaite à l'identique sur MyPuls sous un autre numéro",
+   x["etapes"][0]["entre"] == ["transition réécrite ici"] and x["etapes"][0]["mp_id"] == "67" and x["mp"]["etat"] == "pareil")
+# la model n'a plus de compte relié sur MyPuls : ses copies ne restent pas « suivies » pour toujours
+MP_SCRIPTS[16728] = {"name": "79. SANS COMPTE · ONLYCHAT", "steps": [pas_mp(75, "x", 0, "77000000")]}
+MP_SCRIPTS[16729] = {"name": "79 BIS. COMPTE REVENU · ONLYCHAT", "steps": [pas_mp(76, "y", 0, "77000001")]}
+d = relire()
+x, y = seul(d, nom="79. SANS COMPTE · ONLYCHAT"), seul(d, nom="79 BIS. COMPTE REVENU · ONLYCHAT")
+_c0, sc._COMPTES = sc._COMPTES, (lambda: {})            # le compte d'Emma manque dans la liste des comptes de MyPuls
+lu_mp0_ = sc.lire("emma").get("lu_mp")
+sc._DEJA_DIT.clear()
+journal_ = io.StringIO()
+with contextlib.redirect_stdout(journal_):
+    x1 = seul(relire(), cle=x["cle"])
+    d_ = sc.lire("emma")
+    d_["sans_compte"] -= sc.SANS_COMPTE_S + 5           # … et il manque encore une heure après
+    sc._ecrire("emma", d_)
+    x2 = seul(relire(), cle=x["cle"])
+ok("le compte MyPuls de la model manque à une lecture (la liste peut être incomplète) : rien ne change encore",
+   x1["mp"]["etat"] == "pareil" and x1["mp"]["suivi"] is True)
+ok("… il manque toujours une heure après : la copie n'est plus dite suivie, le journal le dit, et la corbeille passe",
+   x2["mp"]["etat"] == "absent" and x2["mp"]["suivi"] is False and "plus de compte relié sur MyPuls" in journal_.getvalue()
+   and post("agir", m="emma", action="corbeille", cle=x["cle"])[0] == 200)
+ok("… et MyPuls n'est pas dit « relu » pour autant (il ne l'a pas été)", bool(lu_mp0_) and sc.lire("emma").get("lu_mp") == lu_mp0_)
+sc._COMPTES = _c0
+del MP_SCRIPTS[16728]
+y = seul(relire(), cle=y["cle"])
+ok("le compte revenu : l'autre copie est de nouveau suivie, sa corbeille refusée",
+   y["mp"]["etat"] == "pareil" and y["mp"]["suivi"] is True and "sans_compte" not in sc.lire("emma")
+   and post("agir", m="emma", action="corbeille", cle=y["cle"])[0] == 400)
+# hors du marché d'OnlyChat, MyPuls n'est plus relu : rien ne ramènerait une copie retirée
+d_ = sc.lire("mia-of")
+hors_ = {**sc._vide("93. HORS · ONLYCHAT"), "etapes": [sc._etape("x", 0, ["77000000"])]}
+hors_["mp"] = {"id": "16799", "titre": "93. HORS · ONLYCHAT", "actif": False, "base": sc._vu(hors_)}
+d_["scripts"][hors_["cle"]] = hors_
+sc._ecrire("mia-of", d_)
+vu_ = next(s for s in sc.etat("mia-of", False)["scripts"] if s["cle"] == hors_["cle"])
+s_, r = post("agir", m="mia-of", action="corbeille", cle=hors_["cle"])
+ok("hors du marché d'OnlyChat (MyPuls n'y est plus relu) : la copie n'est pas dite suivie, et sa corbeille passe",
+   vu_["mp"]["suivi"] is False and s_ == 200 and hors_["cle"] not in sc.lire("mia-of")["scripts"])
+
+# --- envoi
+# après un envoi, le script garde son dossier, son rang et « premier » : get_script ne les rend pas
+a_zero()
+F.dossiers.append({"id": "fo9", "name": "Rangés", "order": 0, "isActive": True})
+o = F.pose({"name": "90. RANGE", "steps": [{"message": "un", "price": 500, "mediaIds": ["oc0"]}]})
+o.update(firstScriptToUse=True, sendOrder=3, folderId="fo9")
+x = seul(relire(), nom="90. RANGE")
+ok("(le dossier, le rang et « premier » viennent de la liste d'OnlyChat)", bool(x) and (x["premier"], x["dossier"], x["ordre"]) == (True, "fo9", 3))
+x["etapes"][0]["prix"] = 9
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
+y = sc.lire("emma")["scripts"][x["cle"]]
+ok("après un envoi, le script garde son dossier, son rang et « premier » (get_script ne les rend pas)",
+   s_ == 200 and bool(r.get("envoye")) and (y["premier"], y["dossier"], y["ordre"]) == (True, "fo9", 3) and F.scripts[o["id"]]["steps"][0]["price"] == 900
+   and seul(etat(), cle=x["cle"])["etat"] == "pareil")
+# un envoi qui passe PENDANT une relecture (par le vrai chemin, pas en appelant recevoir à la main)
+a_zero()
+o = F.pose({"name": "74. PENDANT", "steps": [{"message": "un", "price": 500, "mediaIds": ["oc0"]}]})
+x = seul(relire(), nom="74. PENDANT")
+x["etapes"][0]["prix"] = 9
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+_gs, pendant_ = F.f_get_script, []
+
+
+def get_puis_envoi(a):
+    r_ = copy.deepcopy(_gs(a))            # ce que la relecture lit : la version d'avant l'envoi
+    if not pendant_:
+        pendant_.append(1)
+        pendant_.append(sc.envoyer("emma", x["cle"], x["v"], False))
+    return r_
+
+
+F.f_get_script = get_puis_envoi
+d = relire()
+del F.f_get_script
+y = seul(d, cle=x["cle"])
+ok("un envoi qui passe pendant une relecture : l'ancienne version ne revient pas sur le site",
+   len(pendant_) == 2 and bool(pendant_[1].get("envoye")) and y["etapes"][0]["prix"] == 9 and y["etat"] == "pareil" and F.scripts[o["id"]]["steps"][0]["price"] == 900)
+s_, r = post("ajouter", m="emma", nom="75. NEUF PENDANT")
+y = seul(etat(), cle=r["cle"])
+y["etapes"] = [{"message": "a", "prix": 0, "medias": [{"src": "oc", "id": "oc1"}], "apres": []}]
+post("enregistrer", m="emma", cle=y["cle"], script=y)
+y = seul(etat(), cle=y["cle"])
+_ls, pendant2_ = F.f_list_scripts, []
+
+
+def liste_puis_creation(a):
+    r_ = copy.deepcopy(_ls(a))            # la liste lue avant la création
+    if not pendant2_:
+        pendant2_.append(1)
+        pendant2_.append(sc.envoyer("emma", y["cle"], y["v"], False))
+    return r_
+
+
+F.f_list_scripts = liste_puis_creation
+d = relire()
+del F.f_list_scripts
+y = seul(d, cle=y["cle"])
+ok("… et un script créé pendant la relecture n'est pas dit « effacé sur OnlyChat »",
+   len(pendant2_) == 2 and bool(pendant2_[1].get("envoye")) and y["etat"] == "pareil" and bool(y["oc_id"]) and len(F.scripts) == 2)
+# un essai (« ce qui part ») qui croise l'envoi du même script
+a_zero()
+o = F.pose({"name": "79. CROISE", "steps": [{"message": "un", "price": 500, "mediaIds": ["oc0"]}]})
+x = seul(relire(), nom="79. CROISE")
+x["etapes"][0]["prix"] = 9
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+_gs, croise_ = F.f_get_script, []
+
+
+def envoi_puis_get(a):
+    if not croise_:                       # l'essai a déjà lu la fiche : l'envoi de l'autre onglet passe avant sa réponse
+        croise_.append(1)
+        croise_.append(sc.envoyer("emma", x["cle"], x["v"], False))
+    return _gs(a)
+
+
+F.f_get_script = envoi_puis_get
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=True)
+del F.f_get_script
+y = seul(etat(), cle=x["cle"])
+ok("un essai qui croise l'envoi du même script ne pose pas « deux versions » sans rien à choisir",
+   len(croise_) == 2 and bool(croise_[1].get("envoye")) and s_ == 400 and "recharge" in r["erreur"] and y["etat"] == "pareil" and "choix" not in y
+   and F.scripts[o["id"]]["steps"][0]["price"] == 900)
+
+# --- paires
+# la copie reliée sans avoir pu être comparée : son dossier est réessayé, et l'écran dit lequel et pourquoi
+a_zero()
+m_ = sc.model("emma")
+MP_DOSSIERS["949"] = ("2. SALON BLEU", [("9490", "", 0), ("9491", "", 1)])
+F.medias["dT"] = [F.fiche("oc_t0", 0, 2, jour="2026-12-22"), F.fiche("oc_t1", 1, 2)]          # importé en deux fois
+F.dossiers_medias.append({"id": "dT", "name": "2. SALON BLEU", "mediaCount": 2, "fromMym": True})
+MP_SCRIPTS[16790] = {"name": "SALON · ONLYCHAT", "steps": [pas_mp(90, "coucou", 0, "9490", "9491")]}
+F.pose({"name": "SALON", "steps": [{"message": "coucou", "price": 0, "mediaIds": ["oc_t0", "oc_t1"]}]})
+sc._CACHE.clear()
+x = seul(relire(), nom="SALON · ONLYCHAT")
+ok("copie reliée sans ses paires : deux versions, et l'écran dit quel dossier et pourquoi",
+   bool(x) and x["etat"] == "conflit" and any("2. SALON BLEU" in q and "plusieurs fois" in q for q in x.get("pourquoi") or []))
+F.medias["dT"] = [F.fiche(f"oc_t{i}", i, 2) for i in range(2)]                                # réimporté d'un coup là-bas
+vieillir("949", 600)
+sc._CACHE.clear()
+F.appels.clear()
+x = seul(relire(), nom="SALON · ONLYCHAT")
+ok("… dossier réimporté d'un coup : réessayé au tour suivant, la copie devient « pareil » sans clic ni écriture",
+   bool(x) and x["etat"] == "pareil" and "pourquoi" not in x and sc.lire("emma")["paires"].get("9490") == "oc_t0" and not ecrits())
+# un dossier déjà apparié, effacé puis réimporté en entier sur OnlyChat (ce que demandent les refus « réimporte-le »)
+a_zero()
+MP_DOSSIERS["950"] = ("88. REFAIT", [("9500", "", 0), ("9501", "", 1), ("9502", "", 2), ("9503", "", 3)])
+F.medias["dU"] = [F.fiche(f"oc_u{i}", i, 4) for i in range(4)]
+F.dossiers_medias.append({"id": "dU", "name": "88. REFAIT", "mediaCount": 4, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9500"], ["88. REFAIT"])
+MP_DOSSIERS["950"][1].append(("9504", "", 0, "2026-12-23"))
+F.medias["dU"] = [F.fiche(f"oc_v{i}", i, 5, jour="2026-12-25") for i in range(5)]        # tout effacé puis réimporté d'un coup là-bas
+next(f for f in F.dossiers_medias if f["id"] == "dU")["mediaCount"] = 5
+sc._CACHE.clear()
+journal_ = io.StringIO()
+with contextlib.redirect_stdout(journal_):
+    r = sc._apparier(m_, ["9504"], ["88. REFAIT"])
+p_ = sc.lire("emma")["paires"]
+ok("dossier apparié, effacé puis réimporté en entier sur OnlyChat : ses paires sont refaites, pas gardées mortes ni refusées sans fin, et le journal le dit",
+   r == [] and [p_.get(f"950{i}") for i in range(5)] == [f"oc_v{i}" for i in range(5)] and "réimporté en entier sur OnlyChat, 5 paire(s) refaites" in journal_.getvalue())
+MP_DOSSIERS["954"] = ("89. REFAIT EN DEUX", [("9540", "", 0), ("9541", "", 1)])
+F.medias["dY"] = [F.fiche(f"oc_e{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "dY", "name": "89. REFAIT EN DEUX", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9540"], ["89. REFAIT EN DEUX"])
+MP_DOSSIERS["954"][1].append(("9542", "", 0, "2026-12-23"))
+F.medias["dY"] = [F.fiche("oc_g0", 0, 3, jour="2026-12-27"), F.fiche("oc_g1", 1, 3, jour="2026-12-25"), F.fiche("oc_g2", 2, 3, jour="2026-12-25")]   # réimporté, mais en deux fois
+next(f for f in F.dossiers_medias if f["id"] == "dY")["mediaCount"] = 3
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9542"], ["89. REFAIT EN DEUX"])
+p_ = sc.lire("emma")["paires"]
+ok("… réimporté en plusieurs fois : rien n'est refait, les anciennes paires restent, et le refus dit les deux",
+   (p_.get("9540"), p_.get("9541")) == ("oc_e0", "oc_e1") and "9542" not in p_ and len(r) == 1 and "plus leur jumeau" in r[0] and "plusieurs fois" in r[0])
+# … et une fiche venue d'un autre dossier (déplacée là-bas), déjà reliée, ne redevient pas libre dans le dossier refait
+MP_DOSSIERS["957"] = ("92. VOISIN", [("9570", "", 0), ("9571", "", 1)])
+F.medias["dN"] = [F.fiche(f"oc_n{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "dN", "name": "92. VOISIN", "mediaCount": 2, "fromMym": True})
+MP_DOSSIERS["958"] = ("93. REFAIT AVEC UNE VOISINE", [("9580", "", 0), ("9581", "", 1)])
+F.medias["dO"] = [F.fiche(f"oc_o{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "dO", "name": "93. REFAIT AVEC UNE VOISINE", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9570"], ["92. VOISIN"])
+sc._apparier(m_, ["9580"], ["93. REFAIT AVEC UNE VOISINE"])
+p0_ = dict(sc.lire("emma")["paires"])
+MP_DOSSIERS["958"][1].append(("9582", "", 2))
+# là-bas : le dossier est effacé puis réimporté (deux fiches neuves), et la fiche oc_n1 du dossier voisin y a été glissée
+F.medias["dO"] = [F.fiche("oc_p0", 0, 9), F.fiche("oc_p1", 1, 9), F.medias["dN"][1]]
+F.medias["dN"] = F.medias["dN"][:1]
+next(f for f in F.dossiers_medias if f["id"] == "dO")["mediaCount"] = 3
+next(f for f in F.dossiers_medias if f["id"] == "dN")["mediaCount"] = 1
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9582"], ["93. REFAIT AVEC UNE VOISINE"])
+p_ = sc.lire("emma")["paires"]
+ok("dossier refait où une fiche d'un autre dossier a été glissée : elle reste à son média, aucun autre ne la prend, et rien n'est refait à moitié",
+   (p0_.get("9570"), p0_.get("9571"), p0_.get("9580"), p0_.get("9581")) == ("oc_n0", "oc_n1", "oc_o0", "oc_o1")
+   and p_.get("9571") == "oc_n1" and "9582" not in p_ and (p_.get("9580"), p_.get("9581")) == ("oc_o0", "oc_o1")
+   and any("93. REFAIT AVEC UNE VOISINE" in q and "plus leur jumeau" in q for q in r))
+# un média rangé dans deux dossiers du vault : le jumeau trouvé par l'autre dossier n'est pas oublié
+MP_DOSSIERS["956"] = ("91. PARTAGE", [("9500", "", 0)])
+F.medias["dQ"] = [F.fiche("oc_q0", 0, 1, jour="2026-12-26")]
+F.dossiers_medias.append({"id": "dQ", "name": "91. PARTAGE", "mediaCount": 1, "fromMym": True})
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9999"], ["91. PARTAGE"])
+ok("un média rangé dans deux dossiers du vault : le jumeau trouvé par l'autre dossier n'est pas oublié, et ce dossier-ci dit pourquoi il n'est pas apparié",
+   sc.lire("emma")["paires"].get("9500") == "oc_v0" and len(r) == 1 and "91. PARTAGE" in r[0] and "leur jumeau dans ce dossier" in r[0])
+# un réessai ne lit le dossier d'OnlyChat qu'une fois
+MP_DOSSIERS["951"] = ("89. RELU", [("9510", "", 0), ("9511", "", 1), ("9512", "", 2)])
+F.medias["dV"] = [F.fiche(f"oc_w{i}", i, 2) for i in range(2)]
+F.dossiers_medias.append({"id": "dV", "name": "89. RELU", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+r0_ = sc._apparier(m_, ["9510"], ["89. RELU"])          # refusé : 3 dans le vault, 2 sur OnlyChat
+F.medias["dV"] = [F.fiche(f"oc_y{i}", i, 3, jour="2026-12-22") for i in range(3)]       # réimporté là-bas ; la liste des dossiers (gardée 10 min) dit encore 2
+vieillir("951", 600)
+F.appels.clear()
+r = sc._apparier(m_, ["9510"], ["89. RELU"])
+ok("un réessai ne lit le dossier d'OnlyChat qu'une fois, même si son nombre a changé là-bas",
+   len(r0_) == 1 and "3 dans le vault, 2 sur OnlyChat" in r0_[0] and r == [] and sc.lire("emma")["paires"].get("9510") == "oc_y0"
+   and len([1 for n, a in F.appels if n == "list_media" and a.get("folderId") == "dV"]) == 1)
+# à l'envoi, des médias dont aucun dossier ne rend compte : une raison est dite quand même
+s_, r = post("ajouter", m="emma", nom="90. NULLE PART · ONLYCHAT")
+x = seul(etat(), cle=r["cle"])
+x["etapes"] = [{"message": "a", "prix": 0, "medias": [{"src": "mym", "id": "9990"}], "apres": []}]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+F.appels.clear()
+r = post("envoyer", m="emma", cle=x["cle"], v=seul(etat(), cle=x["cle"])["v"], essai=False)[1]
+ok("média dont aucun dossier importé ne rend compte : compté, avec une raison, rien n'est parti",
+   r.get("manquent") == 1 and len(r.get("pourquoi") or []) == 1 and "aucun dossier" in r["pourquoi"][0] and r.get("importer") is False and not ecrits())
+# un refus noté sans les numéros de son dossier (avant le 31/12), dossier d'un autre nom que le script : relu une fois, puis dit
+MP_DOSSIERS["953"] = ("3. LIT GRIS", [("9530", "", 0), ("9531", "", 1)])
+F.medias["dX"] = [F.fiche("oc_z0", 0, 2, jour="2026-12-22"), F.fiche("oc_z1", 1, 2)]
+F.dossiers_medias.append({"id": "dX", "name": "3. LIT GRIS", "mediaCount": 2, "fromMym": True})
+sc._CACHE.clear()
+sc._apparier(m_, ["9530"], ["LIT"])
+d_ = sc.lire("emma")
+d_["apparies"]["953"].pop("ids")
+sc._ecrire("emma", d_)
+r = sc._apparier(m_, ["9530"], ["LIT"])
+ok("refus noté sans ses numéros : relu une fois, et dit", len(r) == 1 and "3. LIT GRIS" in r[0] and sc.lire("emma")["apparies"]["953"].get("ids") == ["9530", "9531"])
+MP_APPELS.clear()
+sc._apparier(m_, ["9530"], ["LIT"])
+ok("… une fois seulement : ensuite il attend, comme tout refus", not [1 for n, a in MP_APPELS if n == "list_media" and a.get("collection_id") == "953"])
+# le dossier du même nom n'a pas été importé du vault (déposé à la main sur OnlyChat) : dit aussi, même rangé sous un autre nom que le script
+MP_DOSSIERS["955"] = ("4. CANAPE", [("9550", "", 0)])
+F.medias["dZ"] = [F.fiche("oc_c0", 0, 1)]
+F.dossiers_medias.append({"id": "dZ", "name": "4. CANAPE", "mediaCount": 1, "fromMym": False})
+sc._CACHE.clear()
+r = sc._apparier(m_, ["9550"], ["CANAPE ROUGE"])
+ok("dossier du même nom déposé à la main sur OnlyChat, rangé sous un autre nom que le script : sa raison est dite, rien n'est apparié",
+   len(r) == 1 and "4. CANAPE" in r[0] and "ne vient pas du vault MYM" in r[0] and "9550" not in sc.lire("emma")["paires"])
+
 # --- après un bouton de la liste, la relecture est légère
 a_zero()
 for k_ in range(3):
@@ -1487,6 +1996,14 @@ next(s for s in F.scripts.values() if s["name"] == "81. LISTE")["steps"][0]["mes
 post("agir", m="emma", action="premier", cle=x["cle"], val=False)
 ok("(ce qui a changé là-bas dans un script attend la relecture entière : rien n'est perdu)",
    seul(etat(), nom="81. LISTE")["etapes"][0]["message"] == "m" and seul(relire(), nom="81. LISTE")["etapes"][0]["message"] == "retouché là-bas")
+sc._SYNCHRO["emma"]["fait"] -= sc.FRAIS_S + 5              # la dernière lecture entière a plus de deux minutes
+lu0_ = sc.lire("emma")["lu"]
+next(s for s in F.scripts.values() if s["name"] == "82. LISTE")["steps"][0]["message"] = "retouché là-bas aussi"
+post("agir", m="emma", action="premier", cle=x["cle"], val=False)
+ok("une relecture légère ne se compte pas comme une lecture : ni « Relu à l'instant », ni report de la relecture entière",
+   sc.lire("emma")["lu"] == lu0_ and time.time() - sc._SYNCHRO["emma"]["fait"] > sc.FRAIS_S)
+ok("… l'écran redessiné après le clic relit donc en entier, à son échéance",
+   seul(etat(), nom="82. LISTE")["etapes"][0]["message"] == "retouché là-bas aussi")
 oc.time.sleep, dors_ = (lambda s: None), oc.time.sleep
 F2_ = oc._poster
 
@@ -1521,6 +2038,45 @@ l2_ = sc._createurs()
 oc._poster, oc.time.sleep = F2_, dors_
 ok("OnlyChat en panne : la liste gardée sert, et les requêtes suivantes ne retentent pas le réseau chacune",
    l1_ == l2_ and l1_ and essais_ > 0 and n_[0] == essais_)
+# … douze requêtes ensemble (une page qui s'ouvre en demande plusieurs) : une seule retente le réseau
+sc._CACHE["createurs"] = (time.time() - sc.VAULT_S - 5, l1_)
+n_[0], barriere_, recus_ = 0, threading.Barrier(12), []
+
+
+def muet_lent(k, co):
+    n_[0] += 1
+    dors_(.05)                          # le temps que les onze autres passent le contrôle d'âge
+    raise TimeoutError()
+
+
+def une_requete():
+    barriere_.wait()
+    try:
+        recus_.append(sc._createurs())
+    except oc.Erreur as ex:
+        recus_.append(str(ex))
+
+
+oc._poster, oc.time.sleep = muet_lent, (lambda s: None)
+fils_ = [threading.Thread(target=une_requete) for _ in range(12)]
+[f.start() for f in fils_]
+[f.join() for f in fils_]
+ok("OnlyChat en panne, douze requêtes ensemble : une seule retente le réseau, les autres ont la liste gardée sans attendre",
+   n_[0] == essais_ and len(recus_) == 12 and all(q == l1_ for q in recus_))
+# … et sans aucune liste gardée (ni en mémoire ni sur le disque) : une seule essaie, les autres reçoivent la même erreur
+garde_ = sc.DOSSIER / "createurs.json"
+garde_.unlink(missing_ok=True)
+sc._CACHE.pop("createurs", None)
+sc._CACHE.pop("createurs_panne", None)
+n_[0], barriere_, recus_ = 0, threading.Barrier(12), []
+fils_ = [threading.Thread(target=une_requete) for _ in range(12)]
+[f.start() for f in fils_]
+[f.join() for f in fils_]
+oc._poster, oc.time.sleep = F2_, dors_
+ok("… sans liste gardée du tout : une seule essaie le réseau, les onze autres reçoivent la même erreur sans réessayer",
+   n_[0] == essais_ and len(recus_) == 12 and all(isinstance(q, str) and q for q in recus_) and len(set(recus_)) == 1)
+sc._CACHE.pop("createurs_panne", None)
+ok("… et dès qu'OnlyChat répond de nouveau, la liste revient (et se garde sur le disque)", sc._createurs() == l1_ and garde_.exists())
 sc._CACHE.pop("createurs", None)
 
 # --- le journal ne porte jamais l'adresse signée d'un média
