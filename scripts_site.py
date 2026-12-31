@@ -851,6 +851,28 @@ def _lignes_mp(b: Optional[Dict[str, Any]]) -> List[str]:
     return [x for e in b.get("etapes") or [] for x in e.get("entre") or []] + list(b.get("debut") or []) + list(b.get("fin") or [])
 
 
+def _en_plus(la: List[str], connues: List[str], ici: List[str]) -> Tuple[List[str], List[str]]:
+    """À une place (les lignes après une étape, le début, la fin) : les
+    exemplaires que MyPuls y a de PLUS qu'avant (`connues`), dans son ordre,
+    en deux listes — ceux que le site y porte déjà de lui-même, ceux qui lui
+    manquent. Exemplaire par exemplaire, pas texte par texte : de vrais
+    scripts portent deux fois le même message au même endroit, et jugé par le
+    texte seul un exemplaire se perdait (le même message après une étape et à
+    la fin, celui de la fin réécrit ici, l'autre descendu à la fin là-bas) ou
+    revenait en double (l'un des deux réécrit ici, les deux changés de place
+    là-bas)."""
+    n_conn, n_ici = collections.Counter(connues), collections.Counter(ici)
+    vu: collections.Counter = collections.Counter()
+    deja: List[str] = []
+    manquent: List[str] = []
+    for x in la:
+        vu[x] += 1
+        if vu[x] <= n_conn[x]:
+            continue                        # cet exemplaire était déjà à cette place
+        (deja if vu[x] <= n_ici[x] else manquent).append(x)
+    return deja, manquent
+
+
 def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]] = None) -> None:
     """Met dans `s` la version de MyPuls `sm`. Une étape suit la sienne par
     son numéro MyPuls et garde tout ce que MyPuls ne connaît pas (messages
@@ -860,28 +882,48 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     nouvelle n'a plus a été retirée ou réécrite là-bas, elle part d'ici aussi
     (sinon l'ancienne et la nouvelle restaient côte à côte). Une ligne que
     MyPuls a seulement changée de place (étape effacée, ajoutée ou refaite
-    là-bas) suit ce déplacement, une seule fois."""
+    là-bas) suit ce déplacement, une seule fois. Tout se compte exemplaire par
+    exemplaire : le même message existe parfois deux fois dans un script."""
     inverse = {v: k for k, v in paires.items()}
     vieux = s["etapes"]
     par_mp = {e["mp_id"]: e for e in vieux if e.get("mp_id")}
     la_bas = {em.get("mp_id") for em in sm["etapes"] if em.get("mp_id")}
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
-    # combien de fois chaque ligne, dans la version connue et dans la nouvelle
-    n_base, n_la = collections.Counter(_lignes_mp(base)), collections.Counter(_lignes_mp(sm))
-    otees: set = set()                          # ôtées d'ici de la place où `base` les tenait
-    a_poser: List[Tuple[Dict[str, Any], str, List[str]]] = []
+    n_base = collections.Counter(_lignes_mp(base))
+    # combien d'exemplaires de chaque ligne sont NEUFS là-bas : MyPuls en a plus qu'avant, où que ce soit
+    neufs = collections.Counter(_lignes_mp(sm)) - n_base
+    # … et combien il en MANQUE ici de ceux que la version connue portait (où que le site les ait rangés)
+    manque = n_base - collections.Counter([x for e in vieux for x in (e.get("entre") or []) + (e.get("nego") or [])]
+                                          + list(s.get("debut") or []) + list(s.get("fin") or []) + list(s.get("orphelins") or []))
+    otees: collections.Counter = collections.Counter()      # ôtés d'ici de la place où `base` les tenait
+    attendaient = list(s.get("orphelins") or [])            # déjà à part avant cette lecture
+    du_tour: List[str] = []                                 # mis à part par cette lecture : les lignes d'une étape disparue là-bas
+    # (où, champ, [(ligne, MyPuls l'a de plus qu'avant à cette place)])
+    a_poser: List[Tuple[Dict[str, Any], str, List[Tuple[str, bool]]]] = []
 
     def du_vault(e: Dict[str, Any]) -> List[str]:
         return [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]
 
     def lignes(ou: Dict[str, Any], k: str, la: List[str], connues: List[str]) -> None:
-        ici = ou.get(k) or []
-        parties = [x for x in connues if x not in la]
-        otees.update(x for x in ici if x in parties)
-        ou[k] = [x for x in ici if x not in parties]
-        # Ce que MyPuls a ici et que le site n'y a pas : posé plus bas, quand on
-        # sait ce qui a quitté sa place (une ligne peut remonter d'une étape).
-        a_poser.append((ou, k, [x for x in la if x not in ici and x not in connues]))
+        ici = list(ou.get(k) or [])
+        n_ici, n_p = collections.Counter(ici), collections.Counter(la)
+        for x, c in collections.Counter(connues).items():
+            # Ce que MyPuls a retiré de CETTE place part d'ici aussi, exemplaire
+            # par exemplaire, sans descendre sous ce qu'il y garde (le site en
+            # avait peut-être déjà retiré un de lui-même).
+            for _ in range(max(0, min(c - n_p[x], n_ici[x] - n_p[x]))):
+                del ici[len(ici) - 1 - ici[::-1].index(x)]
+                n_ici[x] -= 1
+                otees[x] += 1
+        ou[k] = ici
+        # Ce que MyPuls a de plus qu'avant ici : posé plus bas, quand on sait
+        # ce qui a quitté sa place (une ligne peut remonter d'une étape).
+        deja, manquent = _en_plus(la, connues, ici)
+        for x in deja:
+            # le site l'avait écrit là de lui-même : l'exemplaire neuf, c'est celui-là
+            if neufs[x] > 0:
+                neufs[x] -= 1
+        a_poser.append((ou, k, [(x, True) for x in manquent]))
     neuves, repris = [], set()
     for k, em in enumerate(sm["etapes"]):
         v = par_mp.get(em.get("mp_id") or "")
@@ -903,9 +945,17 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
                 v["mp_id"] = em.get("mp_id") or ""
         if v is None or v["cle"] in repris:
             # (ses lignes bleues aussi passent par le tri plus bas : celle qu'une
-            # étape d'ici portait réécrite revenait avec la copie de l'étape)
+            # étape d'ici portait réécrite revenait avec la copie de l'étape.
+            # Celles que `base` tenait déjà à cette étape — le site avait retiré
+            # l'étape — ne sont pas « de plus » : voir le tri.)
             v = {**copy.deepcopy(em), "entre": []}
-            a_poser.append((v, "entre", list(em["entre"])))
+            n_conn = collections.Counter((avant.get(em.get("mp_id")) or {}).get("entre") or [])
+            rang: collections.Counter = collections.Counter()
+            cand = []
+            for x in em["entre"]:
+                rang[x] += 1
+                cand.append((x, rang[x] > n_conn[x]))
+            a_poser.append((v, "entre", cand))
             neuves.append(v)
             continue
         repris.add(v["cle"])
@@ -917,31 +967,60 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         lignes(v, "entre", em["entre"], (avant.get(connu) or {}).get("entre") or [])
         neuves.append(v)
     for v in vieux:
-        perdus = [x for x in (v.get("nego") or []) + (v.get("entre") or []) if x.strip()]
-        if v["cle"] not in repris and perdus:
-            s["orphelins"] = (s.get("orphelins") or []) + perdus
+        if v["cle"] not in repris:
+            du_tour += [x for x in (v.get("nego") or []) + (v.get("entre") or []) if x.strip()]
     if neuves and not vieux:
         s["prive"] = False              # ce n'était qu'une liste de messages : c'est devenu un script
     s["etapes"], s["nom"] = neuves, sm["nom"]
     for k in ("debut", "fin"):
         lignes(s, k, sm[k], (base or {}).get(k) or [])
-    # Ne se pose que ce qui est NEUF là-bas (MyPuls l'a plus de fois qu'avant),
-    # ou ce qui cherche sa place ici : ôté à l'instant de celle où `base` le
-    # tenait, ou en attente dans « orphelins » (les lignes d'une étape disparue
-    # viennent d'y aller). Une ligne que MyPuls avait déjà et que le site n'a
-    # plus a été retirée ou réécrite ici exprès : elle revenait à côté de sa
-    # version réécrite dès qu'un prix changeait là-bas, puis — jugée place par
-    # place — dès que MyPuls la changeait de place (étape effacée, ajoutée ou
-    # refaite là-bas). Et celle que le site a rangée ailleurs reste où il l'a mise.
-    libres = otees | set(s.get("orphelins") or [])
-    for ou, k, la in a_poser:
-        ou[k] = ou[k] + [x for x in la if x not in ou[k] and (x in libres or n_la[x] > n_base[x])]
-    # Une ligne posée dans une étape, au début ou à la fin n'attend plus à part.
-    # Ici, pas seulement au choix « Prendre celle de MyPuls » : le suivi tout
-    # seul passe par là aussi, et la ligne d'une étape effacée là-bas suivait
-    # dans l'étape d'avant ET restait dans « Messages à replacer ».
-    posees = {x for e in neuves for x in (e.get("entre") or []) + (e.get("nego") or [])} | set(s["debut"]) | set(s["fin"])
-    s["orphelins"] = [x for x in s.get("orphelins") or [] if x not in posees]
+    # Le tri. Un exemplaire que MyPuls a DE PLUS qu'avant à une place ne s'y pose
+    # que s'il est neuf là-bas (MyPuls a ce message plus de fois qu'avant), ou
+    # s'il cherche sa place ici : ôté à l'instant de celle où `base` le tenait,
+    # ou mis à part par cette lecture (son étape a disparu là-bas). Une ligne
+    # que MyPuls avait déjà et que le site n'a plus a été retirée ou réécrite
+    # ici exprès : elle revenait à côté de sa version réécrite dès qu'un prix
+    # changeait là-bas, puis — jugée place par place — dès que MyPuls la
+    # changeait de place (étape effacée, ajoutée ou refaite là-bas). Celle que
+    # le site a rangée ailleurs reste où il l'a mise. Et celle qui attendait
+    # DÉJÀ à part (« à replacer ou à retirer » : c'est au propriétaire de le
+    # dire) ne se remet pas en place toute seule parce que MyPuls l'a changée
+    # de place — elle revenait, elle aussi, à côté de sa version réécrite.
+    #
+    # Un exemplaire que `base` tenait déjà à cette étape, quand l'étape revient
+    # (retirée ici, puis MyPuls repris) : c'est le sien. Il sort de l'attente
+    # s'il y est ; sinon il revient avec elle tant que le site a ce message
+    # moins de fois que la version connue — l'éditeur retire une étape avec ses
+    # lignes, elle revenait nue. S'il l'a autant (rangé ailleurs ici avant de
+    # retirer l'étape), il reste où le site l'a mis.
+    #
+    # Compté exemplaire par exemplaire : un exemplaire neuf, ôté ou en attente
+    # ne sert qu'une fois. Celui qui est pris dans l'attente n'y est plus — la
+    # ligne d'une étape effacée là-bas suivait dans l'étape d'avant ET restait
+    # dans « Messages à replacer » ; les autres y restent : jugé par le texte,
+    # celui qui attendait partait sans un mot dès que le même message existait
+    # ailleurs dans le script.
+    for ou, k, cand in a_poser:
+        for x, de_plus in cand:
+            if de_plus:
+                if neufs[x] > 0:
+                    neufs[x] -= 1
+                elif otees[x] > 0:
+                    otees[x] -= 1
+                elif x in du_tour:
+                    du_tour.remove(x)
+                else:
+                    continue
+            elif x in attendaient:
+                attendaient.remove(x)
+            elif x in du_tour:
+                du_tour.remove(x)
+            elif manque[x] > 0:
+                manque[x] -= 1
+            else:
+                continue
+            ou[k] = ou[k] + [x]
+    s["orphelins"] = attendaient + du_tour
 
 
 def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]], en_place: bool = True) -> None:
@@ -955,30 +1034,51 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
     ou réécrite ici exprès — toutes dans « orphelins », à replacer ou à retirer."""
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
     par_mp = {e["mp_id"]: e for e in s["etapes"] if e.get("mp_id")}
-    ici = _bleues(s)
+    # combien de fois le site porte déjà chaque message, où que ce soit (à part compris)
+    n_ici = collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])]
+                                + list(s.get("debut") or []) + list(s.get("fin") or []) + list(s.get("orphelins") or []))
     # « Neuve » : MyPuls l'a plus de fois qu'avant, où que ce soit. Jugée place
     # par place, une ligne déjà connue que MyPuls avait seulement changée de
     # place (une étape ajoutée après elle), ou dont l'étape avait été refaite
     # sous un autre numéro, passait pour neuve : doublée, ou revenue dans
     # « Messages à replacer » à côté de sa version réécrite ici.
-    n_base, n_la = collections.Counter(_lignes_mp(base)), collections.Counter(_lignes_mp(sm))
+    # (Exemplaire par exemplaire, comme _suivre : un exemplaire de plus là-bas
+    # n'arrive qu'une fois, et celui que le site avait déjà écrit à cette place
+    # de lui-même est celui-là.)
+    neufs = collections.Counter(_lignes_mp(sm)) - collections.Counter(_lignes_mp(base))
     sans_place: List[str] = []
-    for em in sm["etapes"]:
-        v, connues = par_mp.get(em.get("mp_id") or ""), (avant.get(em.get("mp_id")) or {}).get("entre") or []
-        for x in em.get("entre") or []:
-            if x in connues or n_la[x] <= n_base[x]:
-                continue
-            if v is None or not en_place:
+    # chaque place de MyPuls : (où sur le site — None : nulle part —, champ, ce qu'il y a là-bas, ce qu'il y avait avant)
+    lieux: List[Tuple[Optional[Dict[str, Any]], str, List[str], List[str]]] = [
+        (par_mp.get(em.get("mp_id") or "") if en_place else None, "entre", em.get("entre") or [], (avant.get(em.get("mp_id")) or {}).get("entre") or [])
+        for em in sm["etapes"]]
+    lieux += [(s if en_place else None, k, sm.get(k) or [], (base or {}).get(k) or []) for k in ("debut", "fin")]
+    tri = [(ou, k, *_en_plus(la, connues, (ou.get(k) or []) if ou is not None else [])) for ou, k, la, connues in lieux]
+    for _, _, deja, _ in tri:
+        for x in deja:
+            if neufs[x] > 0:
+                neufs[x] -= 1
+    for ou, k, _, manquent in tri:
+        for x in manquent:
+            if neufs[x] <= 0:
+                continue                    # connu, seulement changé de place là-bas : il ne revient pas
+            neufs[x] -= 1
+            if ou is None:
                 sans_place.append(x)
-            elif x not in (v.get("entre") or []):
-                v["entre"] = (v.get("entre") or []) + [x]
-    for k in ("debut", "fin"):
-        neuves = [x for x in sm.get(k) or [] if x not in ((base or {}).get(k) or []) and n_la[x] > n_base[x]]
-        if en_place:
-            s[k] = (s.get(k) or []) + [x for x in neuves if x not in (s.get(k) or [])]
-        else:
-            sans_place += neuves
-    s["orphelins"] = (s.get("orphelins") or []) + [x for x in dict.fromkeys(sans_place) if x.strip() and x not in ici]
+            else:
+                ou[k] = (ou.get(k) or []) + [x]
+    # Sans place ici : à part. L'étape n'existe pas sur le site : l'exemplaire
+    # est neuf là-bas, il attend, même si le site porte le même message ailleurs
+    # (comme _suivre, qui le pose : écarté parce que « déjà là », il était noté
+    # connu sans être jamais arrivé). On ne sait pas ce que le script avait reçu
+    # (`en_place` faux) : seulement ce que le site n'a pas déjà — compté, lui
+    # aussi : MyPuls porte le message deux fois, le site une, il en attend un.
+    rang: collections.Counter = collections.Counter()
+    a_part = list(s.get("orphelins") or [])
+    for x in sans_place:
+        rang[x] += 1
+        if x.strip() and (en_place or rang[x] > n_ici[x]):
+            a_part.append(x)
+    s["orphelins"] = a_part
 
 
 def _visible(s: Dict[str, Any]) -> str:
@@ -986,7 +1086,9 @@ def _visible(s: Dict[str, Any]) -> str:
     MyPuls y a changé quelque chose (le numéro MyPuls d'une étape n'en est
     pas). Les étapes entières : une étape remplacée par sa version brute perd
     son message d'avant et ses messages d'après, cela doit se voir aussi."""
-    return json.dumps([s["nom"], s.get("debut"), s.get("fin"), s.get("orphelins"), bool(s.get("prive")),
+    # (`or []` : une vieille fiche sans « orphelins » en reçoit une liste vide au
+    # premier suivi — ce n'est pas un changement, pas de corbeille ni de version en plus pour rien)
+    return json.dumps([s["nom"], s.get("debut") or [], s.get("fin") or [], s.get("orphelins") or [], bool(s.get("prive")),
                        [{k: v for k, v in e.items() if k != "mp_id"} for e in s["etapes"]]], sort_keys=True)
 
 
@@ -1139,16 +1241,29 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
             mp = s["mp"]
             mp.update(ligne=_ligne(x), lu=time.time())
             base = mp.get("base") or neuf
-            if (neuf["nom"] != base.get("nom") and s["nom"].strip() == str(base.get("nom") or "").strip()
-                    and _ici(s, inverse)[1] != _la(base)[1]):
-                # Retouché ici mais pas renommé : le nom du site est le titre de
-                # MyPuls, il le suit sans attendre un choix (comme plus bas quand
-                # le titre perd la marque). Sans ça, ONLYCHAT retiré puis remis
-                # dans le titre là-bas, la copie retouchée restait derrière « Les
-                # voir », et « Garder celle de YouLab » l'y laissait pour de bon.
+            renomme = False
+            if neuf["nom"] != base.get("nom") and s["nom"].strip() == str(base.get("nom") or "").strip():
+                # Pas renommé ici : le nom du site est le titre de MyPuls, il le
+                # suit sans attendre un choix (comme plus bas quand le titre perd
+                # la marque), que le reste ait été retouché ici ou non — la
+                # version d'avant reste à la corbeille. Sans ça, ONLYCHAT retiré
+                # puis remis dans le titre là-bas, la copie retouchée ici — ou
+                # celle dont une étape travaillée ici avait été refaite là-bas
+                # entre-temps — restait derrière « Les voir », avec un choix posé
+                # sur le seul titre, et « Garder celle de YouLab » l'y laissait.
+                # Et pour un simple renommage là-bas, le choix ne laissait que
+                # l'ancien titre avec le travail d'ici, ou le nouveau sans lui.
+                # Le choix en attente prend le titre lui aussi : sinon il
+                # s'effaçait juste dessous (il ne valait plus la version connue)
+                # sans que personne ait choisi.
+                _jeter(d, s, "avant de suivre MyPuls")
                 s["nom"], s["v"] = sm["nom"], s.get("v", 1) + 1
                 base = mp["base"] = {**base, "nom": neuf["nom"]}
-                n["suivis"] += 1
+                if mp.get("conflit"):
+                    mp["conflit"]["nom"] = sm["nom"]
+                renomme = True
+                if neuf == base:
+                    n["suivis"] += 1
             if neuf == base:
                 mp["base"] = neuf
                 # MyPuls est revenu à la version connue : plus de choix à faire —
@@ -1184,9 +1299,15 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                 _suivre(s, sm, paires, base)
                 mp["base"] = neuf
                 mp.pop("conflit", None)
-                if _visible(s) != _visible(avant):
+                change = _visible(s) != _visible(avant)
+                if change and not renomme:
+                    # (renommé juste au-dessus : sa version d'avant est déjà à la
+                    # corbeille, sous son ancien titre. Une deuxième, « nouveau
+                    # titre, anciennes étapes », n'a jamais existé pour personne et
+                    # prenait une des 200 places.)
                     _jeter(d, avant, "avant de suivre MyPuls")
                     s["v"] = s.get("v", 1) + 1
+                if change or renomme:
                     n["suivis"] += 1
             else:
                 mp["conflit"] = sm
@@ -1210,6 +1331,13 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                 s["nom"], s["v"] = titre, s.get("v", 1) + 1
             if titre and base:
                 base["nom"] = titre
+            if titre and mp.get("conflit"):
+                # Le choix en attente porte le titre du moment, lui aussi : tranché
+                # pendant que le titre n'avait pas la marque, il rendait au script
+                # son ancien titre (« Prendre celle de MyPuls »), ou notait l'ancien
+                # comme connu (« Garder celle de YouLab ») — et au retour de la
+                # marque le nom d'ici ne suivait plus, la copie restait cachée.
+                mp["conflit"]["nom"] = titre
             mp.update(titre=str(x.get("name") or ""), maj=str(x.get("updated_at") or ""), actif=bool(x.get("active")), ligne="")
         d["importes"] = sorted(faits)
         if compte:
@@ -1344,6 +1472,14 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
                  heures=round(_nombre(recu.get("heures"), .5, 48, 1.5) * 2) / 2, depensiers=bool(recu.get("depensiers")), etapes=etapes,
                  debut=_lignes(recu.get("debut")), fin=_lignes(recu.get("fin")), orphelins=_lignes(recu.get("orphelins")))
         s["v"], s["touche"] = s.get("v", 1) + 1, time.time()
+        mp = s.get("mp") or {}
+        if mp.get("conflit") and not _ecarts_mp(s, mp["conflit"], {v: k for k, v in d["paires"].items()}):
+            # Aligné à la main sur la version proposée : plus rien à choisir. Sans
+            # ça le bandeau « Changé ici et sur MyPuls » restait, avec une fenêtre
+            # sans une seule différence, jusqu'à la lecture entière suivante de
+            # MyPuls (dix minutes). La version connue ne bouge pas : si MyPuls en
+            # a une plus récente, la lecture suivante la suit, lignes bleues comprises.
+            mp.pop("conflit")
         _ecrire(cle, d)
         return copy.deepcopy(s)
 
