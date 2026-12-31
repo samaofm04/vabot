@@ -394,6 +394,9 @@ check("… et la file continue : les deux photos sont parties, l'envoi est fini"
 lus = []
 mp.repere = lambda compte, dossier: lus.append(1) or 0          # MyPuls rend le dossier vide à chaque lecture
 envoyer(dossier="32", photos=["id4"])
+d = json.loads(envoi.FICHIER.read_text())
+d["envois"][-1].pop("vu", None)                 # sans ce que l'écran a lu au dépôt : les numéros notés, seuls
+envoi.FICHIER.write_text(json.dumps(d))
 passe()
 d = json.loads(envoi.FICHIER.read_text())
 check("dossier rendu vide alors que des photos y sont connues : relu, et le repère reste le plus grand numéro noté",
@@ -430,6 +433,11 @@ d = json.loads(envoi.FICHIER.read_text())
 check("la relecture d'un dossier rendu vide rate : pas un arrêt de plus, la photo part avec le plus grand numéro noté pour repère",
       d["envois"][-1]["etat"] == "fini" and d["envois"][-1]["photos"][0]["repere"] == pris
       and [x[2] for x in mp.recu[n:]] == [SRC["id2"]["nom"]] and "ratee" in dit.getvalue())
+vu = max(x["id"] for x in mp.contenu(1733, "33"))
+envoyer(dossier="33", photos=["id3"])
+check("un envoi déposé dans un dossier qui existe garde le plus récent média que MyPuls y montrait",
+      json.loads(envoi.FICHIER.read_text())["envois"][-1].get("vu") == vu)
+passe()
 
 
 def _relu(*lectures):

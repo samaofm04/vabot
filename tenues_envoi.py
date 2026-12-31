@@ -17,8 +17,9 @@ au lieu de renvoyer à l'aveugle.
 
 UNE LECTURE DE MYPULS NE FAIT PAS FOI SEULE : il rend parfois un dossier vide
 ou en retard (31/12/2026). Le repère d'un fichier est lu une fois, ici, et ne
-descend jamais sous le plus grand numéro déjà noté dans le dossier ; une photo
-n'est oubliée que si le dossier, relu, ne la montre toujours pas.
+descend jamais sous le plus grand numéro déjà connu dans le dossier (noté pour
+une photo, ou montré par MyPuls au dépôt de l'envoi) ; une photo n'est
+oubliée que si le dossier, relu, ne la montre toujours pas.
 
 Ce module ne publie rien et n'écrit à aucun fan : il range dans la
 médiathèque, et ne sait rien faire d'autre.
@@ -78,6 +79,11 @@ _FIL: Optional[threading.Thread] = None
 #: Comment lire un fichier selon l'écran qui l'envoie (« scripts » :
 #: scripts_drive.octets). Sans entrée : la lecture donnée à demarrer().
 LIRE: Dict[str, Callable[[str], Any]] = {}
+#: (model, dossier) -> le plus récent média que MyPuls y a montré à relire(),
+#: que les écrans appellent juste avant de déposer un envoi dans un dossier
+#: qui existe déjà. deposer() le garde dans l'envoi : dans un dossier rempli à
+#: la main, aucun numéro noté ne contredirait sinon une lecture vide.
+_VUS: Dict[tuple, int] = {}
 
 
 class Refus(Exception):
@@ -106,10 +112,11 @@ def _deja(d: Dict[str, Any], model: str, dossier: str) -> Dict[str, Any]:
     return d["envoyes"].setdefault(model, {}).setdefault(str(dossier), {})
 
 
-def _numero(v: Any) -> int:
-    """Le numéro MyPuls noté pour une photo ; 0 : inconnu."""
+def _numero(v: Any, cle: str = "numero") -> int:
+    """Un numéro MyPuls gardé dans le suivi : celui d'une photo arrivée, ou le
+    `vu` d'un envoi. 0 : inconnu."""
     try:
-        return int(v.get("numero") or 0)
+        return int(v.get(cle) or 0)
     except (AttributeError, TypeError, ValueError):
         return 0                        # une ligne d'une autre forme n'arrête pas la file
 
@@ -148,6 +155,8 @@ def relire(model: str, dossier: str, mp) -> None:
         except Exception as x:                                    # noqa: BLE001
             print(f"[tenues] contenu du dossier illisible : {type(x).__name__} {x}"[:200], flush=True)
             return
+        if ids:
+            _VUS[(model, str(dossier))] = max(_VUS.get((model, str(dossier)), 0), *ids)
         # MyPuls ne montre que les PAGE plus récents : plus vieux, on ne sait pas
         plancher = min(ids) if len(ids) >= PAGE else 0
         with _VERROU:
@@ -282,9 +291,14 @@ def deposer(model: str, dossier: Dict[str, Any], photos: List[str], par: str = "
             if i not in vues:
                 vues.add(i)
                 l.append({"id": i, "nom": connues[i], "etat": "deja" if i in deja else "attente"})
+        vu = _VUS.get((model, str(dossier["id"])), 0)
         e = {"id": uuid.uuid4().hex[:12], "model": model, "dossier": dossier, "photos": l, "par": par, "source": source,
              "quand": int(time.time()), "raison": "", **({"suite": suite} if suite else {}),
              **({"desactivees": int(desactivees)} if desactivees else {}),
+             # le plus récent média du dossier au dépôt : gardé avec l'envoi, il
+             # vaut encore après un redémarrage, et pour un envoi déposé d'un
+             # autre processus que celui de la file (31/12/2026)
+             **({"vu": vu} if vu else {}),
              "etat": "fini" if not any(p["etat"] == "attente" for p in l)
              else "file" if any(x["etat"] in ("en_cours", "file") and x["model"] == model for x in d["envois"])
              else "en_cours"}
@@ -413,11 +427,12 @@ def _repere(mp, model: str, compte: int, dossier: str, numeros: List[int]) -> in
     a reçu le numéro du plus vieux média du dossier, celui de 001.png ; puis
     006.png celui de 005.png. Le script aurait été rempli avec 14 médias sur 15.
 
-    `numeros` : ceux déjà notés pour ce dossier (0 : inconnu). Un média arrivé
+    `numeros` : ceux déjà notés pour ce dossier (0 : inconnu), et le plus
+    récent média que MyPuls y montrait au dépôt de l'envoi. Un média arrivé
     après eux porte un numéro plus grand : sous le plus grand d'entre eux, la
     lecture est vide ou en retard, et c'est lui le repère. Un dossier rendu
     vide alors qu'on y connaît des médias est d'abord relu après chaque pause
-    de RELIRE_S : il peut contenir des médias que le site n'a pas notés.
+    de RELIRE_S : il peut contenir des médias que le site n'a jamais vus.
     Rien de tout cela n'arrête la file."""
     lu, relu = int(mp.repere(compte, dossier) or 0), 0
     while numeros and not lu and relu < len(RELIRE_S):
@@ -471,8 +486,10 @@ def une(mp, lire: Callable[[str], bytes]) -> bool:
         e, p = _suivante(d)
         if p:
             p["etat"] = "envoi"
-            # les numéros déjà notés dans ce dossier (0 : inconnu)
+            # ce qu'on connaît du dossier : les numéros notés (0 : inconnu), et le
+            # plus récent média que MyPuls y montrait quand l'envoi a été déposé
             numeros = [_numero(v) for v in _deja(d, e["model"], e["dossier"]["id"]).values()]
+            numeros += [_numero(e, "vu")] if _numero(e, "vu") else []
         safe_json.write(FICHIER, d)
     if not p:
         return False

@@ -305,11 +305,13 @@ def _libre():
     te.safe_json.write(te.FICHIER, d)
 
 
-def file(ids, fausses=None, par=None, dossier=DOS):
+def file(ids, fausses=None, par=None, dossier=DOS, entre=lambda: None):
     """Dépose ces fichiers et les laisse partir un à un. `fausses` : {nom du fichier:
-    {n-ième lecture du dossier pendant ce fichier: ce que MyPuls rend alors}}. Rend le journal."""
+    {n-ième lecture du dossier pendant ce fichier: ce que MyPuls rend alors}}. `entre` : ce
+    qui arrive entre le dépôt et le premier fichier. Rend le journal."""
     _libre()
     te.deposer("emma", dossier, ids, par="essai", connues=NOMS, source="scripts", suite={"etapes": [ids]})
+    entre()
     del dodo[:]
     dit = io.StringIO()
     with contextlib.redirect_stdout(dit):
@@ -437,6 +439,22 @@ of31, n = tm.MyPuls(lambda: f, collections=lambda c: [{"id": "4694999", "name": 
 file(["d015"], {"015.png": {1: VIDE}}, par=of31, dossier=NEUF)
 check("OnlyFans : un dossier rendu vide y est l'état normal, ni pause ni plancher, le fichier part comme avant",
       note("d015") == 0 and pauses() == [] and f.depots == n + 1 and suivi("d015", NEUF).get("numero") == 0)
+
+# un dossier rempli à la main : le site n'y a noté aucun numéro, mais l'écran le lit (relire)
+# juste avant de déposer l'envoi, et l'envoi garde ce que MyPuls y montrait
+MAIN = {"id": "4695000", "nom": "FEED"}
+f.cols.append({"id": "4695000", "name": "FEED"})
+f.medias, f.cloud = [{"id": n, "type": "photo"} for n in (80100003, 80100002, 80100001)], []
+te.relire("emma", MAIN["id"], mym)
+attendu = f.numeros[0]
+dit = file(["d018"], {"018.png": {1: VIDE, 2: VIDE, 3: VIDE}}, dossier=MAIN,
+           entre=lambda: getattr(te, "_VUS", {}).clear())     # le site redémarre : seul l'envoi s'en souvient
+check("dossier rempli à la main, lu au dépôt puis rendu vide à la file, même après un redémarrage : "
+      "le repère est le plus récent média qu'il montrait, le fichier reçoit son numéro, pas celui du plus vieux",
+      note("d018") == du_suivi("d018", MAIN) == 80100003 and suivi("d018", MAIN).get("numero") == attendu and pauses() == PAUSES)
+avant = vrai()
+file(["d019"], dossier=MAIN)
+check("… et lu juste : rien ne change, aucune pause", note("d019") == du_suivi("d019", MAIN) == avant and pauses() == [])
 
 print(f"\n{OK} OK / {KO} ECHEC(S)")
 sys.exit(1 if KO else 0)
