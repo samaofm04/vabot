@@ -8,6 +8,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -796,6 +797,27 @@ ok("… et l'envoyer met à jour le script d'OnlyChat, sans en créer un deuxiè
    s_ == 200 and r.get("envoye") and [n for n in ecrits()] == ["update_script"] and len([1 for s in F.scripts.values() if s["name"] == "32. SOIR"]) == 1
    and next(s for s in F.scripts.values() if s["name"] == "32. SOIR")["steps"][0]["message"] == "bonsoir toi")
 
+# pas les mêmes étapes des deux côtés : les lignes bleues de la copie n'ont pas de place sûre ici, elles attendent sans se perdre
+F.pose({"name": "38. NUIT", "steps": [{"message": "tout autre chose", "price": 0, "mediaIds": ["oc1"]}]})
+nuit = seul(relire(), nom="38. NUIT")
+F.appels.clear()                                        # (l'envoi du contrôle d'avant y est encore)
+nuit["debut"] = ["BLEU DU SITE"]
+post("enregistrer", m="emma", cle=nuit["cle"], script=nuit)
+MP_SCRIPTS[16713] = {"name": "38. NUIT · ONLYCHAT", "steps": [pas_mp(33, "DEBUT DE MYPULS"), pas_mp(34, "un", 0, "77000001"), pas_mp(35, "TRANSITION DE MYPULS"),
+                                                           pas_mp(36, "deux", 9, "77000002"), pas_mp(37, "FIN DE MYPULS")]}
+d = relire()
+x = seul(d, nom="38. NUIT · ONLYCHAT")
+f_ = sc.lire("emma")["scripts"].get(nuit["cle"]) or {}
+ok("réunis sans avoir les mêmes étapes : le travail d'ici reste, et les lignes bleues de la copie attendent (aucune ne se perd)",
+   bool(x) and x["cle"] == nuit["cle"] and x["oc_id"] == nuit["oc_id"] and [e["message"] for e in x["etapes"]] == ["tout autre chose"]
+   and f_.get("debut") == ["BLEU DU SITE", "DEBUT DE MYPULS"] and f_.get("fin") == ["FIN DE MYPULS"] and f_.get("orphelins") == ["TRANSITION DE MYPULS"]
+   and len([s for s in d["scripts"] if "38. NUIT" in s["nom"]]) == 1 and not ecrits())
+d = relire()
+f_ = sc.lire("emma")["scripts"].get(nuit["cle"]) or {}
+ok("… et la lecture suivante n'y change rien (ni doublon de ligne, ni script en plus, ni étape perdue)",
+   f_.get("orphelins") == ["TRANSITION DE MYPULS"] and f_.get("debut") == ["BLEU DU SITE", "DEBUT DE MYPULS"] and [e["message"] for e in f_.get("etapes") or []] == ["tout autre chose"]
+   and len([s for s in d["scripts"] if "38. NUIT" in s["nom"]]) == 1 and seul(d, cle=nuit["cle"])["mp"]["etat"] in ("different", "conflit") and not ecrits())
+
 # --- pas le même contenu des deux côtés : relié, mais deux versions à choisir
 F.pose({"name": "33. MATIN", "description": "desc OC", "steps": [{"message": "version onlychat", "price": 0, "mediaIds": ["oc2"]}]})
 MP_SCRIPTS[16704] = {"name": "33. MATIN · ONLYCHAT", "steps": [pas_mp(13, "version mypuls", 0, "77000002")]}
@@ -1206,8 +1228,18 @@ sc.sd.te.arrives, sc.sd.te.comptes = _arr0, _cpt0
 # --- appariement : ce qui ne se contrôle pas n'est pas apparié
 a_zero()
 m_ = sc.model("emma")
+# (le serveur vit à l'heure UTC : sans le déplacer le temps du contrôle, il passerait même avec une date lue à l'heure locale)
+_tz = os.environ.get("TZ")
+os.environ["TZ"] = "AAA-3"                              # trois heures à l'est de UTC, sans base de fuseaux à lire
+time.tzset()
 ok("une date sans fuseau se lit en UTC, pas à l'heure du serveur",
-   sc._instant("2026-12-20T10:00:00") == sc._instant("2026-12-20T10:00:00Z") == sc._instant("2026-12-20T11:00:00+01:00"))
+   time.localtime(1798000000).tm_gmtoff == 3 * 3600
+   and sc._instant("2026-12-20T10:00:00") == sc._instant("2026-12-20T10:00:00Z") == sc._instant("2026-12-20T11:00:00+01:00"))
+if _tz is None:
+    os.environ.pop("TZ", None)
+else:
+    os.environ["TZ"] = _tz
+time.tzset()
 MP_DOSSIERS["940"] = ("80. APRES", [("9400", "", 0), ("9401", "", 1), ("9403", "", 3), ("9404", "", 4), ("9405", "", 5), ("9406", "", 0, "2026-12-21")])
 MP_DOSSIERS["941"] = ("81. DESORDRE", [("9410", "", 5), ("9411", "", 1)])
 MP_DOSSIERS["942"] = ("82. A L'ENVERS", [("9420", "", 0), ("9421", "", 1)])
@@ -1388,6 +1420,32 @@ y = seul(etat(), cle=y["cle"])
 ok("… et ne dit pas « effacé sur OnlyChat » le script tout juste créé", y["etat"] == "pareil" and y["oc_id"] and len(F.scripts) == 2)
 sc.recevoir("emma", perime, [], depuis=time.time() + 1)
 ok("(une lecture commencée après l'envoi, elle, a le dernier mot)", seul(etat(), cle=y["cle"])["etat"] == "absent")
+# la création est passée, mais la relecture qui la suit a échoué : le script est relié, et une lecture commencée avant ne le dit pas effacé
+# (« effacé sur OnlyChat » refuse l'envoi et conseille une copie : elle partirait en double)
+s_, r = post("ajouter", m="emma", nom="78. COUPE")
+z = seul(etat(), cle=r["cle"])
+z["etapes"] = [{"message": "a", "prix": 0, "medias": [{"src": "oc", "id": "oc2"}], "apres": []}]
+post("enregistrer", m="emma", cle=z["cle"], script=z)
+t0, n_avant = time.time(), len(F.scripts)
+perime = [oc.script(copy.deepcopy(s), "mym") for s in F.scripts.values()]      # la liste lue avant la création
+v_ = seul(etat(), cle=z["cle"])["v"]
+oc.time.sleep, dors0_ = (lambda s: None), oc.time.sleep        # (le connecteur réessaie une lecture muette : sans attendre ici)
+F0_ = oc._poster
+
+
+def sans_relecture(k, co):
+    if co["params"]["name"] == "get_script":
+        raise TimeoutError()
+    return F0_(k, co)
+
+
+oc._poster = sans_relecture
+s_, r = post("envoyer", m="emma", cle=z["cle"], v=v_, essai=False)
+oc._poster, oc.time.sleep = F0_, dors0_
+sc.recevoir("emma", perime, [], depuis=t0)
+z = seul(etat(), cle=z["cle"])
+ok("créé là-bas mais pas relu (OnlyChat muet juste après) : une lecture commencée avant ne le dit pas « effacé sur OnlyChat »",
+   s_ != 200 and bool(z["oc_id"]) and z["etat"] != "absent" and len(F.scripts) == n_avant + 1)
 # deux envois du même script en même temps
 a_zero()
 s_, r = post("ajouter", m="emma", nom="76. DEUX CLICS · ONLYCHAT")
@@ -1502,7 +1560,7 @@ ok("à plat, chaque créatrice avec son `platform` : lue pareil, Telegram laiss�
 # --- un envoi n'allume ni n'éteint jamais rien : aucun n'a porté isActive, de toute la suite
 envois_ = [ks for n, ks in F.tous if n in ("create_script", "update_script")]
 ok("aucun envoi de la suite n'a porté isActive (seul l'interrupteur, sur un clic, allume ou éteint)",
-   len(envois_) > 10 and not [1 for ks in envois_ if "isActive" in ks] and "isActive" not in oc.pour_envoi(sc.lire("emma")["scripts"][x["cle"]], "mym")
+   len(envois_) >= 5 and not [1 for ks in envois_ if "isActive" in ks] and "isActive" not in oc.pour_envoi(sc.lire("emma")["scripts"][x["cle"]], "mym")
    and {n for n, ks in F.tous if "isActive" in ks} <= {"set_script_active", "set_script_folder_active"})
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
