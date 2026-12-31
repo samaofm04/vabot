@@ -381,7 +381,7 @@ def _tour(maintenant: Optional[float]) -> List[Dict[str, Any]]:
         info = None
         if verdict == "ip_manquante":
             raison_sans_coupe = "MyPuls ne donne pas l'IP d'un des appareils : impossible de dire si c'est le même endroit"
-        elif not etat.get("couper", False):
+        elif not charger()["couper"]:           # relu : eteint pendant la lecture de MyPuls compte
             raison_sans_coupe = "« Anti double appareil » est éteint"
         else:
             try:
