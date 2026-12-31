@@ -73705,7 +73705,39 @@ def create_app():
         Discord de la direction entre par son lien (mes_revenus.niveau_staff)."""
         if is_auth() and _role_allowed_tabs(_live_role()) is None:
             return "modifier"
-        return str(session.get("mr_staff") or "")
+        return _mr_niveau_relu()
+
+    def _mr_niveau_relu():
+        """Le niveau de la direction entree par son lien, relu dans la liste
+        (puis dans les roles MANAGER) a chaque demande. Audit du 31/12/2026 :
+        il etait cru dans le cookie, un mois et plus ; quelqu'un retire de la
+        liste changeait encore l'adresse de paiement de n'importe qui."""
+        from flask import g
+        if not session.get("mr_staff"):
+            return ""
+        if hasattr(g, "mr_niveau"):
+            return g.mr_niveau
+        import mes_revenus as _mr
+        pseudo = str(session.get("mr_discord") or "").lower()
+        niveau = _mr.niveau_staff(pseudo, str(session.get("mr_uid") or ""))
+        if not niveau:
+            if _membres_chatting_par_rest() is None or _roles_chatting_par_rest() is None:
+                # Discord ne repond pas : on ne sait pas si le role est encore
+                # la. Un manager deja entre continue de voir, sans modifier.
+                niveau = "voir" if session["mr_staff"] == "voir" else ""
+            elif pseudo in _rm_managers():
+                niveau = "voir"
+        if niveau != session["mr_staff"]:
+            print(f"[mes-revenus] @{pseudo} : niveau direction {session['mr_staff']} -> {niveau or 'aucun'}", flush=True)
+            session["mr_staff"] = niveau
+        g.mr_niveau = niveau
+        return niveau
+
+    @app.before_request
+    def _mr_relire_direction():
+        # Avant la route : le rapport journalier regarde mr_staff lui-meme.
+        if (request.path or "").startswith(("/mes-revenus", "/rapport-managers")):
+            _mr_niveau_relu()
 
     def _mr_ids(fiches):
         """{identifiant opaque: cle} : jamais la cle (l'e-mail) dans la page."""
@@ -73783,8 +73815,10 @@ def create_app():
             return ""
 
     def _mr_photos_anonymes():
-        """Sans connexion : les photos des chatteurs relies, rien d'autre (pas
-        de lecture MyPuls pour un visiteur anonyme)."""
+        """Les photos des chatteurs relies, rien d'autre (pas de lecture
+        MyPuls), pour la direction sans chatteur choisi. Sans connexion, seul
+        leur NOMBRE sort : l'adresse d'une photo contient l'identifiant
+        Discord de la personne."""
         try:
             import hashlib as _hl
             import mypuls as _mp
@@ -73843,7 +73877,7 @@ def create_app():
             for k in ("mr_fiches", "mr_discord", "mr_uid"):
                 session.pop(k, None)
             corps = _mr.page(connecte=False, message=message, message_ok=ok, aujourdhui=aujourdhui,
-                             css_paie=_mr_css_paie(), photos_autres=_mr_photos_anonymes())
+                             css_paie=_mr_css_paie(), photos_autres=[""] * len(_mr_photos_anonymes()))
         else:
             import mypuls as _mp
             import revenus_chatteurs as _rc
@@ -73919,8 +73953,10 @@ def create_app():
         refus = _mr.limite_atteinte(pseudo, ip or "?")
         if refus:
             return _rendu(refus, False, 429)
-        import studio_ia as _si
-        base = _si.site_public(request.url_root).rstrip("/") + "/mes-revenus/entrer/"
+        # Jamais l'adresse de la requete : elle suit l'en-tete Host, que
+        # l'appelant ecrit. Le bot envoyait alors le jeton vers SON site.
+        import domaines as _dom
+        base = _dom.site() + "/mes-revenus/entrer/"
         membres = _membres_chatting_par_rest()
         # La direction (proprietaire, mini-boss, managers) : tout voir, et
         # modifier pour certains. Le lien part a LEUR Discord, comme pour un
