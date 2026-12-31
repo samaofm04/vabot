@@ -147,8 +147,13 @@
   // sur le marché d'OnlyChat, un dossier du vault se montre quand un script de la
   // liste porte son nom (le dossier « 19. LIT » du script « 19. LIT · ONLYCHAT »)
   function duScript(c) { return marque(c.nom) || D.scripts.some(function (s) { return s.marque && (s.vault === c.id || nu(s.nom) === nu(c.nom)); }); }
-  function trie(o) { return SEULS && !horsOC() && o === B && o.src === 'mym'; }
-  function aProposer(o) { return trie(o) ? (o.dossiers || []).filter(duScript) : o.dossiers || []; }
+  function trie(o) { return SEULS && !horsOC() && o === B; }
+  // (aucun dossier au nom d'un script de la liste, renommé d'un seul côté : tous,
+  // plutôt que « aucun script avec ONLYCHAT » sous une liste qui en a treize)
+  function aProposer(o) {
+    var l = o.dossiers || [], x = trie(o) ? l.filter(duScript) : l;
+    return x.length || !D.scripts.some(function (s) { return s.marque; }) ? x : l;
+  }
   function api(chemin, corps, encore) {
     return fetch('/scripts/' + chemin, corps ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corps) } : { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json(); }, function () { throw new Error(T.horsLigne); })
@@ -275,7 +280,8 @@
   // « 19. LIT » avant « 20. LIT ». OnlyChat ne donne pas d'ordre : la liste
   // suivait la date de création, le 19 et le 22 de Lola finissaient en bas. Un
   // script sans numéro reste à la fin, dans les deux sens.
-  function numero(s) { var m = /^\s*(\d+)/.exec(String(s.nom || '')); return m ? Number(m[1]) : null; }
+  // (« 🔥 21. » compte pour 21 : seulement ce qui précède, sans une lettre)
+  function numero(s) { var m = /^[^\p{L}\d]*(\d+)/u.exec(String(s.nom || '')); return m ? Number(m[1]) : null; }
   function enOrdre(l) {
     return l.map(function (s, i) { return { s: s, i: i, n: numero(s) }; }).sort(function (a, b) {
       if ((a.n === null) !== (b.n === null)) { return a.n === null ? 1 : -1; }
@@ -299,7 +305,8 @@
     scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
     [{ id: '', nom: D.dossiers.length ? T.horsDossier : us ? T.scripts : cache ? T.sansDossier : T.lesOC }].concat(D.dossiers, par['~f'] ? [{ id: '~f', nom: T.aFaire }] : [], par['~'] ? [{ id: '~', nom: T.msgPrets }] : []).forEach(function (d) {
       var l = enOrdre(par[d.id] || []), k = (cache ? 'h' : 'd') + d.id, fer = ouverts[k] === false, depot = d.id[0] !== '~' && !cache, vrai = d.id && depot;
-      if (!l.length && (cache || (!d.id && D.dossiers.length))) { return; }
+      // (un dossier d'OnlyChat qui ne tient que des scripts sans ONLYCHAT : rien à y montrer. Vide pour de bon, il reste : on y glisse un script)
+      if (!l.length && (cache || (!d.id && D.dossiers.length) || (SEULS && vrai && dosCaches(d.id)))) { return; }
       // « Sans dossier » reçoit aussi un script qu'on y glisse (data-dos vide) ; le crayon et l'interrupteur, eux, demandent un vrai dossier
       t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></button><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
@@ -466,7 +473,7 @@
     function b(a, t, fort) { return '<button class="bt' + (fort ? ' p' : '') + '" data-a="dr-agir" data-k="' + a + '">' + t + '</button>'; }
     return '<div class="carte env" role="status"><div class="eh2"><b>' + h(fini ? dit(T.drFini, { d: e.dossier.nom }) : arr ? T.drArretE : dit(T.drEnCours, { d: e.dossier.nom })) + '</b><small>' + dit(T.drSur, { a: fait, b: total }) + (c.deja ? ' · ' + c.deja + ' ' + T.drDeja.toLowerCase() : '') + (c.laisse ? ' · ' + dit(T.drLaisse, { n: c.laisse }) : '') + '</small><span class="sp"></span>' +
       (fini ? (fait || c.deja ? '<button class="bt p" data-a="dr-script"' + (r.attend ? ' disabled' : '') + '>' + (r.attend ? range() : r.cle ? T.drOuvrirScript : T.drScript) + '</button>' : '') + '<button class="bt" data-a="dr-vu">' + T.fermer + '</button>' : (arr ? b('reprendre', T.drReprendre, true) + b('sauter', T.drSauter) : '') + (stop ? '<small>' + T.drStopE + '</small>' : b('arreter', T.drStop))) + '</div>' +
-      '<div class="jauge"><i style="width:' + (fini || !total ? 100 : 100 * (fait + pct * 0.009) / total) + '%"></i></div>' + (fini && (r.manquent || r.doubles) ? '<p class="mal">' + (r.manquent ? dit(T.drManquent, { n: r.manquent }) : '') + (r.manquent && r.doubles ? ' · ' : '') + (r.doubles ? dit(T.drDoubles, { n: r.doubles }) : '') + '</p>' : fini && r.refus ? '<p class="mal">' + h(dit(T.drRefus, { r: r.refus })) + '</p>' : arr ? '<p class="mal">' + h(e.raison) + '</p>' : va ? '<p class="ai">' + h(va.nom) + ' · ' + (pct >= 100 ? range() : pct + ' %') + '</p>' : '') + '</div>';
+      '<div class="jauge"><i style="width:' + (fini || !total ? 100 : 100 * (fait + pct * 0.009) / total) + '%"></i></div>' + (fini && (r.manquent || r.doubles) ? '<p class="mal">' + (r.manquent ? dit(T.drManquent, { n: r.manquent }) : '') + (r.manquent && r.doubles ? ' · ' : '') + (r.doubles ? dit(T.drDoubles, { n: r.doubles }) : '') + '</p>' : fini && r.refus ? '<p class="mal">' + h(dit(T.drRefus, { r: r.refus })) + '</p>' : arr ? '<p class="mal">' + h(e.raison) + '</p>' : va ? '<p class="ai">' + h(va.nom) + ' · ' + (pct >= 100 ? range() : pct + ' %') + '</p>' : '') + (SEULS && fini && r.hors_liste ? '<p class="ai">' + T.ajouteMarque + '</p>' : '') + '</div>';
   }
   function chargerDr(force) {
     var m = D.model;
@@ -539,7 +546,8 @@
   }
   function ouvrirBiblio() {
     B.dossiers = null; B.dossier = ''; B.src = surMp() ? 'mym' : 'oc';
-    if (B.src === 'mym' && V && V.dossiers) { B.dossiers = V.dossiers; var s = aProposer(B).filter(function (d) { return d.script; })[0]; if (s) { B.dossier = s.id; } }
+    // (`V.erreur` : MyPuls n'a pas donné ses dossiers à l'ouverture de la page ; ils se redemandent ici)
+    if (B.src === 'mym' && V && !V.erreur && V.dossiers) { B.dossiers = V.dossiers; var l = aProposer(B), s = l.filter(function (d) { return d.script; })[0] || (trie(B) ? l[0] : null); if (s) { B.dossier = s.id; } }
     if (B.src === 'oc' && !(D.cle && plat().relie)) { B.l = []; B.erreur = T.pasRelie; return; }
     charger(B).then(redis);
   }

@@ -1160,7 +1160,8 @@ sc.sd.te.comptes = lambda: {sc._dk(m_): sc._compte_mypuls(m_)}
 
 
 def medias_de(nom):
-    s = seul({"scripts": list(sc.lire("emma")["scripts"].values())}, nom=nom)
+    # (marque à part : un script créé par un envoi la prend, la liste d'OnlyChat ne montre que ceux-là)
+    s = seul({"scripts": [{**s, "nom": sc.sans_marque(s["nom"])} for s in sc.lire("emma")["scripts"].values()]}, nom=nom)
     return [[x["id"] for x in e["medias"]] for e in s["etapes"]] if s else None
 
 
@@ -1197,7 +1198,7 @@ ok("médias pas encore montrés : on attend, puis on range ce qui est là et on 
    r1 == {"attend": True} and r2.get("places") == 2 and r2.get("manquent") == 2 and r2.get("restent") == ["g3", "g4"] and r2.get("essais") == 1 and medias_de("71. RETARD") == [["9310", "9311"]])
 MP_DOSSIERS["931"][1].extend([("9312", "", 2), ("9313", "", 3)])
 d_ = sc.lire("emma")
-s_ = next(s for s in d_["scripts"].values() if s["nom"] == "71. RETARD")
+s_ = next(s for s in d_["scripts"].values() if sc.sans_marque(s["nom"]) == "71. RETARD")
 s_["etapes"][0]["medias"] = [x for x in s_["etapes"][0]["medias"] if x["id"] != "9310"]     # retiré à la main entre-temps
 sc._ecrire("emma", d_)
 MP_APPELS.clear()
@@ -1298,7 +1299,7 @@ ARR[:] = [{"id": "env6", "dossier": {"id": "935", "nom": "75. DEUX ENVOIS"}, "su
 sc._CACHE.clear()
 sc.remplir(m_)
 d_ = sc.lire("emma")
-s_ = next(s for s in d_["scripts"].values() if s["nom"] == "75. DEUX ENVOIS")
+s_ = next(s for s in d_["scripts"].values() if sc.sans_marque(s["nom"]) == "75. DEUX ENVOIS")
 d_["paires"].update({"9350": "oc_u0", "9351": "oc_u1"})
 s_["etapes"][0]["medias"] = [{"src": "oc", "id": "oc_u0"}, {"src": "oc", "id": "oc_u1"}]       # comme au retour d'un envoi sur OnlyChat
 sc._ecrire("emma", d_)
@@ -1331,7 +1332,7 @@ sc.remplir(m_)
 sc._CHERCHE["env12"] -= 600
 sc.remplir(m_)
 d_ = sc.lire("emma")
-s_ = next(s for s in d_["scripts"].values() if s["nom"] == "79. RETARD ENVOYE")
+s_ = next(s for s in d_["scripts"].values() if sc.sans_marque(s["nom"]) == "79. RETARD ENVOYE")
 d_["paires"]["9391"] = "oc_tard1"
 s_["etapes"][0]["medias"] = [{"src": "oc", "id": "oc_tard1"}]          # comme au retour d'un envoi sur OnlyChat
 d_["remplis"]["env12"]["le"] -= 300
@@ -1391,6 +1392,35 @@ sc.sd.te.comptes = lambda: {sc._dk(m_): 424242}
 MP_APPELS.clear()
 r = sc.remplir(m_)
 ok("un envoi parti vers l'autre compte de la model n'est ni rangé ni noté ici", r == {} and not lu("930") and "env9" not in sc.lire("emma").get("remplis", {}))
+
+
+# le titre du script qu'un envoi crée ou remplit (31/12/2026 : la liste du marché d'OnlyChat ne montre que les titres marqués)
+def envoi_vers(n, dos, nom, medias, m=None):
+    MP_DOSSIERS[dos] = (nom, [(x, "", k) for k, x in enumerate(medias)])
+    ARR[:] = [{"id": n, "dossier": {"id": dos, "nom": nom}, "suite": {"etapes": [list("abcdefgh"[:len(medias)])]}, "numeros": dict(zip("abcdefgh", medias))}]
+    sc.remplir(m or m_)
+    return {s["nom"]: [[x["id"] for x in e["medias"]] for e in s["etapes"]] for s in sc.lire("emma")["scripts"].values()}
+
+
+a_zero()
+sc.sd.te.comptes = lambda: {sc._dk(m_): sc._compte_mypuls(m_)}
+l = envoi_vers("env20", "940", "80. BAIN", ["9400", "9401"])
+ok("script créé par un envoi du Drive : son titre porte ONLYCHAT, la liste le montre", l == {"80. BAIN · ONLYCHAT": [["9400", "9401"]]})
+l = envoi_vers("env21", "940", "80. BAIN", ["9400", "9401", "9402"])
+ok("… et le 2e envoi le retrouve, sans jumeau", l == {"80. BAIN · ONLYCHAT": [["9400", "9401"], ["9402"]]})
+sc.ajouter("emma", "81. SALON · ONLYCHAT")
+l = envoi_vers("env22", "941", "81. SALON", ["9410"])
+ok("« Nouveau script » encore vide, au nom du dossier : c'est lui qui se remplit", l.get("81. SALON · ONLYCHAT") == [["9410"]] and "81. SALON" not in l)
+d_ = sc.lire("emma")
+s_ = {**sc._vide("82. LIT · ONLYCHAT"), "etapes": [sc._etape(medias=["9429"])]}
+d_["scripts"][s_["cle"]] = s_
+sc._ecrire("emma", d_)
+l = envoi_vers("env23", "942", "82. LIT", ["9420"])
+ok("déjà rempli : pas touché, et pas deux lignes au même titre", l.get("82. LIT · ONLYCHAT") == [["9429"]] and l.get("82. LIT") == [["9420"]])
+l = envoi_vers("env24", "943", "83. NUIT (only chat)", ["9430"])
+ok("un dossier déjà marqué garde son nom", l.get("83. NUIT (only chat)") == [["9430"]])
+l = envoi_vers("env25", "944", "84. PLAGE", ["9440"], {**m_, "marche": "us"})
+ok("marché US : le nom du dossier, tel quel", l.get("84. PLAGE") == [["9440"]])
 sc.sd.te.arrives, sc.sd.te.comptes = _arr0, _cpt0
 
 # ============ relecture du 31/12 au matin (paires, suivi de MyPuls, lien avec OnlyChat, pannes) ============

@@ -1841,7 +1841,11 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                     continue
             else:
                 s = next((s for s in libres if s.get("vault") == dos), None) or \
-                    next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None)
+                    next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None) or \
+                    next((s for s in libres if not s.get("vault") and marque(s["nom"]) and _cle_nom(s["nom"]) == _cle_nom(e["dossier"]["nom"])
+                          and not any(t["medias"] for t in s["etapes"])), None)
+                # (la dernière : « 41. BAIN · ONLYCHAT » fait par « Nouveau script », encore
+                # vide, est bien celui du dossier « 41. BAIN ». Déjà rempli, on n'y touche pas.)
             inverse = {v: k for k, v in d["paires"].items()}
 
             def numero(x: Dict[str, Any], inverse: Dict[str, str] = inverse) -> str:
@@ -1886,7 +1890,13 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     etapes.append(_etape(medias=l))
             if s is None and etapes:
-                s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")
+                nom = _texte(e["dossier"]["nom"], 200).strip() or "Script"
+                # Le marché d'OnlyChat ne montre que les titres marqués (31/12/2026) : un
+                # script créé ici sous le nom nu du dossier ne se retrouvait plus nulle part.
+                # Sauf si la liste en a déjà un de ce nom : deux lignes pareilles se confondraient.
+                if m.get("marche") == MARCHE_ONLYCHAT and not marque(nom) and not any(_cle_nom(x["nom"]) == _cle_nom(nom) for x in libres):
+                    nom = nom[:185].rstrip() + " · ONLYCHAT"
+                s = _vide(nom)
                 s["cree"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 d["scripts"][s["cle"]] = s
             elif etapes or ajouts:
@@ -2083,7 +2093,7 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
                 # pas relu (une autre relecture dure, ou celle-ci a échoué) : le
                 # conseil « change son nom » ferait créer le doublon sous un autre nom
                 raise Refus("OnlyChat a déjà un script de ce nom, et le site n'a pas pu le relire à l'instant pour le relier. Réessaie dans une minute.")
-            raise Refus("OnlyChat a déjà un script de ce nom, et le site ne l'a pas relié à celui-ci (regarde aussi derrière « Les voir »). "
+            raise Refus("OnlyChat a déjà un script de ce nom, et le site ne l'a pas relié à celui-ci. "
                         "Pour envoyer celui-ci à part, change son nom.")
     manquent, pourquoi = _resoudre(m, s)
     if manquent:
@@ -3392,7 +3402,11 @@ def register(app, deps: Dict[str, Any]) -> None:
             m = model(_m())
             r = sd.te.etat(_dk(m), sd.SOURCE)
             fini = r["envoi"] and r["envoi"]["etat"] == "fini" and r["envoi"].get("suite")
-            return {**r, "rempli": remplir(m) if fini else {}}
+            dit = remplir(m) if fini else {}
+            s = lire(m["cle"])["scripts"].get(dit.get("cle") or "")
+            # la liste du marché d'OnlyChat ne montre que les titres marqués : un script rempli hors d'elle se dit sur la carte de l'envoi
+            hors = bool(s) and m.get("marche") == MARCHE_ONLYCHAT and not marque(s["nom"])
+            return {**r, "rempli": {**dit, "hors_liste": True} if hors else dit}
         return _repondre(faire)
 
     @app.route("/scripts/drive/envoyer", methods=["POST"])

@@ -214,7 +214,7 @@ ok("jamais deux fois le même dans un dossier", [x[1] for x in MP.d["11"][1]].co
 s = list(sc.lire("emma")["scripts"].values())
 nums = lambda e: [x["id"] for x in e["medias"]]
 arr = {x[1]: str(x[0]) for x in MP.d["11"][1]}
-ok("script rempli tout seul, une étape par Etapa, dans l'ordre", len(s) == 1 and s[0]["nom"] == "SCRIPT DUCHA" and s[0]["vault"] == "11" and
+ok("script rempli tout seul, une étape par Etapa, dans l'ordre", len(s) == 1 and s[0]["nom"] == "SCRIPT DUCHA · ONLYCHAT" and s[0]["vault"] == "11" and
    [nums(e) for e in s[0]["etapes"][:3]] == [[arr["img 2.jpg"], arr["img 10.jpg"]], [arr["clip.mov"]], [arr["z.jpg"]]])
 r = c.get("/scripts/drive/envoi?m=emma").get_json()["rempli"]
 s = sc.lire("emma")["scripts"][r["cle"]]
