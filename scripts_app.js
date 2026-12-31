@@ -304,11 +304,14 @@
     var t = [], par = {}, us = horsOC();
     scripts.forEach(function (s) { var k = D.dossiers.some(function (d) { return d.id === s.dossier; }) ? s.dossier : !s.etapes.length && s.prive ? '~' : aFaire(s) ? '~f' : ''; (par[k] = par[k] || []).push(s); });
     [{ id: '', nom: D.dossiers.length ? T.horsDossier : us ? T.scripts : cache ? T.sansDossier : T.lesOC }].concat(D.dossiers, par['~f'] ? [{ id: '~f', nom: T.aFaire }] : [], par['~'] ? [{ id: '~', nom: T.msgPrets }] : []).forEach(function (d) {
-      var l = enOrdre(par[d.id] || []), k = (cache ? 'h' : 'd') + d.id, fer = ouverts[k] === false, depot = d.id[0] !== '~' && !cache, vrai = d.id && depot;
+      // sans dossier OnlyChat, la liste est seule à l'écran : son titre ne la replie pas
+      // (31/12/2026 : un clic sur « No folder » cachait les 11 scripts, « ça me donne aucun script maintenant »)
+      var fixe = !d.id && !cache && !us && !D.dossiers.length;
+      var l = enOrdre(par[d.id] || []), k = (cache ? 'h' : 'd') + d.id, fer = !fixe && ouverts[k] === false, depot = d.id[0] !== '~' && !cache, vrai = d.id && depot;
       // (un dossier d'OnlyChat qui ne tient que des scripts sans ONLYCHAT : rien à y montrer. Vide pour de bon, il reste : on y glisse un script)
       if (!l.length && (cache || (!d.id && D.dossiers.length) || (SEULS && vrai && dosCaches(d.id)))) { return; }
       // « Sans dossier » reçoit aussi un script qu'on y glisse (data-dos vide) ; le crayon et l'interrupteur, eux, demandent un vrai dossier
-      t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos"><button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche') + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></button><span class="sp"></span>' +
+      t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos">' + (fixe ? '<div class="pli">' : '<button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche')) + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></' + (fixe ? 'div' : 'button') + '><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
         t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
