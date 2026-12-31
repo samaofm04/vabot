@@ -31,6 +31,10 @@ TMP = pathlib.Path(tempfile.mkdtemp(prefix="revenus_xss_"))
 (TMP / "data").mkdir()
 os.chdir(TMP)                       # AVANT les imports : tout part d'ici
 
+import dashboard_cache              # noqa: E402
+# Le cache du tableau de bord vise le data/ du depot, pas le dossier courant.
+dashboard_cache._STORE = dashboard_cache.SnapshotStore(TMP / "data" / "dashboard_snapshots", "essai")
+
 import mypuls                       # noqa: E402
 import revenus_chatteurs as rc      # noqa: E402
 import web_upload as w              # noqa: E402
