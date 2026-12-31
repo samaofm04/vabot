@@ -255,8 +255,9 @@ for _ in range(9):
 check("un inconnu qui écrit SON adresse ne bloque pas non plus son navigateur",
       essai(c, MAITRE, ip="41.6.0.9").status_code == 302)
 c.get("/logout")
-reps = [essai(c, "faux", ip=f"41.6.1.{i}") for i in range(9)]
-check("le navigateur reconnu reste limité : 8 essais ratés, puis 10 minutes", not bloque(reps[7]) and bloque(reps[8]))
+reps = [essai(c, "faux", ip="41.6.1.1") for _ in range(17)]
+check("le navigateur reconnu reste limité : 8 essais ratés, puis 8 comme un inconnu, puis bloqué",
+      not bloque(reps[15]) and bloque(reps[16]))
 c2 = connu(app, ip="41.6.2.1")
 check("ses erreurs ne mettent pas le site en pause pour les autres", c2 is not None)
 
@@ -309,6 +310,61 @@ try:
     check("après 180 jours sans venir : plus reconnu", refuse(avec(bonne)))
 finally:
     w.time.time = _vrai
+
+print("   La preuve suit le compte")
+
+
+def sort(cas):
+    """Un ancien admin garde sa preuve ; vrai si elle lui évite encore la pause."""
+    COMPTES["enzo"] = {"role": "admin", "password_hash": w._hash_password("a-enzo")}
+    a = neuve()
+    k = connu(a, "a-enzo", "enzo", ip="41.6.8.1")
+    assert preuves(k)
+    w.time.time = lambda: _vrai() + 5
+    try:
+        if cas == "désactivé":
+            COMPTES["enzo"]["disabled"] = True
+        elif cas == "supprimé":
+            del COMPTES["enzo"]
+        elif cas == "devenu chatteur":
+            COMPTES["enzo"]["role"] = "chatter"
+        elif cas == "mot de passe changé":
+            w._bump_auth_epoch("enzo")
+        noyer(a, reseau=12)
+        return essai(k, MAITRE, ip="41.6.8.2").status_code == 302
+    finally:
+        w.time.time = _vrai
+
+
+check("compte admin en règle : reconnu (témoin)", sort(""))
+for _cas in ("désactivé", "supprimé", "devenu chatteur", "mot de passe changé"):
+    check(f"compte {_cas} : sa preuve ne vaut plus", not sort(_cas))
+w._AUTH_EPOCHS_FILE.unlink(missing_ok=True)
+COMPTES.pop("enzo", None)
+
+app = neuve()
+mac = connu(app)
+vole = app.test_client()
+vole.set_cookie("navigateur_reconnu", preuves(mac)[0].value)
+for _ in range(20):
+    essai(vole, "faux", ip="41.6.9.1")
+check("preuve volée et usée exprès : le propriétaire entre quand même de son navigateur",
+      essai(mac, MAITRE, ip="41.6.9.2").status_code == 302)
+
+app = neuve()
+partage = connu(app)
+preuve, passes = preuves(partage)[0].value, []
+w.hmac_compare_str = lambda m, a, b: (passes.append(a) if b == MAITRE and a == "faux" else None) or _pareil(m, a, b)
+try:
+    for i in range(300):                     # un chatteur, sur un ordinateur où le propriétaire est passé
+        if i % 7 == 6:
+            essai(partage, "a-bob", "bob", ip=f"41.13.{i // 250}.{i % 250}")
+            partage.get("/logout")
+        essai(partage, "faux", ip=f"41.13.{i // 250}.{i % 250}")
+finally:
+    w.hmac_compare_str = _pareil
+check("ordinateur partagé : entrer avec un petit compte ne remet pas les essais à zéro (8 + 30 au plus)",
+      len(passes) <= 38 and preuves(partage)[0].value == preuve, len(passes))
 
 app = neuve()
 noyer(app)

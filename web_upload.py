@@ -64885,16 +64885,32 @@ def create_app():
         return URLSafeTimedSerializer(cle, salt="navigateur-reconnu")
 
     def _navigateur_reconnu(duree: int = _NAV_DUREE_S) -> str:
-        """Le nom du compte entré depuis ce navigateur, "" s'il est inconnu."""
+        """Le nom du compte entré depuis ce navigateur, "" s'il est inconnu.
+
+        Le compte est relu à chaque fois : désactivé, rétrogradé, ou son mot de
+        passe changé depuis, sa preuve tombe avec ses sessions. Sinon un ancien
+        admin gardait six mois d'essais hors de la pause commune."""
         from itsdangerous import BadData
         brut = request.cookies.get(_NAV_COOKIE) or ""
         if not brut:
             return ""
         try:
-            nom = _nav_signeur().loads(brut, max_age=duree)
+            nom, quand = _nav_signeur().loads(brut, max_age=duree, return_timestamp=True)
         except BadData:
             return ""
-        return nom if isinstance(nom, str) else ""
+        if not isinstance(nom, str) or not nom:
+            return ""
+        fiche = _load_web_users().get(nom)
+        if isinstance(fiche, dict):
+            if (fiche.get("disabled") or fiche.get("actif") is False
+                    or _role_allowed_tabs(fiche.get("role") or "admin") is not None):
+                return ""
+        elif nom != "admin":       # « admin » : entré par le mot de passe du site seul
+            return ""
+        eps = _auth_epochs()
+        if quand.timestamp() < max(float(eps.get("*") or 0), float(eps.get(nom) or 0)):
+            return ""
+        return nom
 
     @app.after_request
     def _retenir_navigateur(response):
@@ -64916,11 +64932,28 @@ def create_app():
             log.warning(f"navigateur non retenu pour la connexion: {e}")
         return response
 
+    def _cle_reconnu(nom: str) -> str:
+        return f"navigateur reconnu de {nom}"
+
+    def _reconnu_pour_essai() -> str:
+        """Le navigateur reconnu, tant que son compte n'a pas épuisé ses essais.
+        Après 8 ratés il redevient un inconnu pendant 10 minutes, il n'est pas
+        refusé : le compteur est commun à tous les appareils du compte, une
+        preuve volée aurait sinon tenu le propriétaire dehors sur chacun."""
+        import time as _t_re
+        nom = _navigateur_reconnu()
+        n, dernier = _LOGIN_FAILS.get(_cle_reconnu(nom), (0, 0)) if nom else (0, 0)
+        if n >= _LOGIN_MAX:
+            if _t_re.time() - dernier < _LOGIN_BLOCK_S:
+                return ""
+            _LOGIN_FAILS.pop(_cle_reconnu(nom), None)
+        return nom
+
     def _login_cle() -> str:
         """À qui compter un essai raté : au compte pour un navigateur reconnu
         (vider ses cookies ou en garder dix n'ajoute rien), sinon à l'adresse."""
-        nom = _navigateur_reconnu()
-        return f"navigateur reconnu de {nom}" if nom else _login_ip()
+        nom = _reconnu_pour_essai()
+        return _cle_reconnu(nom) if nom else _login_ip()
 
     def _login_ip() -> str:
         import ipaddress as _ipa
@@ -64950,11 +64983,17 @@ def create_app():
             return 0
         return left
 
-    def _login_note(ok: bool):
+    def _login_note(ok: bool, nom: str = ""):
         import time as _t_ln
         cle = _login_cle()
         if ok:
-            _LOGIN_FAILS.pop(cle, None)
+            # Entrer avec un AUTRE compte n'efface pas les ratés du navigateur
+            # reconnu : sur un ordinateur partagé, un compte limité remettait le
+            # compteur à zéro et essayait le mot de passe du site sans fin.
+            reconnu = _navigateur_reconnu()
+            if reconnu and reconnu == (nom or session.get("username")):
+                _LOGIN_FAILS.pop(_cle_reconnu(reconnu), None)
+            _LOGIN_FAILS.pop(_login_ip(), None)
             return
         n, _ = _LOGIN_FAILS.get(cle, (0, 0))
         _LOGIN_FAILS[cle] = (n + 1, _t_ln.time())
@@ -66190,11 +66229,11 @@ def create_app():
             if _blk:
                 return _render_login(
                     f"Trop de tentatives — réessaie dans {max(1, _blk // 60)} min.")
-            _reconnu = _navigateur_reconnu()
+            _reconnu = _reconnu_pour_essai()
             _pause = 0 if _reconnu else _maitre_en_pause()
             _ok_login = (_check_web_login(username, password, maitre=False) if _pause
                          else _check_web_login(username, password))
-            _login_note(_ok_login)
+            _login_note(_ok_login, username or "admin")
             if not _ok_login and not _pause and not _reconnu:
                 _MAITRE_RATES.append(time.time())
                 if len(_MAITRE_RATES) == _MAITRE_MAX:
