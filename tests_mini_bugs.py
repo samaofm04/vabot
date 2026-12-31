@@ -16,6 +16,7 @@ sont ceux de la suite d'origine.
         toast clair.
   M-09  deux listes déroulantes s'affichaient vides : les marges générales des
         champs mangeaient leur hauteur (nombre de bios, ancien pool de PP).
+  M-10  l'icône des « Générateurs SMS » avait un tracé cassé (espace perdue).
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -765,12 +766,60 @@ def bloc_m09():
     check("code du site : aucune liste déroulante à hauteur imposée sans marge dite", not fautives, fautives)
 
 
+# ══ M-10 : tracés SVG ══════════════════════════════════════════════════════
+def defaut_de_trace(d):
+    """None si l'attribut d="…" suit la grammaire SVG, sinon ce qui cloche.
+    Un navigateur s'arrête au premier défaut : l'icône sort tronquée, sans rien
+    dire d'autre qu'une ligne dans la console."""
+    besoin = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
+    nombre = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+    i, n, debut = 0, len(d), True
+    while i < n:
+        if d[i] in " ,\t\r\n":
+            i += 1
+            continue
+        cmd = d[i].lower()
+        if cmd not in besoin or (debut and cmd != "m"):
+            return f"« {d[i]} » inattendu à {i}"
+        debut, i, k = False, i + 1, 0
+        while i < n:
+            while i < n and d[i] in " ,\t\r\n":
+                i += 1
+            if i >= n or d[i].isalpha():
+                break
+            if cmd == "a" and k % 7 in (3, 4):                # drapeaux d'arc : 0 ou 1, souvent collés
+                if d[i] not in "01":
+                    return f"drapeau d'arc « {d[i]} » à {i}"
+                i, k = i + 1, k + 1
+                continue
+            m = nombre.match(d, i)
+            if not m:
+                return f"nombre attendu à {i}"
+            i, k = m.end(), k + 1
+        if (k if besoin[cmd] == 0 else (k == 0 or k % besoin[cmd])):
+            return f"commande {cmd} : {k} nombre(s)"
+    return None
+
+
+def bloc_m10():
+    check("contrôle des tracés : il reconnaît un tracé juste et un tracé cassé",
+          defaut_de_trace("M12 5v14M5 12h14") is None and defaut_de_trace("M4 5a2 2 0 01-2 2h3.5.5z") is None
+          and defaut_de_trace("M1 1c1 1 2 2 3 3 4.50-3 1 1 2z") is not None)
+    page = page_proprietaire()
+    traces = [m.group(2) for m in re.finditer(r"<path\b[^<>]*?\bd=([\"'])(.*?)\1", page, re.S)]
+    fixes = [d for d in traces if not re.search(r"[{}$\\+]", d)]     # sans ceux que le JS fabrique
+    casses = [(defaut_de_trace(d), d[:60]) for d in fixes if defaut_de_trace(d)]
+    check("icônes de la page : aucun tracé SVG cassé (avant : la bulle des « Générateurs SMS »)",
+          len(fixes) > 150 and not casses, (len(fixes), casses[:3]))
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
 bloc("M-05. Thème clair : l'alerte du relevé Instagram", bloc_m05)
 bloc("M-06. Thème clair : la croix des toasts", bloc_m06)
 bloc("M-09. Listes déroulantes vides à l'écran", bloc_m09)
+bloc("M-10. Icônes : tracés SVG bien formés", bloc_m10)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])
