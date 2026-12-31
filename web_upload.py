@@ -14138,12 +14138,14 @@ window.__TAB_ALIAS = window.__TAB_ALIAS || {sfssetupof: 'sfssetupoffr'};
     var t = params.get('tab');
     // Revenus chatteurs : mémorise la tranche de dates choisie et la restaure si un reload l'a perdue
     if(t === 'revenus'){
-      if(params.get('mp_start') && params.get('mp_end')){
+      // Une vraie date seulement : un lien piege restait en memoire et revenait a chaque visite
+      var _jour = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+      if(_jour.test(params.get('mp_start')) && _jour.test(params.get('mp_end'))){
         try{ localStorage.setItem('mpRevenusPeriod', params.get('mp_start') + '|' + params.get('mp_end')); }catch(_e){}
       } else {
         var _sv = ''; try{ _sv = localStorage.getItem('mpRevenusPeriod') || ''; }catch(_e){}
         var _ab = _sv.split('|');
-        if(_ab[0] && _ab[1]){ location.replace('?tab=revenus&mp_start=' + encodeURIComponent(_ab[0]) + '&mp_end=' + encodeURIComponent(_ab[1])); return; }
+        if(_jour.test(_ab[0]) && _jour.test(_ab[1])){ location.replace('?tab=revenus&mp_start=' + encodeURIComponent(_ab[0]) + '&mp_end=' + encodeURIComponent(_ab[1])); return; }
       }
     }
     if(t && window.__TAB_ALIAS[t]) t = window.__TAB_ALIAS[t];
@@ -28322,6 +28324,18 @@ def _render_cloud_content_html(subdir: str, exts, include_jb: bool = False,
         type_filter = (_req.args.get(f"cloud_{subdir}_type", "all") or "all").lower().strip()
     except Exception:
         sort_mode = "recent"
+    # Ces trois valeurs viennent de l'adresse et sont recopiees dans la page :
+    # un lien piege y glissait une balise. Illisible = pas de filtre.
+    if filter_date:
+        import datetime as _dt_fd
+        try:
+            filter_date = _dt_fd.date.fromisoformat(filter_date).isoformat()
+        except ValueError:
+            filter_date = ""
+    if type_filter not in ("all", "photo", "video"):
+        type_filter = "all"
+    if sort_mode not in ("all", "recent", "asc", "desc", "vues"):
+        sort_mode = "all"
 
     folder = IDENTITIES_DIR / selected / subdir
     files = []
@@ -37098,6 +37112,14 @@ body.light .mypuls-bar{background:#e5e7eb}
     default_end = today.isoformat()
     start_str = flask_request.args.get("mp_start", default_start) if hasattr(flask_request, "args") else default_start
     end_str = flask_request.args.get("mp_end", default_end) if hasattr(flask_request, "args") else default_end
+    # Ces dates sont ecrites dans des <script> plus bas : sans ce controle, un
+    # lien piege faisait tourner son code chez l'admin qui l'ouvrait. Une seule
+    # illisible -> la periode par defaut entiere (sinon debut apres la fin).
+    try:
+        start_str = _dt.date.fromisoformat(start_str).isoformat()
+        end_str = _dt.date.fromisoformat(end_str).isoformat()
+    except ValueError:
+        start_str, end_str = default_start, default_end
 
     # MyPuls + les models lues chez Infloww (demande du proprietaire, le
     # 19/12/2026 : en OF US la page ne montrait que Lia). UNE porte pour la
@@ -37401,15 +37423,16 @@ body.light .mypuls-bar{background:#e5e7eb}
         })
         creator_id = creators_map.get(ds["label"])
         ds_label = ds["label"]
+        ds_label_esc = html_escape(ds_label, quote=True)
         ds_total = ds["total"]
         _photo_url = _photos_ifw.get(ds_label) or (
             f"/mypuls/avatar/{creator_id}?j={today.isoformat()}" if creator_id else "")
         if _photo_url:
             avatar_img = (
-                f"<img src='{_photo_url}' alt='{ds_label}' data-couleur='{color}' "
-                f"title='Clic pour activer / désactiver {ds_label}' "
-                f"onclick=\"mpToggleCreator('{ds_label.replace(chr(39), chr(92)+chr(39))}')\" "
-                f"data-mp-avatar='{ds_label}' "
+                f"<img src='{_photo_url}' alt='{ds_label_esc}' data-couleur='{color}' "
+                f"title='Clic pour activer / désactiver {ds_label_esc}' "
+                f"onclick=\"mpToggleCreator(this.dataset.mpAvatar)\" "
+                f"data-mp-avatar='{ds_label_esc}' "
                 f"style='width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid {color};margin-left:-8px;cursor:pointer;transition:filter .2s,opacity .2s' loading='lazy'>"
             )
             avatars_header.append(avatar_img)
@@ -37421,10 +37444,9 @@ body.light .mypuls-bar{background:#e5e7eb}
             )
         else:
             avatar_legend = f"<span style='width:8px;height:8px;background:{color};border-radius:50%;display:inline-block'></span>"
-        ds_label_safe = ds_label.replace("'", "\\'")
         legend_items.append(
-            f"<button type='button' onclick=\"mpToggleCreator('{ds_label_safe}')\" "
-            f"data-mp-legend='{ds_label}' aria-pressed='true' class='mp-revenue-model-filter' "
+            f"<button type='button' onclick=\"mpToggleCreator(this.dataset.mpLegend)\" "
+            f"data-mp-legend='{ds_label_esc}' aria-pressed='true' class='mp-revenue-model-filter' "
             # PAS DE COULEUR DE SERIE DANS LE STYLE EN LIGNE. Une regle generale
             # des themes repeint en couleur d'accent tout bouton dont le style
             # contient « background:#a855f7 » : la troisieme model de la
@@ -37432,7 +37454,7 @@ body.light .mypuls-bar{background:#e5e7eb}
             # rangee (vu le 18/11/2026). La couleur passe par une variable.
             f"style='--mp-series-color:{color}'>"
             f"{avatar_legend}"
-            f"{ds['label']} <span class='mp-revenue-model-total'>"
+            f"{ds_label_esc} <span class='mp-revenue-model-total'>"
             f"${ds['total'] * (1 if _devise_modele.get(ds['label']) == 'USD' else _taux_ca):,.0f}</span>"
             f"</button>"
         )
@@ -37465,10 +37487,11 @@ body.light .mypuls-bar{background:#e5e7eb}
         chart_init_js = ""
 
     # Helper pour insérer un nom comme arg JS dans un onclick="..." HTML.
-    # On utilise &quot; pour les guillemets pour pas casser le parsing HTML.
+    # html_escape, pas le seul &quot; : un nom qui contient deja « &quot; »
+    # redevenait un guillemet et sortait de la chaine.
     def _json_escape(s: str) -> str:
         import json as _js
-        return _js.dumps(s).replace('"', "&quot;")
+        return html_escape(_js.dumps(s), quote=True)
 
     # Récupérer le taux EUR -> USD (cache 24h)
     rate_info = mypuls.get_eur_usd_rate()
@@ -37492,7 +37515,7 @@ body.light .mypuls-bar{background:#e5e7eb}
     chatters_rows = []
     for i, c in enumerate(chatters):
         bar_pct = (c["ca_total"] / max_ca * 100) if max_ca else 0
-        name_esc = c["name"].replace("<", "&lt;").replace(">", "&gt;")
+        name_esc = html_escape(c["name"], quote=True)
 
         # « Indéterminé (Créatrice) » : MyPuls range ici les ventes qu'il n'a
         # rattachées à personne. Ce n'est pas un chatteur — pas de commission,
@@ -37544,7 +37567,7 @@ body.light .mypuls-bar{background:#e5e7eb}
         if est_momo:
             addr_short = crypto_address
 
-        name_url_safe = c["name"].replace(" ", "%20")
+        name_url_safe = html_escape(c["name"].replace(" ", "%20"), quote=True)
 
         # Thumbnail screenshot (preview direct dans la cellule + hover = enlarge)
         if has_screenshot:
@@ -37564,9 +37587,10 @@ body.light .mypuls-bar{background:#e5e7eb}
 
         # Info crypto (badge type + reseau + adresse + copier) ou bouton configurer
         if crypto_type:
-            addr_full_safe = crypto_address.replace("'", "\\'").replace('"', '\\"')
+            # L'adresse est ecrite par le chatteur : dans un attribut data-, pas
+            # dans le code du bouton (un guillemet y ajoutait un onmouseover).
             copy_btn = (
-                f"<button type='button' onclick=\"mpCopyAddr('{addr_full_safe}', this);event.stopPropagation()\" "
+                f"<button type='button' data-adresse='{html_escape(crypto_address, quote=True)}' onclick=\"mpCopyAddr(this.dataset.adresse, this);event.stopPropagation()\" "
                 f"title='Copier l\\'adresse complète' "
                 f"style='background:transparent;border:0;color:#888;cursor:pointer;padding:2px 4px;font-size:10px;display:inline-flex;align-items:center;gap:3px'>"
                 f"<svg viewBox='0 0 24 24' width='11' height='11' fill='none' stroke='currentColor' stroke-width='2'><rect x='9' y='9' width='13' height='13' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"
@@ -37576,11 +37600,11 @@ body.light .mypuls-bar{background:#e5e7eb}
                 f"<div style='display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;flex:1'>"
                 f"<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>"
                 f"<span style='background:{type_color};color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.04em'>{type_label}</span>"
-                + (f"<span style='font-size:10px;color:#888'>{crypto_network.split('(')[0].strip()}</span>" if crypto_network else "")
+                + (f"<span style='font-size:10px;color:#888'>{html_escape(crypto_network.split('(')[0].strip())}</span>" if crypto_network else "")
                 + "</div>"
                 + (
                     f"<div style='display:flex;align-items:center;gap:2px;max-width:140px'>"
-                    f"<span style='font-family:monospace;font-size:10px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>{addr_short}</span>"
+                    f"<span style='font-family:monospace;font-size:10px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>{html_escape(addr_short)}</span>"
                     f"{copy_btn}"
                     f"</div>"
                     if addr_short else ""
@@ -37603,9 +37627,8 @@ body.light .mypuls-bar{background:#e5e7eb}
             f"</div>"
         )
         # Construire le bloc edit inline (caché par défaut)
-        chatter_name_safe = c["name"].replace("'", "&#39;")
         edit_inline = (
-            f"<tr id='mp-edit-row-{i}' class='mp-edit-row' data-chatter='{chatter_name_safe}' style='display:none'>"
+            f"<tr id='mp-edit-row-{i}' class='mp-edit-row' data-chatter='{name_esc}' style='display:none'>"
             f"<td colspan='9' style='background:#0f1116;border-top:0;padding:18px 20px'>"
             f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:760px'>"
             # Colonne gauche : type + reseau + adresse
@@ -37622,14 +37645,14 @@ body.light .mypuls-bar{background:#e5e7eb}
             )
             + f"</select></div>"
             f"<div><label class='mp-edit-lab-net' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Opérateur' if est_momo else 'Blockchain'}</label>"
-            f"<select name='crypto_network' class='mp-edit-network' data-row='{i}' data-saved=\"{crypto_network.replace(chr(34), '&quot;')}\" style='margin-top:4px;width:100%'>"
+            f"<select name='crypto_network' class='mp-edit-network' data-row='{i}' data-saved=\"{html_escape(crypto_network, quote=True)}\" style='margin-top:4px;width:100%'>"
             f"<option value=''>Choisis d'abord un moyen de paiement</option>"
             f"</select></div>"
             f"<div><label class='mp-edit-lab-adr' style='font-size:10px;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.05em'>{'Numéro' if est_momo else 'Adresse'}</label>"
             f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
-            f"<input type='text' name='crypto_address' value='{crypto_address.replace(chr(39), '&#39;')}' placeholder='{'+261 34 12 345 67' if est_momo else '0x… / T… / …'}' style='flex:1;font-family:monospace;font-size:12px'>"
+            f"<input type='text' name='crypto_address' value='{html_escape(crypto_address, quote=True)}' placeholder='{'+261 34 12 345 67' if est_momo else '0x… / T… / …'}' style='flex:1;font-family:monospace;font-size:12px'>"
             + (
-                f"<button type='button' onclick=\"mpCopyAddr('{crypto_address.replace(chr(39), chr(92)+chr(39))}', this)\" "
+                f"<button type='button' data-adresse='{html_escape(crypto_address, quote=True)}' onclick=\"mpCopyAddr(this.dataset.adresse, this)\" "
                 f"style='background:transparent;border:1px solid #2a2a2a;color:#888;padding:0 10px;border-radius:6px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px' title='Copier'>"
                 f"<svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2'><rect x='9' y='9' width='13' height='13' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"
                 f"</button>"
@@ -37790,7 +37813,8 @@ body.light .mypuls-bar{background:#e5e7eb}
             "non_attribue": bool(c.get("non_attribue")),
         }
     networks_js = _json_mod.dumps(mypuls.CRYPTO_NETWORKS, ensure_ascii=False)
-    crypto_data_json = _json_mod.dumps(crypto_data_js, ensure_ascii=False)
+    crypto_data_json = (_json_mod.dumps(crypto_data_js, ensure_ascii=False)
+                        .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
 
     # Exposer les transactions à JS pour le filtre client-side par modèle
     def _tx_hour(ds):
@@ -37822,7 +37846,7 @@ body.light .mypuls-bar{background:#e5e7eb}
     chatters_base_js = _json_mod.dumps(
         [{"name": c["name"], "presence": c["presence"], "conv_rate": c["conv_rate"]} for c in chatters],
         ensure_ascii=False,
-    )
+    ).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     # CA de la TABLE DE PERFORMANCE, par chatteur. Indispensable au garde-fou
     # du recalcul navigateur : celui-ci n'a sous la main que le journal de
     # transactions, où « ca_eur + ca_usd » vaut « ca_total » PAR CONSTRUCTION.
@@ -37834,7 +37858,7 @@ body.light .mypuls-bar{background:#e5e7eb}
         {c["name"]: round(float(c.get("ca_total") or 0), 2)
          for c in chatters if not c.get("non_attribue")},
         ensure_ascii=False,
-    )
+    ).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
     # Le Discord relie a chaque chatteur, et sa photo si le bot le voit. Un
     # pseudo saisi que le bot ne trouve pas reste dans la liste, avec
@@ -37897,12 +37921,12 @@ body.light .mypuls-bar{background:#e5e7eb}
         }.get(t["type"], "#888")
         tx_rows.append(
             f"<tr>"
-            f"<td style='color:#888;font-size:11px;white-space:nowrap'>{t['date']}</td>"
-            f"<td style='font-weight:600'>{t['creator']}</td>"
-            f"<td style='color:#3b82f6'>{t['chatter']}</td>"
-            f"<td style='color:#888'>{t['fan']}</td>"
+            f"<td style='color:#888;font-size:11px;white-space:nowrap'>{html_escape(str(t['date']))}</td>"
+            f"<td style='font-weight:600'>{html_escape(str(t['creator']))}</td>"
+            f"<td style='color:#3b82f6'>{html_escape(str(t['chatter']))}</td>"
+            f"<td style='color:#888'>{html_escape(str(t['fan']))}</td>"
             f"<td style='font-weight:700;color:#22c55e'>+{t['amount']:.2f}€</td>"
-            f"<td><span class='mypuls-pill' style='background:rgba({251 if t['type']=='Pourboires' else 59},{191 if t['type']=='Pourboires' else 130},{36 if t['type']=='Pourboires' else 246},.15);color:{type_color}'>{t['type']}</span></td>"
+            f"<td><span class='mypuls-pill' style='background:rgba({251 if t['type']=='Pourboires' else 59},{191 if t['type']=='Pourboires' else 130},{36 if t['type']=='Pourboires' else 246},.15);color:{type_color}'>{html_escape(str(t['type']))}</span></td>"
             f"</tr>"
         )
     tx_empty = "<tr><td colspan='6' style='text-align:center;padding:30px;color:#888'>Aucune transaction</td></tr>"
@@ -74043,6 +74067,10 @@ def create_app():
         if not adresse:
             return _mr_rendu("Écris ton adresse ou ton numéro.", False, 400)
         refus = _mp.erreur_paiement(t, adresse)
+        # Une adresse crypto n'a que des lettres et des chiffres (les 43
+        # enregistrees le 31/12/2026 aussi). Le reste est une faute de copie.
+        if not refus and t != _mp.MOBILE_MONEY and not re.fullmatch(r"[A-Za-z0-9]+", adresse):
+            refus = "Cette adresse n'est pas valable : seulement des lettres et des chiffres, sans espace ni symbole."
         if refus:
             return _mr_rendu(refus, False, 400)
         avant = _mp.get_chatter_meta(cles[0])
