@@ -277,6 +277,14 @@ def un_tour(lire_equipe: Callable[[str, str, str], List[Dict[str, Any]]],
         except Exception as e:                  # noqa: BLE001
             bilan[cle] = "erreur"
             dire(cle, f"{cle} : {type(e).__name__}: {e}")
+    try:
+        # Apres les tableaux : les rappels lisent les attendus qu'ils viennent
+        # de poser. A part : leur panne ne doit pas arreter le suivi.
+        import rappels_pointage
+        rappels_pointage.un_tour(now)
+        dire("rappels", "")
+    except Exception as e:                      # noqa: BLE001
+        dire("rappels", f"rappels : {type(e).__name__}: {e}")
     with _VERROU:
         _retirer_ancien_tableau()
         d = etat()
