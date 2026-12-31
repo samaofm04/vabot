@@ -12,6 +12,8 @@ sont ceux de la suite d'origine.
         échappé dans onclick="…" ; il ne copiait jamais rien.
   M-05  thème clair : l'alerte « Relevé il y a 9 h » (Trends Instagram) restait
         ambre sur la page claire, contraste 1,6.
+  M-06  thème clair : la croix d'un toast devenait blanche au survol, sur un
+        toast clair.
 
 Rien de réel n'est touché : la suite se relance dans une copie du CODE seul (ni
 data/, ni assets/, ni .env), effacée à la fin ; toute connexion réseau est refusée et fait échouer la suite. Chaque
@@ -666,10 +668,36 @@ def bloc_m05():
               (alerte, normal))
 
 
+def bloc_m06():
+    page = page_proprietaire()
+    regles, conditionnels = regles_css(page)
+
+    def couleur(classes_body, survol):
+        chaine = [{"balise": "body", "classes": set(classes_body), "id": None},
+                  {"balise": "div", "classes": {"toast-container"}, "id": "toast-container"},
+                  {"balise": "div", "classes": {"toast", "success"}, "id": None},
+                  {"balise": "button", "classes": {"toast-close"}, "id": None,
+                   "etats": {":hover"} if survol else set()}]
+        return gagnante(regles, chaine, "color")
+
+    sombre, _, non_lus = couleur({"infloww"}, True)
+    check("toast : aucune règle illisible pour ce contrôle ne vise la croix",
+          not non_lus and not any(re.search(r"toast-close[^{}]*\{[^}]*(?<!-)color", c) for c in conditionnels),
+          non_lus[:3])
+    check("toast : en thème sombre la croix survolée reste blanche", sombre == "#fff", sombre)
+    for nom, (classes, _fond) in THEMES_CLAIRS.items():
+        survol, sel, _ = couleur(classes, True)
+        # le toast clair est presque blanc (rgba(250,250,252,.8)) : on mesure sur du blanc
+        check("toast, thème %s : la croix survolée se voit (avant : blanche sur toast clair)" % nom,
+              bool(survol) and survol.startswith("#") and contraste(survol, "#ffffff") >= 4.5,
+              "%s par « %s »" % (survol, sel))
+
+
 bloc("M-02. Classeur des ventes : taux et commissions", bloc_m02)
 bloc("M-03. Écritures JSON atomiques : suppressions et backup du reset", bloc_m03)
 bloc("M-04. Text Pool : le bouton Copier", bloc_m04)
 bloc("M-05. Thème clair : l'alerte du relevé Instagram", bloc_m05)
+bloc("M-06. Thème clair : la croix des toasts", bloc_m06)
 
 socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = _VRAIS_SOCKET
 check("aucune connexion réseau tentée pendant la suite", not SORTIES, SORTIES[:3])

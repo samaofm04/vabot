@@ -3136,6 +3136,9 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#3b82f6;box-shado
 .toast .toast-msg{flex:1;line-height:1.5}
 .toast .toast-close{background:none;border:0;color:#888;cursor:pointer;font-size:18px;padding:0;width:20px;height:20px;display:flex;align-items:center;justify-content:center;margin:0;flex-shrink:0}
 .toast .toast-close:hover{color:#fff}
+/* Theme clair : le toast y est clair, et la croix devenait BLANCHE au survol —
+   elle disparaissait au moment de cliquer. (0,4,1) contre (0,3,0) ci-dessus. */
+body.light .toast .toast-close:hover{color:#1c1c1e}
 .toast.exit{animation:toastOut .3s ease-in forwards}
 @keyframes toastIn{from{opacity:0;transform:translateX(100%) scale(.9)}to{opacity:1;transform:translateX(0) scale(1)}}
 @keyframes toastOut{to{opacity:0;transform:translateX(120%) scale(.9)}}
