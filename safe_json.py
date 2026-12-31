@@ -244,6 +244,43 @@ def load(path, default: Any = None) -> Any:
         return default
 
 
+def load_reglages(path, default: Any = None) -> Any:
+    """Comme load(), pour un fichier qui porte un INTERRUPTEUR (« mode ») : le
+    mode ne vient jamais de la copie `.prev`.
+
+    Pourquoi : le 31/12/2026, sur huit fonctions en essai, effacer ou abîmer le
+    réglage pour couper RALLUMAIT la fonction. La copie disait encore « reel »,
+    et load() la remettait même à la place du fichier. Ici, fichier absent,
+    vide ou abîmé : les autres réglages (seuils, salons, choix) sont repris de
+    la copie, sans « mode » — l'appelant retombe donc sur essai — et rien n'est
+    réécrit sur le disque."""
+    p = Path(path)
+    with _lock_for(p):
+        try:
+            txt = p.read_text(encoding="utf-8")
+            if txt.strip():
+                return json.loads(txt)
+            souci: Any = "vide"
+        except FileNotFoundError:
+            souci = ""                      # pas encore réglé, ou effacé exprès : rien à dire
+        except PermissionError as e:
+            _dire_interdit(p, "lecture", e)
+            return default
+        except (OSError, ValueError) as e:
+            souci = e
+        if souci:
+            cle, maintenant = (str(p), "reglage"), time.time()
+            if maintenant - _INTERDITS_DITS.get(cle, 0.0) >= INTERDIT_REDIT_S:
+                _INTERDITS_DITS[cle] = maintenant
+                print(f"[safe_json] ATTENTION : réglage {p.name} illisible ({souci}) — pris pour "
+                      f"« essai », la copie .prev ne décide pas du mode", flush=True)
+        try:
+            d = json.loads(p.with_suffix(p.suffix + ".prev").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return default
+        return {k: v for k, v in d.items() if k != "mode"} if isinstance(d, dict) else default
+
+
 _LUS: dict = {}
 _LUS_GUARD = threading.Lock()
 

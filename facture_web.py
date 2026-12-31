@@ -1753,6 +1753,7 @@ def render_page() -> str:
         "border-radius:50%;animation:plSpin .8s linear infinite'></div> Chargement de la facture…</div>"
         "</div>"
         "<script src='/facture/app.js' defer></script>"
+        "<script src='/facture/marge.js' defer></script>"
     )
 
 
@@ -1921,6 +1922,9 @@ def register(app, is_auth):
         except Exception as _e_mig:
             print(f"[facture] migration Lola / Seren : {_e_mig}", flush=True)
 
+    import facture_marge
+    facture_marge.register(app, is_auth)
+
     @app.route("/facture/app.js")
     def facture_app_js():
         if not is_auth():
@@ -1945,7 +1949,10 @@ def register(app, is_auth):
         except Exception:
             pass          # la compta doit s'afficher même si le report échoue
         try:
-            return jsonify(compute_state(month))
+            # « Par model » s'ajoute ICI et pas dans compute_state : le Bilan
+            # l'appelle pour chaque mois et n'en a pas besoin.
+            import facture_marge
+            return jsonify(facture_marge.joindre(compute_state(month)))
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)})
 

@@ -25,7 +25,9 @@ import traceback
 
 from discord.ext import commands, tasks
 
+import alertes_clics
 import alertes_echeances as ae
+import brief_direction
 
 
 def _machine_prod() -> bool:
@@ -100,6 +102,18 @@ class Alertes(commands.Cog):
             await asyncio.to_thread(ae.tour, serveurs, avert)
         except Exception:
             # une exception non attrapee tue une tasks.loop sans rien dire
+            traceback.print_exc()
+        try:
+            # a part : une mesure Discord ratee ne doit pas taire les clics.
+            # Mode essai tant que data/alertes_clics_reglage.json ne dit pas « reel »
+            await asyncio.to_thread(alertes_clics.tour)
+        except Exception:
+            traceback.print_exc()
+        try:
+            # le brief du matin, une fois par jour, en essai par defaut. Son
+            # propre try : une alerte en panne ne doit pas l'emporter.
+            await asyncio.to_thread(brief_direction.tour)
+        except Exception:
             traceback.print_exc()
 
     @boucle.before_loop

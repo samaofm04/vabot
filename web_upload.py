@@ -36863,6 +36863,28 @@ def _clicrank_carte_html() -> str:
     return f"<div class='home-row home-row-pleine'>{corps}</div>" if corps else ""
 
 
+def _uid_chatteurs():
+    """pseudo -> identifiant Discord, la liste des membres lue UNE fois. Discord
+    muet, _membre_chatting refait l'appel (20 s) pour chaque ligne du planning."""
+    membres = []
+
+    def _de(pseudo):
+        if not membres:
+            membres.append(_membres_chatting_par_rest() or [])
+        cherche = _norm_handle(pseudo)
+        return next((m["id"] for m in membres[0] if cherche in {_norm_handle(x) for x in m["pseudos"]}), None) if cherche else None
+    return _de
+
+
+def _trous_planning_html(contenu_seul: bool = False) -> str:
+    """Les shifts vides des 7 jours a venir (trous_planning). En essai : le
+    proprietaire seul la voit."""
+    if not _est_proprietaire():
+        return ""
+    import trous_planning as _tp
+    return _tp.grille(_tp.calculer(_uid_chatteurs())) if contenu_seul else _tp.bloc(_uid_chatteurs())
+
+
 def _barre_roles_planning_html() -> str:
     """La barre « Rôles Discord » du planning des chatteurs : ce que le dernier
     rangement a fait, ce qui manque, et les deux boutons.
@@ -55402,6 +55424,7 @@ async function saveCell(el){
     el.style.color = STA_COL[el.value][1];
   }
   const rep = await fetch('/chatting/update_cell', {method:'POST', body:fd});
+  if(window.chatTrous) chatTrous();
   // Le pseudo suit le Discord : la route renvoie le surnom serveur, on le
   // pose dans la case Pseudo de la MEME ligne sans rechargement. La bordure
   // dit tout de suite si le handle existe (vert), n existe pas (orange), ou
@@ -55478,7 +55501,7 @@ function saveDayValue(row, field, value){
   var fd=new FormData();
   fd.set('edt_id','""" + active_edt['id'] + """'); fd.set('row_id',row);
   fd.set('field',field); fd.set('value',value); fd.set('week_start','""" + active_week + """');
-  fetch('/chatting/update_cell',{method:'POST',body:fd});
+  fetch('/chatting/update_cell',{method:'POST',body:fd}).then(function(){ if(window.chatTrous) chatTrous(); });
 }
 function chatUpdateCountsFor(row){
   var DAYS=['lun','mar','mer','jeu','ven','sam','dim']; var ret=0, abs=0;
@@ -55556,7 +55579,7 @@ async function chatFillRow(value){
   var fd=new FormData();
   fd.set('edt_id','""" + active_edt['id'] + """'); fd.set('row_id',rid);
   fd.set('week_start','""" + active_week + """'); fd.set('value',value);
-  try{ await fetch('/chatting/fill_row',{method:'POST',body:fd});
+  try{ await fetch('/chatting/fill_row',{method:'POST',body:fd}); if(window.chatTrous) chatTrous();
     if(typeof showToast==='function')showToast('✓ Ligne remplie : '+value,'success',1500);
   }catch(e){ if(typeof showToast==='function')showToast('⚠ Erreur','error',2000); }
 }
@@ -55606,7 +55629,7 @@ async function deleteRow(rid){
   const fd = new FormData();
   fd.set('edt_id', '""" + active_edt['id'] + """');
   fd.set('row_id', rid);
-  await fetch('/chatting/delete_row', {method:'POST', body:fd});
+  await fetch('/chatting/delete_row', {method:'POST', body:fd}); if(window.chatTrous) chatTrous();
   const tr = document.querySelector('tr[data-rowid=\"'+rid+'\"]');
   if(!tr) return;
   // Si cette tr contient la cellule creneau rowspan, il faut la transferer a la suivante
@@ -55828,6 +55851,7 @@ async function addChatRow(creneau){
         "</div>"
         f"<div style='margin:0 0 14px;color:#666;font-size:11px'>{edt_actions}</div>"
         + _barre_roles_planning_html()
+        + _trous_planning_html()
         + week_nav
         + table
         + recap_html
@@ -64914,6 +64938,13 @@ def create_app():
         _start_stats_trust_daemon()
     except Exception as _e:
         log.warning(f"prélecture des stats TRUST non démarrée: {_e}")
+    # Rappel d'adresse de paiement avant la clôture (mode essai par défaut).
+    try:
+        if _machine_proprietaire("rappel-adresse"):
+            import rappel_adresse as _ra_boot
+            _ra_boot.demarrer()
+    except Exception as _e:
+        log.warning(f"rappel d'adresse non démarré: {_e}")
     # Salon « all-banger » : chaque banger dont la video est descendue, poste
     # des qu'il est detecte. Lance ici aussi pour reprendre, apres un
     # redemarrage, les videos pretes qui n etaient pas encore parties.
@@ -65151,6 +65182,17 @@ def create_app():
                     return jsonify(_rep_abs)
             except Exception as _e_abs:
                 print(f"[absences] route : {type(_e_abs).__name__}: {_e_abs}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
+        # Le rapport du shift note depuis Discord (rapport_shift_discord, 31/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("rsh:"):
+            try:
+                import rapport_shift_discord as _rsh
+                _rep_rsh = _rsh.traiter(charge)
+                if _rep_rsh is not None:
+                    return jsonify(_rep_rsh)
+            except Exception as _e_rsh:
+                print(f"[rapport-shift] route : {type(_e_rsh).__name__}: {_e_rsh}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
         # Les fiches des models : bouton « Modifier » (fiches_modeles, 26/12/2026).
@@ -73381,6 +73423,9 @@ def create_app():
         r.headers["Referrer-Policy"] = "no-referrer"
         return r
 
+    import rappel_adresse
+    rappel_adresse.installer(app, lambda: is_auth() and _is_admin(), _est_proprietaire)
+
     @app.route("/trust/liens")
     def trust_liens_page():
         """Tous les VA de TRUST TWITTER, INSTAGRAM et THREADS (stats_trust),
@@ -73423,8 +73468,9 @@ def create_app():
             except Exception as e:
                 # la page reste lisible ; seuls les liens à donner manquent
                 print(f"[stats-trust] clé non écrite : {type(e).__name__}: {e}", flush=True)
+        # avec une clé, la page est celle du manager, même ouverte par lui
         code, html = stats_trust.page(request.args, cle_=k, lien_mgr=lien_mgr, verrou=verrou,
-                                      modifier=modifier)
+                                      modifier=modifier, proprietaire=modifier and _est_proprietaire())
         return _entetes(_R(html, status=code, mimetype="text/html"))
 
     @app.route("/trust/liens/adresse", methods=["GET", "POST"])
@@ -73474,6 +73520,10 @@ def create_app():
         return _entetes(_R(adresse_usdc.page_html(p, fait=request.args.get("ok") or "",
                                                   notes=request.args.get("n") or ""),
                            mimetype="text/html"))
+
+    # /trust/liens/paie : qui est payé, reste à payer (la route est dans le module)
+    import paie_va_trust
+    paie_va_trust.installer(app, is_auth, _is_admin, _est_proprietaire)
 
     # ==================================================================
     # Coffre d'adresses Outlook du proprietaire (admin seulement).
@@ -74379,6 +74429,12 @@ def create_app():
                     _abs.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[absences] passage : {type(e).__name__}: {e}", flush=True)
+                # le rapport du shift qui vient de finir, et son rappel (en essai : au journal)
+                try:
+                    import rapport_shift_discord as _rsh
+                    _rsh.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[rapport-shift] passage : {type(e).__name__}: {e}", flush=True)
                 try:
                     import fiches_modeles as _fmd
                     _fmd.un_tour()
@@ -74390,6 +74446,13 @@ def create_app():
                     _pld.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[planning-discord] passage : {type(e).__name__}: {e}", flush=True)
+                # les trous des jours a venir : prepare a 9 h, rien ne part en essai
+                try:
+                    import mes_revenus as _mr_tp
+                    import trous_planning as _tp
+                    _tp.un_tour(_uid_chatteurs(), lambda t: _mr_mp(_mr_tp.acces().get("proprietaire") or "", t))
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[trous-planning] passage : {type(e).__name__}: {e}", flush=True)
                 # les pseudos (nom, horaire, OF / MYM) et la liste des equipes
                 try:
                     import noms_equipe as _neq
@@ -82861,6 +82924,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         chatting.delete_edt((request.form.get("edt_id") or "").strip())
         return redirect("/?tab=chatplanning")
 
+    @app.route("/chatting/trous")
+    def chatting_trous():
+        """La grille des trous, refaite apres une case changee."""
+        if not is_auth() or not _est_proprietaire():
+            return ("", 403)
+        _frag = _trous_planning_html(contenu_seul=True)
+        return _traduire_html(_frag) if _langue_courante() == "en" else _frag
+
     # ---- Roles Discord du planning (planning_roles.py) ----------------------
     # Acces complets seulement : creer des roles sur le serveur Discord et
     # deplacer des lignes du planning ne sont pas des gestes de chatteur. Les
@@ -86132,6 +86203,14 @@ a{{color:#3b82f6;text-decoration:none}}</style></head><body>
         assistant_models.register(app, {"is_auth": is_auth, "is_proprio": _est_proprietaire, "cle": _anthropic_key})
     except Exception as _am_e:
         log.error(f"assistant_models register échoué: {_am_e}")
+
+    # Brief du matin : le journal des briefs composes a 9 h (cogs/alertes.py) ;
+    # le proprietaire seul, lecture seule.
+    try:
+        import brief_direction
+        brief_direction.register(app, {"is_auth": is_auth, "is_proprio": _est_proprietaire})
+    except Exception as _bm_e:
+        log.error(f"brief_direction register échoué: {_bm_e}")
 
     # Playground de Bamboula (ChatNow) : il joue le fan, le vrai cerveau repond ;
     # le proprietaire seul, et rien ne part chez les fans.

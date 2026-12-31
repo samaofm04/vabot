@@ -108,6 +108,9 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not fc._autorise(charge):
         return rep("Réservé aux managers.")
     action, _, modele = cid[len(PREFIXE):].partition(":")
+    if action == "suivi" and charge["type"] == 3:       # les boutons sous une demande
+        import suivi_customs
+        return suivi_customs.traiter(charge, modele)
     if action == "nouveau":
         return rep("💋 Pour quel modèle ?", [{"type": 1, "components": [{
             "type": 3, "custom_id": f"{PREFIXE}modele", "placeholder": "Choisis le modèle",
@@ -127,35 +130,44 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     salon = etat()["salons"].get("customs")
     par = str(((charge.get("member") or {}).get("user") or {}).get("id") or "")
     import pointage_discord as pt
-    code, msg = pt._api("POST", f"/channels/{salon}/messages", json={
-        "content": t, "embeds": [{"description": f"Demandé par <@{par}>", "color": ROSE}],
-        "allowed_mentions": {"parse": []}}) if salon else (0, None)
+    import suivi_customs
+    corps = suivi_customs.habiller({"content": t, "embeds": [{"description": f"Demandé par <@{par}>", "color": ROSE}],
+                                    "allowed_mentions": {"parse": []}}, par)
+    code, msg = pt._api("POST", f"/channels/{salon}/messages", json=corps) if salon else (0, None)
     if code not in (200, 201):
         print(f"[demandes-custom] envoi refusé ({code})", flush=True)
         # il recopie son texte au lieu de tout retaper
         return rep(f"❌ L’envoi n’est pas passé ({code}). Ton texte, pour ne rien perdre :\n\n{t}"[:2000])
+    suivi_customs.noter(msg, corps, par)
     return rep(f"✅ Demande envoyée dans <#{salon}>.")
+
+
+def droits(gid: str) -> List[Dict[str, Any]]:
+    """Vu des responsables seulement, qui n'y ecrivent pas (suivi_customs s'en sert aussi)."""
+    import fiches_chatteurs as fc
+    import pointage_discord as pt
+    c, moi = pt._api("GET", "/users/@me")
+    if not gid or c != 200 or not isinstance(moi, dict):
+        raise RuntimeError(f"serveur ou bot introuvable ({c})")
+    res = [{"id": gid, "type": 0, "allow": "0", "deny": str(pt.VIEW)},
+           {"id": str(moi["id"]), "type": 1, "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY), "deny": "0"}]
+    for n in fc.RESPONSABLES:
+        rid = pt._id_role(n)
+        if not rid:
+            raise RuntimeError(f"rôle {n} introuvable")
+        res.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
+    return res
 
 
 def installer() -> None:
     """Les outils d'un cote, les customs recus de l'autre, et le bouton. Ne cree que ce qui manque."""
-    import fiches_chatteurs as fc
     import pointage_discord as pt
     with _VERROU:
         d = etat()
         if d["salons"].get("customs") and d["messages"].get("bouton"):
             return
         gid = pt.guilde()
-        c, moi = pt._api("GET", "/users/@me")
-        if not gid or c != 200 or not isinstance(moi, dict):
-            raise RuntimeError(f"serveur ou bot introuvable ({c})")
-        droits = [{"id": gid, "type": 0, "allow": "0", "deny": str(pt.VIEW)},
-                  {"id": str(moi["id"]), "type": 1, "allow": str(pt.VIEW | pt.SEND | pt.EMBED | pt.HISTORY), "deny": "0"}]
-        for n in fc.RESPONSABLES:
-            rid = pt._id_role(n)
-            if not rid:
-                raise RuntimeError(f"rôle {n} introuvable")
-            droits.append({"id": rid, "type": 0, "allow": str(pt.VIEW | pt.HISTORY), "deny": str(pt.SEND)})
+        acces = droits(gid)
         for cle, corps in (("categorie", {"name": CATEGORIE, "type": 4}), ("cat_customs", {"name": CATEGORIE_CUSTOMS, "type": 4}),
                            ("outils", {"name": SALON_OUTILS, "type": 0, "topic": "Clique sur l’outil dont tu as besoin."}),
                            ("customs", {"name": SALON_CUSTOMS, "type": 0, "topic": "Les demandes de contenu personnalisé, prêtes à envoyer au modèle."})):
@@ -163,7 +175,7 @@ def installer() -> None:
                 continue
             if corps["type"] == 0:
                 corps["parent_id"] = d["salons"]["categorie" if cle == "outils" else "cat_customs"]
-            c, s = pt._api("POST", f"/guilds/{gid}/channels", json={**corps, "permission_overwrites": droits})
+            c, s = pt._api("POST", f"/guilds/{gid}/channels", json={**corps, "permission_overwrites": acces})
             if c not in (200, 201) or not isinstance(s, dict):
                 raise RuntimeError(f"création de {corps['name']} refusée ({c})")
             d["salons"][cle] = str(s["id"])
@@ -189,3 +201,5 @@ def un_tour() -> None:
     if dit and dit != _DIT["installation"]:             # une panne se dit une fois
         print(f"[demandes-custom] {dit}", flush=True)
     _DIT["installation"] = dit
+    import suivi_customs
+    suivi_customs.un_tour()
