@@ -2104,6 +2104,43 @@ ok("la copie portait une ligne de négociation : mêmes étapes, elle suit son �
 d_, s_ = reunis_(12)
 ok("… étapes différentes : elle attend dans « Messages à replacer », et le choix est proposé",
    s_["etapes"][1]["nego"] == [] and s_["orphelins"] == ["allez, pour toi"] and bool(s_["mp"].get("conflit")))
+
+
+
+# la réunion compte les lignes bleues exemplaire par exemplaire, comme le suivi de MyPuls : de vrais scripts portent deux fois le même message
+def reunis2_(bleu_c, bleu_s, prix_la=9, ne=False):
+    """`bleu_c` : les lignes bleues de la copie de MyPuls, par place ; `bleu_s` : celles du script relié."""
+    sm = sc._vide("87. DEUX FOIS · ONLYCHAT")
+    sm["etapes"] = [{**sc._etape("bonsoir", 0, ["77000001"], list(bleu_c.get("entre", []))), "mp_id": "711"}, {**sc._etape("regarde", prix_la, ["77000002"]), "mp_id": "712"}]
+    sm["debut"], sm["fin"] = list(bleu_c.get("debut", [])), list(bleu_c.get("fin", []))
+    c_ = copy.deepcopy(sm)
+    c_["mp"], c_["orphelins"] = {"id": "16870", "titre": sm["nom"], "base": sc._vu(sm)}, list(bleu_c.get("orphelins", []))
+    s_ = {**sc._vide("87. DEUX FOIS"), "oc_id": "scY", "touche": 1, **({"mypuls": "16799"} if ne else {}),
+          "debut": list(bleu_s.get("debut", [])), "fin": list(bleu_s.get("fin", [])), "orphelins": list(bleu_s.get("orphelins", [])),
+          "etapes": [sc._etape("bonsoir", 0, ["77000001"], list(bleu_s.get("entre", []))), sc._etape("regarde", 9, ["77000002"])]}
+    d_ = sc.lire("emma")
+    d_["scripts"] = {s_["cle"]: s_, c_["cle"]: c_}
+    sc._reunir(d_, s_, c_)
+    return s_
+
+
+a_zero()
+s_ = reunis2_({"entre": ["tu es là ?", "tu es là ?"]}, {"entre": ["tu es là ?"]})
+ok("réunion : la copie porte deux fois le même message à une étape, le script relié une : les deux y sont (jugé par le texte, le second se perdait)",
+   s_["etapes"][0]["entre"] == ["tu es là ?", "tu es là ?"] and s_["orphelins"] == [] and not s_["mp"].get("conflit"))
+s_ = reunis2_({"debut": ["coucou", "coucou"], "fin": ["bisous", "bisous"]}, {"debut": ["coucou"]})
+ok("… pareil au début et à la fin", s_["debut"] == ["coucou", "coucou"] and s_["fin"] == ["bisous", "bisous"] and s_["orphelins"] == [])
+s_ = reunis2_({"entre": ["tu es là ?", "tu es là ?"]}, {}, prix_la=12)
+ok("… étapes différentes : les deux exemplaires attendent à part (pas un seul)",
+   s_["etapes"][0]["entre"] == [] and s_["orphelins"] == ["tu es là ?", "tu es là ?"] and bool(s_["mp"].get("conflit")))
+s_ = reunis2_({"entre": ["tu es là ?", "tu es là ?"]}, {"fin": ["tu es là ?"]}, prix_la=12)
+ok("… et quand le script en porte déjà un ailleurs : un seul attend à part", s_["fin"] == ["tu es là ?"] and s_["orphelins"] == ["tu es là ?"])
+s_ = reunis2_({"entre": ["tu es là ?", "tu es là ?"]}, {"entre": ["tu es là ?"]}, ne=True)
+ok("… script né de MyPuls : rien ne se remet en place tout seul, l'exemplaire qu'il n'a pas attend à part (il n'est pas perdu)",
+   s_["etapes"][0]["entre"] == ["tu es là ?"] and s_["orphelins"] == ["tu es là ?"])
+s_ = reunis2_({"entre": ["tu es là ?"], "orphelins": ["à replacer"]}, {"orphelins": ["tu es là ?"]}, prix_la=12)
+ok("… une ligne qui attendait déjà à part ici n'y est pas mise deux fois, et ce qui attendait dans la copie suit",
+   s_["orphelins"] == ["tu es là ?", "à replacer"])
 # la copie reliée jamais comparée : l'écran dit aussi ce que l'appariement sait sans le noter comme un refus dans la fiche
 a_zero()
 MP_DOSSIERS["968"] = ("94. MEME SECONDE", [("9680", "", 7), ("9681", "", 7)])          # deux photos déposées à la même seconde
@@ -2894,6 +2931,69 @@ x = seul(etat(), cle=x["cle"])
 ok("garder le site : pareil, l'exemplaire neuf déjà écrit ici au même endroit ne ramène pas ailleurs la ligne réécrite",
    [e["message"] for e in x["etapes"]] == ["un", "deux, version du site"] and [e["entre"] for e in x["etapes"]] == [["à tout de suite"], []]
    and x["fin"] == ["à tout de suite (réécrit ici)"] and x["orphelins"] == [])
+
+# une étape effacée là-bas AVEC sa ligne : la ligne de MyPuls part avec elle, ce que le site y avait écrit attend à part
+MP_SCRIPTS[16863] = {"name": "154. AVEC SON ETAPE · ONLYCHAT", "steps": [pas_mp(809, "un", 0, "77000000"), pas_mp(810, "deux", 9, "77000001"), pas_mp(811, "SA TRANSITION"),
+                                                                          pas_mp(812, "trois", 12, "77000002")]}
+x = seul(relire(), nom="154. AVEC SON ETAPE · ONLYCHAT")
+n0_ = len(sc.lire("emma")["corbeille"])
+MP_SCRIPTS[16863]["steps"] = [pas_mp(809, "un", 0, "77000000"), pas_mp(812, "trois", 12, "77000002")]          # « deux » effacée là-bas AVEC sa transition
+y = seul(relire(), cle=x["cle"])
+cb_ = sc.lire("emma")["corbeille"]
+ok("une étape effacée sur MyPuls AVEC sa ligne bleue, copie jamais retouchée : la ligne part aussi (pas dans « Messages à replacer »), la version d'avant est à la corbeille",
+   x["etapes"][1]["entre"] == ["SA TRANSITION"] and [e["message"] for e in y["etapes"]] == ["un", "trois"] and [e["entre"] for e in y["etapes"]] == [[], []]
+   and y["debut"] == [] and y["fin"] == [] and y["orphelins"] == [] and y["mp"]["etat"] == "pareil"
+   and len(cb_) == n0_ + 1 and cb_[0]["script"]["etapes"][1]["entre"] == ["SA TRANSITION"])
+MP_SCRIPTS[16864] = {"name": "155. REECRITE LA-BAS · ONLYCHAT", "steps": [pas_mp(813, "un", 0, "77000000"), pas_mp(814, "deux", 9, "77000001"), pas_mp(815, "ANCIENNE"),
+                                                                           pas_mp(816, "trois", 12, "77000002")]}
+x = seul(relire(), nom="155. REECRITE LA-BAS · ONLYCHAT")
+MP_SCRIPTS[16864]["steps"] = [pas_mp(813, "un", 0, "77000000"), pas_mp(817, "NOUVELLE"), pas_mp(816, "trois", 12, "77000002")]   # « deux » effacée, sa transition réécrite : elle passe sous « un »
+y = seul(relire(), cle=x["cle"])
+ok("… et réécrite là-bas dans la même lecture : la nouvelle arrive sous l'étape d'avant, l'ancienne ne reste pas à part à côté d'elle",
+   [e["message"] for e in y["etapes"]] == ["un", "trois"] and [e["entre"] for e in y["etapes"]] == [["NOUVELLE"], []] and y["orphelins"] == [])
+MP_SCRIPTS[16865] = {"name": "156. LE TRAVAIL D'ICI · ONLYCHAT", "steps": [pas_mp(818, "un", 0, "77000000"), pas_mp(819, "deux", 9, "77000001"), pas_mp(820, "SA TRANSITION"),
+                                                                            pas_mp(821, "trois", 12, "77000002")]}
+x = seul(relire(), nom="156. LE TRAVAIL D'ICI · ONLYCHAT")
+x["etapes"][1]["entre"], x["etapes"][1]["nego"] = ["SA TRANSITION", "ECRITE ICI"], ["NEGO D'ICI"]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16865]["steps"] = [pas_mp(818, "un", 0, "77000000"), pas_mp(821, "trois", 12, "77000002")]
+y = seul(relire(), cle=x["cle"])
+ok("… mais ce que le site avait écrit de lui-même à cette étape (une ligne, une négociation) attend à part : seule la ligne de MyPuls part avec elle",
+   [e["message"] for e in y["etapes"]] == ["un", "trois"] and [e["entre"] for e in y["etapes"]] == [[], []] and y["orphelins"] == ["NEGO D'ICI", "ECRITE ICI"])
+MP_SCRIPTS[16866] = {"name": "157. REECRITE ICI · ONLYCHAT", "steps": [pas_mp(822, "un", 0, "77000000"), pas_mp(823, "deux", 9, "77000001"), pas_mp(824, "SA TRANSITION"),
+                                                                        pas_mp(825, "trois", 12, "77000002")]}
+x = seul(relire(), nom="157. REECRITE ICI · ONLYCHAT")
+x["etapes"][1]["entre"] = ["SA TRANSITION, réécrite ici"]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16866]["steps"] = [pas_mp(822, "un", 0, "77000000"), pas_mp(825, "trois", 12, "77000002")]
+y = seul(relire(), cle=x["cle"])
+ok("… et la ligne réécrite ici attend à part quand son étape est effacée là-bas avec l'originale (le travail d'ici ne se perd pas)",
+   [e["entre"] for e in y["etapes"]] == [[], []] and y["orphelins"] == ["SA TRANSITION, réécrite ici"])
+MP_SCRIPTS[16867] = {"name": "158. DEUX A L'ETAPE · ONLYCHAT", "steps": [pas_mp(826, "un", 0, "77000000"), pas_mp(827, "deux", 9, "77000001"), pas_mp(828, "tu es là ?"),
+                                                                          pas_mp(829, "tu es là ?"), pas_mp(830, "trois", 12, "77000002")]}
+x = seul(relire(), nom="158. DEUX A L'ETAPE · ONLYCHAT")
+MP_SCRIPTS[16867]["steps"] = [pas_mp(826, "un", 0, "77000000"), pas_mp(828, "tu es là ?"), pas_mp(830, "trois", 12, "77000002")]   # « deux » effacée, un seul des deux messages gardé
+y = seul(relire(), cle=x["cle"])
+ok("deux fois le même message à une étape effacée là-bas, un seul gardé sur MyPuls : un seul suit sous l'étape d'avant, l'autre part",
+   x["etapes"][1]["entre"] == ["tu es là ?", "tu es là ?"] and [e["entre"] for e in y["etapes"]] == [["tu es là ?"], []] and y["orphelins"] == [])
+MP_SCRIPTS[16868] = {"name": "159. ECRITE EN PLUS ICI · ONLYCHAT", "steps": [pas_mp(831, "un", 0, "77000000"), pas_mp(832, "deux", 9, "77000001"), pas_mp(833, "tu es là ?"),
+                                                                              pas_mp(834, "trois", 12, "77000002")]}
+x = seul(relire(), nom="159. ECRITE EN PLUS ICI · ONLYCHAT")
+x["etapes"][1]["entre"] = ["tu es là ?", "tu es là ?"]                           # le même message écrit une fois de plus ici
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+MP_SCRIPTS[16868]["steps"] = [pas_mp(831, "un", 0, "77000000"), pas_mp(834, "trois", 12, "77000002")]
+y = seul(relire(), cle=x["cle"])
+ok("le même message écrit une fois de plus ici, à une étape effacée là-bas avec le sien : celui de MyPuls part, celui d'ici attend à part",
+   [e["entre"] for e in y["etapes"]] == [[], []] and y["orphelins"] == ["tu es là ?"])
+MP_SCRIPTS[16869] = {"name": "160. RANGEE SOUS L'ETAPE · ONLYCHAT", "steps": [pas_mp(835, "un", 0, "77000000"), pas_mp(836, "SA TRANSITION"), pas_mp(837, "deux", 9, "77000001"),
+                                                                               pas_mp(838, "trois", 12, "77000002")]}
+x = seul(relire(), nom="160. RANGEE SOUS L'ETAPE · ONLYCHAT")
+x["etapes"][0]["entre"], x["etapes"][1]["entre"] = [], ["SA TRANSITION"]         # rangée ici sous « deux »
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+del MP_SCRIPTS[16869]["steps"][2]                                               # « deux » effacée là-bas (la ligne y est toujours après « un »)
+y = seul(relire(), cle=x["cle"])
+ok("une ligne que le site avait rangée sous une étape, effacée là-bas : elle attend à part (ce n'est pas une ligne que MyPuls tenait à cette étape, elle ne part pas avec elle)",
+   [e["message"] for e in y["etapes"]] == ["un", "trois"] and [e["entre"] for e in y["etapes"]] == [[], []] and y["orphelins"] == ["SA TRANSITION"])
 
 # --- le titre : tant que le nom n'a pas été changé ici, il suit celui de MyPuls, sans choix à faire
 a_zero()

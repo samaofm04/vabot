@@ -474,7 +474,6 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     # revenait à côté de sa version réécrite. Elle attend dans « orphelins » —
     # rien de bleu ne se perd, rien ne se remet en place tout seul.
     ne_la_bas = bool(s.get("mypuls"))
-    sans_place = list(c.get("orphelins") or [])
     if memes:
         # Mêmes étapes que MyPuls (`connu`), à la même place : chacune prend SON
         # numéro, et les lignes bleues que la copie garde sous ce numéro. Pas
@@ -486,22 +485,29 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         for a, b in zip(s["etapes"], connu.get("etapes") or []):
             a["mp_id"] = b.get("mp_id") or ""
             sienne = par_mp.get(a["mp_id"]) or {}
-            for k in ("entre", "nego"):
-                if ne_la_bas:
-                    sans_place += sienne.get(k) or []
-                else:
-                    a[k] = (a.get(k) or []) + [x for x in sienne.get(k) or [] if x not in (a.get(k) or [])]
-    # Tout ce que la copie porte de bleu dans ses étapes : ce qui vient d'être
-    # posé est déjà connu (filtré plus bas), le reste — étapes différentes, ou
-    # étape que MyPuls n'a pas — attend dans « orphelins ». Rien de bleu ne se perd.
-    sans_place += [x for e in c["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])]
-    for k in ("debut", "fin"):
-        if ne_la_bas:
-            sans_place += c.get(k) or []
-        else:
-            s[k] = (s.get(k) or []) + [x for x in c.get(k) or [] if x not in (s.get(k) or [])]
-    connues = _bleues(s)
-    s["orphelins"] = (s.get("orphelins") or []) + [x for x in dict.fromkeys(sans_place) if x.strip() and x not in connues]
+            if not ne_la_bas:
+                # (exemplaire par exemplaire, comme _suivre : le même message
+                # deux fois à une étape de la copie arrive deux fois)
+                for k in ("entre", "nego"):
+                    a[k] = (a.get(k) or []) + _en_plus(sienne.get(k) or [], [], a.get(k) or [])[1]
+    if not ne_la_bas:
+        for k in ("debut", "fin"):
+            s[k] = (s.get(k) or []) + _en_plus(c.get(k) or [], [], s.get(k) or [])[1]
+    # Tout ce que la copie porte de bleu et que le script ne porte pas encore,
+    # où que ce soit — étapes différentes, étape que MyPuls n'a pas, script né
+    # de MyPuls — attend dans « orphelins ». Rien de bleu ne se perd, et c'est
+    # compté : la copie porte un message deux fois, le script une, il en attend
+    # un (jugés par le texte, les deux se fondaient en un seul).
+    n_ici = collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])]
+                                + list(s.get("debut") or []) + list(s.get("fin") or []) + list(s.get("orphelins") or []))
+    rang: collections.Counter = collections.Counter()
+    a_part = list(s.get("orphelins") or [])
+    for x in (list(c.get("orphelins") or []) + [x for e in c["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])]
+              + list(c.get("debut") or []) + list(c.get("fin") or [])):
+        rang[x] += 1
+        if x.strip() and rang[x] > n_ici[x]:
+            a_part.append(x)
+    s["orphelins"] = a_part
     s["nom"], s["mp"], s["v"] = c["nom"], c["mp"], s.get("v", 1) + 1
     if not memes and connu:
         # Deux contenus : rien n'est écrasé, et le choix est proposé (« Changé
@@ -516,12 +522,6 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         s["mp"]["conflit"] = sm
     s["vault"] = s.get("vault") or c.get("vault") or ""
     del d["scripts"][c["cle"]]
-
-
-def _bleues(s: Dict[str, Any]) -> set:
-    """Tous les messages pour les chatteurs qu'un script porte, où qu'ils soient."""
-    return ({x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])} | set(s.get("orphelins") or [])
-            | set(s.get("debut") or []) | set(s.get("fin") or []))
 
 
 def _comme_mypuls(s: Dict[str, Any], r: Dict[str, Any], paires: Dict[str, str]) -> bool:
@@ -876,11 +876,12 @@ def _en_plus(la: List[str], connues: List[str], ici: List[str]) -> Tuple[List[st
 def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]] = None) -> None:
     """Met dans `s` la version de MyPuls `sm`. Une étape suit la sienne par
     son numéro MyPuls et garde tout ce que MyPuls ne connaît pas (messages
-    d'avant et d'après, promo, rythme, messages bleus). Rien de bleu ne se
-    perd : les lignes d'une étape disparue vont dans `orphelins`. `base` : la
-    version de MyPuls connue jusque-là ; une ligne qu'elle avait et que la
-    nouvelle n'a plus a été retirée ou réécrite là-bas, elle part d'ici aussi
-    (sinon l'ancienne et la nouvelle restaient côte à côte). Une ligne que
+    d'avant et d'après, promo, rythme, messages bleus). Rien de bleu écrit ici
+    ne se perd : ce que le site avait ajouté à une étape disparue va dans
+    `orphelins`. `base` : la version de MyPuls connue jusque-là ; une ligne
+    qu'elle avait et que la nouvelle n'a plus a été retirée ou réécrite
+    là-bas, elle part d'ici aussi, que son étape soit restée ou non (sinon
+    l'ancienne et la nouvelle restaient côte à côte). Une ligne que
     MyPuls a seulement changée de place (étape effacée, ajoutée ou refaite
     là-bas) suit ce déplacement, une seule fois. Tout se compte exemplaire par
     exemplaire : le même message existe parfois deux fois dans un script."""
@@ -897,7 +898,7 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
                                           + list(s.get("debut") or []) + list(s.get("fin") or []) + list(s.get("orphelins") or []))
     otees: collections.Counter = collections.Counter()      # ôtés d'ici de la place où `base` les tenait
     attendaient = list(s.get("orphelins") or [])            # déjà à part avant cette lecture
-    du_tour: List[str] = []                                 # mis à part par cette lecture : les lignes d'une étape disparue là-bas
+    du_tour: List[str] = []                                 # mis à part par cette lecture : ce que le site avait écrit à une étape disparue là-bas
     # (où, champ, [(ligne, MyPuls l'a de plus qu'avant à cette place)])
     a_poser: List[Tuple[Dict[str, Any], str, List[Tuple[str, bool]]]] = []
 
@@ -967,8 +968,24 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         lignes(v, "entre", em["entre"], (avant.get(connu) or {}).get("entre") or [])
         neuves.append(v)
     for v in vieux:
-        if v["cle"] not in repris:
-            du_tour += [x for x in (v.get("nego") or []) + (v.get("entre") or []) if x.strip()]
+        if v["cle"] in repris:
+            continue
+        # Une étape d'ici qui disparaît. Les lignes que la version connue tenait
+        # à cette étape, MyPuls les a retirées de là — comme d'une place qui
+        # reste (voir `lignes`) : elles partent d'ici, et celle qu'il a seulement
+        # changée de place (l'étape effacée là-bas, sa ligne passée sous l'étape
+        # d'avant) est reposée par le tri. Sans ça, effacée là-bas AVEC son
+        # étape, elle restait dans « Messages à replacer » d'un script jamais
+        # retouché ici, affiché « Comme sur MyPuls ». Ce que le site y avait
+        # écrit de lui-même (négociation, ligne réécrite ou ajoutée) attend à part.
+        connues = collections.Counter((avant.get(v.get("mp_id")) or {}).get("entre") or [])
+        du_tour += [x for x in v.get("nego") or [] if x.strip()]
+        for x in v.get("entre") or []:
+            if connues[x] > 0:
+                connues[x] -= 1
+                otees[x] += 1
+            elif x.strip():
+                du_tour.append(x)
     if neuves and not vieux:
         s["prive"] = False              # ce n'était qu'une liste de messages : c'est devenu un script
     s["etapes"], s["nom"] = neuves, sm["nom"]
@@ -976,8 +993,9 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         lignes(s, k, sm[k], (base or {}).get(k) or [])
     # Le tri. Un exemplaire que MyPuls a DE PLUS qu'avant à une place ne s'y pose
     # que s'il est neuf là-bas (MyPuls a ce message plus de fois qu'avant), ou
-    # s'il cherche sa place ici : ôté à l'instant de celle où `base` le tenait,
-    # ou mis à part par cette lecture (son étape a disparu là-bas). Une ligne
+    # s'il cherche sa place ici : ôté à l'instant de celle où `base` le tenait
+    # (la place est restée, ou son étape a disparu là-bas), ou écrit ici à une
+    # étape qui disparaît et mis à part par cette lecture. Une ligne
     # que MyPuls avait déjà et que le site n'a plus a été retirée ou réécrite
     # ici exprès : elle revenait à côté de sa version réécrite dès qu'un prix
     # changeait là-bas, puis — jugée place par place — dès que MyPuls la
