@@ -1071,58 +1071,147 @@ def importer_tout(cle: str) -> Dict[str, Any]:
 #: Envoi fini -> quand on a commencé à chercher ses médias dans le vault.
 _CHERCHE: Dict[str, float] = {}
 CHERCHE_S = 120
+#: Un remplissage où il restait des médias à placer est retenté, de plus en
+#: plus tard (2 min, 4, 8… une heure au plus), et pas sans fin.
+REMPLIR_ESSAIS = 8
+
+
+def _a_retenter(dit: Dict[str, Any], numeros: Dict[str, str]) -> bool:
+    """Un remplissage déjà noté mérite-t-il un nouvel essai ? Seulement s'il
+    reste des fichiers à placer dont la file connaît le numéro : MyPuls montre
+    parfois un dossier en retard, et la file corrige parfois un numéro. Un
+    fichier sans numéro (OnlyFans n'en rend pas) ne se retrouvera pas : le
+    relire ne servirait à rien. Un remplissage noté avant le 31/12/2026 n'a pas
+    `restent` : il n'est pas retenté, on ne saurait pas quoi ne pas remettre."""
+    n = max(int(dit.get("essais") or 1), 1)
+    return (n < REMPLIR_ESSAIS and any(numeros.get(i) for i in dit.get("restent") or [])
+            and time.time() - float(dit.get("le") or 0) > min(CHERCHE_S * 2 ** (n - 1), 3600))
 
 
 def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
     """Met dans leur script les médias du Drive arrivés dans le vault. Le
     script du dossier, sinon celui du même nom, sinon un neuf. Seulement sur
-    le site : rien ne part sur OnlyChat. Rend l'état du dernier envoi."""
+    le site : rien ne part sur OnlyChat. Rend l'état du dernier envoi.
+
+    Ce qui n'a pas pu être placé est compté et gardé (`restent`) : `manquent`,
+    les fichiers pas (encore) dans le dossier ou sans numéro ; `doubles`, ceux
+    qui portent le numéro d'un autre fichier du même envoi. Avant, un numéro
+    en double sautait sans un mot (un script rempli à 14 médias sur 15), et un
+    remplissage noté avec des manquants n'était jamais retenté."""
     dit: Dict[str, Any] = {}
+    a_moi: Optional[bool] = None
     for e in sd.te.arrives(_dk(m), sd.SOURCE):
-        dit = lire(m["cle"]).get("remplis", {}).get(e["id"]) or {}
-        if dit:
+        avant = lire(m["cle"]).get("remplis", {}).get(e["id"]) or {}
+        dit = avant
+        if avant and not _a_retenter(avant, e["numeros"]):
             continue
-        dos, voulus = str(e["dossier"]["id"]), {n for n in e["numeros"].values() if n}
+        if a_moi is None:
+            # La file envoie au MYM de la model, sinon à son OnlyFans. La fiche
+            # de l'autre compte (« lola-of ») voit les mêmes envois : sans ça,
+            # elle cherchait leurs médias dans son propre vault, n'y trouvait
+            # rien et notait « N manquants » pour des médias bien arrivés ailleurs.
+            la_file = sd.te.comptes().get(_dk(m))
+            a_moi = la_file is None or _compte_mypuls(m) == int(la_file)
+        if not a_moi:
+            return {}
+        encore = bool(avant)                      # un nouvel essai : seulement ce qui restait à placer
+        dos = str(e["dossier"]["id"])
+        a_voir = set(avant.get("restent") or []) if encore else {i for ids in e["suite"]["etapes"] for i in ids}
+        voulus = {n for i, n in e["numeros"].items() if n and i in a_voir}
         # le dossier fait foi : un numéro qui n'y est pas serait une autre photo
         la, suite = {}, ""
-        for _ in range(12):
-            r = medias_vault(m, dos, suite)
-            la.update({x["id"]: x for x in r["medias"]})
-            suite = r["suite"]
-            if not suite or voulus <= set(la):
-                break
-        if not voulus <= set(la) and time.time() - _CHERCHE.setdefault(e["id"], time.time()) < CHERCHE_S:
+        try:
+            for _ in range(12):
+                r = medias_vault(m, dos, suite)
+                la.update({x["id"]: x for x in r["medias"]})
+                suite = r["suite"]
+                if not suite or voulus <= set(la):
+                    break
+        except Refus:
+            if encore:
+                # MyPuls ne répond pas : l'heure de l'essai avance quand même, sinon
+                # chaque rafraîchissement de la page relisait le dossier (« 429 »).
+                with _VERROU:
+                    d = lire(m["cle"])
+                    if (d.get("remplis", {}).get(e["id"]) or {}) == avant:
+                        d["remplis"][e["id"]] = {**avant, "le": time.time()}
+                        _ecrire(m["cle"], d)
+            raise
+        if not encore and not voulus <= set(la) and time.time() - _CHERCHE.setdefault(e["id"], time.time()) < CHERCHE_S:
             return {"attend": True}
         with _VERROU:
             d = lire(m["cle"])
-            if e["id"] in d.get("remplis", {}):       # deux pages ouvertes : une seule remplit
-                dit = d["remplis"][e["id"]]
+            if (d.get("remplis", {}).get(e["id"]) or {}) != avant:       # deux pages ouvertes : une seule remplit
+                dit = d.get("remplis", {}).get(e["id"]) or {}
                 continue
             libres = [s for s in d["scripts"].values() if not s.get("absent")]
-            s = next((s for s in libres if s.get("vault") == dos), None) or \
-                next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None)
+            if encore and avant.get("cle"):
+                # le script du premier essai, et lui seul : retiré depuis, il n'est ni refait ni remplacé par un autre
+                s = next((s for s in libres if s["cle"] == avant["cle"]), None)
+                if s is None:
+                    dit = {**avant, "cle": "", "essais": REMPLIR_ESSAIS, "le": time.time()}
+                    d["remplis"][e["id"]] = dit
+                    _ecrire(m["cle"], d)
+                    print(f"[scripts] {m['cle']} envoi {e['id']} : le script rempli au premier essai n'est plus là, "
+                          f"{len(avant.get('restent') or [])} média(s) restent à ranger à la main", flush=True)
+                    continue
+            else:
+                s = next((s for s in libres if s.get("vault") == dos), None) or \
+                    next((s for s in libres if not s.get("vault") and _norme(s["nom"]) == _norme(e["dossier"]["nom"])), None)
             deja = {x["id"] for t in (s["etapes"] if s else []) for l in (t["medias"], *(p["medias"] for p in t["apres"])) for x in l if x["src"] == "mym"}
-            pris, etapes = set(deja), []
+            vus: set = set()                      # les numéros déjà portés par un fichier de CET envoi
+            etapes, ajouts, restent, manquent, doubles, places = [], [], [], 0, 0, 0
             for ids in e["suite"]["etapes"]:
-                l = [n for n in (e["numeros"].get(i) for i in ids) if n in la and not (n in pris or pris.add(n))]
-                if l:
+                l = []
+                for i in ids:
+                    n = e["numeros"].get(i)
+                    if i not in a_voir:           # réglé à un essai d'avant
+                        if n:
+                            vus.add(n)
+                    elif n is None:               # jamais arrivé dans le vault : l'envoi lui-même le dit
+                        pass
+                    elif not n or n not in la:
+                        restent.append(i)
+                        manquent += 1
+                    elif n in vus:
+                        # deux fichiers, un seul numéro : la file s'est trompée pour l'un des deux
+                        restent.append(i)
+                        doubles += 1
+                    else:
+                        vus.add(n)
+                        if n not in deja:
+                            l.append(n)
+                if not l:
+                    continue
+                places += len(l)
+                freres = {e["numeros"].get(j) for j in ids} - {None, ""}
+                chez = next((t for t in s["etapes"] if any(x["src"] == "mym" and x["id"] in freres for x in t["medias"])), None) if encore and s else None
+                if chez is not None:
+                    # arrivés en retard : avec ceux de la même étape, pas dans une étape à part en bas du script
+                    ajouts.append((chez, l))
+                else:
                     etapes.append(_etape(medias=l))
-            places = len(pris) - len(deja)
             if s is None and etapes:
                 s = _vide(_texte(e["dossier"]["nom"], 200).strip() or "Script")
                 s["cree"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 d["scripts"][s["cle"]] = s
-            elif etapes:
+            elif etapes or ajouts:
                 _jeter(d, s, "avant l'ajout des médias du Drive")
                 s["v"] = s.get("v", 1) + 1
-            if etapes:
+            if etapes or ajouts:
                 s["vault"], s["touche"] = s.get("vault") or dos, time.time()
+                for chez, l in ajouts:
+                    chez["medias"] += [{"src": "mym", "id": n} for n in l]
                 s["etapes"] += etapes
-            dit = {"cle": s["cle"] if s else "", "places": places,
-                   "manquent": sum(1 for n in e["numeros"].values() if n not in la)}
+            dit = {"cle": s["cle"] if s else "", "places": int(avant.get("places") or 0) + places,
+                   "manquent": manquent, "doubles": doubles, "restent": restent,
+                   "essais": int(avant.get("essais") or 0) + 1, "le": time.time()}
             d["remplis"] = dict(list({**d.get("remplis", {}), e["id"]: dit}.items())[-100:])
             _ecrire(m["cle"], d)
         _CHERCHE.pop(e["id"], None)
+        if manquent or doubles:
+            print(f"[scripts] {m['cle']} envoi {e['id']} : {places} média(s) placés, {manquent} pas dans le dossier ou sans numéro, "
+                  f"{doubles} avec le numéro d'un autre fichier (essai {dit['essais']})", flush=True)
         for k in [k for k in _CACHE if k.endswith("-" + m["cle"])]:
             _CACHE.pop(k, None)
     return dit

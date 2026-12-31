@@ -1052,5 +1052,130 @@ oc._poster, oc.time.sleep = F2, dors
 ok("OnlyChat a déjà ce nom et la relecture échoue : « réessaie », pas « change son nom »",
    s_ == 400 and "Réessaie" in r["erreur"] and "change son nom" not in r["erreur"] and not ecrits() and len(F.scripts) == 1)
 
+# --- médias du Drive rangés dans leur script (remplir) : rien n'est sauté sans le dire, et ce qui manquait est retenté
+a_zero()
+m_ = sc.model("emma")
+ARR = []
+_arr0, _cpt0 = sc.sd.te.arrives, sc.sd.te.comptes
+sc.sd.te.arrives = lambda dk, source: copy.deepcopy(ARR) if (dk, source) == (sc._dk(m_), sc.sd.SOURCE) else []
+sc.sd.te.comptes = lambda: {sc._dk(m_): sc._compte_mypuls(m_)}
+
+
+def medias_de(nom):
+    s = seul({"scripts": list(sc.lire("emma")["scripts"].values())}, nom=nom)
+    return [[x["id"] for x in e["medias"]] for e in s["etapes"]] if s else None
+
+
+def lu(k):
+    return bool([1 for n, a in MP_APPELS if n == "list_media" and a.get("collection_id") == k])
+
+
+MP_DOSSIERS["930"] = ("70. DRIVE", [("9300", "", 0), ("9301", "", 1), ("9302", "", 2), ("9303", "", 3)])
+ARR[:] = [{"id": "env1", "dossier": {"id": "930", "nom": "70. DRIVE"}, "suite": {"etapes": [["f1", "f2"], ["f3", "f4"]]},
+           "numeros": {"f1": "9300", "f2": "9301", "f3": "9300", "f4": "9303"}}]
+r = sc.remplir(m_)
+ok("deux fichiers avec le même numéro : le second n'est pas placé, et c'est compté",
+   r.get("places") == 3 and r.get("doubles") == 1 and r.get("manquent") == 0 and r.get("restent") == ["f3"] and medias_de("70. DRIVE") == [["9300", "9301"], ["9303"]])
+# un fichier arrivé sans numéro : compté dans les manquants, et pas retenté tant que la file ne connaît pas son numéro
+ARR[:] = [{"id": "env0", "dossier": {"id": "930", "nom": "70. DRIVE"}, "suite": {"etapes": [["h1", "h2"]]}, "numeros": {"h1": "9302", "h2": ""}}]
+r = sc.remplir(m_)
+d_ = sc.lire("emma")
+d_["remplis"]["env0"]["le"] -= 9000
+sc._ecrire("emma", d_)
+MP_APPELS.clear()
+r2 = sc.remplir(m_)
+ok("un fichier sans numéro compte dans les manquants, sans nouvel essai inutile",
+   r.get("places") == 1 and r.get("manquent") == 1 and r.get("restent") == ["h2"] and r2.get("essais") == 1 and not lu("930") and medias_de("70. DRIVE")[-1] == ["9302"])
+
+# MyPuls montre le dossier en retard : ce qui manquait est retenté, rangé avec son étape, sans remettre ce qui a été retiré depuis
+MP_DOSSIERS["931"] = ("71. RETARD", [("9310", "", 0), ("9311", "", 1)])
+ARR[:] = [{"id": "env2", "dossier": {"id": "931", "nom": "71. RETARD"}, "suite": {"etapes": [["g1", "g2", "g3"], ["g4"]]},
+           "numeros": {"g1": "9310", "g2": "9311", "g3": "9312", "g4": "9313"}}]
+sc._CACHE.clear()
+r1 = sc.remplir(m_)
+sc._CHERCHE["env2"] -= 600
+r2 = sc.remplir(m_)
+ok("médias pas encore montrés : on attend, puis on range ce qui est là et on note ce qui reste",
+   r1 == {"attend": True} and r2.get("places") == 2 and r2.get("manquent") == 2 and r2.get("restent") == ["g3", "g4"] and r2.get("essais") == 1 and medias_de("71. RETARD") == [["9310", "9311"]])
+MP_DOSSIERS["931"][1].extend([("9312", "", 2), ("9313", "", 3)])
+d_ = sc.lire("emma")
+s_ = next(s for s in d_["scripts"].values() if s["nom"] == "71. RETARD")
+s_["etapes"][0]["medias"] = [x for x in s_["etapes"][0]["medias"] if x["id"] != "9310"]     # retiré à la main entre-temps
+sc._ecrire("emma", d_)
+MP_APPELS.clear()
+r3 = sc.remplir(m_)
+ok("… pas de nouvel essai tout de suite", r3.get("essais") == 1 and not lu("931"))
+d_ = sc.lire("emma")
+d_["remplis"]["env2"]["le"] -= 300
+sc._ecrire("emma", d_)
+r4 = sc.remplir(m_)
+ok("… quelques minutes après : les retardataires sont rangés, avec leur étape quand elle existe, et ce qui avait été retiré ne revient pas",
+   r4.get("places") == 4 and r4.get("manquent") == 0 and r4.get("restent") == [] and r4.get("essais") == 2 and medias_de("71. RETARD") == [["9311", "9312"], ["9313"]])
+d_ = sc.lire("emma")
+d_["remplis"]["env2"]["le"] -= 9000
+sc._ecrire("emma", d_)
+MP_APPELS.clear()
+sc.remplir(m_)
+ok("… plus rien à placer : plus de relecture du dossier", not lu("931"))
+ok("un remplissage n'est pas retenté sans fin, ni trop tôt",
+   sc._a_retenter({"restent": ["x"], "essais": 7, "le": 0}, {"x": "1"}) and not sc._a_retenter({"restent": ["x"], "essais": 8, "le": 0}, {"x": "1"})
+   and not sc._a_retenter({"restent": ["x"], "essais": 3, "le": time.time() - 300}, {"x": "1"}) and sc._a_retenter({"restent": ["x"], "essais": 3, "le": time.time() - 500}, {"x": "1"})
+   and not sc._a_retenter({"restent": [], "essais": 1, "le": 0}, {}))
+# le script rempli au premier essai a été retiré depuis : les retardataires ne le refont pas, et on n'insiste pas
+MP_DOSSIERS["932"] = ("72. RETIRE", [("9320", "", 0)])
+ARR[:] = [{"id": "env3", "dossier": {"id": "932", "nom": "72. RETIRE"}, "suite": {"etapes": [["r1", "r2"]]}, "numeros": {"r1": "9320", "r2": "9321"}}]
+sc._CACHE.clear()
+sc.remplir(m_)
+sc._CHERCHE["env3"] -= 600
+r1 = sc.remplir(m_)
+d_ = sc.lire("emma")
+d_["scripts"].pop(r1["cle"])
+d_["remplis"]["env3"]["le"] -= 300
+sc._ecrire("emma", d_)
+MP_DOSSIERS["932"][1].append(("9321", "", 1))
+r2 = sc.remplir(m_)
+MP_APPELS.clear()
+d_ = sc.lire("emma")
+d_["remplis"]["env3"]["le"] -= 9000
+sc._ecrire("emma", d_)
+r3 = sc.remplir(m_)
+ok("un script retiré entre deux essais n'est pas refait, et l'essai s'arrête là",
+   r1.get("places") == 1 and r1.get("restent") == ["r2"] and medias_de("72. RETIRE") is None and r2.get("cle") == "" and r2.get("manquent") == 1
+   and r2.get("essais") == sc.REMPLIR_ESSAIS and {**r3, "le": 0} == {**r2, "le": 0} and not lu("932"))
+# MyPuls muet pendant un nouvel essai : l'erreur remonte, l'heure de l'essai avance, le compte d'essais ne bouge pas
+MP_DOSSIERS["933"] = ("73. MUET", [("9330", "", 0)])
+ARR[:] = [{"id": "env4", "dossier": {"id": "933", "nom": "73. MUET"}, "suite": {"etapes": [["u1", "u2"]]}, "numeros": {"u1": "9330", "u2": "9331"}}]
+sc._CACHE.clear()
+sc.remplir(m_)
+sc._CHERCHE["env4"] -= 600
+sc.remplir(m_)
+d_ = sc.lire("emma")
+d_["remplis"]["env4"]["le"] -= 300
+sc._ecrire("emma", d_)
+MP_PANNE[:] = [("list_media", "panne d'essai")]
+MP_APPELS.clear()
+try:
+    sc.remplir(m_)
+    dit_ = ""
+except sc.Refus as ex:
+    dit_ = str(ex)
+n1 = len([1 for n, a in MP_APPELS if n == "list_media"])
+try:
+    sc.remplir(m_)                      # juste après : rien n'est relu, on attend le prochain essai
+    apres = len([1 for n, a in MP_APPELS if n == "list_media"])
+except sc.Refus:
+    apres = -1
+v_ = sc.lire("emma")["remplis"]["env4"]
+ok("MyPuls muet pendant un nouvel essai : dit, pas compté comme un essai, et pas relancé à chaque rafraîchissement",
+   "panne d'essai" in dit_ and n1 == 1 and apres == 1 and v_.get("essais") == 1 and time.time() - v_["le"] < 60 and v_.get("restent") == ["u2"] and not MP_PANNE)
+MP_PANNE[:] = []
+# la file envoie au vault d'un autre compte de la même model (sa fiche MYM) : cette fiche-ci ne range rien et ne note rien
+ARR[:] = [{"id": "env9", "dossier": {"id": "930", "nom": "70. DRIVE"}, "suite": {"etapes": [["k1"]]}, "numeros": {"k1": "9303"}}]
+sc.sd.te.comptes = lambda: {sc._dk(m_): 424242}
+MP_APPELS.clear()
+r = sc.remplir(m_)
+ok("un envoi parti vers l'autre compte de la model n'est ni rangé ni noté ici", r == {} and not lu("930") and "env9" not in sc.lire("emma").get("remplis", {}))
+sc.sd.te.arrives, sc.sd.te.comptes = _arr0, _cpt0
+
 print(f"\n{OK} OK, {KO} ECHEC")
 sys.exit(1 if KO else 0)
