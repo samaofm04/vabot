@@ -6807,6 +6807,15 @@ function clearSelection(){
   document.querySelectorAll('.sel-cb').forEach(function(cb){ cb.checked = false; });
   updateActionBar();
 }
+// Une selection ne survit ni au changement de model, ni au changement d onglet :
+// une seule fonction pour les TROIS barres. Les textes et les captions etaient
+// oublies : un texte coche chez B restait retenu sans qu on le voie chez A, et
+// « Supprimer » l emportait avec ceux de A, sans corbeille.
+function viderSelections(){
+  clearSelection();
+  txtSelClear();
+  capSelClear();
+}
 // ★ Étoile banger : grise par défaut -> jaune au clic (= envoyé dans banger-{identité}).
 // L'identité est déjà connue (1er segment du file_id "identite|subdir|fichier").
 function _setBangerStar(btn, on){
@@ -9749,9 +9758,13 @@ function vaultSelectAll(){
 // ==================== Bios / CTA (Bibliothèque texte scindée, vaults par identité) ====================
 // Contexte lu depuis le marqueur [data-txtroot] de la SECTION VISIBLE (les 2
 // onglets coexistent dans le DOM -> pas de getElementById global).
-function txtCtx(){
+function txtSection(){
   var sec=null;
   document.querySelectorAll('.form-section').forEach(function(s){ if(!sec&&s.offsetParent!==null) sec=s; });
+  return sec;
+}
+function txtCtx(){
+  var sec=txtSection();
   var root=sec?sec.querySelector('[data-txtroot]'):null;
   if(!root) return null;
   return {cat:root.getAttribute('data-cat')||'', ident:root.getAttribute('data-ident')||'',
@@ -9777,9 +9790,9 @@ document.addEventListener('click', function(ev){
     var fd=new FormData(); fd.set('category',c.cat); fd.set('entry_id',b.getAttribute('data-eid')||'');
     fetch('/textpool/delete',{method:'POST',body:fd,credentials:'same-origin'})
       .then(function(r){return r.json();}).then(function(j){
-        if(j&&j.ok){ var card=b.closest('.txt-card'); if(card) card.remove(); }
+        if(j&&j.ok){ var card=b.closest('.txt-card'); if(card) card.remove(); txtRefresh(); }   // le compteur suit
         else if(typeof showToast==='function') showToast('✕ suppression impossible','error');
-      }).catch(function(){});
+      }).catch(function(){ if(typeof showToast==='function') showToast('✕ suppression impossible','error'); });
   }
   else if(act==='add'){ txtAddOpen(); }
   else if(act==='ai'){
@@ -9897,7 +9910,8 @@ function txtSelClear(){
   txtSelUpdateBar();
 }
 function txtSelAll(){
-  var cbs=[].slice.call(document.querySelectorAll('.txt-sel-cb'));
+  // l onglet AFFICHE seulement : Bios et CTA coexistent dans la page
+  var sec=txtSection(), cbs=sec?[].slice.call(sec.querySelectorAll('.txt-sel-cb')):[];
   if(!cbs.length){
     if(typeof showToast==='function') showToast('Aucun texte à sélectionner','warning');
     return;
@@ -9915,15 +9929,18 @@ function txtSelDelete(){
   if(!c){ if(typeof showToast==='function') showToast('Recharge l’onglet','error'); return; }
   if(!ids.length){ if(typeof showToast==='function') showToast('Rien de sélectionné','warning'); return; }
   if(!confirm('Supprimer '+ids.length+' texte'+(ids.length>1?'s':'')+' ?')) return;
-  var reste=ids.length;
+  var reste=ids.length, rates=0;
   ids.forEach(function(id){
     var fd=new FormData(); fd.set('category',c.cat); fd.set('entry_id',id);
     fetch('/textpool/delete',{method:'POST',body:fd,credentials:'same-origin'})
-      .then(function(r){return r.json();}).then(function(){
+      .then(function(r){return r.json();}).then(function(j){
+        if(!(j&&j.ok)){ rates++; return; }
         var card=document.querySelector('.txt-card[data-eid="'+id+'"]');
         if(card) card.remove();
-      }).catch(function(){}).then(function(){
-        if(--reste<=0){ txtSelClear(); if(typeof txtRefresh==='function') txtRefresh(); }
+      }).catch(function(){ rates++; }).then(function(){
+        if(--reste>0) return;
+        txtRefresh();
+        if(rates&&typeof showToast==='function') showToast('✕ '+rates+' texte'+(rates>1?'s':'')+' pas supprimé'+(rates>1?'s':''),'error');
       });
   });
 }
@@ -13606,7 +13623,7 @@ function showTab(group,name,title,subtitle){
   // Meme raison qu au changement d identite : la selection ne doit pas
   // traverser un changement d ONGLET non plus. Des fichiers coches dans les
   // Reels partaient sinon avec une suppression declenchee depuis les Posts.
-  if(typeof clearSelection === "function") clearSelection();
+  if(typeof viderSelections === "function") viderSelections();
   // Onglet renomme (ex. Setup SFS OF -> deux pages FR / US) : voir __TAB_ALIAS.
   if((window.__TAB_ALIAS || {})[name]) name = window.__TAB_ALIAS[name];
   // (Revenus chatteurs : pas de rechargement au clic d'onglet -> ouverture instantanée.
@@ -27920,7 +27937,7 @@ window.vaultGoTo = function(ev, url){
   // 4 rushs coches chez amelia, un clic sur julia, 1 fichier coche — et la
   // corbeille en supprimait 5, dont 4 disparus de l ecran depuis longtemps.
   // Irreversible, sans corbeille.
-  if(typeof clearSelection === 'function') clearSelection();
+  if(typeof viderSelections === 'function') viderSelections();
   // Active item sidebar (UI feedback instant)
   const allItems = document.querySelectorAll('.vault-item');
   let activeItem = null;
