@@ -163,11 +163,18 @@ def _chiffres_seuls(valeur):
 
 
 def _envoi():
-    """Les choix du proprietaire. Sans fichier : simulation, rien ne sort."""
+    """Les choix du proprietaire. Sans fichier, ou fichier abime : simulation, rien ne sort.
+
+    Le mode ne vient jamais de la copie .prev : elle disait encore « reel », et effacer
+    le fichier pour couper rallumait les alertes aux chatteurs. Les salons, le compte de
+    test et le coupe-circuit en sont repris (un coupe-circuit coupe y reste coupe)."""
     import safe_json
-    brut = safe_json.load(ENVOI, default={})
+    brut = safe_json.load_reglages(ENVOI)
     brut = brut if isinstance(brut, dict) else {}
-    return {"mode": brut.get("mode") if brut.get("mode") in MODES else "simulation",
+    mode = brut.get("mode")
+    # isinstance d'abord : une liste a la place du mot faisait planter le tour, et le
+    # collecteur gardait son ancien canal, donc « reel »
+    return {"mode": mode if isinstance(mode, str) and mode in MODES else "simulation",
             "salon": _chiffres_seuls(brut.get("salon")), "salon_nom": str(brut.get("salon_nom") or "")[:80],
             # Une section de managers par plateforme ; le salon ci-dessus sert de salon commun (ou de repli).
             "salon_mym": _chiffres_seuls(brut.get("salon_mym")),

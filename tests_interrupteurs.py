@@ -119,6 +119,21 @@ verifier("recrutement_tg efface : le token et l'accueil sont repris de la copie"
          rt._lire(rt.F_REGLAGES) == {k: v for k, v in R_ON.items() if k != "actif"})
 verifier("recrutement_tg efface : la page dit en pause", "Activer" in rt.page_html() and "Mettre en pause" not in rt.page_html())
 
+# ─── watchdog_web : alertes en prive aux chatteurs, salons des managers ───
+import watchdog_web as ww
+ww.DOSSIER, ww.ENVOI, ww.DISCORD = TMP, TMP / "envoi.json", TMP / "bot.json"
+W_ON = {"mode": "reel", "salon": "1" * 18, "envois": True}
+W_BOT = {"token": "faux"}
+poser = cas("watchdog", ww.ENVOI, W_ON, lambda: ww._mode_applique(ww._envoi(), W_BOT) == "reel", {**W_ON, "mode": "simulation"},
+            ({**W_ON, "mode": ["reel"]}, {**W_ON, "mode": "Reel"}), sans=False)
+poser(None, {**W_ON, "envois": False})
+verifier("watchdog efface : le coupe-circuit coupe reste coupe, le salon est repris",
+         ww._envoi()["envois"] is False and ww._envoi()["salon"] == "1" * 18)
+poser(None, W_ON)
+ww._ecrire_envoi(test="2" * 18)
+verifier("watchdog efface, puis un autre reglage enregistre sur la page : toujours en simulation",
+         ww._envoi()["mode"] == "simulation" and ww._envoi()["test"] == "2" * 18)
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
