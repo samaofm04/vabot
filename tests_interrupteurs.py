@@ -134,6 +134,34 @@ ww._ecrire_envoi(test="2" * 18)
 verifier("watchdog efface, puis un autre reglage enregistre sur la page : toujours en simulation",
          ww._envoi()["mode"] == "simulation" and ww._envoi()["test"] == "2" * 18)
 
+# ─── multi_appareils : coupe le chat des chatteurs, message a la direction ───
+import multi_appareils as ma
+ma.ETAT, ma.CONNUS = TMP / "multi.json", TMP / "connus.json"
+M_ON = {**ma._etat_vide(), "couper": True, "tolerances": {"7": {"cles": ["a"], "jusqua": 9e12}}}
+M_OFF = {**M_ON, "couper": False}
+COUPES = []
+ma.acces.equipe = lambda force=False: {10: {"name": "Un", "admin": False, "api": False, "accounts": {3106: ["MESSAGING"]}}}
+ma.acces.couper = lambda uid, *a, **k: COUPES.append(uid) or {"faits": [3106], "echecs": []}
+DEUX = {"ok": True, "membres": [{"userId": 10, "name": "Un", "role": "team", "devices": [
+    {"key": "a", "ip": "1.1.1.1"}, {"key": "b", "ip": "2.2.2.2"}]}]}
+ma.lire_direct = lambda frais=False: DEUX
+poser = cas("multi_appareils", ma.ETAT, M_ON, lambda: bool(ma.charger()["couper"]), M_OFF, ({**M_ON, "couper": "non"},), sans=False)
+poser(None, M_ON)
+msgs = ma.tour(1000.0)
+verifier("multi_appareils efface : un tour entier ne coupe personne", COUPES == [] and [m["genre"] for m in msgs] == ["signale"], (COUPES, msgs))
+verifier("multi_appareils efface : les appareils toleres sont repris de la copie", "7" in ma.charger()["tolerances"])
+poser(json.dumps(M_ON), M_ON)
+
+
+def eteindre_pendant(frais=False):
+    ma.ETAT.unlink()
+    return {"ok": True, "membres": []}
+
+
+ma.lire_direct = eteindre_pendant
+ma.tour(2000.0)
+verifier("multi_appareils efface pendant un tour : la fin du tour ne rallume pas", not ma.charger()["couper"])
+
 print(f"{OK} réussites, {len(KO)} échecs")
 for k in KO:
     print("  -", k)
