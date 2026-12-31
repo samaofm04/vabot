@@ -8,6 +8,8 @@ from pathlib import Path
 
 import demandes_custom as dc
 import pointage_discord as pt
+import suivi_customs as sc
+import verif_discord as vd
 
 OK, KO = 0, []
 
@@ -20,7 +22,10 @@ def verifier(nom, cond):
         KO.append(nom)
 
 
-dc.FICHIER_ETAT = Path(tempfile.mkdtemp()) / "customs.json"
+DOSSIER = Path(tempfile.mkdtemp())
+dc.FICHIER_ETAT = DOSSIER / "customs.json"
+sc.ETAT, sc.REGLAGES, sc.JOURNAL = (DOSSIER / f"suivi{i}.json" for i in range(3))
+vd._EN_FOND = lambda f: None
 ROLES = {"1": "BOSS", "3": "MANAGEW CHETTEW", "4": "MANAGER OF", "5": "MANAGER MYM", "11": "CHATTER OF"}
 APPELS, CODE = [], [200]
 
