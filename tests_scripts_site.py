@@ -155,8 +155,8 @@ class Faux:
     def f_list_folders(self, a): return copy.deepcopy(self.dossiers_medias)       # une liste nue, comme le vrai
     def f_list_media(self, a): return {"data": self.medias[a["folderId"]], "totalCount": len(self.medias[a["folderId"]])}
     def f_get_media_batch(self, a):
-        # annonce « 100 max » ; le vrai refuse dès 21 sur OnlyFans (mesuré le 31/12/2026). Rend une liste nue.
-        if len(a["mediaIds"]) > 20 or self.sans_lot:
+        # annonce « 100 max » ; le vrai refuse dès 21 sur OnlyFans, et 63 passent sur MYM (mesuré le 31/12/2026). Rend une liste nue.
+        if len(a["mediaIds"]) > (63 if a.get("platform") == "mym" else 20) or self.sans_lot:
             raise ValueError()
         return [x for l in self.medias.values() for x in l if x["id"] in a["mediaIds"]]
     def f_update_media(self, a):
@@ -4397,12 +4397,24 @@ for x in F.medias["d196"][:5]:
     x["description"] = "A photo."
 F.medias["d196"][5]["description"] = "   "
 F.appels.clear()
+attend_ = threading.Event()
+
+
+def lent_desc_(cle, corps):
+    if corps["params"]["name"] == "get_media_batch":
+        attend_.wait(5)
+    return F(cle, corps)
+
+
+oc._poster = lent_desc_
 r_ = c.get("/scripts/etat?m=emma").get_json()
 ok("première ouverture : rien n'est affirmé avant d'avoir lu OnlyChat, et l'écran sait que ça vient", r_["descs"] == {"lu": False, "en_cours": True})
+attend_.set()
+oc._poster = F
 l_ = lues_()
 r_ = c.get("/scripts/etat?m=emma").get_json()
-ok("lu par lots de 20 (OnlyChat refuse au-delà sur OnlyFans), chacun une fois ; un texte vide n'est pas une description",
-   [len(x) for x in l_][:3] == [20, 20, 6] and len({i for x in l_ for i in x}) == sum(map(len, l_)) and compte_(sid_d) == [5, 46] and r_["descs"]["lu"] is True)
+ok("lu par lots de 50 au plus, le script montré d'abord, chacun une fois ; un texte vide n'est pas une description",
+   l_ and max(map(len, l_)) <= 50 and {f"ov{i}" for i in range(46)} <= set(l_[0]) and len({i for x in l_ for i in x}) == sum(map(len, l_)) and compte_(sid_d) == [5, 46] and r_["descs"]["lu"] is True)
 ok("la minute d'après : rien n'est redemandé", lues_() == [] and not c.get("/scripts/etat?m=emma").get_json()["descs"]["en_cours"] and lues_() == [])
 for x in F.medias["d196"]:
     x["description"] = "A photo."
@@ -4426,6 +4438,95 @@ r_ = post("decrire", m="emma", src="oc", id="ov1", texte="")[1]
 ok("… vidée d'ici : elle ne compte plus", r_["decrits"][sid_d] == [45, 46] and compte_(sid_d) == [45, 46])
 
 
+# « Choisir les médias » montre une liste gardée dix minutes : elle ne remplace pas ce qui a été lu ou écrit depuis (relecture du 01/01/2027)
+for x in F.medias["d196"]:
+    x["description"] = None
+sc.lire_descriptions("emma", tout=True)
+lues_()
+sc._CACHE.clear()
+r_ = c.get("/scripts/medias?m=emma&src=oc&dossier=d196").get_json()
+avant_ = (len(r_["medias"]), sum(1 for x in r_["medias"] if x["description"]), compte_(sid_d))
+time.sleep(.01)
+post("decrire", m="emma", src="oc", id="ov3", texte="A mirror selfie.")
+r_ = c.get("/scripts/medias?m=emma&src=oc&dossier=d196").get_json()
+ok("décrire puis rouvrir le dossier : le compte ne revient pas en arrière, et l'éditeur reçoit le nouveau texte",
+   avant_[0] == 46 and avant_[2] == [0, 46] and compte_(sid_d) == [1, 46] and next(x["description"] for x in r_["medias"] if x["id"] == "ov3") == "A mirror selfie.")
+for x in F.medias["d196"]:
+    x["description"] = "A photo."
+F.appels.clear()
+sc.lire_descriptions("emma", tout=True)
+lues_()
+r_ = c.get("/scripts/medias?m=emma&src=oc&dossier=d196").get_json()
+n_ = [n for n, a in F.appels if n == "list_media"]
+ok("… décrits là-bas par l'IA, relus, puis le dossier rouvert (liste gardée, pas redemandée) : 46 sur 46, et chaque texte est là",
+   compte_(sid_d) == [46, 46] and n_ == [] and {x["description"] for x in r_["medias"] if x["id"] not in sc.lire("emma")["descriptions"] and "oc:" + x["id"] not in sc.lire("emma")["descriptions"]} == {"A photo."})
+F.medias["d196"][7]["description"] = None
+sc._CACHE.clear()
+c.get("/scripts/medias?m=emma&src=oc&dossier=d196")
+ok("… et une liste relue après est la plus fraîche : le texte effacé là-bas ne compte plus", compte_(sid_d) == [45, 46])
+F.medias["d196"][7]["description"] = "A photo."
+lues_()
+
+
+def sans_type_(cle, corps):
+    # OnlyChat ne répond que le numéro et la description
+    if corps["params"]["name"] == "get_media_batch":
+        return 200, "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": [{"id": i, "description": "Bare."} for i in corps["params"]["arguments"]["mediaIds"]]}}) + "\n\n"
+    return F(cle, corps)
+
+
+d_ = sc.lire("emma")
+d_["medias"]["oc:ov2"] = {"type": "video", "duree": 27, "vignette": "https://img.exemple/v.jpg", "description": "A photo."}
+sc._ecrire("emma", d_)
+oc._poster = sans_type_
+sc.lire_descriptions("emma", tout=True)
+lues_()
+oc._poster = F
+ok("une réponse sans le type : la vidéo reste une vidéo, avec sa durée et sa vignette",
+   sc.lire("emma")["medias"]["oc:ov2"] == {"type": "video", "duree": 27, "vignette": "https://img.exemple/v.jpg", "description": "Bare."})
+
+# ⟳ pendant une lecture ; et plus un fil de libre
+attend_.clear()
+oc._poster = lent_desc_
+for i_ in sc._DESC_LUES["emma"]:
+    sc._DESC_LUES["emma"][i_] = 0 if i_ == "ov0" else time.time()
+d_ = sc.lire("emma")
+d_["medias"]["oc:ov0"].pop("description", None)
+sc._ecrire("emma", d_)
+F.appels.clear()
+sc.lire_descriptions("emma")
+sc.lire_descriptions("emma", tout=True)
+sc.lire_descriptions("emma")
+attend_.set()
+l_ = lues_()
+oc._poster = F
+ok("⟳ pendant une lecture : elle finit, puis tout est relu, une seule fois", l_[0] == ["ov0"] and [i for x in l_ for i in x].count("ov0") == 2 and [i for x in l_ for i in x].count("ov45") == 1)
+vrai_fil_ = sc.threading.Thread
+
+
+class SansFil_:
+    def __init__(self, *a, **k):
+        pass
+
+    def start(self):
+        raise RuntimeError("can't start new thread")
+
+
+sc.threading.Thread = SansFil_
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as dit_:
+        sc.lire_descriptions("emma", tout=True)
+finally:
+    sc.threading.Thread = vrai_fil_
+ok("plus un fil de libre : la model ne reste pas « en cours », et c'est au journal", not sc._DESC_FILS and "emma" in sc._DESC_PANNE and "descriptions pas relues" in dit_.getvalue())
+sc._DESC_PANNE.clear()
+for x in F.medias["d196"]:
+    x["description"] = "A photo."
+F.medias["d196"][1]["description"] = None
+sc.lire_descriptions("emma", tout=True)
+lues_()
+
+
 def pendant_(cle, corps):
     # quelqu'un écrit la description de ov1 pendant qu'OnlyChat répond avec l'ancienne
     r_ = F(cle, corps)
@@ -4440,6 +4541,7 @@ time.sleep(.01)
 sc.lire_descriptions("emma", tout=True)
 lues_()
 oc._poster = F
+sc._DESC_PANNE.clear()
 ok("écrite pendant une lecture : la réponse d'avant ne l'efface pas", pendant_.fait and compte_(sid_d) == [46, 46])
 lues_()
 for i_ in sc._DESC_LUES["emma"]:
@@ -4457,10 +4559,50 @@ with contextlib.redirect_stdout(io.StringIO()) as dit_:
     sc.lire_descriptions("emma")
     lues_()
 oc._poster = F
+F.appels.clear()
 r_ = c.get("/scripts/etat?m=emma").get_json()
+ok("… pas redemandé toutes les cinq secondes : la page repasse au rythme d'une minute, et ⟳ ou cinq minutes le relancent", r_["descs"] == {"lu": True, "en_cours": False} and lues_() == [])
 ok("OnlyChat ne répond pas : le compte d'avant reste, la page ne montre pas d'erreur, et c'est au journal",
    next(s for s in r_["scripts"] if s["cle"] == sid_d)["decrits"] == [46, 46] and not r_["synchro"]["erreur"] and "descriptions pas encore toutes relues" in dit_.getvalue())
-ok("… et le passage suivant recommence", "ov0" in [i for x in lues_() for i in x] and sc._DESC_LUES["emma"]["ov0"] > 0)
+sc._DESC_PANNE["emma"] -= sc.SANS_DESC_S + 1
+c.get("/scripts/etat?m=emma")
+ok("… et cinq minutes après, tout reprend", "ov0" in [i for x in lues_() for i in x] and sc._DESC_LUES["emma"]["ov0"] > 0)
+
+# un lot refusé ne cache pas les autres ; OnlyFans : jamais plus de 20 par lot ; la moitié de la minute reste aux clics
+d_ = sc.lire("oc-cr2")
+k_ = sc.ajouter("oc-cr2", "7. GRIS · ONLYCHAT", "")["cle"]
+F.medias["gris"] = [{**F.fiche(f"gr{i}", i, 65), "description": "A photo."} for i in range(65)]
+d_ = sc.lire("oc-cr2")
+d_["scripts"][k_]["etapes"] = [{**sc._etape("un", 0), "medias": [{"src": "oc", "id": f"gr{i}"} for i in range(65)]}]
+sc._ecrire("oc-cr2", d_)
+
+
+def refuse_un_(cle, corps):
+    if corps["params"]["name"] == "get_media_batch" and "gr25" in corps["params"]["arguments"]["mediaIds"]:
+        return 200, "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "Invalid request parameters"}}) + "\n\n"
+    return F(cle, corps)
+
+
+oc._poster = refuse_un_
+F.appels.clear()
+with contextlib.redirect_stdout(io.StringIO()):
+    sc.lire_descriptions("oc-cr2")
+    l_ = lues_()
+oc._poster = F
+r_ = compte_(k_, "oc-cr2")
+ok("OnlyFans : par lots de 20 ; un lot refusé ne cache pas les autres, et c'est retenu comme une panne", [len(x) for x in l_] == [20, 20, 5] and r_ == [45, 65] and "oc-cr2" in sc._DESC_PANNE)
+sc._DESC_PANNE.clear()
+lues_()
+q_, vraie_pause, oc.LECTURES_MIN = oc._PASSAGES["lit", oc._cle_de("cr1")], sc._pause, 90
+avant_, dodos_ = list(q_), []
+q_.clear()
+q_.extend([time.time()] * 60)
+sc._pause = lambda s: (dodos_.append(s), q_.clear() if len(dodos_) == 3 else None)
+sc.lire_descriptions("emma", tout=True)
+l_ = lues_()
+sc._pause, oc.LECTURES_MIN = vraie_pause, 10 ** 6
+q_.extend(avant_)
+ok("la minute est déjà bien prise (60 lectures sur 90) : le fond attend, puis lit", dodos_ == [1, 1, 1] and l_)
 sc._ecrire("emma", {**sc.lire("emma"), "lu_desc": 0})
 QUI.update(admin=False)
 ok("un chatteur qui ouvre la page ne fait rien lire", c.get("/scripts/etat?m=emma").get_json()["descs"]["en_cours"] is False and lues_() == [])
@@ -4472,10 +4614,10 @@ sc.lire_descriptions = lambda *a, **k: None
 if shutil.which("node"):
     r_ = subprocess.run(["node", "-e", fonctions_("decrits", "dit", "h") + """
       var T = { descs: 'D', descsTout: 'tout', descsN: '{n} sur {t}', descs1: '1 sur {t}', descs0: 'rien sur {t}', descsLit: 'lit', descsPas: 'pas', descsVide: 'vide' }, D = { descs: { lu: true } };
-      function v(l, lu) { D.descs.lu = lu !== false; var x = /dsc([^"]*)" title="([^"]*)".*>([^<]*)<[/]span>/.exec(decrits({ decrits: l })); return [x[1], x[2], x[3]]; }
-      console.log(JSON.stringify([v([46, 46]), v([5, 46]), v([1, 46]), v([0, 18]), v([0, 0]), v(null), v([5, 46], false)]));"""], capture_output=True, text=True)
+      function v(l, lu) { if (lu === null) { delete D.descs; } else { D.descs = { lu: lu !== false }; } var x = /dsc([^"]*)" title="([^"]*)".*>([^<]*)<[/]span>/.exec(decrits({ decrits: l })); return [x[1], x[2], x[3]]; }
+      console.log(JSON.stringify([v([46, 46]), v([5, 46]), v([1, 46]), v([0, 18]), v([0, 0]), v(null), v([5, 46], false), v([5, 46], null)]));"""], capture_output=True, text=True)
     ok("écran : ✓ vert, 5/46 orange, 0/18 gris, … tant qu'OnlyChat n'est pas lu, — sans média ou pas sur OnlyChat, et la phrase au survol",
-       json.loads(r_.stdout or "[]") == [[" ok", "tout", "✓"], [" en", "5 sur 46", "5/46"], [" en", "1 sur 46", "1/46"], [" nul", "rien sur 18", "0/18"], ["", "vide", "—"], ["", "pas", "—"], ["", "lit", "…"]])
+       json.loads(r_.stdout or "[]") == [[" ok", "tout", "✓"], [" en", "5 sur 46", "5/46"], [" en", "1 sur 46", "1/46"], [" nul", "rien sur 18", "0/18"], ["", "vide", "—"], ["", "pas", "—"], ["", "lit", "…"], ["", "lit", "…"]])       # (sans « descs » : l'ancien serveur qui sert déjà le nouvel écran, le temps d'un redémarrage)
     # --- les médias déjà placés sont grisés dans « Choisir les médias » (01/01/2027 : « comme ça je ne mets pas les doublons »)
     r_ = subprocess.run(["node", "-e", fonctions_("dejaPlaces", "dejaOu", "enOrdre", "numero") + """
       var sens = 1, us = false; function horsOC() { return us; } function m(s, i) { return { src: s, id: i }; }

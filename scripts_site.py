@@ -2381,10 +2381,18 @@ def vault(m: Dict[str, Any], force: bool = False) -> List[Dict[str, Any]]:
 def _retenir(m: Dict[str, Any], src: str, l: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Garde l'essentiel de chaque média vu (type, durée, adresse de la
     vignette) : l'éditeur montre ses médias sans tout relire. La description
-    écrite sur le site passe devant celle du fournisseur."""
+    écrite sur le site passe devant celle du fournisseur.
+
+    `lu` dans une fiche : l'heure où OnlyChat a été interrogé. Une description
+    relue ou écrite là-bas depuis passe devant : la liste d'un dossier est
+    gardée dix minutes, et rouvrir « Choisir les médias » après avoir décrit
+    ramenait la colonne « Descriptions » de 46/46 à 0/46 (01/01/2027)."""
     with _VERROU:
         d = lire(m["cle"])
         avant = json.dumps(d["medias"], sort_keys=True)
+        lues = _DESC_LUES.get(m["cle"], {}) if src == "oc" else {}
+        l = [{**x, "description": d["medias"][f"oc:{x['id']}"].get("description") or ""}
+             if x.get("lu") and lues.get(x["id"], 0) > x["lu"] and f"oc:{x['id']}" in d["medias"] else x for x in l]
         for x in l:
             d["medias"][f"{src}:{x['id']}"] = {k: x.get(k) for k in ("type", "duree", "vignette", "description") if x.get(k)}
         if json.dumps(d["medias"], sort_keys=True) != avant:
@@ -2402,8 +2410,11 @@ def _retenir(m: Dict[str, Any], src: str, l: List[Dict[str, Any]]) -> List[Dict[
 # se relisent donc à part, en fond, quand quelqu'un regarde la page : celles qui
 # manquent toutes les cinq minutes, les autres une fois par jour.
 SANS_DESC_S, DESC_S = 300, 86400
+#: Par lots : sur MYM 63 passent (31/12/2026), sur OnlyFans pas plus de LOT_MEDIAS.
+LOT_DESC = 50
 _DESC_LUES: Dict[str, Dict[str, float]] = {}    # model -> média d'OnlyChat -> quand sa description a été lue (ou écrite) là-bas
-_DESC_FILS: set = set()
+_DESC_PANNE: Dict[str, float] = {}              # model -> la dernière lecture qui a échoué
+_DESC_FILS: Dict[str, bool] = {}                # model en cours de lecture -> « tout relire » demandé entre-temps
 
 
 def _medias_poses(s: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -2429,42 +2440,72 @@ def decrits(d: Dict[str, Any], s: Dict[str, Any]) -> List[int]:
 def lire_descriptions(cle: str, tout: bool = False) -> None:
     """Relit en fond, une seule fois à la fois, la description des médias posés
     dans les scripts d'une model. `tout` : même celles lues il y a peu (⟳).
-    Une panne ne dit rien à l'écran : le compte d'avant reste, et le prochain
-    passage reprend où celui-ci s'est arrêté."""
+    Une panne ne dit rien à l'écran : le compte d'avant reste, et un passage
+    reprend cinq minutes après (la page redemandait sinon toutes les 5 s)."""
     with _VERROU:
+        t0 = time.time()
         if cle in _DESC_FILS:
+            _DESC_FILS[cle] = _DESC_FILS[cle] or tout       # ⟳ pendant une lecture : un passage complet la suit
             return
-        d, lues, t0 = lire(cle), _DESC_LUES.setdefault(cle, {}), time.time()
+        if not tout and t0 - _DESC_PANNE.get(cle, 0) < SANS_DESC_S:
+            return
+        d, lues = lire(cle), _DESC_LUES.setdefault(cle, {})
         # les scripts montrés d'abord : ce sont eux qu'il regarde
         ids = dict.fromkeys(i for s in sorted(d["scripts"].values(), key=lambda s: not marque(s["nom"])) for i in (_jumeau_oc(d, x) for x in _medias_poses(s)) if i)
         ids = [i for i in ids if tout or t0 - lues.get(i, 0) > (DESC_S if _decrit(d, i) else SANS_DESC_S)]
         if not ids and d.get("lu_desc"):
             return
-        _DESC_FILS.add(cle)
+        _DESC_FILS[cle] = False
 
     def faire():
         try:
             m = model(cle)
             if not (m["oc"] and m["onlychat"] and oc.cles()):
                 return
-            for k in range(0, len(ids), LOT_MEDIAS):
-                lot, quand = ids[k:k + LOT_MEDIAS], time.time()
-                r = oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": lot})
-                # (un texte écrit d'ici pendant cette lecture est plus frais qu'elle)
-                _retenir(m, "oc", [y for y in (oc.media(x) for x in oc.liste(r, "medias", "media")) if y["id"] and lues.get(y["id"], 0) < quand])
+            n, souci, fin = LOT_DESC if m["plateforme"] == "mym" else LOT_MEDIAS, None, t0 + 120
+            for k in range(0, len(ids), n):
+                # la moitié des lectures de la minute reste aux clics et aux envois
+                while oc.lectures(m["oc"]) >= oc.LECTURES_MIN // 2 and time.time() < fin:
+                    _pause(1)
+                lot, quand = ids[k:k + n], time.time()
+                try:
+                    r = oc.appeler("get_media_batch", {"creatorId": m["oc"], "platform": m["plateforme"], "mediaIds": lot})
+                except oc.Erreur as ex:
+                    if souci:
+                        raise
+                    souci = ex                          # un lot refusé ne cache pas les autres
+                    continue
+                fiches, vus = [], lire(cle)["medias"]
+                for y in (oc.media(x) for x in oc.liste(r, "medias", "media")):
+                    if y["id"]:
+                        # seule la description intéresse ici : une réponse sans le type ferait d'une vidéo connue une photo
+                        vu = vus.get("oc:" + y["id"]) or {}
+                        fiches.append({**y, **{c: vu[c] for c in ("type", "duree") if vu.get(c)}, "vignette": y["vignette"] or vu.get("vignette") or "", "lu": quand})
+                _retenir(m, "oc", fiches)
                 for i in lot:
                     lues[i] = max(lues.get(i, 0), quand)
             with _VERROU:
                 d = lire(cle)
-                if not d.get("lu_desc"):
+                if not d.get("lu_desc") and not (souci and len(ids) <= n):
                     d["lu_desc"] = time.time()          # avant, le compte de la fiche est faux : l'écran attend
                     _ecrire(cle, d)
+            if souci:
+                raise souci
+            _DESC_PANNE.pop(cle, None)
         except Exception as ex:                                    # noqa: BLE001
+            _DESC_PANNE[cle] = time.time()
             print(f"[scripts] {cle} : descriptions pas encore toutes relues ({_sans_adresse(ex)})", flush=True)
         finally:
             with _VERROU:
-                _DESC_FILS.discard(cle)
-    threading.Thread(target=faire, daemon=True, name=f"descriptions-{cle}").start()
+                if _DESC_FILS.pop(cle, False):
+                    lire_descriptions(cle, tout=True)
+    try:
+        threading.Thread(target=faire, daemon=True, name=f"descriptions-{cle}").start()
+    except RuntimeError as ex:          # plus un fil de libre : la model restait « en cours » jusqu'au redémarrage
+        with _VERROU:
+            _DESC_FILS.pop(cle, None)
+            _DESC_PANNE[cle] = t0
+        print(f"[scripts] {cle} : descriptions pas relues ({ex})", flush=True)
 
 
 def medias_vault(m: Dict[str, Any], dossier: str, suite: str = "") -> Dict[str, Any]:
@@ -2490,7 +2531,8 @@ def dossiers_medias(m: Dict[str, Any], force: bool = False) -> List[Dict[str, An
 
 def medias_onlychat(m: Dict[str, Any], dossier: str, force: bool = False) -> List[Dict[str, Any]]:
     def faire():
-        return [oc.media(x) for x in oc.pages("list_media", {"creatorId": m["oc"], "platform": m["plateforme"], "folderId": dossier}, "medias", "media")]
+        quand = time.time()
+        return [{**oc.media(x), "lu": quand} for x in oc.pages("list_media", {"creatorId": m["oc"], "platform": m["plateforme"], "folderId": dossier}, "medias", "media")]
     l = _garde(f"ocm-{m['cle']}-{dossier}", VAULT_S, faire, force)
     _retenir(m, "oc", l)
     return l
