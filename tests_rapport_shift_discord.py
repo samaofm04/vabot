@@ -16,6 +16,7 @@ import rapport_managers as rp
 import rapport_shift_discord as rs
 import rapport_shift_essai as es
 import safe_json
+import suivi_shifts as sv
 
 OK, KO = 0, []
 
@@ -33,6 +34,7 @@ FIN = es.preparer(tmp)
 CLE, UN, DEUX, TROIS, QUATRE = es.CLE, "Exemple Un", "Exemple Deux", "Exemple Trois", "Exemple Quatre"
 APPELS = []
 CODE = [200]
+SALONS = []
 lire = pt._api
 
 
@@ -40,6 +42,8 @@ def api(m, c, **k):
     APPELS.append((m, c, k.get("json")))
     if m == "GET" and "/members" in c:
         return lire(m, c)
+    if m == "GET" and c.endswith("/channels"):
+        return 200, SALONS
     if c.endswith("/messages") and CODE[0] != 200:
         return CODE[0], None
     return 200, {"id": f"m{len(APPELS)}"}
@@ -72,11 +76,12 @@ check("sans fichier : essai", rs.reglages() == {"reel": False, "capture_obligato
 for mauvais in ({"mode": "REEL"}, {"mode": True}, ["reel"], {"mode": "essai"}):
     safe_json.write(str(tmp / "rapport_shift_reglages.json"), mauvais)
     check(f"{mauvais} : essai", rs.reglages()["reel"] is False)
+safe_json.write(str(tmp / "rapport_shift_reglages.json"), {"mode": "reel"})
+safe_json.write(str(tmp / "rapport_shift_reglages.json"), {"mode": "reel"})     # laisse un .prev « reel »
 (tmp / "rapport_shift_reglages.json").write_text("{cassé")
-for prev in tmp.glob("rapport_shift_reglages.json.prev*"):
-    prev.unlink()
-check("fichier illisible : essai", rs.reglages()["reel"] is False)
+check("fichier illisible : essai, meme si le .prev disait reel", rs.reglages()["reel"] is False)
 (tmp / "rapport_shift_reglages.json").unlink()
+check("fichier efface : essai, meme si le .prev disait reel", rs.reglages()["reel"] is False)
 
 # ─── fin du shift ───
 check("avant la fin : rien", rs.un_tour(FIN - timedelta(minutes=1)) == {} and not rs.journal())
@@ -200,6 +205,56 @@ check("messages prives fermes : dit dans le salon", QUATRE in rs.message(CLE)["e
 check("rappel refuse : reessaye", rs.un_tour(FIN + timedelta(minutes=35)) == {CLE: "refusé"})
 CODE[0] = 200
 check("puis passe", rs.un_tour(FIN + timedelta(minutes=40)) == {CLE: "rappel"})
+
+# ─── donnees de travers ───
+APPELS.clear()
+rp.enregistrer_statut(*rs._cles(CLE), QUATRE, "", "", "", "@site", notes={"chatting": 2})
+rs.un_tour(FIN + timedelta(minutes=45))
+check("rempli sur le site : le salon suit, sans second rappel", all(a[0] == "PATCH" for a in ecrits()))
+check("remplacant ajoute sur le site : compte", (rp.enregistrer_fiche(*rs._cles(CLE), "Remplaçant", 0, "", "", "", "@site"), "1 ajouté sur le site" in tout(rs.message(CLE)))[1])
+(tmp / "rapport_shift_reglages.json").unlink()
+
+AUTRE = CLE.replace("MYM", "OF")
+safe_json.write(str(sv.ETAT), {"shifts": {"n'importe quoi": {}, AUTRE: {"attendus": [
+    {"nom": "Zoé d'Été", "did": ""}, {"nom": "zoé d'été", "did": "8"}, {"nom": "Indéterminé (Créatrice)", "did": ""}, {"nom": "Léo", "did": ""}]}}})
+fait = rs.un_tour(FIN)
+check("une cle abimee ou un faux nom ne bloque pas le shift", fait.get(AUTRE) == "posé")
+ids = re.findall(r'"custom_id": "([^"]+)"', tout(rs.message(AUTRE)))
+check("deux fois le meme nom : un seul bouton, son Discord garde", len(ids) == len(set(ids)) == 2 and rs.bilan(AUTRE)[0]["did"] == "8")
+
+
+def c_autre(action, nom, plus=""):
+    return cid(action, nom, plus).replace(CLE, AUTRE)
+
+
+n = len(rs.journal())
+r = es.cliquer(c_autre("e", "Léo"), True, TROIS_LIGNES)
+check("sans Discord : ecrit, rien de prepare, pas dit « fermés »", "Trop vite" in tout(r) and len(rs.journal()) == n and "fermés" not in tout(rs.message(AUTRE)))
+safe_json.write(str(sv.ETAT), {"shifts": {CLE.replace("14-20", "8-14"): {"attendus": []}}})
+check("planning vide : rien, pas d'erreur", rs.un_tour(FIN - timedelta(hours=6)) == {})
+sv.ETAT.unlink()
+for prev in tmp.glob("suivi.json.prev*"):
+    prev.unlink()
+check("suivi absent : rien, pas d'erreur", rs.un_tour(FIN + timedelta(hours=9)) == {})
+d = rs.etat()
+d["shifts"] = ["abime"]
+rs._ecrire(d)
+check("etat abime : un clic le dit, sans casser", "plus ouvert" in tout(es.cliquer(cid("n", UN), False)))
+# l'heure de Paris, quelle que soit l'horloge du serveur ; 20h-2h finit le lendemain
+from datetime import datetime, timezone                 # noqa: E402
+NUIT = "2026-12-30|OF|20-2"
+safe_json.write(str(sv.ETAT), {"shifts": {NUIT: {"attendus": [{"nom": "Léo", "did": "9"}]}}})
+check("20h-2h : pas avant 2h a Paris", rs.un_tour(datetime(2026, 12, 31, 0, 59, tzinfo=timezone.utc)) == {})
+check("20h-2h : a 2h a Paris", rs.un_tour(datetime(2026, 12, 31, 1, 0, tzinfo=timezone.utc)) == {NUIT: "posé"})
+
+# le salon deja la : repris, pas double ; ouvert a tous : refuse
+safe_json.write(str(tmp / "rapport_shift_reglages.json"), {"mode": "reel"})
+for droits, attendu in (([], None), ([{"id": "42", "deny": str(pt.VIEW)}], "555")):
+    SALONS[:] = [{"id": "555", "name": rs.SALON, "permission_overwrites": droits}]
+    rs._ecrire({"shifts": {}})
+    APPELS.clear()
+    rs.un_tour(FIN + timedelta(days=3))
+    check(f"salon existant {bool(droits)}", rs.etat().get("salon") == attendu and ecrits() == [])
 
 # ─── la page d'essai ───
 check("page : pas de separateur casse", "</script>" in es.PAGE and "\\\\d" not in es.PAGE)

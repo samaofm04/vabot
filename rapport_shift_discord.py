@@ -68,7 +68,12 @@ def reglages() -> Dict[str, Any]:
     """« capture_obligatoire » et « chatteur_recoit » : deux choix du
     proprietaire, pas encore tranches. Dans le doute : facultative, et rien ne
     part au chatteur."""
-    d = safe_json.load(str(DATA / "rapport_shift_reglages.json"), default=None)
+    # Lu sans le filet .prev de safe_json.load : effacer ou abimer ce fichier
+    # remettait la version d'avant, donc « reel ». Un interrupteur retombe sur essai.
+    try:
+        d = json.loads((DATA / "rapport_shift_reglages.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
     d = d if isinstance(d, dict) else {}
     return {"reel": d.get("mode") == "reel", "capture_obligatoire": d.get("capture_obligatoire") is True,
             "chatteur_recoit": d.get("chatteur_recoit") is True}
@@ -92,7 +97,8 @@ def _fichier_etat() -> Path:
 def etat() -> Dict[str, Any]:
     d = safe_json.load(str(_fichier_etat()), default=None)
     d = d if isinstance(d, dict) else {}
-    d.setdefault("shifts", {})
+    if not isinstance(d.get("shifts"), dict):
+        d["shifts"] = {}
     return d
 
 
@@ -211,12 +217,19 @@ def message(cle: str) -> Dict[str, Any]:
         boutons.append(_bouton(3 if fait else 2, b["nom"], f"n:{cle}:{b['kc']}",
                                "✅" if fait else "😴" if b["etat"] == "repos" else "❌" if off else "📝"))
     pied = [f"{len(lot) - BOUTONS_MAX} de plus sur le site"] if len(lot) > BOUTONS_MAX else []
+    dedans = {b["kc"] for b in lot}
+    a_la_main = sum(1 for k, c in _entrees(cle).items() if c.get("ajoute_par") and k not in dedans)
+    if a_la_main:                                       # un remplacant ajoute sur la page du site
+        pied.append(f"{a_la_main} ajouté{'s' if a_la_main > 1 else ''} sur le site")
+    sans = [b["nom"] for b in lot if not b["did"]] if reglages()["chatteur_recoit"] else []
+    if sans:
+        pied.append("Discord pas relié : " + ", ".join(sans))
     fermes = (etat()["shifts"].get(cle) or {}).get("mp_fermes") or []
     if fermes:
         pied.append("messages privés fermés : " + ", ".join(fermes))
     return {"embeds": [{"title": f"📋 {_titre(cle)}", "description": f"**{faits}/{len(comptes)}** notés",
                         "color": VERT if faits == len(comptes) else VIOLET,
-                        **({"footer": {"text": " · ".join(pied)}} if pied else {})}],
+                        **({"footer": {"text": " · ".join(pied)[:2048]}} if pied else {})}],
             "components": [{"type": 1, "components": boutons[i:i + 5]} for i in range(0, len(boutons), 5)],
             "allowed_mentions": {"parse": []}}
 
@@ -305,13 +318,16 @@ def _au_chatteur(cle: str, b: Dict[str, Any]) -> None:
     regl = reglages()
     if regl["reel"] and not regl["chatteur_recoit"]:
         return
+    if not b["did"]:                                    # pas « messages privés fermés » : personne a qui ecrire
+        dire(f"mp-{b['kc']}", f"{b['nom']} : Discord pas relié, ses 3 lignes ne partent pas")
+        return
     f = _lignes(_entrees(cle).get(b["kc"]) or {})
     neuf = texte_chatteur(cle, f)
     recus = (etat()["shifts"].get(cle) or {}).get("recus") or {}
     if recus.get(b["kc"]) == neuf:                      # rouvert puis renvoye tel quel
         return
     ok, _ = _envoyer("au chatteur", b["nom"], {"content": texte_chatteur(cle, f, b["kc"] in recus), "allowed_mentions": {"parse": []}},
-                     uid=b["did"]) if b["did"] else (False, "")
+                     uid=b["did"])
     with _VERROU:
         d = etat()
         x = d["shifts"][cle]
@@ -338,8 +354,7 @@ def rafraichir(cle: str) -> None:
             code, _ = pt._api("PATCH", f"/channels/{d.get('salon')}/messages/{x[champ]}", json=corps)
             if code == 200:
                 _maj_shift(cle, **{f"vu_{champ}": vu})
-            else:
-                print(f"[rapport-shift] {champ} pas mis à jour ({code})", flush=True)
+            dire(f"maj-{champ}-{cle}", "" if code == 200 else f"{cle} : {champ} pas mis à jour ({code})")
 
 
 # ─── un clic ─────────────────────────────────────────────────────────────────
@@ -422,11 +437,15 @@ def traiter(charge: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             print(f"[rapport-shift] capture : {type(e).__name__}: {e}", flush=True)
             erreur = "Capture pas reçue, renvoie-la. Les 3 lignes sont gardées."
         vd._EN_FOND(apres)
-        return panneau(cle, kc, erreur)
+        return en_place(erreur)
+
+    def en_place(erreur):
+        # modifier une reponse n'accepte pas « ephemere » : elle l'est deja
+        return {**panneau(cle, kc, erreur), "flags": V2}
 
     # Telecharger prend plus que les 3 s d'un clic : type 6 garde la grille en
     # place (la fenetre ne s'ouvre que depuis elle), remplacee en fond.
-    fc._apres(charge, avec_capture, panneau(cle, kc, "Capture pas reçue, renvoie-la."))
+    fc._apres(charge, avec_capture, en_place("Capture pas reçue, renvoie-la."))
     return {"type": 6}
 
 
@@ -491,6 +510,19 @@ def installer() -> None:
     if etat().get("salon"):
         return
     gid = pt.guilde()
+    # L'etat perdu ne doit pas faire un deuxieme salon : on reprend le notre.
+    c, salons = pt._api("GET", f"/guilds/{gid}/channels")
+    if c != 200 or not isinstance(salons, list):
+        raise RuntimeError(f"salons illisibles ({c})")
+    deja = next((x for x in salons if x.get("name") == SALON), None)
+    if deja:
+        if not any(str(o.get("id")) == str(gid) and int(o.get("deny") or 0) & pt.VIEW for o in deja.get("permission_overwrites") or []):
+            raise RuntimeError(f"{SALON} existe déjà, mais il est ouvert à tous")
+        with _VERROU:
+            d = etat()
+            d["salon"] = str(deja["id"])
+            _ecrire(d)
+        return
     c, moi = pt._api("GET", "/users/@me")
     parent = pt.etat()["salons"].get("categorie")
     if not gid or c != 200 or not isinstance(moi, dict) or not parent:
@@ -511,11 +543,35 @@ def installer() -> None:
         _ecrire(d)
 
 
+def _equipe(cle: str, attendus: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Ceux a noter, sous le nom que le rapport range (sinon sa ligne ne se
+    retrouve pas). Deux lignes du meme nom n'ont qu'une ligne dans le rapport :
+    un seul bouton, car Discord refuse TOUT le message si deux boutons ont le
+    meme identifiant. Une ligne sans vrai nom ne bloque pas les autres."""
+    import rapport_managers as rp
+    lot, mal = {}, []
+    for a in attendus:
+        if a.get("repos"):
+            continue
+        try:
+            nom = rp.nettoyer_nom(a.get("nom"))
+        except ValueError as e:
+            mal.append(str(e))
+            continue
+        did = str(a.get("did") or "")
+        if _kc(nom) in lot:
+            mal.append(f"{nom} est deux fois au planning, un seul bouton")
+            lot[_kc(nom)]["did"] = lot[_kc(nom)]["did"] or did
+        else:
+            lot[_kc(nom)] = {"nom": nom, "did": did}
+    dire(f"equipe-{cle}", f"{cle} : " + " ; ".join(mal) if mal else "")
+    return list(lot.values())
+
+
 def un_tour(maintenant: Optional[datetime] = None) -> Dict[str, str]:
     """Appele toutes les 5 minutes. L'equipe vient de suivi_shifts : le
     planning, fige a la fin du shift, deja sans doublon."""
     import pointage_discord as pt
-    import rapport_managers as rp
     import suivi_shifts as sv
     now, fait = pt._maintenant(maintenant), {}
     if reglages()["reel"]:
@@ -527,21 +583,24 @@ def un_tour(maintenant: Optional[datetime] = None) -> Dict[str, str]:
             return fait
     suivis, miens = sv.etat()["shifts"], etat()["shifts"]
     for cle in {**suivis, **miens}:
-        jour, _marche, shift = _cles(cle)
-        x, fin = miens.get(cle) or {}, pt.bornes(jour, shift)[1]
-        try:
+        try:                                            # une cle abimee n'arrete pas les autres shifts
+            jour, _marche, shift = _cles(cle)
+            x, fin = miens.get(cle) or {}, pt.bornes(jour, shift)[1]
             if not x.get("message"):
-                if not fin <= now < fin + timedelta(hours=RATTRAPAGE_H):
+                if not fin <= now < fin + timedelta(days=1):
                     continue
-                # le nom tel que le rapport le range, sinon sa ligne ne se retrouve pas
-                equipe = [{"nom": rp.nettoyer_nom(a["nom"]), "did": str(a.get("did") or "")}
-                          for a in (suivis.get(cle) or {}).get("attendus") or [] if not a.get("repos")]
+                equipe = _equipe(cle, (suivis.get(cle) or {}).get("attendus") or [])
                 if not equipe:
                     dire(f"vide-{cle}", f"{cle} : personne au planning, rien à noter")
                     continue
+                if now >= fin + timedelta(hours=RATTRAPAGE_H):
+                    dire(f"tard-{cle}", f"{cle} : fini depuis plus de {RATTRAPAGE_H} h, pas posté")
+                    continue
                 fait[cle] = "posé" if _poser(cle, equipe, now) else "refusé"
-            elif not x.get("rappel") and RAPPEL_MIN * 60 <= now.timestamp() - x["ts"] < (RATTRAPAGE_H + 1) * 3600:
-                fait[cle] = _rappeler(cle)
+            elif now.timestamp() - x["ts"] < (RATTRAPAGE_H + 1) * 3600:
+                if not x.get("rappel") and now.timestamp() - x["ts"] >= RAPPEL_MIN * 60:
+                    fait[cle] = _rappeler(cle)
+                rafraichir(cle)                         # ce qui a ete rempli sur le site entre-temps
             dire(cle, "")
         except Exception as e:                          # noqa: BLE001
             fait[cle] = "erreur"
