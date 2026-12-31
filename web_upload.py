@@ -65153,6 +65153,17 @@ def create_app():
                 print(f"[absences] route : {type(_e_abs).__name__}: {_e_abs}", flush=True)
                 return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
                                                     "flags": 64}})
+        # Le rapport du shift note depuis Discord (rapport_shift_discord, 31/12/2026).
+        if str((charge.get("data") or {}).get("custom_id") or "").startswith("rsh:"):
+            try:
+                import rapport_shift_discord as _rsh
+                _rep_rsh = _rsh.traiter(charge)
+                if _rep_rsh is not None:
+                    return jsonify(_rep_rsh)
+            except Exception as _e_rsh:
+                print(f"[rapport-shift] route : {type(_e_rsh).__name__}: {_e_rsh}", flush=True)
+                return jsonify({"type": 4, "data": {"content": "❌ Erreur, réessaie dans un instant.",
+                                                    "flags": 64}})
         # Les fiches des models : bouton « Modifier » (fiches_modeles, 26/12/2026).
         if str((charge.get("data") or {}).get("custom_id") or "").startswith("fmd:"):
             try:
@@ -74379,6 +74390,12 @@ def create_app():
                     _abs.un_tour()
                 except Exception as e:                  # noqa: BLE001
                     print(f"[absences] passage : {type(e).__name__}: {e}", flush=True)
+                # le rapport du shift qui vient de finir, et son rappel (en essai : au journal)
+                try:
+                    import rapport_shift_discord as _rsh
+                    _rsh.un_tour()
+                except Exception as e:                  # noqa: BLE001
+                    print(f"[rapport-shift] passage : {type(e).__name__}: {e}", flush=True)
                 try:
                     import fiches_modeles as _fmd
                     _fmd.un_tour()

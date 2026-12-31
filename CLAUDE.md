@@ -115,6 +115,7 @@ nom inconnu, un fichier sans miniature : compter et remonter. La plupart des
 | `tenues_envoi.py`, `tenues_mypuls.py` | file d'envoi des photos de l'écran Tenues vers un dossier MyPuls d'Emma, une par une, la suivante quand la précédente est visible |
 | `kie_ai.py` | client Kie.ai + registre des modèles (Kling, Seedance, Wan, Seedream) et prix |
 | `absences_chatteurs.py` | bouton Discord « Prévenir une absence ou un retard » des chatteurs (motif + preuve), validé ou refusé par les managers ; la raison va dans le suivi et le rapport |
+| `rapport_shift_discord.py`, `rapport_shift_essai.py` | le rapport du shift noté depuis Discord (mêmes fichiers que `/rapport-managers`), en essai par défaut ; la page d'essai imite Discord sur ce poste |
 | `cogs/` | commandes et menus Discord |
 | `extension_cookies/` | extension Chrome du propriétaire : remet au site les cookies de session GetMySocial et MyPuls (voir son `LISEZMOI.md`) |
 
