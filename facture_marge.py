@@ -52,8 +52,10 @@ def _reglages() -> dict:
     d = safe_json.load_or_prev(FICHIER)
     if not isinstance(d, dict):
         raise ValueError("facture_marge.json n'est pas un objet")
-    return {"mode": "reel" if d.get("mode") == "reel" else "essai",
-            "choix": d.get("choix") if isinstance(d.get("choix"), dict) else {}}
+    choix = d.get("choix", {})
+    if not isinstance(choix, dict):     # même raison : ne pas repartir de zéro
+        raise ValueError("facture_marge.json : « choix » n'est pas un objet")
+    return {"mode": "reel" if d.get("mode") == "reel" else "essai", "choix": choix}
 
 
 def rattacher(nouveaux: dict) -> int:
@@ -210,7 +212,8 @@ def calculer(st: dict, choix: dict | None = None) -> dict:
         alertes = []
         # Vu dans la vraie Facture : de juillet à novembre, « Paye amelia.mrn »
         # était une ligne de REVENU sur le même compte MyPuls que « OF Amelia ».
-        if c["_n"] > 1:
+        # Seulement par ID MyPuls : deux « Virement » du même nom sont deux virements.
+        if c["_n"] > 1 and cle.startswith("mp:"):
             alertes.append(f"revenu compté {c['_n']} fois")
         if len(c["_paies"]) > 1:
             alertes.append(f"{len(c['_paies'])} paies model : " + " + ".join(c["_paies"]))
@@ -223,7 +226,8 @@ def calculer(st: dict, choix: dict | None = None) -> dict:
             "chatting": c["chatting"] / 100, "autres": c["autres"] / 100,
             "marge": marge / 100,
             "pct": round(100 * marge / c["revenu"]) if c["revenu"] > 0 else None,
-            "sans_paie": bool(c["revenu"] and not c["model"]),
+            # un « Autre revenu » n'a pas de model à payer
+            "sans_paie": bool(c["plateforme"] and c["revenu"] and not c["model"]),
             "alertes": alertes})
     rangs.sort(key=lambda r: (-r["marge"], r["nom"]))
     reste.sort(key=lambda x: (-x["usd"], x["nom"]))
@@ -232,6 +236,12 @@ def calculer(st: dict, choix: dict | None = None) -> dict:
          for k in ("revenu", "model", "chatting", "autres", "marge")}
     non_reparti = sum(_cents(x["usd"]) for x in reste)
     net = t["marge"] - marketing - non_reparti
+    # La Facture additionne les revenus fixes en EUR sans les arrondir, ici
+    # chaque ligne l'est : jusqu'à un centime par revenu d'écart qui n'est pas
+    # une erreur. Sans cette marge, le cadre affichait une alerte pour rien.
+    ecart = net - _cents((st.get("totals") or {}).get("net"))
+    if abs(ecart) <= len(revenus):
+        ecart = 0
     return {
         "comptes": rangs, "vides": sorted(vides),
         "total": dict({k: v / 100 for k, v in t.items()},
@@ -241,7 +251,7 @@ def calculer(st: dict, choix: dict | None = None) -> dict:
         "rattaches": sorted(rattaches, key=lambda x: x["nom"]),
         "net": net / 100,
         # preuve affichée si elle casse : le tableau retombe sur la Facture
-        "ecart": (net - _cents((st.get("totals") or {}).get("net"))) / 100,
+        "ecart": ecart / 100,
         "cibles": [{"cle": k, "nom": c["nom"], "plateforme": c["plateforme"]}
                    for k, c in sorted(comptes.items(), key=lambda kc: kc[1]["nom"].lower())],
     }

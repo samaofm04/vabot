@@ -150,6 +150,23 @@ poser([])
 check("mois vide : rien, sans planter", M.calculer(F.compute_state("2026-12"))["comptes"] == [])
 poser(LIGNES)
 
+_eur = F._live_eur_usd_src
+F._live_eur_usd_src = lambda: (1.0833, "cache")
+poser([{"id": f"fix{i}", "type": "rev", "cat": "rev_other", "form": "fixed", "label": f"Virement {i}",
+        "amount": 10.07, "currency": "EUR", "freq": "monthly"} for i in range(7)])
+_st7 = F.compute_state("2026-12")
+m7 = M.calculer(_st7)
+check("sept revenus en EUR : l'arrondi existe mais n'est pas une alerte",
+      m7["net"] != _st7["totals"]["net"] and m7["ecart"] == 0, (m7["net"], _st7["totals"]["net"]))
+check("un vrai écart reste dit", M.calculer(dict(_st7, totals={"net": _st7["totals"]["net"] - 5}))["ecart"] > 4)
+check("un « Autre revenu » n'est pas dit « sans paie model »", not any(x["sans_paie"] for x in m7["comptes"]))
+poser([{"id": f"v{i}", "type": "rev", "cat": "rev_other", "form": "fixed", "label": "Virement",
+        "amount": 10, "currency": "USD", "freq": "monthly"} for i in range(2)])
+_v = M.calculer(F.compute_state("2026-12"))["comptes"]
+check("deux virements du même nom ne sont pas un doublon", _v[0]["revenu"] == 20.0 and not _v[0]["alertes"], _v)
+F._live_eur_usd_src = _eur
+poser(LIGNES)
+
 print("4. Essai, droits, fichier abîmé")
 from flask import Flask, session                           # noqa: E402
 
@@ -209,6 +226,13 @@ check("réglages abîmés : on n'écrit pas par-dessus", post("samaali", {"ligne
       and M.FICHIER.read_text(encoding="utf-8") == "{cassé")
 for f in TMP.glob("facture_marge.json*"):
     f.unlink()
+M.FICHIER.write_text('{"mode": "essai", "choix": ["x"]}', encoding="utf-8")
+check("« choix » abîmé : dit, et pas remis à zéro", etat("samaali")["marge"].get("erreur")
+      and post("samaali", {"ligne:app|GMS": "mp:1"}) == 400 and '["x"]' in M.FICHIER.read_text(encoding="utf-8"))
+M.FICHIER.unlink()
+check("deux fois le même rattachement : un seul", post("samaali", {"ligne:app|L'Été d'\"Éva\"": "mp:1"}) == 200
+      and post("samaali", {"ligne:app|L'Été d'\"Éva\"": "mp:1"}) == 200 and len(M._reglages()["choix"]) == 1)
+M.FICHIER.unlink()
 
 print("5. La page")
 check("la page charge les deux scripts", "/facture/app.js" in F.render_page() and "/facture/marge.js" in F.render_page())
@@ -240,6 +264,14 @@ try:
           all(x in h for x in ("OF Lola", "marge avant marketing", "ESSAI", "Rattacher 1 frais CRM",
                                "Non réparti", "Bénéfice du mois", "À 0 $ : Aimee")), h)
     check("aucun trou dans le rendu", not any(x in h for x in ("undefined", "NaN", "null")), h)
+    M.rattacher({"ligne:app|GMS": "mp:99"})
+    h = dessiner(etat("samaali"))
+    check("compte absent ce mois : dit, et on peut encore détacher",
+          'disabled selected>Compte absent ce mois</option><option value="">Non réparti' in h, h)
+    accents = etat("samaali")
+    accents["marge"]["reste"][0].update(cle="ligne:app|L'Été d'\"Éva\"", nom="L'Été d'\"Éva\"", usd=5, fige=False)
+    check("apostrophes, accents et guillemets d'un nom restent dans l'attribut",
+          'data-cle="ligne:app|L\'Été d\'&quot;Éva&quot;"' in dessiner(accents), dessiner(accents))
     piege = etat("samaali")
     piege["marge"]["comptes"][0]["nom"] = "<img src=x onerror=1>"
     check("un nom de ligne ne peut pas injecter de HTML", "<img" not in dessiner(piege))

@@ -46,13 +46,17 @@
     } else {
       droite = '<select class="fx-marge-choix" data-cle="' + esc(x.cle) + '" aria-label="Compte pour ' + esc(x.nom) + '" ' +
         'style="width:auto;max-width:210px;margin:0;padding:5px 8px;background:#15151d;border:1px solid #2a2a35;color:#fff;border-radius:8px;font-size:12px">' +
-        '<option value="">' + (x.absent ? 'Compte absent ce mois' : 'Non réparti') + '</option>' +
+        /* absent : une ligne de titre non choisissable, sinon « Non réparti »
+           serait déjà sélectionné et on ne pourrait plus détacher la dépense */
+        (x.absent ? '<option value="" disabled selected>Compte absent ce mois</option>' : '') +
+        '<option value="">Non réparti</option>' +
         m.cibles.map(function (c) {
           return '<option value="' + esc(c.cle) + '"' + (c.cle === valeur ? ' selected' : '') + '>' + esc(nomComplet(c)) + '</option>';
         }).join('') + '</select>';
     }
-    return '<div style="display:flex;align-items:center;gap:10px;font-size:12.5px;padding:4px 0">' +
-      '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c0c0d5">' +
+    return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12.5px;padding:4px 0">' +
+      /* 180px : sur téléphone la liste passe dessous au lieu d'écraser le nom */
+      '<span style="flex:1 1 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c0c0d5">' +
       (x.crm ? 'CRM · ' : '') + esc(x.nom) + '</span>' +
       '<b style="flex-shrink:0">' + sous(x.usd) + '</b>' + droite + '</div>';
   }
@@ -82,7 +86,7 @@
       td('<b style="color:' + teinte(m.total.marge) + '">' + sous(m.total.marge) + '</b>') + td(pct(m.total.pct), 'color:#9a9aa8') + '</tr>' +
       pied('Marketing', -m.marketing) + pied('Non réparti', -m.non_reparti) + pied('<b>Bénéfice du mois</b>', m.net, 1) +
       '</tbody></table></div>' +
-      (m.ecart ? '<div style="font-size:12px;color:#f87171;margin-top:8px">⚠ Écart de ' + sous(m.ecart) + ' avec le bénéfice de la Facture.</div>' : '') +
+      (m.ecart ? '<div style="font-size:12px;color:#f87171;margin-top:8px">⚠ Écart de ' + m.ecart.toFixed(2) + ' $ avec le bénéfice de la Facture.</div>' : '') +
       (m.vides.length ? '<div style="font-size:11.5px;color:#77778a;margin-top:8px">À 0 $ : ' + esc(m.vides.join(', ')) + '</div>' : '') +
       (utiles.length || m.rattaches.length ?
         '<details id="fx-marge-reste"' + (ouvert ? ' open' : '') + ' style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#c0c0d5">Rattacher une dépense à un compte</summary>' +

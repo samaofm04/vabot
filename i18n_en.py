@@ -1387,6 +1387,8 @@ MOTIFS_JS += [
     ('^⚠ revenu compté (\\d+) fois$', '⚠ revenue counted $1 times'),
     ('^⚠ (\\d+) paies model : (.+)$', '⚠ $1 model pays: $2'),
     ('^À 0 \\$ : (.+)$', 'At $$0: $1'),
+    ('^⚠ revenu mal lu chez MyPuls$', '⚠ revenue misread from MyPuls'),
+    ('^⚠ Écart de (.+) \\$ avec le bénéfice de la Facture\\.$', '⚠ $$$1 off the profit shown in Billing.'),
     ('^(\\d+) fichiers$', '$1 files'),
     ('^1 fichier · ([\\d.]+ [KMGT]?B)$', '1 file · $1'),
     ('^(\\d+) fichiers · ([\\d.]+ [KMGT]?B)$', '$1 files · $2'),
