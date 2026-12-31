@@ -1492,7 +1492,11 @@ def remplir(m: Dict[str, Any]) -> Dict[str, Any]:
                         d["remplis"][e["id"]] = {**avant, "le": time.time(), "pannes": int(avant.get("pannes") or 0) + 1}
                         _ecrire(m["cle"], d)
             else:
-                _REFUSE[e["id"]] = (time.time(), (_REFUSE.get(e["id"]) or (0, 0, ""))[1] + 1, str(ex)[:300])
+                # (la raison ira sur la carte : sans adresse — MyPuls en met parfois une,
+                # signée, dans son message d'erreur — et finie par un point)
+                pourquoi = _ADRESSE.sub("<adresse>", str(ex))[:300].rstrip()
+                pourquoi += "" if pourquoi[-1:] in (".", "!", "?", "…") else "."
+                _REFUSE[e["id"]] = (time.time(), (_REFUSE.get(e["id"]) or (0, 0, ""))[1] + 1, pourquoi)
             raise
         _REFUSE.pop(e["id"], None)
         if not encore and not voulus <= set(la) and time.time() - _CHERCHE.setdefault(e["id"], time.time()) < CHERCHE_S:
@@ -2504,7 +2508,7 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
         try:                            # un envoi fini, page fermée
             remplir(m)
         except (Refus, sd.te.Refus) as e:
-            print(f"[scripts] médias du Drive à ranger ({m['cle']}) : {e}", flush=True)
+            print(f"[scripts] médias du Drive à ranger ({m['cle']}) : {_ADRESSE.sub('<adresse>', str(e))}", flush=True)
     # L'état de la relecture se relève AVANT la fiche. Dans l'autre ordre, une
     # relecture qui finissait entre les deux donnait « fini » avec la liste
     # d'avant : la page cessait de redemander et gardait l'ancienne liste (vu

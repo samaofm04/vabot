@@ -1284,7 +1284,7 @@ MP_DOSSIERS["938"] = ("78. SUIVANT", [("9380", "", 0)])
 ARR[:] = [{"id": "env10", "dossier": {"id": "937", "nom": "77. REFUSE"}, "suite": {"etapes": [["v1"]]}, "numeros": {"v1": "9370"}},
           {"id": "env11", "dossier": {"id": "938", "nom": "78. SUIVANT"}, "suite": {"etapes": [["w1"]]}, "numeros": {"w1": "9380"}}]
 sc._CACHE.clear()
-MP_PANNE[:] = [("list_media", "dossier introuvable")]
+MP_PANNE[:] = [("list_media", "dossier introuvable https://cdn.exemple.invalid/v/9370.jpg?signature=abc123")]
 MP_APPELS.clear()
 try:
     sc.remplir(m_)
@@ -1299,6 +1299,8 @@ ARR[:] = ARR[:1]
 r = sc.remplir(m_)
 ok("… tant qu'il attend, la carte dit pourquoi (pas « MYM le range… », qui ferait redemander la page toutes les 2 s)",
    "dossier introuvable" in r.get("refus", "") and "attend" not in r)
+ok("… sans l'adresse signée que portait le message de MyPuls, et en finissant sa phrase",
+   "signature" not in r.get("refus", "") and "exemple.invalid" not in r.get("refus", "") and r.get("refus", "").endswith("<adresse>."))
 
 
 def plus_tard(s):
