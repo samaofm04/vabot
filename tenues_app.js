@@ -1109,7 +1109,8 @@
       h.push(i);
       setTimeout(function () { if (!garde.nom) { i.focus(); } }, 0);
     }
-    h.push(bouton(occupe ? T.charge : T.envoyer, envoyer, true));
+    // pendant un envoi, le bouton dit ce qu'il fait : le suivant attend son tour
+    h.push(bouton(occupe ? T.charge : actif(etat && etat.envoi) ? T.qmettre : T.envoyer, envoyer, true));
     return h;
   }
   /* ce que la barre dit des personnes : sur les cochées, et sur ce que
