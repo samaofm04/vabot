@@ -8,8 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from unittest.mock import patch
 
-import flask
-
 import onlychat_mcp as oc
 import scripts_cle
 import scripts_site as site
@@ -95,6 +93,23 @@ class Compteurs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unlockRatio"):
                 taux._global({"aiOffersSent": 14, "aiOffersPaid": 1, "unlockRatio": r})
 
+    def test_ratio_onlyfans(self):
+        for r in (None, False, -0.1, 1.01, float("nan"), float("inf")):
+            with self.subTest(r=r), self.assertRaisesRegex(ValueError, "unlockRatio"):
+                taux._global({"unlockRatio": r, "aiSalesCount": 17}, onlyfans=True)
+
+    def test_prix_et_compteurs(self):
+        e = dict(price=9.86, discountedPrice=7.89, order=0, messagesSent=18, paidCount=3)
+        self.assertEqual(taux._etapes([e], onlyfans=True)[0]["prix"], 9.86)
+        with self.assertRaisesRegex(ValueError, "price"):
+            taux._etapes([e])  # MYM, en centimes entiers
+        for prix in (-1, float("inf"), float("nan"), True, None, "9.86"):
+            with self.subTest(prix=prix), self.assertRaisesRegex(ValueError, "price"):
+                taux._etapes([dict(e, price=prix)], onlyfans=True)
+        for champ in ("order", "messagesSent", "paidCount"):
+            with self.assertRaisesRegex(ValueError, champ):
+                taux._etapes([{**e, champ: 1.5}], onlyfans=True)
+
     def test_organisation(self):
         # La sélection locale doit tenir compte de creatorIds sans ajouter de
         # champ inconnu au corps de l'appel.
@@ -153,6 +168,7 @@ class Blocages(unittest.TestCase):
     def test_onlyfans(self):
         d = self.calcul((900, 20, 1), (800, 10, 4), (800, 10, 0), objectif=None)
         self.assertEqual([l["numero"] for l in d["priorites"]], [3])
+        self.assertEqual(d["priorites"][0]["code"], "message")
         self.assertFalse(d["marche"])
 
     def test_pas_assez(self):
@@ -163,7 +179,7 @@ class Blocages(unittest.TestCase):
             self.assertFalse(d["priorites"] or d["marche"])
 
 
-class Route(unittest.TestCase):
+class _Lecture(unittest.TestCase):
     def remplacer(self, obj, nom, valeur):
         p = patch.object(obj, nom, valeur)
         p.start()
@@ -193,17 +209,137 @@ class Route(unittest.TestCase):
         self.remplacer(taux, "_FILS", fils)
         self.addCleanup(fils.shutdown)
         self.remplacer(scripts_cle.Verrou, "actif", lambda verrou: self.ferme)
-        app = flask.Flask(__name__)
-        site.register(app, {"is_auth": lambda: self.auth, "is_admin": lambda: False,
-                            "onglets": lambda: self.onglets, "proprietaire": lambda: False})
-        self.c = app.test_client()
-        self.url = "/scripts/taux?m=emma"
 
     def faux(self, outil, args):
         self.appels.append((outil, args, threading.get_ident()))
         if outil == "get_script_stats":
             return {"scripts": self.scripts}
         return {"data": self.reponse}
+
+    def fin(self, **args):
+        for _ in range(150):
+            d = taux.lire("emma", args)
+            if not d["en_cours"]:
+                return d
+            time.sleep(.01)
+        self.fail("la lecture ne finit pas")
+
+
+class MYM(_Lecture):
+    def test_centimes_et_compteurs(self):
+        self.reponse = {"aiOffersSent": 29, "aiOffersPaid": 1, "unlockRatio": 0.034}
+        self.scripts = [{"canonicalScriptId": "s", "steps": mesures((0, 27, 27), (500, 16, 0), (986, 10, 0))}]
+        self.fiche["scripts"]["a"]["etapes"] = [{"id": str(i)} for i in range(3)]
+        d = self.fin()
+        self.assertEqual(d["periode"]["bilan"], taux._bilan(29, 1))
+        self.assertEqual(d["scripts"]["a"], taux._bilan(26, 0))
+        self.assertEqual([x["code"] for x in d["blocages"]["priorites"]], ["message", "prix", "chute"])
+        self.assertEqual(len(self.appels), 9)
+
+
+class OnlyFans(_Lecture):
+    def setUp(self):
+        super().setUp()
+        self.model["plateforme"] = "onlyfans"
+        self.reponse = {"unlockRatio": 0.222, "aiSalesCount": 12}
+        self.scripts = [{"canonicalScriptId": "s", "steps": mesures((9.86, 18, 3))}]
+        self.scripts[0]["steps"][0]["discountedPrice"] = 7.89
+
+    def test_releves_et_cache(self):
+        periode, avant, semaines = taux.periodes("mois")
+
+        def releve(outil, args):
+            reponse = self.faux(outil, args)
+            if (args["startDate"], args["endDate"]) != (str(avant[0]), str(avant[1])):
+                return reponse
+            if outil == "get_stats":
+                return {"unlockRatio": 0.095, "aiSalesCount": 21}
+            return {"scripts": [
+                {"canonicalScriptId": "s", "steps": mesures((9.86, 60, 3))},
+                {"canonicalScriptId": "autre", "steps": mesures((0, 100, 100), (6.25, 35, 2))}]}
+
+        with patch.object(oc, "appeler", releve), patch.object(taux._LOG, "warning") as alerte:
+            d = self.fin(periode="mois")
+            self.fin(periode="derniere")
+            alerte.assert_not_called()
+        self.assertEqual(d["periode"]["bilan"], {"offres": 18, "achats": 4, "taux": 22.2})
+        self.assertEqual(d["precedente"]["bilan"], {"offres": 95, "achats": 9, "taux": 9.5})
+        self.assertAlmostEqual(d["evolution"], 12.7)
+        self.assertEqual(d["scripts"]["a"], taux._bilan(18, 3))
+        self.assertFalse(any(d["blocages"].values()))
+        self.assertTrue(all(c["bilan"] == d["periode"]["bilan"] for c in d["semaines"]))
+        self.assertCountEqual([(o, a["platform"], a["startDate"], a["endDate"]) for o, a, _ in self.appels],
+                              [(o, "onlyfans", str(a), str(b)) for a, b in (periode, avant, *semaines)
+                               for o in ("get_stats", "get_script_stats")])
+        fils = {ident for _, _, ident in self.appels}
+        self.assertNotIn(self.ici, fils)
+        self.assertLessEqual(len(fils), 3)
+
+    def test_sans_offre(self):
+        self.scripts[0]["steps"] = mesures((0, 27, 27))
+        d = self.fin()
+        self.assertEqual(d["periode"]["bilan"], taux._bilan(0, 0))
+        self.assertIsNone(d["evolution"])
+        self.assertEqual(len(self.appels), 16)
+
+    def test_zero_achat(self):
+        self.reponse = {"unlockRatio": 0, "aiSalesCount": 5}
+        self.scripts[0]["steps"] = mesures((9.86, 18, 0))
+        d = self.fin()
+        self.assertEqual(d["periode"]["bilan"], taux._bilan(18, 0))
+        self.assertEqual(d["blocages"]["priorites"][0]["code"], "message")
+
+    def test_pas_de_total_partiel(self):
+        self.scripts.append({"canonicalScriptId": "autre", "steps": mesures((-1, 10, 0))})
+        with self.assertLogs("scripts_taux"):
+            d = self.fin()
+        self.assertIsNone(d["periode"]["bilan"])
+        self.assertEqual(d["scripts"]["a"], taux._bilan(18, 3))
+
+    def test_reponse_manquante_puis_panne(self):
+        # Retenir un appel différent sur chacune des deux dernières semaines.
+        p, avant, _ = taux.periodes("semaine")
+        retard = {("get_stats", str(p[0])), ("get_script_stats", str(avant[0]))}
+        libre = threading.Event()
+
+        def lent(outil, args):
+            if (outil, args["startDate"]) in retard:
+                libre.wait(3)
+                raise oc.Erreur("panne")
+            return self.faux(outil, args)
+
+        with patch.object(oc, "appeler", lent), self.assertLogs("scripts_taux"):
+            try:
+                for _ in range(150):
+                    d = taux.lire("emma", {})
+                    if not d["attente_scripts"] and not any(c["attente"] for c in d["semaines"][:-2]):
+                        break
+                    time.sleep(.01)
+                self.assertTrue(d["en_cours"])
+                self.assertEqual(len(self.appels), 14)
+                for c in [d["periode"], d["precedente"], *d["semaines"][-2:]]:
+                    self.assertTrue(c["attente"])
+                    self.assertIsNone(c["bilan"])
+            finally:
+                libre.set()
+            d = self.fin()
+        for c in [d["periode"], d["precedente"], *d["semaines"][-2:]]:
+            self.assertFalse(c["attente"])
+            self.assertIsNone(c["bilan"])
+        self.assertIsNone(d["evolution"])
+        self.assertEqual(d["scripts"]["a"]["achats"], 3)
+
+
+class Route(_Lecture):
+    def setUp(self):
+        import flask
+
+        super().setUp()
+        app = flask.Flask(__name__)
+        site.register(app, {"is_auth": lambda: self.auth, "is_admin": lambda: False,
+                            "onglets": lambda: self.onglets, "proprietaire": lambda: False})
+        self.c = app.test_client()
+        self.url = "/scripts/taux?m=emma"
 
     def fin(self, suite=""):
         for _ in range(150):
@@ -318,13 +454,17 @@ class Route(unittest.TestCase):
         self.fin("&periode=derniere")
         self.assertEqual(len(self.appels), 10)
         self.model["plateforme"] = "onlyfans"
-        self.assertIsNone(self.fin()["objectif"])
-        self.assertEqual(len(self.appels), 19)
+        self.reponse = {"unlockRatio": 0.222, "aiSalesCount": 12}
+        self.scripts = [{"canonicalScriptId": "s", "steps": mesures((9.86, 18, 3))}]
+        d = self.fin()
+        self.assertIsNone(d["objectif"])
+        self.assertEqual(d["periode"]["bilan"], {"offres": 18, "achats": 4, "taux": 22.2})
+        self.assertEqual(len(self.appels), 26)
         with taux._VERROU:
             for k, (t, v) in taux._CACHE.items():
                 taux._CACHE[k] = t - 601, v
         self.fin()
-        self.assertEqual(len(self.appels), 28)
+        self.assertEqual(len(self.appels), 42)
 
     def test_non_reliee(self):
         self.model["oc"] = ""

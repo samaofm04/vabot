@@ -63,10 +63,21 @@ def _bilan(offres, achats):
     return {"offres": offres, "achats": achats, "taux": 100 * achats / offres if offres else None}
 
 
-def _contenu(d, *noms):
+def _bilan_onlyfans(ratio, scripts):
+    if ratio is None or scripts is None:
+        return None
+    _, _, offres = scripts
+    if offres is None:
+        return None
+    # La somme des paidCount est plus basse sur OnlyFans. Garder le taux
+    # fourni, même après l'arrondi du nombre d'achats.
+    return {"offres": offres, "achats": round(ratio * offres), "taux": 100 * ratio if offres else None}
+
+
+def _contenu(d, *noms, champ="aiOffersSent"):
     # Ne pas prendre la première liste venue : elle peut porter les jours
     # ou les chatteurs et non le total des ventes de l'IA.
-    while isinstance(d, dict) and "aiOffersSent" not in d:
+    while isinstance(d, dict) and champ not in d:
         suite = next((d[n] for n in (*noms, "data", "result") if isinstance(d.get(n), (dict, list))), None)
         if suite is None:
             break
@@ -74,31 +85,55 @@ def _contenu(d, *noms):
     return d
 
 
-def _global(d):
-    d = _contenu(d, "stats", "totals")
+def _ratio(d):
+    ratio = d.get("unlockRatio") if isinstance(d, dict) else None
+    try:
+        r = float(ratio)
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("unlockRatio") from None
+    if isinstance(ratio, bool) or not 0 <= r <= 100:
+        raise ValueError("unlockRatio incohérent")
+    return r
+
+
+def _global(d, onlyfans=False):
+    d = _contenu(d, "stats", "totals", champ="unlockRatio" if onlyfans else "aiOffersSent")
     if isinstance(d, list) and len(d) == 1:
         d = d[0]
+    if onlyfans:
+        r = _ratio(d)
+        if r > 1:
+            raise ValueError("unlockRatio hors de [0, 1]")
+        return r
     bilan = _bilan(_nombre(d, "aiOffersSent"), _nombre(d, "aiOffersPaid"))
     # Les deux compteurs donnent la précision nécessaire pour l'évolution.
     # unlockRatio peut être arrondi et exprimé en fraction ou en pourcentage.
     if bilan["offres"]:
-        ratio = d.get("unlockRatio")
-        try:
-            r = float(ratio)
-        except (ValueError, TypeError, OverflowError):
-            raise ValueError("unlockRatio") from None
-        if (isinstance(ratio, bool) or not 0 <= r <= 100
-                or not any(math.isclose(x, bilan["taux"], abs_tol=0.5) for x in (r, 100 * r))):
+        r = _ratio(d)
+        if not any(math.isclose(x, bilan["taux"], abs_tol=0.5) for x in (r, 100 * r)):
             raise ValueError("unlockRatio incohérent")
     return bilan
 
 
-def _scripts(d, details=None):
+def _prix(e, onlyfans):
+    if not onlyfans:
+        return _nombre(e, "price")
+    prix = e.get("price") if isinstance(e, dict) else None
+    if type(prix) not in (int, float) or not 0 <= prix < math.inf:
+        raise ValueError("price")
+    return prix
+
+
+def _scripts(d, details=None, *, offres_onlyfans=None):
     lignes = _contenu(d, "scripts", "scriptStats", "stats", "items", "results")
     if not isinstance(lignes, list):
         raise ValueError("liste des scripts")
+    onlyfans = offres_onlyfans is not None
     bilans = {}
     for s in lignes:
+        if onlyfans:
+            # Ne jamais donner un total partiel si une ligne est illisible.
+            offres_onlyfans.append(None)
         # Sur le vrai compte (01/01), l'identifiant du script s'appelle
         # canonicalScriptId : sans lui, toute la colonne restait vide.
         ident = (s.get("canonicalScriptId") or s.get("scriptId") or s.get("id")) if isinstance(s, dict) else None
@@ -115,18 +150,19 @@ def _scripts(d, details=None):
             etapes = s.get("steps", s.get("stepStats"))
             if not isinstance(etapes, list) or not etapes:
                 raise ValueError("steps")
-            offres = achats = 0
-            for e in etapes:
-                # OnlyChat compte aussi les étapes gratuites comme payées.
-                # Si le prix manque, retirer l'étape fausserait le script entier.
-                if _nombre(e, "price") > 0:
-                    n = _nombre(e, "messagesSent")
-                    p = _nombre(e, "paidCount")
-                    if p > n:
-                        raise ValueError("paidCount supérieur à messagesSent")
-                    offres += n
-                    achats += p
-            bilans[ident] = _bilan(offres, achats)
+            # OnlyChat compte aussi les étapes gratuites comme payées.
+            payantes = [(e, _nombre(e, "messagesSent")) for e in etapes if _prix(e, onlyfans) > 0]
+            total = sum(n for _, n in payantes)
+            if onlyfans:
+                # Sur OnlyFans, le total ne dépend d'aucun paidCount.
+                offres_onlyfans[-1] = total
+            achats = 0
+            for e, n in payantes:
+                p = _nombre(e, "paidCount")
+                if p > n:
+                    raise ValueError("paidCount supérieur à messagesSent")
+                achats += p
+            bilans[ident] = _bilan(total, achats)
         except ValueError as ex:
             _LOG.warning("get_script_stats : script sans chiffre (%s)", ex)
             bilans[ident] = None
@@ -134,17 +170,17 @@ def _scripts(d, details=None):
             details[ident] = None
             if bilans[ident] is not None:
                 try:
-                    details[ident] = _etapes(etapes)
+                    details[ident] = _etapes(etapes, onlyfans)
                 except ValueError as ex:
                     # Les envois gratuits et l'ordre n'entrent pas dans le taux.
                     _LOG.warning("get_script_stats : étapes illisibles (%s)", ex)
     return bilans
 
 
-def _etapes(etapes):
+def _etapes(etapes, onlyfans=False):
     mesures = []
     for e in etapes:
-        prix = _nombre(e, "price")
+        prix = _prix(e, onlyfans)
         mesures.append({"id": str(e.get("stepId") or ""), "numero": _nombre(e, "order") + 1,
                         "prix": prix, "envois": _nombre(e, "messagesSent"),
                         "achats": _nombre(e, "paidCount") if prix else 0})
@@ -192,7 +228,7 @@ def blocages(scripts, details, objectif):
                 if n or e is premiere:
                     peu.append(dict(ligne, code="peu"))
             elif not p or (objectif is not None and 100 * p < objectif * n):
-                faibles.append(dict(ligne, code="prix" if e["prix"] > 500 else "message"))
+                faibles.append(dict(ligne, code="prix" if objectif is not None and e["prix"] > 500 else "message"))
             elif objectif is not None and 100 * p >= 40 * n:
                 succes.append(dict(ligne, code="hausse"))
 
@@ -203,16 +239,20 @@ def blocages(scripts, details, objectif):
 
 def _charger(cle):
     createur, plateforme, outil, (a, b) = cle
+    onlyfans = plateforme == "onlyfans"
     resultat = None
     try:
         reponse = oc.appeler(outil, {"creatorIds": [createur], "platform": plateforme,
                                     "startDate": a.isoformat(), "endDate": b.isoformat(), "timezone": _PARIS.key})
         try:
             if outil == "get_stats":
-                resultat = _global(reponse)
+                resultat = _global(reponse, onlyfans)
             else:
                 details = {}
-                resultat = _scripts(reponse, details), details
+                offres = [] if onlyfans else None
+                bilans = _scripts(reponse, details, offres_onlyfans=offres)
+                total = sum(offres) if onlyfans and None not in offres else None
+                resultat = bilans, details, total
         except ValueError as ex:
             _LOG.warning("%s : réponse incomplète (%s)", outil, ex)
     except Exception as ex:
@@ -259,21 +299,29 @@ def lire(cle, args):
         return {"objectif": objectif, "en_cours": False, "scripts": {}, "blocages": None}
 
     compte = m["oc"], m["plateforme"]
+    onlyfans = m["plateforme"] == "onlyfans"
     stats = {p: (*compte, "get_stats", p) for p in (periode, avant, *reversed(semaines))}
-    scripts = (*compte, "get_script_stats", periode)
-    cles = list(dict.fromkeys([stats[periode], scripts, *stats.values()]))
+    scripts = {p: (*compte, "get_script_stats", p) for p in stats}
+    cles = []
+    for p in stats:
+        cles.append(stats[p])
+        if onlyfans or p == periode:
+            cles.append(scripts[p])
     lus = _demander(cles)
 
     def carte(p):
-        return {"debut": p[0].isoformat(), "fin": p[1].isoformat(), "attente": stats[p] not in lus,
-                "bilan": lus.get(stats[p])}
+        attente = stats[p] not in lus or (onlyfans and scripts[p] not in lus)
+        bilan = lus.get(stats[p])
+        if onlyfans:
+            bilan = _bilan_onlyfans(bilan, lus.get(scripts[p]))
+        return {"debut": p[0].isoformat(), "fin": p[1].isoformat(), "attente": attente, "bilan": bilan}
 
     actuel, precedent = carte(periode), carte(avant)
     x, y = ((c["bilan"] or {}).get("taux") for c in (actuel, precedent))
     # Un script supprimé ou simplement homonyme n'hérite jamais d'un taux.
     par_script, diagnostic = {}, None
-    if lus.get(scripts) is not None:
-        bilans, details = lus[scripts]
+    if lus.get(scripts[periode]) is not None:
+        bilans, details, _ = lus[scripts[periode]]
         relies = [s for s in site.lire(cle)["scripts"].values()
                   if s.get("oc_id") and not s.get("absent") and not s.get("prive")]
         par_script = {s["cle"]: bilans.get(str(s["oc_id"])) for s in relies}
@@ -286,5 +334,5 @@ def lire(cle, args):
                 _LOG.warning("get_script_stats : étapes différentes du site pour %s, numéros OnlyChat conservés", k)
     return {"objectif": objectif, "en_cours": len(lus) < len(cles), "periode": actuel, "precedente": precedent,
             "evolution": x - y if x is not None and y is not None else None,
-            "semaines": [carte(p) for p in semaines], "scripts": par_script, "attente_scripts": scripts not in lus,
+            "semaines": [carte(p) for p in semaines], "scripts": par_script, "attente_scripts": scripts[periode] not in lus,
             "blocages": diagnostic}
