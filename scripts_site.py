@@ -14,8 +14,9 @@ C'est `base` qui dit qui a changé : OnlyChat seul (le site suit), le site seul
 (il reste à envoyer), ou les deux (le propriétaire choisit, rien n'est écrasé).
 
 Rien ne part tout seul vers OnlyChat : un envoi, un interrupteur, un
-rangement sont toujours un clic. Les messages « entre », « debut » et « fin »
-n'ont pas de place dans la forme envoyée (onlychat_mcp.pour_envoi).
+rangement sont toujours un clic. Les messages « nego », « entre », « debut » et
+« fin » n'ont pas de place dans la forme envoyée (onlychat_mcp.pour_envoi) ;
+ceux d'« apres » servent aux deux : l'IA d'OnlyChat, et les chatteurs sur MyPuls.
 
 Depuis le 31/12/2026, pour le marché français : un script de MyPuls dont le
 titre porte ONLYCHAT arrive ici tout seul (copie, jamais l'inverse sans un
@@ -59,6 +60,8 @@ VAULT_S = 600
 MP_ENTIER_S = 600
 #: Le plus qu'un clic attend la fin d'une relecture déjà en route.
 ATTENTE_S = 90
+#: La longueur d'un message d'après (OnlyChat n'en prend pas plus).
+MAX_APRES = 1000
 
 #: Les models et leurs comptes (MYM, OnlyFans) : models_vault.py, la table que
 #: le propriétaire remplit lui-même par le « + ». Jusqu'au 30/12/2026, deux
@@ -406,6 +409,17 @@ def _greffer(s: Dict[str, Any], r: Dict[str, Any], par_place: bool = False) -> N
             e["cle"], e["nego"], e["entre"] = v["cle"], v.get("nego") or [], v.get("entre") or []
             if v.get("chauffe"):
                 e["chauffe"] = v["chauffe"]
+            if not s.get("base"):
+                # À la liaison, la copie venue de MyPuls porte déjà les après-médias
+                # en lignes des chatteurs : ils y seraient écrits une deuxième fois.
+                neufs = collections.Counter(_apres_dits(e)) - collections.Counter(_apres_dits(v))
+                for ou, k in [(e, "nego"), (e, "entre")] + ([(s, "fin")] if i == len(r["etapes"]) - 1 else []):
+                    l = list(ou.get(k) or [])
+                    for x in [x for x in l if x.strip() in neufs]:
+                        if neufs[x.strip()] > 0:
+                            neufs[x.strip()] -= 1
+                            l.remove(x)
+                            ou[k] = l
             e["mp_id"] = v.get("mp_id") or ""       # l'étape de MyPuls qu'elle copie, si elle en copie une
             repris.add(v["cle"])
         else:
@@ -556,6 +570,11 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
     _jeter(d, s, "avant de prendre le titre ONLYCHAT de MyPuls")
     connu = c["mp"].get("base") or {}
     memes = _memes_etapes(_ici(s, inverse)[1], _la(connu)[1], d["paires"])
+    # Les deux dans la langue de MyPuls : un après-média ou une négociation d'ici,
+    # que la copie porte en ligne bleue, est la même ligne (pas une de plus).
+    derniere = ((connu.get("etapes") or [{}])[-1].get("mp_id") or "") if memes else ""
+    plan = _plat(s, memes)
+    plan_c = _plat(c, bool(derniere and c["etapes"] and c["etapes"][-1].get("mp_id") == derniere))
     # Né de MyPuls (« Tout importer ») : ses lignes bleues en viennent déjà, et
     # on ne sait pas lesquelles il avait reçues. Une ligne de la copie qu'il n'a
     # pas a pu être retirée ou réécrite ici exprès : remise dans son étape, elle
@@ -616,6 +635,7 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         if x.strip() and rang[x] > n_ici[x]:
             a_part.append(x)
     s["orphelins"] = a_part
+    _en_cases(s, plan, plan_c)
     s["nom"], s["mp"], s["v"] = c["nom"], c["mp"], s.get("v", 1) + 1
     if not memes and connu:
         # Deux contenus : rien n'est écrasé, et le choix est proposé (« Changé
@@ -1005,6 +1025,233 @@ def _en_plus(la: List[str], connues: List[str], ici: List[str]) -> Tuple[List[st
     return deja, manquent
 
 
+def _apres_dits(e: Dict[str, Any]) -> List[str]:
+    """Les après-médias d'une étape que MyPuls peut porter : ceux qui ont un texte."""
+    return [t for t in (_texte(p.get("texte"), 3000).strip() for p in e.get("apres") or []) if t]
+
+
+def _lignes_de(e: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """L'aller : toutes les lignes d'une étape pour les chatteurs, dans l'ordre où
+    ils s'en servent (celui de MyPuls), chacune avec sa case. Une seule source
+    pour les après-médias : ceux d'OnlyChat."""
+    entre = e.get("entre") or []
+    n = len(_chauffe(e.get("chauffe") or [], entre))
+    return ([(x, "apres") for x in _apres_dits(e)] + [(x.strip(), "nego") for x in e.get("nego") or [] if x.strip()]
+            + [(x, "chauffe" if k < n else "entre") for k, x in enumerate(entre)])
+
+
+def _finit(s: Dict[str, Any], *versions: Optional[Dict[str, Any]]) -> bool:
+    """La dernière étape d'ici est-elle aussi la dernière de MyPuls (la première de
+    ces versions qui la connaît) ? Là-bas ses lignes sont alors « la fin ». Sinon
+    elles y sont sous son numéro : rangées dans la fin, elles passaient pour
+    absentes de l'étape, et y revenaient en double."""
+    i = s["etapes"][-1].get("mp_id") if s["etapes"] else ""
+    ids = next((l for l in ([e.get("mp_id") for e in (b or {}).get("etapes") or []] for b in versions) if i and i in l), [""])
+    return ids[-1] == i
+
+
+def _plat(s: Dict[str, Any], replier: bool = True) -> Dict[str, Any]:
+    """Met `s` dans la langue de MyPuls, où les lignes sous une étape forment UNE
+    liste : `entre` la porte entière, `fin` pour la dernière étape (`replier`, voir _finit).
+    Tout ce qui suit, réunit ou compare travaille là-dessus ; rend de quoi la
+    remettre dans ses cases (_en_cases). Une étape sans après-média ni
+    négociation ne change pas."""
+    plan = {"etapes": [], **{k: list(s.get(k) or []) for k in ("debut", "fin", "orphelins")}}
+    for k, e in enumerate(s["etapes"]):
+        lignes = _lignes_de(e)
+        plan["etapes"].append({"cle": e["cle"], "lignes": lignes, "avant": {c: e[c] for c in ("apres", "nego", "entre", "chauffe") if c in e}})
+        if any(c in ("apres", "nego") for _, c in lignes):
+            e["apres"], e["nego"], e["entre"] = [], [], [x for x, _ in lignes]
+            if replier and k == len(s["etapes"]) - 1:
+                s["fin"], e["entre"] = e["entre"] + plan["fin"], []
+    return plan
+
+
+def _reecrites(avant: List[str], apres: List[str], vieux: Any, neufs: Any) -> Dict[int, int]:
+    """Quelle ligne d'`apres` est une ligne d'`avant` réécrite sur place (place
+    neuve -> place d'avant), parmi les places `neufs` et `vieux` : celle qui lui
+    ressemble, sinon, quand il y en a autant qu'avant, celle du même rang. Une
+    pour une : une ligne ajoutée à côté n'en est pas une deuxième."""
+    out: Dict[int, int] = {}
+    for quoi, i, i2, j, j2 in difflib.SequenceMatcher(None, avant, apres, False).get_opcodes():
+        if quoi != "replace":
+            continue
+        pairs = [(difflib.SequenceMatcher(None, avant[a], apres[b]).ratio(), a, b) for a in range(i, i2) for b in range(j, j2)]
+        pairs = [(a, b) for r, a, b in sorted(pairs, key=lambda x: -x[0]) if r >= .5]
+        for a, b in pairs + ([(i + k, j + k) for k in range(i2 - i)] if i2 - i == j2 - j else []):
+            if a in vieux and b in neufs and b not in out and a not in out.values():
+                out[b] = a
+    return out
+
+
+def _corriger(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Un après-média ou une négociation que l'équipe a réécrit sur MyPuls l'est
+    aussi ici, sur place, avant de suivre le reste ; rend la version connue,
+    corrigée pareil. Avec un brouillon en cours, _suivre ôte l'ancienne ligne et
+    pose la neuve en dernier : un après-média corrigé là-bas sortait de sa case,
+    et OnlyChat le perdait à l'envoi suivant."""
+    if not base or not any(c in ("apres", "nego") for e in s["etapes"] for _, c in _lignes_de(e)):
+        return base
+    base = copy.deepcopy(base)
+    n_la, n_av = collections.Counter(_lignes_mp(sm)), collections.Counter(_lignes_mp(base))
+    partis, venus = n_av - n_la, n_la - n_av
+    plat = copy.deepcopy(s)
+    _plat(plat)
+    ici = set(_lignes_mp(plat)) | set(plat.get("orphelins") or [])
+
+    def places(b: Dict[str, Any]) -> Dict[str, List[str]]:
+        return {e["mp_id"]: b["fin"] if e is b["etapes"][-1] else e["entre"] for e in b["etapes"] if e.get("mp_id")}
+    connues, la = places(base), places(sm)
+    for e in s["etapes"]:
+        l, neuves = connues.get(e.get("mp_id") or ""), la.get(e.get("mp_id") or "")
+        if not l or not neuves:
+            continue
+        dits = [p for p in e.get("apres") or [] if _texte(p.get("texte"), 3000).strip()]
+        nego = [x for x in e.get("nego") or [] if x.strip()]
+        zone = [x.strip() for x, _ in _lignes_de(e)] + ([x.strip() for x in s.get("fin") or []] if e is s["etapes"][-1] else [])
+        vieilles = list(l)
+        for j, i in _reecrites(vieilles, neuves, {i for i, x in enumerate(l) if partis[x] > 0}, {j for j, x in enumerate(neuves) if venus[x] > 0}).items():
+            a, b = vieilles[i], neuves[j]
+            # le même message deux fois sous cette étape : l'exemplaire du même rang, et seulement si le site en a autant
+            ou = [k for k, x in enumerate(zone) if x == a]
+            k = ou[vieilles[:i].count(a)] if len(ou) == vieilles.count(a) else len(zone)
+            if partis[a] <= 0 or venus[b] <= 0 or b in ici or k >= len(dits) + len(nego) or (k < len(dits) and len(b) > MAX_APRES):
+                continue
+            if k < len(dits):
+                dits[k]["texte"] = b
+            else:
+                nego[k - len(dits)] = b
+                e["nego"] = list(nego)
+            l[i] = b
+            partis[a] -= 1
+            venus[b] -= 1
+    return base
+
+
+def _anciennes(s: Dict[str, Any], plan: Dict[str, Any], zones: List[List[str]]) -> List[Optional[int]]:
+    """Pour chaque étape, laquelle elle était dans `plan` : la même fiche, sinon
+    une étape disparue entre les mêmes voisines (effacée puis refaite sur MyPuls
+    sous un autre numéro), celle dont elle a le plus de lignes."""
+    rangs = {e["cle"]: k for k, e in enumerate(plan["etapes"])}
+    out: List[Optional[int]] = [rangs.get(e["cle"]) for e in s["etapes"]]
+    restees = list(out)
+    for j, k in enumerate(restees):
+        if k is not None:
+            continue
+        a = next((x for x in reversed(restees[:j]) if x is not None), -1)
+        b = next((x for x in restees[j + 1:] if x is not None), len(rangs))
+        communes = {x: sum((collections.Counter(zones[j]) & collections.Counter(t.strip() for t, _ in plan["etapes"][x]["lignes"])).values())
+                    for x in range(a + 1, b) if x not in out}
+        if communes and max(communes.values()):
+            out[j] = max(communes, key=lambda x: communes[x])
+    return out
+
+
+def _en_cases(s: Dict[str, Any], plan: Dict[str, Any], aussi: Optional[Dict[str, Any]] = None) -> None:
+    """Le retour : la liste de chaque étape, telle que _plat l'avait mise et que
+    MyPuls l'a changée depuis, recoupée en quatre morceaux qui se suivent ;
+    l'ordre ne bouge jamais. La case d'une ligne se sait par son texte,
+    exemplaire par exemplaire, ou parce qu'elle en remplace une sur place.
+
+    `apres` est à part, parce qu'il part chez OnlyChat : du haut de la liste, on
+    s'arrête à la première ligne connue d'une autre case ; il va jusqu'au dernier
+    après-média de CETTE étape vu avant. Sans cet arrêt, une étape effacée sur
+    MyPuls laissait ses lignes sous celle d'avant, et la négociation de celle-ci,
+    prise entre deux après-médias, partait à l'IA. Ensuite, la coupe qui change
+    le moins de lignes de case. `aussi` : les lignes d'une autre fiche réunie à
+    celle-ci."""
+    tout = plan["etapes"] + (aussi["etapes"] if aussi else [])
+    if not any(c in ("apres", "nego") for v in tout for _, c in v["lignes"]):
+        return
+    der, n_vieux = len(s["etapes"]) - 1, len(plan["etapes"])
+    brutes = [list(e.get("entre") or []) + (list(s.get("fin") or []) if k == der else []) for k, e in enumerate(s["etapes"])]
+    zones = [[x.strip() for x in l] for l in brutes]
+    anciennes = _anciennes(s, plan, zones)
+    # chaque ligne d'avant : (étape, texte, case, message d'après entier)
+    vieilles: List[List[Tuple[str, str, Any]]] = []
+    for k, v in enumerate(tout):
+        messages = iter([p for p in v["avant"].get("apres") or [] if _texte(p.get("texte"), 3000).strip()])
+        vieilles.append([(x.strip(), c, next(messages) if c == "apres" else None) for x, c in v["lignes"]]
+                        + [(x.strip(), "fin", None) for x in (plan["fin"] if k == n_vieux - 1 else [])])
+    hors = [x for k in ("debut", "orphelins") for x in (collections.Counter(plan[k]) - collections.Counter(s.get(k) or [])).elements()]
+    vieilles.append([(x.strip(), "hors", None) for x in hors + ((aussi["debut"] + aussi["fin"] + aussi["orphelins"]) if aussi else [])])
+    # un texte des chatteurs, même un exemplaire de plus : jamais un après-média
+    bleues = {x for l in vieilles for x, c, _ in l if c != "apres"} | {x.strip() for x in plan["debut"] + plan["orphelins"]}
+    libres = {(k, i) for k, l in enumerate(vieilles) for i in range(len(l))}
+    d_ou: List[List[Optional[Tuple[int, int]]]] = [[None] * len(z) for z in zones]
+
+    def tenir(z: int, j: int, k: int, i: int) -> None:
+        d_ou[z][j] = (k, i)
+        libres.discard((k, i))
+    for z, k in enumerate(anciennes):                       # restée à sa place
+        if k is not None:
+            for a, b, n in difflib.SequenceMatcher(None, [x for x, _, _ in vieilles[k]], zones[z], False).get_matching_blocks():
+                for q in range(n):
+                    tenir(z, b + q, k, a + q)
+    par_texte: Dict[str, List[Tuple[int, int]]] = {}
+    for k, i in sorted(libres):
+        par_texte.setdefault(vieilles[k][i][0], []).append((k, i))
+    for chez_elle in (True, False):                         # changée de place, sous la même étape d'abord
+        for z, l in enumerate(zones):
+            for j, x in enumerate(l):
+                if d_ou[z][j] is None:
+                    c = next((c for c in par_texte.get(x, []) if c in libres and (c[0] == anciennes[z] or not chez_elle)), None)
+                    if c:
+                        tenir(z, j, *c)
+    for z, k in enumerate(anciennes):                       # réécrite sur place
+        if k is not None:
+            for j, i in _reecrites([x for x, _, _ in vieilles[k]], zones[z], {i for q, i in libres if q == k}, {j for j, c in enumerate(d_ou[z]) if c is None and zones[z][j] not in bleues}).items():
+                tenir(z, j, k, i)
+    for z, (e, k) in enumerate(zip(s["etapes"], anciennes)):
+        v = plan["etapes"][k] if k is not None else None
+        lues = [vieilles[c[0]][c[1]] if c else None for c in d_ou[z]]
+        if not any(c in ("apres", "nego") for _, c in (v or {"lignes": []})["lignes"]) and not any(q and q[1] == "nego" for q in lues):
+            continue                                        # rien d'après-média ni de négociation ici : comme _suivre l'a laissée
+        if v and v["cle"] == e["cle"] and (z == der) == (k == n_vieux - 1) and zones[z] == [x for x, _, _ in vieilles[k]]:
+            # rien n'a bougé : la fiche d'avant, telle quelle
+            e.pop("chauffe", None)
+            e.update(v["avant"])
+            if z == der:
+                s["fin"] = plan["fin"]
+            continue
+        siens = (v or {"avant": {}})["avant"].get("apres") or []
+        n, muets = 0, [p for p in siens if not _texte(p.get("texte"), 3000).strip()]    # (sans texte, MyPuls ne les connaît pas)
+        for j, q in enumerate(lues):
+            if q[1] != "apres" if q else zones[z][j] in bleues:
+                break
+            if q and any(q[2] is p for p in siens):
+                n = j + 1
+        # (ce que l'éditeur ne garderait pas entier dans cette case reste aux chatteurs)
+        n = min([n, max(0, 20 - len(muets))] + [j for j in range(n) if len(zones[z][j]) > MAX_APRES and not (lues[j] and lues[j][0] == zones[z][j])])
+        apres: List[Dict[str, Any]] = []
+        for texte, q in zip(zones[z][:n], lues):
+            p = q[2] if q else None
+            if p is None or not any(p is x for x in siens):     # ajoutée, ou venue d'une autre étape (son délai et ses médias la suivent)
+                p = {"id": "", "texte": texte, "delai": p["delai"] if p else 30,
+                     "medias": copy.deepcopy(p["medias"]) if p else []}
+            elif q[0] != texte:
+                p["texte"] = texte
+            apres.append(p)
+        place = 0                                               # un message sans texte reste derrière celui qu'il suivait
+        for p in siens:
+            k_ = next((x for x, y in enumerate(apres) if y is p), None)
+            if k_ is not None:
+                place = k_ + 1
+            elif any(p is x for x in muets):
+                apres.insert(place, p)
+                place += 1
+        rangs = {"nego": 0, "chauffe": 1, "entre": 1 if z == der else 2, "fin": 1 if z == der else 2}
+        cases = _couper([rangs.get(q[1]) if q else None for q in lues[n:]], 2 if z == der else 3)
+        reste = brutes[z][n:]
+        a, b = cases.count(0), cases.count(0) + cases.count(1)
+        e["apres"], e["nego"], e["entre"] = apres, reste[:a], [] if z == der else reste[a:]
+        e.pop("chauffe", None)
+        if z == der:
+            s["fin"] = reste[a:]
+        elif b > a:
+            e["chauffe"] = reste[a:b]
+
+
 def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]] = None,
             choisi: bool = False) -> None:
     """Met dans `s` la version de MyPuls `sm`. Une étape suit la sienne par
@@ -1019,8 +1266,12 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     là-bas) suit ce déplacement, une seule fois. Tout se compte exemplaire par
     exemplaire : le même message existe parfois deux fois dans un script.
     `choisi` : il a cliqué « Prendre celle de MyPuls ». Les lignes des étapes
-    qu'il avait retirées ici reviennent alors aussi, là où MyPuls les tient."""
+    qu'il avait retirées ici reviennent alors aussi, là où MyPuls les tient.
+    Tout se joue sur la liste entière de chaque étape, celle de MyPuls (_plat) ;
+    elle est remise dans ses cases à la fin (_en_cases)."""
     inverse = {v: k for k, v in paires.items()}
+    base = _corriger(s, sm, base)
+    plan = _plat(s, _finit(s, base, sm))
     vieux = s["etapes"]
     par_mp = {e["mp_id"]: e for e in vieux if e.get("mp_id")}
     la_bas = {em.get("mp_id") for em in sm["etapes"] if em.get("mp_id")}
@@ -1224,6 +1475,7 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
         if e["cle"] not in repris and chauffes:
             e["chauffe"] = _chauffe(chauffes, e["entre"])   # étape refaite ou ajoutée là-bas : ses lignes gardent leur case
     s["orphelins"] = attendaient + du_tour
+    _en_cases(s, plan)
 
 
 def _reprendre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base: Optional[Dict[str, Any]]) -> None:
@@ -1236,6 +1488,7 @@ def _reprendre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], ba
     place n'attend plus."""
     if not sm.get("jamais"):
         return _suivre(s, sm, paires, base, choisi=True)
+    plan = _plat(s, _finit(s, sm))
     n_ici, n_la = collections.Counter(_lignes_mp(s)), collections.Counter(_lignes_mp(sm))
     _suivre(s, sm, paires, None, choisi=True)
     lieux = [(s, "debut", sm["debut"], None)] + [(e, "entre", em["entre"], e) for e, em in zip(s["etapes"], sm["etapes"])] + [(s, "fin", sm["fin"], None)]
@@ -1247,6 +1500,7 @@ def _reprendre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], ba
                 trop[x] -= 1
                 del ou[k][len(ou[k]) - 1 - ou[k][::-1].index(x)]
     s["orphelins"] = list((collections.Counter(s.get("orphelins") or []) - n_la).elements())
+    _en_cases(s, plan)
 
 
 def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]], en_place: bool = True) -> None:
@@ -1258,6 +1512,7 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
     MyPuls), au début ou à la fin. Sinon — un script né de MyPuls dont on ne
     sait pas ce qu'il en avait reçu : une ligne qu'il n'a pas a pu être retirée
     ou réécrite ici exprès — toutes dans « orphelins », à replacer ou à retirer."""
+    plan = _plat(s, _finit(s, sm))
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
     par_mp = {e["mp_id"]: e for e in s["etapes"] if e.get("mp_id")}
     # combien de fois le site porte déjà chaque message, où que ce soit (à part compris)
@@ -1305,6 +1560,7 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
         if x.strip() and (en_place or rang[x] > n_ici[x]):
             a_part.append(x)
     s["orphelins"] = a_part
+    _en_cases(s, plan)
 
 
 def _visible(s: Dict[str, Any]) -> str:
@@ -1467,12 +1723,14 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     # mêmes étapes n'a rien reçu de MyPuls : là, elles viennent
                     # à leur place, dans l'ordre de là-bas.
                     if jumeau and memes:
+                        plan = _plat(s)
                         _a_sa_place(s, [(s, "debut", sm["debut"], {})] + [(a, "entre", b["entre"], a) for a, b in zip(s["etapes"], sm["etapes"])]
                                     + [(s, "fin", sm["fin"], s["etapes"][-1] if s["etapes"] else {})])
                         for a, b in zip(s["etapes"], sm["etapes"]):
                             _meler(a, "entre", b["entre"], a)
                         _meler(s, "debut", sm["debut"], None)
                         _meler(s, "fin", sm["fin"], s["etapes"][-1] if s["etapes"] else None)
+                        _en_cases(s, plan)
                     else:
                         _bleues_neuves(s, sm, None, en_place=False)
                     if jumeau and not memes:
@@ -1742,11 +2000,25 @@ def _lignes(l: Any) -> List[str]:
     return [t for t in (_texte(x, 2000).strip() for x in (l if isinstance(l, list) else [])[:60]) if t]
 
 
+def _couper(cases: List[Optional[int]], n: int) -> List[int]:
+    """Range une liste en `n` cases qui se suivent, quand on sait de laquelle
+    était chaque ligne (None : on ne sait pas). Les coupures qui changent le moins
+    de lignes de case ; à égalité, les plus hautes."""
+    # mieux[j][c] : combien de lignes, depuis la j-ième, gardent leur case si aucune n'est avant la case c
+    mieux = [[0] * n]
+    for x in reversed(cases):
+        l = [mieux[0][c] + (x == c) for c in range(n)]
+        mieux.insert(0, [max(l[c:]) for c in range(n)])
+    out, c = [], 0
+    for j, x in enumerate(cases):
+        c = max(q for q in range(c, n) if mieux[j + 1][q] + (x == q) == mieux[j][c])
+        out.append(c)
+    return out
+
+
 def _coupe(chaudes: List[Optional[bool]]) -> int:
-    """Combien de lignes, depuis le début, sont de la chauffe, quand on sait pour
-    chacune si elle en était (None : on ne sait pas). La coupure qui en change le
-    moins de case ; à égalité, la plus haute."""
-    return max(range(len(chaudes) + 1), key=lambda n: (chaudes[:n].count(True) + chaudes[n:].count(False), -n))
+    """Combien de lignes, depuis le début, sont de la chauffe."""
+    return _couper([None if x is None else 0 if x else 1 for x in chaudes], 2).count(0)
 
 
 def _chauffe(l: List[str], entre: List[str]) -> List[str]:
@@ -1807,7 +2079,7 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
                 "suite": bool(e.get("suite")), "attendre": bool(e.get("attendre")), 
                 # pour les chatteurs seulement : négocier l'étape, puis chauffer le fan et amener la suivante
                 "nego": _lignes(e.get("nego")), "entre": entre, **({"chauffe": chauffe} if chauffe else {}),
-                "apres": [{"id": p.get("id") if p.get("id") in va else "", "texte": _texte(p.get("texte"), 1000),
+                "apres": [{"id": p.get("id") if p.get("id") in va else "", "texte": _texte(p.get("texte"), MAX_APRES),
                            "delai": int(_nombre(p.get("delai"), 0, 86400, 30)), "medias": _medias_propres(p.get("medias"))}
                           for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]]})
         _jeter(d, s, "avant l'enregistrement" + (f" de {par}" if par else ""))
@@ -1934,6 +2206,8 @@ def importer_tout(cle: str) -> Dict[str, Any]:
         _retenir(m, "mym", [x for x in p.map(voir, manque) if x])
 
     def corps(s: Dict[str, Any]) -> str:
+        s = copy.deepcopy(s)
+        _plat(s)                            # (ses après-médias et ses négociations sont des lignes là-bas)
         return json.dumps([_norme(s["nom"].replace("(copie)", "")), s["debut"], s["fin"], [[e["message"], e["prix"], e["medias"], e["entre"]] for e in s["etapes"]]])
     maintenant = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with _VERROU:

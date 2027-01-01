@@ -1,6 +1,6 @@
 /* scripts_app.js — l'écran Scripts (menu Vault) : la page Scripts d'OnlyChat,
    refaite sur le site. Le serveur (scripts_site.py) garde et envoie ; ici, on
-   dessine. En bleu : les messages pour les chatteurs, qui restent sur YouLab. */
+   dessine. En bleu : les messages pour les chatteurs (l'IA d'OnlyChat n'a que les après-médias). */
 (function () {
   'use strict';
   var root = document.getElementById('sco-root');
@@ -40,7 +40,7 @@
     avant: 'Message avant le média (facultatif)', avantAide: 'Envoyé tout de suite quand l’étape a une vidéo ou un audio. Le message principal attend au moins la durée du média.',
     apres: 'Messages d’après (facultatif)', apresAjout: 'Ajouter un message d’après', apresAide: 'Des messages après le média, chacun avec son délai et ses médias.', apresL: 'Message d’après',
     delai: 'Délai (en secondes)', relatif: 'Après le précédent', ajoutEtape: 'Ajouter une étape', modele: 'Enregistrer comme modèle', garder: 'Enregistrer', envoyer: 'Enregistrer et envoyer sur OnlyChat',
-    bleuDebut: 'Avant de commencer', bleuEntre: 'Entre l’étape {a} et l’étape {b}', bleuFin: 'Après le script', bleuPour: 'Pour les chatteurs · seulement sur YouLab', bleuMp: 'Pour les chatteurs · aussi sur MyPuls', bleuMpSauf: 'Pour les chatteurs · aussi sur MyPuls, sauf la négociation', bleuAjout: '+ Ajouter un message', bleuVide: 'Ce que le chatteur écrit à ce moment', nego: 'Négociation', negoVide: 'Le fan hésite ou discute le prix', prechauffe: 'Préchauffe, avant de commencer', prechauffeVide: 'Le faire parler avant la première étape', chauffe: 'Chauffe', chauffeVide: 'Le faire parler et l’exciter avant la suite', passage: 'Transition', passageVide: 'Pour amener l’étape suivante', negoIci: 'S’il hésite sur l’étape {a} ou discute son prix', chauffeIci: 'Le faire parler et l’exciter avant l’étape {b}', passageIci: 'Pour amener l’étape {b}', bleuApres: 'Après l’étape {a}',
+    bleuDebut: 'Avant de commencer', bleuEntre: 'Entre l’étape {a} et l’étape {b}', bleuFin: 'Après le script', bleuPour: 'Pour les chatteurs · seulement sur YouLab', bleuMp: 'Pour les chatteurs · aussi sur MyPuls', bleuAjout: '+ Ajouter un message', bleuVide: 'Ce que le chatteur écrit à ce moment', apresMedia: 'Après le média', apresMediaIci: 'Juste après l’envoi, pour le faire réagir.', apresMediaOc: 'Les mêmes que sur OnlyChat.', nego: 'Négociation', negoVide: 'Le fan hésite ou discute le prix', prechauffe: 'Préchauffe, avant de commencer', prechauffeVide: 'Le faire parler avant la première étape', chauffe: 'Chauffe', chauffeVide: 'Le faire parler et l’exciter avant la suite', passage: 'Transition', passageVide: 'Pour amener l’étape suivante', negoIci: 'S’il hésite sur l’étape {a} ou discute son prix', chauffeIci: 'Le faire parler et l’exciter avant l’étape {b}', passageIci: 'Pour amener l’étape {b}', bleuApres: 'Après l’étape {a}',
     orphelins: 'Messages à replacer (leur étape a été effacée, ou MyPuls les a et pas ce script)', enregistre: 'Enregistré', envoye: 'Envoyé sur OnlyChat', memeChose: 'OnlyChat a déjà cette version.', nonEnregistre: 'Modifications non enregistrées', quitter: 'Quitter sans enregistrer ?', oui: 'Oui', annuler: 'Annuler', fermer: 'Fermer',
     ceQuiPart: 'Ce qui part sur OnlyChat', actifAttention: 'Ce script est actif : l’IA l’utilise avec les fans tout de suite.', nouveauInactif: 'Le script sera créé éteint. Tu l’allumes ensuite.', envoyerOui: 'Envoyer',
     ajoutee: 'étape ajoutée', retiree: 'étape retirée', vide: '(vide)', leScript: 'Script',
@@ -90,7 +90,7 @@
     avant: 'Pre-Media Teaser (Optional)', avantAide: 'Sent immediately when step contains video/audio. The main media message will be delayed at least by the media duration.',
     apres: 'Post-Media Messages (Optional)', apresAjout: 'Add Post-Media Message', apresAide: 'Add multiple follow-up messages after the main media, each with its own delay and optional media.', apresL: 'Message Post Media',
     delai: 'Delay (in seconds)', relatif: 'Relative to previous', ajoutEtape: 'Add Step', modele: 'Save as template', garder: 'Save', envoyer: 'Save and update OnlyChat',
-    bleuDebut: 'Before starting', bleuEntre: 'Between step {a} and step {b}', bleuFin: 'After the script', bleuPour: 'For the chatters · on YouLab only', bleuMp: 'For the chatters · on MyPuls too', bleuMpSauf: 'For the chatters · on MyPuls too, except the negotiation', bleuAjout: '+ Add a message', bleuVide: 'What the chatter writes at this moment', nego: 'Negotiation', negoVide: 'The fan hesitates or haggles over the price', prechauffe: 'First warm-up, before starting', prechauffeVide: 'Get him talking before the first step', chauffe: 'Warm-up', chauffeVide: 'Get him talking and turned on before moving on', passage: 'Transition', passageVide: 'To lead into the next step', negoIci: 'If he hesitates on step {a} or haggles over its price', chauffeIci: 'Get him talking and turned on before step {b}', passageIci: 'To lead into step {b}', bleuApres: 'After step {a}',
+    bleuDebut: 'Before starting', bleuEntre: 'Between step {a} and step {b}', bleuFin: 'After the script', bleuPour: 'For the chatters · on YouLab only', bleuMp: 'For the chatters · on MyPuls too', bleuAjout: '+ Add a message', bleuVide: 'What the chatter writes at this moment', apresMedia: 'After the media', apresMediaIci: 'Right after it is sent, to get him to react.', apresMediaOc: 'The same ones as on OnlyChat.', nego: 'Negotiation', negoVide: 'The fan hesitates or haggles over the price', prechauffe: 'First warm-up, before starting', prechauffeVide: 'Get him talking before the first step', chauffe: 'Warm-up', chauffeVide: 'Get him talking and turned on before moving on', passage: 'Transition', passageVide: 'To lead into the next step', negoIci: 'If he hesitates on step {a} or haggles over its price', chauffeIci: 'Get him talking and turned on before step {b}', passageIci: 'To lead into step {b}', bleuApres: 'After step {a}',
     orphelins: 'Messages to place again (their step was deleted, or MyPuls has them and this script does not)', enregistre: 'Saved', envoye: 'Sent to OnlyChat', memeChose: 'OnlyChat already has this version.', nonEnregistre: 'Unsaved changes', quitter: 'Leave without saving?', oui: 'Yes', annuler: 'Cancel', fermer: 'Close',
     ceQuiPart: 'What goes to OnlyChat', actifAttention: 'This script is active: the AI uses it with fans right away.', nouveauInactif: 'The script is created turned off. You turn it on afterwards.', envoyerOui: 'Send',
     ajoutee: 'step added', retiree: 'step removed', vide: '(empty)', leScript: 'Script',
@@ -453,18 +453,20 @@
   function bleu(titre, chemin, l, quand) { return cadre(titre, (quand ? '<p class="ai">' + quand + '</p>' : '') + lignes(chemin, l, quand || T.bleuVide), chemin === 'orphelins' ? T.bleuPour : T.bleuMp); }
   // (`mp` : ce qu'on dit quand ce script est copié sur MyPuls, où ces messages partent aussi ; effacé là-bas, il n'y est plus)
   function cadre(titre, dedans, mp) { return '<div class="ent"><div class="eh">' + ic('bulle') + '<b>' + h(titre) + '</b><em>' + (versMp(E) && !(E.porte && E.porte.etat === 'absent') ? mp : T.bleuPour) + '</em></div>' + dedans + '</div>'; }
-  // dans l'ordre où le chatteur s'en sert : la négociation (rien à négocier sur une étape gratuite), la chauffe, puis le passage à la suivante. Après la dernière étape,
-  // la négociation seule, sauf s'il y reste des lignes (l'étape d'après a été retirée) : cachées ici, le chatteur les lisait quand même
+  // dans l'ordre où le chatteur s'en sert : l'après-média, la négociation (rien à négocier sur une étape gratuite), la chauffe, puis le passage à la suivante. Après la
+  // dernière étape, les deux premières seules, sauf s'il y reste des lignes (l'étape d'après a été retirée) : cachées ici, le chatteur les lisait quand même
   function entre(e, i, n) {
     var p = 'etapes.' + i, fin = i === n - 1, suite = !fin || e.chauffe.length || e.entre.length, nego = e.nego.length || Number(String(e.prix).replace(',', '.')) > 0;
-    if (!suite && !nego) { return ''; }
-    // la négociation est celle de l'étape d'avant (ses remises sont les siennes), les deux autres vont vers la suivante : dit à chaque case
-    function g(nom, quoi, quand) { quand = dit(quand, { a: i + 1, b: i + 2 }); return '<div class="eg"><b>' + nom + '</b><p class="ai">' + quand + '</p>' + lignes(p + '.' + quoi, e[quoi], quand) + '</div>'; }
-    return cadre(dit(fin ? T.bleuApres : T.bleuEntre, { a: i + 1, b: i + 2 }), '<div class="egs">' + (nego ? g(T.nego, 'nego', T.negoIci) : '') + (suite ? g(T.chauffe, 'chauffe', fin ? T.chauffeVide : T.chauffeIci) + g(T.passage, 'entre', fin ? T.passageVide : T.passageIci) : '') + '</div>', !suite ? T.bleuPour : nego ? T.bleuMpSauf : T.bleuMp);
+    if (!suite && !nego && !e.apres.length) { return ''; }
+    // les deux premières sont celles de l'étape d'avant (ses médias, ses remises), les deux autres vont vers la suivante : dit à chaque case
+    function g(nom, quoi, quand, plus) { quand = dit(quand, { a: i + 1, b: i + 2 }); return '<div class="eg"><b>' + nom + '</b><p class="ai">' + quand + (plus || '') + '</p>' + lignes(p + '.' + quoi, e[quoi], quand) + '</div>'; }
+    return cadre(dit(fin ? T.bleuApres : T.bleuEntre, { a: i + 1, b: i + 2 }), '<div class="egs">' + g(T.apresMedia, 'apres', T.apresMediaIci, horsOC() ? '' : ' ' + T.apresMediaOc) + (nego ? g(T.nego, 'nego', T.negoIci) : '') + (suite ? g(T.chauffe, 'chauffe', fin ? T.chauffeVide : T.chauffeIci) + g(T.passage, 'entre', fin ? T.passageVide : T.passageIci) : '') + '</div>', T.bleuMp);
   }
+  // un après-média n'est pas un texte seul : c'est le message de la carte de l'étape (même `data-p`), sans son délai ni ses médias
   function lignes(chemin, l, vide) {
     return l.map(function (x, i) {
-      return '<div class="el"><textarea rows="1" class="ch" data-p="' + chemin + '.' + i + '" placeholder="' + h(vide) + '">' + h(x) + '</textarea><button class="cr" data-a="ote" data-c="' + chemin + '" data-i="' + i + '" aria-label="' + T.enlever + '">×</button></div>';
+      var seul = typeof x === 'string';
+      return '<div class="el"><textarea rows="1" class="ch"' + (seul ? '' : ' maxlength="1000"') + ' data-p="' + chemin + '.' + i + (seul ? '' : '.texte') + '" placeholder="' + h(vide) + '">' + h(seul ? x : x.texte) + '</textarea><button class="cr" data-a="ote" data-c="' + chemin + '" data-i="' + i + '" aria-label="' + T.enlever + '">×</button></div>';
     }).join('') + '<button class="lien" data-a="bleu" data-c="' + chemin + '">' + T.bleuAjout + '</button>';
   }
   function meds(l, chemin) {
@@ -495,7 +497,7 @@
       (E.choix ? '<div class="info choix"><b>' + T.choixTitre + '</b> ' + T.choixTexte + ' <button class="bt" data-a="choix">' + T.voirChoix + '</button></div>' : '') +
       '<div data-mpa>' + attenteMp(E) + '</div>' +
       '<div class="carte form"><details class="gd"><summary><span class="lo">' + ic('livre') + '</span><span><b>' + T.guide + '</b><small>' + T.guideSous + '</small></span><i>' + T.lire + ic('fleche') + '</i></summary><dl>' +
-      [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.prechauffe, T.prechauffeVide], [T.nego, T.negoVide], [T.chauffe, T.chauffeVide], [T.passage, T.passageVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
+      [[T.description, T.descAide], [T.qui, T.quiAide], [T.strict, T.strictAide], [T.heures, T.heuresAide], [T.attendre, T.attendreAide], [T.suite, T.suiteAide], [T.avant, T.avantAide], [T.apres, T.apresAide], [T.prechauffe, T.prechauffeVide], [T.apresMedia, T.apresMediaIci + (horsOC() ? '' : ' ' + T.apresMediaOc)], [T.nego, T.negoVide], [T.chauffe, T.chauffeVide], [T.passage, T.passageVide]].map(function (x) { return '<dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd>'; }).join('') + '</dl></details>' +
       '<label><span>' + T.nom + '</span><input class="ch" maxlength="200" data-p="nom" value="' + h(E.nom) + '"></label>' + (horsOC() ? '' : E.marque ? '<p class="ai">' + T.gardeMarque + '</p>' : SEULS ? '<p class="ai">' + T.ajouteMarque + '</p>' : '') +
       '<div class="ah"><span class="lab">' + T.description + '</span>' + (E.etapes.length ? '<button class="bt" data-a="decrire">' + ic('brille') + T.generer + '</button>' : '') + '</div><textarea class="ch desc" rows="4" maxlength="10000" data-p="description" placeholder="' + h(T.descAide) + '">' + h(E.description) + '</textarea>' +
       '<label><span>' + T.qui + '</span><select class="ch" data-p="depensiers" data-bool><option value="">' + T.tous + '</option><option value="1"' + (E.depensiers ? ' selected' : '') + '>' + T.depensiers + '</option></select></label><p class="ai">' + T.quiAide + '</p>' +
@@ -512,12 +514,13 @@
   /* --- ce que lit un chatteur : le scénario dans l'ordre */
   function lecture() {
     function b(t, cl, pied) { return t ? '<div class="bu ' + (cl || '') + '"><button data-a="copie-texte" title="' + T.copier + '">' + h(t) + '</button>' + (pied ? '<small>' + pied + '</small>' : '') + '</div>' : ''; }
-    function bl(l, nom, quand, i) { var t = (l || []).filter(function (x) { return x.trim(); }).map(function (x) { return b(x, 'ble'); }).join(''); return t && nom ? '<div class="bn">' + nom + (quand ? '<small>' + dit(quand, { a: i + 1, b: i + 2 }) + '</small>' : '') + '</div>' + t : t; }
+    function titre(t, nom, quand, i) { return t && nom ? '<div class="bn">' + nom + (quand ? '<small>' + dit(quand, { a: i + 1, b: i + 2 }) + '</small>' : '') + '</div>' + t : t; }
+    function bl(l, nom, quand, i) { return titre((l || []).filter(function (x) { return x.trim(); }).map(function (x) { return b(x, 'ble'); }).join(''), nom, quand, i); }
     function ph(l) { return l.length ? '<div class="phs">' + l.map(function (m) { return '<button data-a="grand" data-s="' + m.src + '" data-k="' + h(m.id) + '" aria-label="' + T.medias + '">' + vign(m) + '</button>'; }).join('') + '</div>' : ''; }
     return '<div class="tete"><button class="lien nav" data-a="retour">' + ic('retour') + T.retour + '</button><div><h1>' + h(E.nom) + '</h1></div><span class="sp"></span><button class="bt' + (clair ? ' vu' : '') + '" data-a="nsfw">' + ic('oeil') + (clair ? T.cacher : T.montrer) + '</button>' + (D.admin ? '<button class="bt" data-a="ouvrir" data-k="' + E.cle + '">' + ic('crayon') + T.modifier + '</button>' : '') + '</div>' +
       (E.description ? '<details class="carte gd" open><summary><b>' + T.description + '</b><i>' + ic('fleche') + '</i></summary><p class="long">' + h(E.description) + '</p></details>' : '') + '<div class="fil">' + bl(E.debut, E.etapes.length ? T.prechauffe : '', T.prechauffeVide) + E.etapes.map(function (e, i) {
         return '<div class="se"><b>' + T.etape + ' ' + (i + 1) + '</b><span class="pc' + (e.prix ? '' : ' gra') + '">' + (e.prix ? sous(e.prix) : T.gratuit) + '</span>' + (e.promo ? '<span class="pc promo">↘ ' + (e.prix_promo ? sous(e.prix_promo) : T.gratuit) + '</span>' : '') + '</div>' + b(e.avant) + ph(e.medias) + b(e.message) +
-          e.apres.map(function (a) { return ph(a.medias) + b(a.texte, '', dit(T.apresS, { n: a.delai })); }).join('') + bl(e.nego, T.nego, T.negoIci, i) + bl(e.chauffe, T.chauffe, i < E.etapes.length - 1 ? T.chauffeIci : '', i) + bl(e.entre, T.passage, i < E.etapes.length - 1 ? T.passageIci : '', i);
+          titre(e.apres.map(function (a) { return ph(a.medias) + b(a.texte, '', dit(T.apresS, { n: a.delai })); }).join(''), T.apresMedia, T.apresMediaIci, i) + bl(e.nego, T.nego, T.negoIci, i) + bl(e.chauffe, T.chauffe, i < E.etapes.length - 1 ? T.chauffeIci : '', i) + bl(e.entre, T.passage, i < E.etapes.length - 1 ? T.passageIci : '', i);
       }).join('') + bl(E.fin, E.etapes.length ? T.bleuFin : '') + '</div>';
   }
 
@@ -818,6 +821,7 @@
   // `entre` porte toutes les lignes entre deux étapes, `chauffe` en redit le début (scripts_site._chauffe) : deux cases
   // à l'écran, une seule liste partout ailleurs (voir propre). Coupée, jamais triée : son ordre est celui de MyPuls
   function cases(e) { var n = (e.chauffe || []).length; e.chauffe = e.entre.slice(0, n); e.entre = e.entre.slice(n); }
+  function nouvelApres() { return { id: '', texte: '', delai: 30, medias: [] }; }
   function propre() {
     var x = JSON.parse(JSON.stringify(E));
     function n(v) { return Number(String(v).replace(',', '.')) || 0; }
@@ -1059,8 +1063,12 @@
     etape: function () { E.etapes.push({ cle: '', id: '', message: '', avant: '', prix: 0, promo: false, prix_promo: 0, medias: [], rythme: 'normal', suite: false, attendre: true, nego: [], chauffe: [], entre: [], apres: [] }); change(); dessiner(); var l = root.querySelectorAll('.st'); l[l.length - 1].querySelector('textarea').focus(); },
     'ote-etape': function (b) { var e = E.etapes[b.dataset.i], faire = function () { E.etapes.splice(b.dataset.i, 1); change(); dessiner(); }; if (e.message || e.medias.length || e.apres.length || e.nego.length || e.chauffe.length || e.entre.length) { demander(T.enlever, T.etape + ' ' + (Number(b.dataset.i) + 1), T.enlever).then(faire); } else { faire(); } },
     bouge: function (b) { deplacer('etapes', Number(b.dataset.i), Number(b.dataset.i) + Number(b.dataset.k)); },
-    apres: function (b) { E.etapes[b.dataset.i].apres.push({ id: '', texte: '', delai: 30, medias: [] }); change(); dessiner(); },
-    bleu: function (b) { var l = lire(b.dataset.c); l.push(''); change(); dessiner(); var n = root.querySelector('[data-p="' + b.dataset.c + '.' + (l.length - 1) + '"]'); if (n) { n.focus(); } },
+    apres: function (b) { E.etapes[b.dataset.i].apres.push(nouvelApres()); change(); dessiner(); },
+    bleu: function (b) {
+      var c = b.dataset.c, l = lire(c), am = /\.apres$/.test(c);
+      l.push(am ? nouvelApres() : ''); change(); dessiner();
+      var n = root.querySelector('.ent [data-p="' + c + '.' + (l.length - 1) + (am ? '.texte' : '') + '"]'); if (n) { n.focus(); }     // (dans le cadre bleu : la carte a le même champ)
+    },
     ote: function (b) { lire(b.dataset.c).splice(b.dataset.i, 1); change(); dessiner(); },
     choisir: function (b) { choisir(b.dataset.c); },
     grand: function (b) { grand(b.dataset.s, b.dataset.k); },
@@ -1163,6 +1171,8 @@
     // un nombre reste tel que tapé (« 9, » en train de devenir « 9,5 ») :
     // propre() le convertit à l'enregistrement
     poser(t.dataset.p, 'bool' in t.dataset ? !!t.value : t.type === 'range' ? Number(t.value) : t.value);
+    // un après-média se tape dans la carte de l'étape ou dans sa case : l'autre champ suit, sans redessiner la page (le curseur reste)
+    if (/\.apres\.\d+\.texte$/.test(t.dataset.p)) { root.querySelectorAll('[data-p="' + t.dataset.p + '"]').forEach(function (x) { if (x !== t) { x.value = t.value; } }); }
     if (t.dataset.p === 'heures') { root.querySelector('[data-h]').textContent = heures(t.value); }
     // gratuite ou payante : sa case « Négociation » suit, sans redessiner la page (le curseur est dans le prix)
     var k = /^etapes\.(\d+)\.prix$/.exec(t.dataset.p), c = k && root.querySelector('[data-ent="' + k[1] + '"]');

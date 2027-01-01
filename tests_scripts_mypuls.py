@@ -250,13 +250,15 @@ class FauxMyPuls:
 
 class FauxOnlyChat:
     def __init__(self):
-        self.n, self.scripts, self.panne, self.dossiers = 0, {}, False, {}
+        self.n, self.scripts, self.panne, self.dossiers, self.clic, self.fautes = 0, {}, False, {}, False, []
 
     def pose(self, a, vieux=None):
         etapes = []
         for i, e in enumerate(a["steps"]):
             self.n += 1
-            etapes.append({**e, "id": e.get("id") or f"st{self.n}", "order": i, "mediaFiles": [{"id": x} for x in e["mediaIds"]], "mediaOrder": e["mediaIds"], "postMessages": []})
+            etapes.append({**e, "id": e.get("id") or f"st{self.n}", "order": i, "mediaFiles": [{"id": x} for x in e["mediaIds"]], "mediaOrder": e["mediaIds"],
+                           "postMessages": [{**p, "id": p.get("id") or f"pm{self.n}.{j}", "mediaFiles": [{"id": x} for x in p["mediaIds"]], "mediaOrder": p["mediaIds"]}
+                                            for j, p in enumerate(e.get("postMessages") or [])]})
         self.n += 1
         s = vieux or {"id": f"sc{self.n}", "isActive": False, "createdAt": "2026-12-08T10:00:00.000Z"}
         s.update(name=a["name"], description=a["description"], steps=etapes, strictCooldownAfterFullBuy=a["strictCooldownAfterFullBuy"], scriptTimeoutHours=a["scriptTimeoutHours"])
@@ -267,6 +269,8 @@ class FauxOnlyChat:
         if self.panne:
             raise oc.Erreur("OnlyChat refuse.", 400)
         s = self.scripts.get(a.get("scriptId"))
+        if outil in ("create_script", "update_script") and not self.clic:
+            self.fautes.append("écrit chez OnlyChat sans un clic")
         r = {"list_scripts": lambda: {"data": [{k: v for k, v in x.items() if k != "steps"} for x in self.scripts.values()], "total": len(self.scripts)},
              "get_script": lambda: {"script": s}, "list_script_folders": lambda: {"folders": []},
              "create_script": lambda: {"script": self.pose(a)}, "update_script": lambda: {"script": self.pose(a, s)},
@@ -342,10 +346,13 @@ def edite(sid, faire):
 
 
 def envoie(sid):
+    F.clic = True
     try:
         return muet(ss.envoyer, "emma", sid, le(sid)["v"], False)
     except (ss.Refus, oc.Erreur) as e:
         return {"refuse": str(e)}
+    finally:
+        F.clic = False
 
 
 def relit(entier=True):
@@ -372,8 +379,13 @@ def attendu(sid):
     for e in s["etapes"]:
         p = float(e["prix"])
         out.append((e["message"].strip(), 0 if p <= 0 else max(1, int(p + .5)), [x["id"] if x["src"] == "mym" else inv[x["id"]] for x in e["medias"]]))
-        out += [(t.strip(), 0, []) for t in e["entre"]]
+        out += [(t.strip(), 0, []) for t in [p["texte"] for p in e["apres"]] + e["nego"] + e["entre"] if t.strip()]
     return out + [(t.strip(), 0, []) for t in s["fin"]]
+
+
+def fixe(sid):
+    """La fiche, sans ce que chaque relecture note (l'heure, l'état de la copie)."""
+    return json.dumps({k: v for k, v in le(sid).items() if k not in ("mp", "porte")})
 
 
 def copie(sid):
@@ -463,14 +475,14 @@ ok("jamais de script entier supprimé", not any(o == "delete_script" for o, _ in
 # --- la case « Chauffe » (01/01/2027) : nommée là-bas dans le titre, sans rien changer à la copie
 zero(creer=True)
 sid = fiche("51. CASES · ONLYCHAT", [("un", 9, ["1"], ["c1", "c2", "t1", "c1"]), ("deux", 20, ["2"])])
-edite(sid, lambda s: s["etapes"][0].update(chauffe=["c1", "c2"], nego=["SEULEMENT ICI"]))
+edite(sid, lambda s: s["etapes"][0].update(chauffe=["c1", "c2"], nego=["SI TU HÉSITES"]))
 envoie(sid)
 i = copie(sid)
-ok("chaque ligne dit sa case là-bas, dans l'ordre ; la négociation reste ici",
-   [e["title"] for e in M.scripts[i]["steps"]] == ["Étape 1", "Chauffe · c1", "Chauffe · c2", "Transition · t1", "Transition · c1", "Étape 2"]
-   and M.flat(i) == attendu(sid) and "SEULEMENT ICI" not in json.dumps(M.scripts[i]))
+ok("chaque ligne dit sa case là-bas, dans l'ordre, la négociation d'abord",
+   [e["title"] for e in M.scripts[i]["steps"]] == ["Étape 1", "Négociation · SI TU HÉSITES", "Chauffe · c1", "Chauffe · c2", "Transition · t1", "Transition · c1", "Étape 2"]
+   and M.flat(i) == attendu(sid))
 relit(); relit()
-ok("relu : les cases restent, rien n'est écrit de plus", le(sid)["etapes"][0]["chauffe"] == ["c1", "c2"] and le(sid)["etapes"][0]["nego"] == ["SEULEMENT ICI"] and etat(sid)["etat"] == "pareil")
+ok("relu : les cases restent, rien n'est écrit de plus", le(sid)["etapes"][0]["chauffe"] == ["c1", "c2"] and le(sid)["etapes"][0]["nego"] == ["SI TU HÉSITES"] and etat(sid)["etat"] == "pareil")
 M.appels.clear()
 edite(sid, lambda s: s["etapes"][0].update(chauffe=["c1", "c2", "t1"]))
 ok("une ligne qui change seulement de case : gardée, et rien à envoyer", le(sid)["etapes"][0]["chauffe"] == ["c1", "c2", "t1"] and etat(sid)["etat"] == "pareil" and not le(sid).get("brouillon") and not M.ecritures())
@@ -480,7 +492,7 @@ ok("une ligne de chauffe réécrite sur MyPuls : suivie, à sa place et dans sa 
    le(sid)["etapes"][0]["entre"] == ["c1", "c2 réécrite là-bas", "t1", "c1"] and le(sid)["etapes"][0]["chauffe"] == ["c1", "c2 réécrite là-bas", "t1"]
    and etat(sid)["etat"] == "pareil" and not M.ecritures())
 L_ = M.scripts[i]["steps"]
-L_.insert(1, L_.pop(3))                                         # « t1 » passée en premier là-bas, à la main
+L_.insert(2, L_.pop(4))                                         # « t1 » passée devant les chauffes là-bas, à la main
 relit()
 ok("… l'ordre changé là-bas est suivi aussi, et chaque ligne garde sa case",
    le(sid)["etapes"][0]["entre"] == ["t1", "c1", "c2 réécrite là-bas", "c1"] and le(sid)["etapes"][0]["chauffe"] == ["t1", "c1", "c2 réécrite là-bas"] and not M.ecritures())
@@ -509,7 +521,7 @@ def bleues(i, n, *textes):
 
 def suivi(avant, chaud, *apres):
     """Étape 1 avec ces lignes, envoyée ; refaites là-bas ; relues ici deux fois."""
-    edite(sid, lambda s: s["etapes"][0].update(entre=list(avant), chauffe=list(avant[:chaud])))
+    edite(sid, lambda s: s["etapes"][0].update(entre=list(avant), chauffe=list(avant[:chaud]), nego=[]))
     envoie(sid)
     bleues(i, 0, *apres)
     M.appels.clear()
@@ -606,12 +618,12 @@ M.appels.clear()
 porte(sid)
 ok("une ligne rangée dans « à replacer » reste telle quelle là-bas", not M.ecritures() and etat(sid)["etat"] == "pareil" and M.flat(i)[-1][0] == "ok")
 
-# --- ne part pas : description, remise, rythme, messages d'avant et d'après, négociation
+# --- ne part pas : description, remise, rythme, message d'avant
 zero()
 i, sid = lie()
-edite(sid, lambda s: (s.update(description="pour l'IA"), s["etapes"][1].update(avant="attends", promo=True, prix_promo=5, rythme="few", nego=["SECRET NEGO"])))
+edite(sid, lambda s: (s.update(description="pour l'IA"), s["etapes"][1].update(avant="attends", promo=True, prix_promo=5, rythme="few")))
 envoie(sid)
-ok("description, remise, rythme, message d'avant, négociation : rien n'est écrit chez MyPuls", not M.ecritures() and etat(sid)["etat"] == "pareil")
+ok("description, remise, rythme, message d'avant : rien n'est écrit chez MyPuls", not M.ecritures() and etat(sid)["etat"] == "pareil")
 
 # --- (1) seulement un script relié ET marqué, le nom relu juste avant
 zero()
@@ -1201,10 +1213,11 @@ i, sid = melange([("un", 10, ["1"], ["b"]), ("deux", 10, ["2"])], [("un", 10, ["
 ok("relié par le nom, MyPuls a une ligne de plus AVANT une commune : elle vient à sa place, MyPuls n'est pas réécrit",
    le(sid)["etapes"][0]["entre"] == ["a", "b"] and not M.ecritures() and etat(sid)["etat"] == "pareil" and len(ss.lire("emma")["scripts"]) == 1)
 i, sid = melange([("un", 10, ["1"], ["transition"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("nego 1", 0, []), ("transition", 0, []), ("deux", 10, ["2"])], ["nego 1", "nego d'ici"])
-ok("… une négociation que MyPuls porte en ligne bleue : à sa place, ni en double ici, ni retirée là-bas ; celle qu'il n'a pas reste où elle est",
-   (le(sid)["etapes"][0]["nego"], le(sid)["etapes"][0]["entre"]) == (["nego d'ici"], ["nego 1", "transition"]) and not M.ecritures() and etat(sid)["etat"] == "pareil")
+ok("… une négociation que MyPuls porte en ligne bleue : ni en double ici, ni retirée là-bas, et toujours une négociation ; celle qu'il n'a pas y est ajoutée à sa place",
+   (le(sid)["etapes"][0]["nego"], le(sid)["etapes"][0]["entre"]) == (["nego 1", "nego d'ici"], ["transition"]) and [o for o, _ in M.ecritures()] == ["add_script_step"]
+   and M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil")
 i, sid = melange([("un", 10, ["1"]), ("deux", 10, ["2"])], [("ici", 0, []), ("là", 0, []), ("un", 10, ["1"]), ("deux", 10, ["2"]), ("nego 2", 0, []), ("fin", 0, [])], ["nego 2"], 1, debut=["là"], fin=["fin"])
-ok("… pareil au début et à la fin (la négociation de la dernière étape)", (le(sid)["debut"], le(sid)["fin"], le(sid)["etapes"][1]["nego"]) == (["ici", "là"], ["nego 2", "fin"], []) and not M.ecritures())
+ok("… pareil au début et à la fin (la négociation de la dernière étape)", (le(sid)["debut"], le(sid)["fin"], le(sid)["etapes"][1]["nego"]) == (["ici", "là"], ["fin"], ["nego 2"]) and not M.ecritures())
 i, sid = melange([("un", 10, ["1"], ["a", "b", "c"]), ("deux", 10, ["2"])], [("un", 10, ["1"]), ("b", 0, []), ("deux", 10, ["2"])])
 ok("… ce que le site a en plus garde sa place autour des lignes de MyPuls, et part sans rien déplacer là-bas",
    [x[0] for x in M.flat(i)] == ["un", "a", "b", "c", "deux"] and [o for o, _ in M.ecritures()] == ["add_script_step"] * 2 and etat(sid)["etat"] == "pareil")
@@ -1607,6 +1620,8 @@ def fenetre_juste(n):
             e["mp_id"] = str(k + 1)
         for e, k in zip(s["etapes"], r.sample(range(1, 4), len(s["etapes"]))):
             e["mp_id"] = str(k) if r.random() < .7 else ""
+        if g % 2:
+            s["etapes"][-1].update(apres=[{"id": "", "texte": "c", "delai": 30, "medias": []}], nego=["d"] * (g % 3))
         s["mp"] = {"base": ss._vu(b)}
         if bool(smp.changements(s, {})) == smp._porte_tout(s, {}):
             return g
@@ -2028,12 +2043,333 @@ envoie(sid)
 ok("réunies : la ligne n'est pas doublée, et « Prendre celle de MyPuls » ne l'écrit pas deux fois",
    a_ == (["j", "k"], ["p"], []) and sorted(textes(i)) == ["autre", "j", "k", "p"])
 
+# =========================== l'après-média et la négociation chez les chatteurs ====
+# Sa demande du 01/01/2027 : les messages d'après média d'OnlyChat, chez les chatteurs aussi. Quatre cases par étape,
+# une seule liste là-bas ; `apres` est à part, il part chez OnlyChat.
+
+def am(texte, delai=30, *medias):
+    return {"id": "", "texte": texte, "delai": delai, "medias": [{"src": "mym", "id": i} for i in medias]}
+
+
+QUATRE = [("un", 9, ["1"], ["c1", "t1"]), ("deux", 20, ["2"], ["t2"]), ("trois", 30, ["3"])]
+
+
+def quatre():
+    """Trois étapes, tout rempli, envoyées."""
+    global i, sid
+    zero(creer=True)
+    sid = fiche("60. QUATRE · ONLYCHAT", QUATRE, ["d"], ["f1", "f2"])
+
+    def faire(s):
+        for n, e in enumerate(s["etapes"], 1):
+            e.update(apres=[am(f"a{n} premier", 10 + n, "9"), am(f"a{n} second", 20 + n)], nego=[f"n{n} un", f"n{n} deux"], chauffe=e["entre"][:1] if n == 1 else [])
+    edite(sid, faire)
+    envoie(sid)
+    i = copie(sid)
+    M.appels.clear()
+
+
+def vues(n):
+    """Les quatre cases de la n-ième étape, telles que l'écran les montre."""
+    e = le(sid)["etapes"][n]
+    k = len(e.get("chauffe") or [])
+    return [p["texte"] for p in e["apres"]], e["nego"], e["entre"][:k], e["entre"][k:]
+
+
+def delais(n):
+    return [(p["texte"], p["delai"], len(p["medias"]), bool(p["id"])) for p in le(sid)["etapes"][n]["apres"]]
+
+
+def la_dit(n):
+    return next(e for e in M.scripts[i]["steps"] if e["text"] == n)
+
+
+def chez_oc():
+    return json.dumps(F.scripts, sort_keys=True, ensure_ascii=False)
+
+
+def calme():
+    """Relu deux fois, un redémarrage au milieu : rien n'est écrit, les deux côtés disent pareil."""
+    relit()
+    redemarre()
+    H.sleep(700)
+    relit()
+    return not M.ecritures() and M.flat(i) == attendu(sid) and etat(sid)["etat"] == "pareil" and not F.fautes
+
+
+def garde_tout(faire):
+    """Un geste là-bas, puis relu : la forme des quatre cases de chaque étape, et le calme."""
+    M.appels.clear()
+    avant = chez_oc()
+    faire(M.scripts[i]["steps"])
+    return calme() and chez_oc() == avant
+
+
+A1, N1 = ["a1 premier", "a1 second"], ["n1 un", "n1 deux"]
+quatre()
+ok("tout part sur MyPuls, dans l'ordre où le chatteur s'en sert, chaque ligne dit sa case ; après la dernière étape, avant la fin",
+   [e["title"] for e in M.scripts[i]["steps"]] == ["Préchauffe · d", "Étape 1", "Après le média · a1 premier", "Après le média · a1 second", "Négociation · n1 un", "Négociation · n1 deux", "Chauffe · c1", "Transition · t1",
+                                                    "Étape 2", "Après le média · a2 premier", "Après le média · a2 second", "Négociation · n2 un", "Négociation · n2 deux", "Transition · t2",
+                                                    "Étape 3", "Après le média · a3 premier", "Après le média · a3 second", "Négociation · n3 un", "Négociation · n3 deux", "Après le script · f1", "Après le script · f2"]
+   and M.flat(i) == attendu(sid))
+f_ = fixe(sid)
+ok("relu, et après un redémarrage : la fiche est la même, octet pour octet, et rien n'est écrit", calme() and fixe(sid) == f_)
+edite(sid, lambda s: None)
+ok("ouverte et enregistrée sans rien changer : le contenu ne bouge pas, rien à envoyer nulle part",
+   {**json.loads(fixe(sid)), "v": 0, "touche": 0} == {**json.loads(f_), "v": 0, "touche": 0} and not le(sid).get("brouillon") and ss.etat_de(le(sid)) == "pareil" and calme())
+
+# corrigé, ajouté, retiré, déplacé là-bas
+ok("un après-média corrigé là-bas : corrigé ici, avec son délai, son média et son numéro ; rien ne part chez OnlyChat",
+   garde_tout(lambda l: la_dit("a1 premier").update(text="a1 corrigé")) and delais(0) == [("a1 corrigé", 11, 1, True), ("a1 second", 21, 0, True)] and vues(0)[1:] == (N1, ["c1"], ["t1"])
+   and ss.etat_de(le(sid)) == "a_envoyer")
+envoie(sid)
+ok("… et il part chez OnlyChat au clic, pas avant", "a1 corrigé" in chez_oc() and "a1 premier" not in chez_oc() and "n1 un" not in chez_oc() and '"t1"' not in chez_oc() and calme())
+quatre()
+ok("ajouté là-bas en tête, puis au milieu : des après-médias, au délai de l'éditeur, sans média",
+   garde_tout(lambda l: l.insert(2, M.etape("neuf en tête"))) and garde_tout(lambda l: l.insert(4, M.etape("neuf au milieu")))
+   and delais(0) == [("neuf en tête", 30, 0, False), ("a1 premier", 11, 1, True), ("neuf au milieu", 30, 0, False), ("a1 second", 21, 0, True)] and vues(0)[1:] == (N1, ["c1"], ["t1"]))
+quatre()
+ok("… à la limite, après le dernier après-média : aux chatteurs seulement, il ne part pas chez OnlyChat",
+   garde_tout(lambda l: l.insert(4, M.etape("à la limite"))) and vues(0) == (A1, ["à la limite", *N1], ["c1"], ["t1"]) and ss.etat_de(le(sid)) == "pareil")
+quatre()
+ok("retiré là-bas : retiré ici, l'autre garde les siens", garde_tout(lambda l: l.pop(2)) and delais(0) == [("a1 second", 21, 0, True)] and vues(0)[1:] == (N1, ["c1"], ["t1"]))
+ok("… et retirés tous les deux, la négociation reste une négociation", garde_tout(lambda l: l.pop(2)) and vues(0) == ([], N1, ["c1"], ["t1"]))
+quatre()
+ok("déplacé là-bas parmi ceux d'une autre étape : un après-média de celle-là, son délai le suit",
+   garde_tout(lambda l: l.insert(8, l.pop(2))) and delais(0) == [("a1 second", 21, 0, True)] and delais(1) == [("a1 premier", 11, 1, False), ("a2 premier", 12, 1, True), ("a2 second", 22, 0, True)])
+quatre()
+ok("une négociation passée là-bas devant les après-médias : elle n'en devient pas un, et l'ordre de MyPuls reste",
+   garde_tout(lambda l: l.insert(2, l.pop(4))) and "n1 un" not in vues(0)[0] and sorted(sum(vues(0), [])) == sorted(A1 + N1 + ["c1", "t1"]))
+quatre()
+ok("… une ligne d'une autre étape, ou de la préchauffe, glissée entre deux après-médias : elle non plus",
+   garde_tout(lambda l: l.insert(3, l.pop(13))) and vues(0)[0] == A1[:1] and "t2" in sum(vues(0)[1:], [])
+   and garde_tout(lambda l: l.insert(2, l.pop(0))) and "d" not in vues(0)[0] and "d" in sum(vues(0)[1:], []))
+quatre()
+ok("une négociation corrigée là-bas reste une négociation ; une transition aussi",
+   garde_tout(lambda l: la_dit("n1 deux").update(text="tu veux vraiment rater ça ?")) and garde_tout(lambda l: la_dit("t2").update(text="la suite ?"))
+   and vues(0) == (A1, ["n1 un", "tu veux vraiment rater ça ?"], ["c1"], ["t1"]) and vues(1)[3] == ["la suite ?"] and ss.etat_de(le(sid)) == "pareil")
+quatre()
+ok("plusieurs gestes d'un coup : après-média corrigé, négociation retirée, une ligne ajoutée à côté",
+   garde_tout(lambda l: (la_dit("a1 second").update(text="a1 second, corrigé"), l.remove(la_dit("n1 un")), l.insert(4, M.etape("tout autre chose"))))
+   and delais(0) == [("a1 premier", 11, 1, True), ("a1 second, corrigé", 21, 0, True)] and "tout autre chose" in vues(0)[1] + vues(0)[2])
+
+# l'étape elle-même
+quatre()
+L_ = M.scripts[i]["steps"]
+L_.remove(la_dit("deux"))                                       # effacée là-bas : ses lignes restent sous la première
+M.appels.clear()
+relit()
+ok("étape effacée sur MyPuls, qui portait des après-médias ici : rien n'est suivi sans lui, il choisit", bool(le(sid)["mp"].get("conflit")) and len(le(sid)["etapes"]) == 3)
+muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+ok("… la version de MyPuls prise : les lignes de l'étape effacée vont aux chatteurs, aucune ne devient un après-média de celle d'avant, rien n'est perdu",
+   vues(0)[0] == A1 and vues(0)[1][:2] == N1 and sorted(sum(vues(0)[1:], [])) == sorted(N1 + ["c1", "t1", "a2 premier", "a2 second", "n2 un", "n2 deux", "t2"]) and not le(sid)["orphelins"] and calme())
+quatre()
+L_ = M.scripts[i]["steps"]
+k_ = L_.index(la_dit("deux"))
+L_[k_] = M.etape("deux", 20, ["2"])
+ok("étape refaite là-bas à l'identique, sous un autre numéro : ses quatre cases restent les siennes",
+   garde_tout(lambda l: None) and delais(1) == [("a2 premier", 12, 1, True), ("a2 second", 22, 0, True)] and vues(1)[1:] == (["n2 un", "n2 deux"], [], ["t2"]) and ss.etat_de(le(sid)) == "pareil")
+L_[k_] = M.etape("deux corrigé", 20, ["2"])
+relit()
+muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+M.appels.clear()
+ok("… refaite avec un message corrigé, et prise : ses après-médias restent les siens, délais et médias compris",
+   le(sid)["etapes"][1]["message"] == "deux corrigé" and [x[:3] for x in delais(1)] == [("a2 premier", 12, 1), ("a2 second", 22, 0)] and vues(1)[1:] == (["n2 un", "n2 deux"], [], ["t2"]) and calme())
+
+# la dernière étape
+quatre()
+ok("dernière étape : ses après-médias et sa négociation ne se mélangent pas à « Après le script »",
+   garde_tout(lambda l: (la_dit("a3 premier").update(text="a3 corrigé"), l.append(M.etape("f3")))) and vues(2) == (["a3 corrigé", "a3 second"], ["n3 un", "n3 deux"], [], []) and le(sid)["fin"] == ["f1", "f2", "f3"])
+ok("… une étape ajoutée là-bas après elle : chaque ligne garde sa case, la fin passe en transition",
+   garde_tout(lambda l: l.append(M.etape("quatre", 40, ["4"]))) and vues(2) == (["a3 corrigé", "a3 second"], ["n3 un", "n3 deux"], [], ["f1", "f2", "f3"]) and le(sid)["fin"] == [])
+ok("… puis effacée : elles y reviennent", garde_tout(lambda l: l.pop()) and vues(2) == (["a3 corrigé", "a3 second"], ["n3 un", "n3 deux"], [], []) and le(sid)["fin"] == ["f1", "f2", "f3"])
+edite(sid, lambda s: s["etapes"][2].update(entre=["reste"]))
+envoie(sid)
+M.appels.clear()
+ok("… des lignes laissées dans sa transition (l'étape d'après retirée) : à leur place là-bas, avant la fin",
+   [x[0] for x in M.flat(i)][-6:] == ["n3 un", "n3 deux", "reste", "f1", "f2", "f3"] and calme())
+
+# le même message deux fois
+zero(creer=True)
+sid = fiche("61. DEUX FOIS · ONLYCHAT", [("un", 9, ["1"], ["ok", "t"]), ("deux", 9, ["2"], ["ok"]), ("trois", 9, ["3"])])
+edite(sid, lambda s: [e.update(apres=[am("ok", 50 + n), am("ok", 60 + n)], nego=["ok"]) for n, e in enumerate(s["etapes"])])
+envoie(sid)
+i = copie(sid)
+M.appels.clear()
+ok("le même message dans toutes les cases : chaque exemplaire part, une fois", [x[0] for x in M.flat(i)].count("ok") == 11 and calme())
+ok("… l'un d'eux corrigé là-bas dans la négociation : c'est elle qui change, pas un après-média",
+   garde_tout(lambda l: l[3].update(text="négo corrigée")) and vues(0) == (["ok", "ok"], ["négo corrigée"], [], ["ok", "t"]) and ss.etat_de(le(sid)) == "pareil")
+ok("… un après-média retiré là-bas : il en reste un", garde_tout(lambda l: l.pop(1)) and vues(0)[0] == ["ok"] and vues(0)[1:] == (["négo corrigée"], [], ["ok", "t"]))
+
+# un brouillon en cours
+quatre()
+edite(sid, lambda s: (s["etapes"][0]["entre"].append("à moi"), s["etapes"][0]["nego"].append("négo à moi"), s["etapes"][1]["apres"].append(am("a2 à moi", 77))))
+ok("gardé ici seulement : un après-média ou une négociation ajoutés ne partent pas", etat(sid)["etat"] == "brouillon" and not M.ecritures())
+la_dit("a1 premier")["text"], la_dit("n1 un")["text"] = "a1 corrigé pendant le brouillon", "n1 corrigée pendant le brouillon"
+relit()
+ok("… corrigés là-bas pendant ce temps : suivis à leur place, dans leur case, sans toucher au brouillon",
+   delais(0)[0] == ("a1 corrigé pendant le brouillon", 11, 1, True) and vues(0)[1] == ["n1 corrigée pendant le brouillon", "n1 deux", "négo à moi"] and vues(0)[3] == ["t1", "à moi"]
+   and vues(1)[0] == ["a2 premier", "a2 second", "a2 à moi"] and etat(sid)["etat"] == "brouillon" and not M.ecritures())
+envoie(sid)
+M.appels.clear()
+ok("… envoyé : les deux versions sont là-bas", "a2 à moi" in [x[0] for x in M.flat(i)] and "a2 à moi" in chez_oc() and "négo à moi" not in chez_oc() and calme())
+x_ = smp.extrait(le(sid))
+ok("la version mise de côté pendant un brouillon porte les quatre cases", smp.voulu(x_, {}) == smp.voulu(le(sid), {}) and x_["etapes"][0]["nego"] and x_["etapes"][0]["apres"][0]["texte"])
+edite(sid, lambda s: s["etapes"][0]["apres"][0].update(delai=99))
+ok("un délai changé : MyPuls ne le connaît pas, rien à lui envoyer ; OnlyChat, si", etat(sid)["etat"] == "pareil" and not le(sid).get("brouillon") and ss.etat_de(le(sid)) == "a_envoyer")
+
+# blancs au bord, message sans texte, trop long
+quatre()
+d = ss.lire("emma")
+d["scripts"][sid]["etapes"][0]["apres"][0]["texte"] = "a1 premier \n"
+d["scripts"][sid]["etapes"][0]["apres"].insert(1, am("", 5, "8"))
+ss._ecrire("emma", d)
+M.appels.clear()
+ok("un blanc au bord d'un après-média, un média sans texte : rien à écrire là-bas", calme())
+ok("… une ligne corrigée à côté : le blanc reste (la fiche ne passe pas « à envoyer » pour rien), le média sans texte garde sa place",
+   garde_tout(lambda l: la_dit("n1 un").update(text="n1 bis")) and [(p["texte"], p["delai"]) for p in le(sid)["etapes"][0]["apres"]] == [("a1 premier \n", 11), ("", 5), ("a1 second", 21)])
+quatre()
+ok("un texte trop long pour un après-média, écrit là-bas entre deux : il reste entier, aux chatteurs",
+   garde_tout(lambda l: l.insert(3, M.etape("x" * 1200))) and "x" * 1200 in sum(vues(0)[1:], []) and "x" * 1200 not in vues(0)[0])
+edite(sid, lambda s: None)
+ok("… et l'enregistrement ne le coupe pas", calme())
+edite(sid, lambda s: s["etapes"][1]["nego"].__setitem__(0, "y" * 1501))
+ok("une négociation trop longue pour MyPuls : dit, avec le bon numéro d'étape", any("après l’étape 2" in x and "1501" in x for x in smp.refus(le(sid), smp.voulu(le(sid), {}))))
+
+# la copie éteinte : rien n'est écrit là-bas
+zero()
+sid = fiche("62. ETEINT · ONLYCHAT", QUATRE)
+edite(sid, lambda s: s["etapes"][0].update(apres=[am("a")], nego=["n"]))
+envoie(sid)
+relit()
+ok("« Copier aussi sur MyPuls » éteint : l'après-média part chez OnlyChat, rien n'est écrit là-bas", '"a"' in chez_oc() and not M.ecritures() and not M.scripts)
+
+# relié par le nom, réuni, repris d'OnlyChat : jamais deux fois la même ligne
+zero()
+sid = fiche(NUIT, [("un", 10, ["1"], ["t"]), ("deux", 10, ["2"])])
+edite(sid, lambda s: (s["etapes"][0].update(apres=[am("a", 44)], nego=["n"]), s["etapes"][1].update(apres=[am("z", 45)])))
+envoie(sid)
+i = M.pose(NUIT, [("un", 10, ["1"]), ("a", 0, []), ("n", 0, []), ("t", 0, []), ("deux", 10, ["2"]), ("z", 0, []), ("fin", 0, [])])
+smp.reglage("emma", True)
+M.appels.clear()
+ok("relié par le nom à un script qui porte déjà ces messages : chacun dans sa case, une fois, délais gardés, rien d'écrit",
+   calme() and vues(0) == (["a"], ["n"], [], ["t"]) and delais(1) == [("z", 45, 0, True)] and le(sid)["fin"] == ["fin"] and ss.etat_de(le(sid)) == "pareil")
+zero()
+i = M.pose(NUIT, [("un", 10, ["1"]), ("a", 0, []), ("t", 0, []), ("deux", 10, ["2"]), ("z", 0, []), ("fin", 0, [])])
+F.pose({"name": "50. NUIT", "description": "", "strictCooldownAfterFullBuy": False, "scriptTimeoutHours": 1.5,
+        "steps": [{"message": m, "price": 1000, "mediaIds": [f"oc{k}"], "preMediaText": "", "hasDiscount": False, "discountedPrice": 0, "approxMessagesToNextStep": "normal",
+                   "autoAdvanceAfterPaid": False, "waitBeforeVideo": True, "postMessages": [{"order": 0, "text": a, "delaySeconds": 40 + k, "mediaIds": []}]}
+                  for k, (m, a) in enumerate((("un", "a"), ("deux", "z")), 1)]})
+relit()
+sid = next(iter(ss.lire("emma")["scripts"]))
+M.appels.clear()
+smp.reglage("emma", True)
+if le(sid).get("conflit"):
+    muet(ss.agir, "emma", "garder", sid, "onlychat")
+ok("la copie de MyPuls d'abord, puis le script d'OnlyChat qui dit les mêmes après-médias : pas en double chez les chatteurs",
+   len(ss.lire("emma")["scripts"]) == 1 and calme() and vues(0) == (["a"], [], [], ["t"]) and [x[:2] for x in delais(1)] == [("z", 42)] and le(sid)["fin"] == ["fin"])
+
+
+class Liste:
+    """MyPuls réduit à sa liste de messages, pour essayer l'aller et le retour seuls."""
+    def __init__(self, s):
+        self.n, self.l = 1000, []
+        for w in smp.voulu(s, {})["lignes"]:
+            self.l.append(self.etape(w["texte"], w["medias"]))
+            if "cle" in w:
+                next(e for e in s["etapes"] if e["cle"] == w["cle"])["mp_id"] = self.l[-1]["id"]
+
+    def etape(self, t, medias=()):
+        self.n += 1
+        return {"id": str(self.n), "text": t, "price": 0, "media_ids": list(medias)}
+
+    def lire(self):
+        return ss._de_mypuls({"id": 1, "name": "x"}, {"steps": self.l}) or ss._vide("x")
+
+
+def quatre_au_hasard(n):
+    """Des gestes là-bas, un brouillon ici une fois sur deux : rien de perdu, rien en double, l'ordre de MyPuls, et aucune ligne des chatteurs chez OnlyChat."""
+    for g in range(n):
+        r = random.Random(g)
+        s, k = ss._vide("x"), [0]
+
+        def mot(p):
+            k[0] += 1
+            return f"{p}{k[0]} " + "".join(r.choice("abcdefgh ") for _ in range(12)).strip()
+        for q in range(r.randint(1, 4)):
+            e = ss._etape(f"étape {q}", 0, [str(q + 1)], [mot("t") for _ in range(r.randint(0, 3))])
+            e.update(nego=[mot("n") for _ in range(r.randint(0, 2))], apres=[am(mot("a"), r.randint(1, 99), *["9"] * r.randint(0, 1)) for _ in range(r.randint(0, 4))],
+                     chauffe=e["entre"][:r.randint(0, len(e["entre"]))])
+            s["etapes"].append(e)
+        s["debut"], s["fin"] = [mot("d")], [mot("f") for _ in range(r.randint(0, 2))]
+        smp.fin_unique(s)
+        ss._cases({"scripts": {"x": s}})
+        la = Liste(s)
+        base, tel = ss._vu(la.lire()), copy.deepcopy(s)
+        ss._suivre(s, la.lire(), {}, base)
+        if s != tel:
+            return g, "relu sans changement, la fiche a bougé"
+        e = r.choice(s["etapes"])
+        moi = r.choice([None, None, "nego", "entre", "apres"])
+        if moi:
+            e[moi].append(am("moi", 77) if moi == "apres" else "moi")
+        for _ in range(r.randint(1, 3)):
+            avant, l = copy.deepcopy(s), la.l
+            for _ in range(r.choice([1, 1, 3])):
+                j, geste = r.randrange(len(l)), r.randrange(7)
+                if geste <= 1 and not l[j]["media_ids"]:
+                    l[j]["text"] = l[j]["text"][:-3] + " bis" if geste else mot("eux")
+                elif geste == 2:
+                    l.insert(r.randint(0, len(l)), la.etape(mot("eux")))
+                elif geste == 3 and not l[j]["media_ids"] and len(l) > 2:
+                    l.pop(j)
+                elif geste == 4:
+                    l.insert(r.randint(0, len(l) - 1), l.pop(j))
+                elif geste == 5 and l[j]["media_ids"] and sum(1 for x in l if x["media_ids"]) > 1:
+                    l.pop(j)
+                elif geste == 6:
+                    l.insert(r.randint(0, len(l)), la.etape(mot("eux"), ["55"]))
+            sm = la.lire()
+            ss._suivre(s, sm, {}, base)
+            ss._cases({"scripts": {"x": s}})
+            base = ss._vu(sm)
+            ici, eux = [w["texte"] for w in smp.voulu(s, {})["lignes"]] + s["orphelins"], [x["text"] for x in l]
+            if (not moi and ici != eux) or any(ici.count(x) != 1 for x in eux) or (moi and "moi" not in ici):
+                return g, "perdu, en double, ou dans un autre ordre", eux, ici
+            vieux = {p["texte"]: p for e in avant["etapes"] for p in e["apres"]}
+            dit = {x for e in avant["etapes"] for x in e["nego"] + e["entre"]} | {*avant["debut"], *avant["fin"], *avant["orphelins"]}
+            for p in [p for e in s["etapes"] for p in e["apres"]]:
+                v = vieux.get(p["texte"])
+                if p["texte"] in dit or (v and (v["delai"], v["medias"]) != (p["delai"], p["medias"])):
+                    return g, "une ligne des chatteurs est devenue un après-média, ou un délai s'est perdu", p
+    return None
+
+
+r_ = quatre_au_hasard(4000)
+ok(f"de 4 000 scripts retouchés au hasard sur MyPuls : rien de perdu ni en double, son ordre, et rien des chatteurs chez OnlyChat ({r_})", r_ is None)
+zero()
+
 # =============================================================== le hasard ====
 # Des suites qui mêlent : écrire sur le site, envoyer, relire, changer là-bas,
 # trancher un choix, couper, redémarrer ; pendant ce temps MyPuls limite, perd
 # des réponses, et quelqu'un y travaille entre deux écritures du site.
 
-_MEM = {}
+_MEM, FAUX = {}, set()
+
+
+def devenue_apres(avant, s):
+    """À chaque écriture de la fiche : ce qui n'aurait jamais dû devenir un après-média (il partirait chez OnlyChat), ou y a perdu son délai ou son média."""
+    dit, d_apres = set(), {p["texte"].strip() for e in (avant or {}).get("etapes") or [] for p in e["apres"]}
+    if avant:
+        dit = {x.strip() for e in avant["etapes"] for x in e["nego"] + e["entre"]} | {x.strip() for k in ("debut", "fin", "orphelins") for x in avant[k]}
+    for p in [p for e in s["etapes"] for p in e["apres"]]:
+        x = p["texte"].strip()
+        if x in dit - d_apres:
+            yield f"« {x} », une ligne des chatteurs, est devenue un après-média"
+        if x.startswith("après ") and (p["delai"], len(p["medias"])) != (40 + int(x[6:]), int(x[6:]) % 2):
+            yield f"« {x} » a perdu son délai ou son média : {p}"
+
+
 _reglages_disque = smp._reglages
 
 
@@ -2049,6 +2385,8 @@ def _memoire(oui):
     def ecrire(cle, d):
         FIL()
         ss._cases(d)
+        for sid, s in d["scripts"].items():
+            FAUX.update(devenue_apres(json.loads(_MEM.get(cle) or "{}").get("scripts", {}).get(sid), s))
         _MEM[cle] = json.dumps(d)
         FIL()
     ss.lire = lambda cle: {**copy.deepcopy(vide), **json.loads(_MEM.get(cle) or "{}")}
@@ -2064,6 +2402,8 @@ class Suite:
         ss._MYPULS, oc.appeler = M, F
         redemarre()
         _MEM.clear()
+        FAUX.clear()
+        self.m = 0
         smp.ACTIF = True
         self.creer = self.r.random() < .8
         _MEM["_mypuls"] = json.dumps({"emma": {"creer": self.creer}})
@@ -2109,7 +2449,17 @@ class Suite:
                     e["message"] = r.choice(["", "x" * 501])
             for e in s["etapes"]:               # (sans tirer un nombre de plus : les suites restent celles d'avant)
                 e["chauffe"] = e["entre"][:self.n % (len(e["entre"]) + 1)]
-        self.nous |= {t for e in edite(sid, faire)["etapes"] for t in (e["message"], *e["entre"]) if t}
+                self.m += 1                     # … et des après-médias, des négociations : ajoutés, corrigés, retirés
+                quoi, k = self.m % 7, self.m
+                if quoi in (0, 3):
+                    e["apres"].insert(k % (len(e["apres"]) + 1), {"id": "", "texte": f"après {k}", "delai": 40 + k, "medias": [{"src": "mym", "id": "9"}] * (k % 2)})
+                elif quoi in (1, 5):
+                    e["nego"].insert(k % (len(e["nego"]) + 1), "bleu" if k % 4 == 0 else f"négo {k}")
+                elif quoi == 2 and e["apres"]:
+                    e["apres"][k % len(e["apres"])].update(texte=f"après {k}", delai=40 + k, medias=[{"src": "mym", "id": "9"}] * (k % 2))
+                elif quoi == 4 and len(e["nego"]) + len(e["apres"]) > 2:
+                    (e["nego"] or e["apres"]).pop()
+        self.nous |= {t for e in edite(sid, faire)["etapes"] for t in (e["message"], *e["entre"], *e["nego"], *(p["texte"] for p in e["apres"])) if t}
 
     def la_bas(self, faux=None, i=None):
         """Quelqu'un d'autre, sur MyPuls. Ses textes à lui ne doivent jamais se perdre."""
@@ -2206,6 +2556,7 @@ class Suite:
             if t not in la_bas and t not in self.otes and json.dumps(t, ensure_ascii=False) not in texte:
                 faux.append(f"« {t} », écrit là-bas, a disparu")
         faux += [f"« {t[:20]} », écrit ici, a disparu" for t in self.nous if json.dumps(t)[1:-1] not in json.dumps(d)]
+        faux += sorted(FAUX) + F.fautes
         faux += [f"la chauffe n'est pas le début de ses lignes : {e}" for s in d["scripts"].values() for e in s["etapes"]
                  if "chauffe" in e and (not e["chauffe"] or e["entre"][:len(e["chauffe"])] != e["chauffe"])]
         self.etats = []
@@ -2251,7 +2602,17 @@ class Suite:
             BOUT[e["etat"]] = BOUT.get(e["etat"], 0) + 1
             if e["etat"] == "refus":
                 RAISONS[re.sub(r"\d+", "N", e["raison"])[:90]] = RAISONS.get(re.sub(r"\d+", "N", e["raison"])[:90], 0) + 1
-        return faux + M.fautes
+        # tout est copié : relire, même après un redémarrage, n'écrit plus rien et ne change plus la fiche
+        if all(etat(sid)["etat"] == "pareil" for sid in self.sids):
+            avant = [fixe(sid) for sid in self.sids]
+            M.appels.clear()
+            for _ in range(2):
+                redemarre()
+                H.sleep(700)
+                relit()
+            if M.ecritures() or [fixe(sid) for sid in self.sids] != avant:
+                faux.append(f"relu sans que rien ait changé : {M.ecritures()[:2]}, ou la fiche a bougé")
+        return faux + M.fautes + sorted(FAUX) + F.fautes
 
 
 BOUT, RAISONS = {}, {}

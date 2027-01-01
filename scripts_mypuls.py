@@ -89,6 +89,10 @@ def _t(v: Any) -> str:
     return ss._texte(v, 3000).strip()
 
 
+#: Le nom de chaque case, dans le titre de ses lignes là-bas.
+CASES = {"debut": "Préchauffe", "apres": "Après le média", "nego": "Négociation", "chauffe": "Chauffe", "entre": "Transition", "fin": "Après le script"}
+
+
 def voulu(s: Dict[str, Any], inverse: Dict[str, str]) -> Dict[str, Any]:
     """Le script du site tel que MyPuls doit le porter : son nom, et la suite
     des messages. Une ligne qui a une `cle` est une étape ; les autres sont les
@@ -96,17 +100,15 @@ def voulu(s: Dict[str, Any], inverse: Dict[str, str]) -> Dict[str, Any]:
     scripts_site._de_mypuls."""
     out: List[Dict[str, Any]] = []
 
-    def bleues(l: Any, case: str, chauffe: Any = None) -> None:
+    def bleues(l: Any) -> None:
         # le titre n'est lu que par l'équipe : la case d'abord, pour savoir quand s'en servir
-        l = [x for x in map(_t, l or []) if x]
-        n = len(ss._chauffe(chauffe, l)) if chauffe else 0
-        out.extend({"texte": x, "prix": 0, "medias": [], "titre": ("Chauffe" if k < n else case) + " · " + " ".join(x[:40].split())} for k, x in enumerate(l))
-    bleues(s.get("debut"), "Préchauffe")
+        out.extend({"texte": _t(x), "prix": 0, "medias": [], "titre": CASES[c] + " · " + " ".join(_t(x)[:40].split())} for x, c in l if _t(x))
+    bleues((x, "debut") for x in s.get("debut") or [])
     for n, e in enumerate(s["etapes"], 1):
         out.append({"cle": e["cle"], "mp_id": e.get("mp_id") or "", "titre": f"Étape {n}", "texte": _t(e["message"]), "prix": prix(e["prix"]),
                     "medias": [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]})
-        bleues(e.get("entre"), "Transition", e.get("chauffe"))
-    bleues(s.get("fin"), "Après le script")
+        bleues(ss._lignes_de(e))
+    bleues((x, "fin") for x in s.get("fin") or [])
     return {"nom": s["nom"].strip(), "lignes": out, "a_part": [_t(x) for x in s.get("orphelins") or []]}
 
 
@@ -254,7 +256,7 @@ def extrait(s: Dict[str, Any]) -> Dict[str, Any]:
     """Ce que MyPuls connaît d'une fiche, et le numéro de cette version : de
     quoi la porter encore quand la fiche, elle, a changé."""
     return copy.deepcopy({"v": s.get("v", 1), "nom": s["nom"], **{k: s.get(k) or [] for k in ("debut", "fin", "orphelins")},
-                          "etapes": [{"mp_id": "", "entre": [], **{k: e[k] for k in ("cle", "mp_id", "message", "prix", "medias", "entre", "chauffe") if k in e}} for e in s["etapes"]]})
+                          "etapes": [{"mp_id": "", "entre": [], **{k: e[k] for k in ("cle", "mp_id", "message", "prix", "medias", "apres", "nego", "entre", "chauffe") if k in e}} for e in s["etapes"]]})
 
 
 def _source(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:

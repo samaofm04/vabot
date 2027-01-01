@@ -4872,7 +4872,7 @@ ok("… le gris n'enlève pas le flou des photos (posé sur le cadre, jamais sur
 ok("les textes de la colonne et du gris existent dans les deux langues",
    all(js_.count(f"{k_}: '") == 2 for k_ in "descs descsAide descsTout descsN descs1 descs0 descsLit descsPas descsVide dejaEtape dejaScript dejaLa dejaIci".split()))
 
-# --- trois cases par étape pour les chatteurs : négociation, chauffe, transition (sa demande du 01/01/2027)
+# --- quatre cases par étape pour les chatteurs : après le média, négociation, chauffe, transition (ses demandes du 01/01/2027)
 a_zero()
 F.appels.clear()
 s_, r = post("ajouter", m="emma", nom="130. CASES · ONLYCHAT")
@@ -4932,7 +4932,8 @@ if shutil.which("node"):
     i_, k_ = js_.index("  var FR_T = {"), js_.index("  var T = EN ? EN_T : FR_T;")
     r_ = subprocess.run(["node", "-e", js_[i_:k_] + "var T, r = [];\n" + fonctions_("h", "dit", "plat", "horsOC", "versMp", "bleu", "cadre", "entre", "lignes", "lecture", "cases", "propre") + """
 function ic() { return ''; } function vign() { return ''; } function sous(x) { return x + ' €'; }
-function e(m, nego, entre, chauffe) { return { message: m, avant: '', prix: 9, promo: false, prix_promo: 0, medias: [], apres: [], nego: nego, entre: entre, chauffe: chauffe }; }
+function a(t, n) { return { id: 'p' + n, texte: t, delai: n, medias: [] }; }
+function e(m, nego, entre, chauffe) { return { message: m, avant: '', prix: 9, promo: false, prix_promo: 0, medias: [], apres: [a(m + ' AM1', 11), a(m + ' AM2', 22)], nego: nego, entre: entre, chauffe: chauffe }; }
 function neuf(mypuls) { D = { mypuls: mypuls, model: 'm', models: [{ cle: 'm', plateforme: 'mym', relie: true, onlychat: true }] };
   E = { cle: 'k', nom: 'N', marque: true, debut: ['PRE'], fin: ['FIN'], etapes: [e('UN', ['NEG'], ['C1', 'C2', 'T1', 'C1'], ['C1', 'C2']), e('DEUX', ['NEG2'], ['RESTE'], undefined)] }; E.etapes.forEach(cases); }
 var D, E, clair = true;
@@ -4942,36 +4943,70 @@ function lu(x) { return x.replace(/placeholder="[^"]*"/g, '').replace(/aria-labe
   neuf({ ici: true, creer: false }); r[r.length - 1].push(lu(entre(E.etapes[0], 0, 2)));
   neuf({ ici: true, creer: true }); E.mp = { id: '1' }; E.porte = { etat: 'absent' }; r[r.length - 1][10] += lu(entre(E.etapes[0], 0, 2));
   neuf({ ici: true, creer: true }); E.etapes[1].entre = []; r[r.length - 1].push(lu(entre(E.etapes[1], 1, 2)));
-  E.etapes[0].prix = 0; E.etapes[0].nego = []; E.etapes[1].prix = '0'; E.etapes[1].nego = []; var l = [lu(entre(E.etapes[0], 0, 2)), entre(E.etapes[1], 1, 2)];
-  E.etapes[1].prix = '9,5'; l.push(lu(entre(E.etapes[1], 1, 2))); E.etapes[1].prix = ''; E.etapes[1].nego = ['GARDEE']; l.push(lu(entre(E.etapes[1], 1, 2))); r[r.length - 1].push(l); });
+  E.etapes[0].apres = []; E.etapes[1].apres = []; E.etapes[0].prix = 0; E.etapes[0].nego = []; E.etapes[1].prix = '0'; E.etapes[1].nego = []; var l = [lu(entre(E.etapes[0], 0, 2)), entre(E.etapes[1], 1, 2)];
+  E.etapes[1].prix = '9,5'; l.push(lu(entre(E.etapes[1], 1, 2))); E.etapes[1].prix = ''; E.etapes[1].nego = ['GARDEE']; l.push(lu(entre(E.etapes[1], 1, 2)));
+  E.etapes[1].prix = 0; E.etapes[1].nego = []; E.etapes[1].apres = [a('SEUL', 5)]; l.push(lu(entre(E.etapes[1], 1, 2))); l.push(lu(lecture())); l.push(entre(E.etapes[1], 1, 2)); r[r.length - 1].push(l); });
 console.log(JSON.stringify(r));"""], capture_output=True, text=True)
     if r_.returncode:
         print(r_.stderr[-900:])
     fr_, en_ = json.loads(r_.stdout or "[[],[]]") or [[], []]
-    fr_, en_ = (fr_ or [""] * 12 + [[""] * 4]), (en_ or [""] * 12 + [[""] * 4])
+    fr_, en_ = (fr_ or [""] * 12 + [[""] * 7]), (en_ or [""] * 12 + [[""] * 7])
 
     def ordre_(texte, *mots):
         places = [texte.find(m) for m in mots]
         return -1 not in places and places == sorted(places)
     ok("l'écran range chaque ligne dans sa case, et rend une seule liste à l'enregistrement : la chauffe d'abord, puis la transition",
        fr_[:5] == [["C1", "C2"], ["T1", "C1"], [], ["C1", "C2", "T1", "C1"], ["C1", "C2"]])
-    ok("trois cases, dans l'ordre où le chatteur s'en sert, et chacune dit de quelle étape elle parle",
-       ordre_(fr_[5], "Entre l’étape 1 et l’étape 2", "Négociation", "S’il hésite sur l’étape 1", "NEG", "Chauffe", "avant l’étape 2", "C1", "C2", "Transition", "Pour amener l’étape 2", "T1")
-       and ordre_(en_[5], "Between step 1 and step 2", "Negotiation", "hesitates on step 1", "NEG", "Warm-up", "before step 2", "C1", "Transition", "lead into step 2", "T1"))
-    ok("après la dernière étape : la négociation seule ; des lignes y restent (l'étape d'après retirée), elles se voient",
-       ordre_(fr_[6], "Après l’étape 2", "Négociation", "NEG2", "Chauffe", "Transition", "RESTE") and "étape 3" not in fr_[6] + fr_[9]
-       and ordre_(fr_[11], "Après l’étape 2", "Négociation", "NEG2") and "Chauffe" not in fr_[11] and "Transition" not in fr_[11])
+    ok("quatre cases, dans l'ordre où le chatteur s'en sert, et chacune dit de quelle étape elle parle",
+       ordre_(fr_[5], "Entre l’étape 1 et l’étape 2", "Après le média", "Juste après l’envoi, pour le faire réagir. Les mêmes que sur OnlyChat.", "UN AM1", "UN AM2", "Négociation", "S’il hésite sur l’étape 1", "NEG", "Chauffe", "avant l’étape 2", "C1", "C2", "Transition", "Pour amener l’étape 2", "T1")
+       and ordre_(en_[5], "Between step 1 and step 2", "After the media", "Right after it is sent, to get him to react. The same ones as on OnlyChat.", "UN AM1", "UN AM2", "Negotiation", "hesitates on step 1", "NEG", "Warm-up", "before step 2", "C1", "Transition", "lead into step 2", "T1"))
+    ok("après la dernière étape : l'après-média et la négociation seuls ; des lignes y restent (l'étape d'après retirée), elles se voient",
+       ordre_(fr_[6], "Après l’étape 2", "Après le média", "DEUX AM1", "Négociation", "NEG2", "Chauffe", "Transition", "RESTE") and "étape 3" not in fr_[6] + fr_[9]
+       and ordre_(fr_[11], "Après l’étape 2", "Après le média", "DEUX AM1", "Négociation", "NEG2") and "Chauffe" not in fr_[11] and "Transition" not in fr_[11])
     ok("étape gratuite : rien à négocier, la case n'est pas là (ni le cadre vide après la dernière) ; un prix tapé la ramène, et des lignes déjà écrites se voient toujours",
-       "Négociation" not in fr_[12][0] and ordre_(fr_[12][0], "aussi sur MyPuls", "Chauffe", "Transition") and "sauf la négociation" not in fr_[12][0]
-       and fr_[12][1] == "" and ordre_(fr_[12][2], "Après l’étape 2", "Négociation") and ordre_(fr_[12][3], "Négociation", "GARDEE"))
-    ok("copié sur MyPuls, l'écran ne dit plus « seulement sur YouLab » (sauf de ce qui n'y part pas)",
-       "aussi sur MyPuls, sauf la négociation" in fr_[5] and "aussi sur MyPuls, sauf la négociation" in fr_[6] and "seulement sur YouLab" in fr_[11] and "aussi sur MyPuls" in fr_[7] and "seulement sur YouLab" in fr_[8]
+       "Négociation" not in fr_[12][0] and ordre_(fr_[12][0], "aussi sur MyPuls", "Après le média", "Chauffe", "Transition")
+       and fr_[12][1] == "" and ordre_(fr_[12][4], "Après l’étape 2", "Après le média", "SEUL") and "Négociation" not in fr_[12][4] and ordre_(fr_[12][2], "Après l’étape 2", "Négociation") and ordre_(fr_[12][3], "Négociation", "GARDEE"))
+    ok("copié sur MyPuls, l'écran ne dit plus « seulement sur YouLab » (sauf des messages à replacer), et plus d'exception pour la négociation",
+       all("aussi sur MyPuls|" in fr_[k_] and "sauf" not in fr_[k_] for k_ in (5, 6, 7, 11)) and "seulement sur YouLab" in fr_[8]
        and fr_[10].count("seulement sur YouLab") == 2 and "aussi sur MyPuls" not in fr_[10])
-    ok("le chatteur lit tout dans l'ordre : préchauffe, étape 1, sa négociation, la chauffe, la transition, étape 2, la fin",
-       ordre_(fr_[9], "Préchauffe", "PRE", "Étape 1", "UN", "Négociation", "NEG", "Chauffe", "C1", "C2", "Transition", "T1", "Étape 2", "DEUX", "NEG2", "Après le script", "FIN")
+    ok("le chatteur lit tout dans l'ordre : préchauffe, étape 1, ses après-médias (le délai dessous), sa négociation, la chauffe, la transition, étape 2, la fin",
+       ordre_(fr_[9], "Préchauffe", "PRE", "Étape 1", "UN", "Après le média", "UN AM1", "après 11 s", "UN AM2", "après 22 s", "Négociation", "NEG", "Chauffe", "C1", "C2", "Transition", "T1", "Étape 2", "DEUX", "DEUX AM1", "NEG2", "Après le script", "FIN")
        and "undefined" not in " ".join(fr_[5:12] + en_[5:12] + fr_[12] + en_[12]) and "{" not in " ".join(fr_[5:12] + en_[5:12] + fr_[12] + en_[12]))
-ok("les textes des trois cases existent dans les deux langues",
-   all(len(re.findall(rf"\b{k_}: '", js_)) == 2 for k_ in "prechauffe prechauffeVide chauffe chauffeVide passage passageVide nego negoVide negoIci chauffeIci passageIci bleuPour bleuMp bleuMpSauf".split()))
+    ok("… une étape sans après-média n'en montre pas le titre", fr_[12][5].count("Après le média") == 1 and en_[12][5].count("After the media") == 1 and "OnlyChat" not in fr_[12][5])
+    ok("la case « Après le média » écrit dans les mêmes champs que la carte de l'étape", 'data-p="etapes.1.apres.0.texte"' in fr_[12][6] and 'data-c="etapes.1.apres"' in fr_[12][6] and "[object" not in fr_[12][6])
+
+    # le miroir entre les deux champs, ajouter et retirer : avec les vrais gestes de l'écran
+    def bout_(debut, fin):
+        k_ = js_.index(debut)
+        return js_[k_:js_.index(fin, k_)]
+    r_ = subprocess.run(["node", "-e", "var T = {}, G = {}, touche, filtre, dessine = 0, E = { etapes: [{ prix: 9, nego: ['n'], apres: [{ id: 'p1', texte: 'un', delai: 11, medias: [{ id: '9' }] }] }] };\n"
+                         + fonctions_("lire", "poser", "change", "nouvelApres") + """
+function dessiner() { dessine++; } function entre() { dessine++; return ''; }
+var carte = { dataset: { p: 'etapes.0.apres.0.texte' }, value: 'un', matches: non }, bleue = { dataset: { p: 'etapes.0.apres.0.texte' }, value: 'un', matches: non }, autre = { dataset: { p: 'etapes.0.nego.0' }, value: 'n', matches: non }, champs = [carte, bleue, autre], vise = [], ecoute;
+function non() { return false; }
+var root = { querySelector: function (q) { vise.push(q); return { focus: function () {}, textContent: '' }; }, addEventListener: function (x, f) { ecoute = f; },
+  querySelectorAll: function (q) { return champs.filter(function (c) { return q === '[data-p="' + c.dataset.p + '"]'; }); } };
+""" + bout_("  root.addEventListener('input'", "  root.addEventListener('change'") + "var A = {\n" + bout_("    apres: function (b)", "    choisir: function (b)") + """};
+var r = [];
+bleue.value = 'tapé en bleu'; ecoute({ target: bleue }); r.push([E.etapes[0].apres[0].texte, carte.value, autre.value, dessine, touche]);
+carte.value = 'tapé dans la carte'; ecoute({ target: carte }); r.push([E.etapes[0].apres[0].texte, bleue.value, E.etapes[0].apres[0].delai, dessine]);
+A.bleu({ dataset: { c: 'etapes.0.apres' } }); r.push([E.etapes[0].apres[1], vise[vise.length - 1]]);
+A.bleu({ dataset: { c: 'etapes.0.nego' } }); r.push([E.etapes[0].nego, vise[vise.length - 1]]);
+A.ote({ dataset: { c: 'etapes.0.apres', i: '0' } }); r.push(E.etapes[0].apres.length);
+A.apres({ dataset: { i: '0' } }); r.push(E.etapes[0].apres[1]);
+console.log(JSON.stringify(r));"""], capture_output=True, text=True)
+    if r_.returncode:
+        print(r_.stderr[-900:])
+    m_ = json.loads(r_.stdout or "null") or [[None] * 5] * 6
+    ok("taper un après-média dans sa case ou dans la carte de l'étape : l'autre champ suit, sans redessiner la page (le curseur reste), et rien d'autre ne bouge",
+       m_[0] == ["tapé en bleu", "tapé en bleu", "n", 0, True] and m_[1] == ["tapé dans la carte", "tapé dans la carte", 11, 0])
+    neuf_ = {"id": "", "texte": "", "delai": 30, "medias": []}
+    ok("… ajouté depuis la case : un vrai message d'après (même délai que le bouton de la carte), le curseur dans la case ; retiré aussi",
+       m_[2] == [neuf_, '.ent [data-p="etapes.0.apres.1.texte"]'] and m_[3] == [["n", ""], '.ent [data-p="etapes.0.nego.1"]'] and m_[4] == 1 and m_[5] == neuf_)
+ok("les colonnes des cases : sur la largeur du cadre, jamais trois et une", ".egs{grid-template-columns:repeat(2,minmax(0,1fr))}" in css_ and "grid-auto-flow:column" in css_ and "container-type:inline-size" in css_)
+ok("le petit guide de la page parle des quatre cases", all(f"[T.{k_}, T." in js_ for k_ in ("apresMedia", "nego", "chauffe", "passage")))
+ok("les textes des quatre cases existent dans les deux langues",
+   all(len(re.findall(rf"\b{k_}: '", js_)) == 2 for k_ in "prechauffe prechauffeVide chauffe chauffeVide passage passageVide nego negoVide negoIci chauffeIci passageIci bleuPour bleuMp apresMedia apresMediaIci apresMediaOc".split()) and "bleuMpSauf" not in js_)
 
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):
