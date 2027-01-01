@@ -14,6 +14,14 @@
     tauxDebut: 'Début', tauxFin: 'Fin', tauxDates: 'Du lundi au dimanche, heure de Paris', tauxLimite: 'Choisis de 1 à 366 jours inclus, heure de Paris.', tauxVoir: 'Afficher',
     objectif: 'Objectif', evolution: 'Évolution', point: 'point', points: 'points', tauxCourbe: '8 dernières semaines', tauxVide: 'Aucune offre', tauxPanne: 'Pas de chiffre',
     achat: 'achat', achats: 'achats', offre: 'offre', offres: 'offres', tauxCompte: '{n} {achat} sur {m} {offre}', tauxPetit: 'Moins de 10 offres', tauxBas: 'Sous l’objectif', tauxHaut: 'Objectif atteint',
+    blocages: 'Où les fans bloquent', blocLecture: 'Lecture en cours…', blocRien: 'Aucun blocage détecté sur cette période.',
+    blocPriorites: 'À réparer, le plus important d’abord', blocPeu: 'Pas assez d’envois pour juger', blocMarche: 'Ça marche',
+    blocPremier: '1er envoi payant', blocNumero: 'Étape {n} sur OnlyChat', blocJamais: '0 envoi', blocSansOffre: '0 envoi payant',
+    blocChute: '{n} sur {m} n’y arrivent pas', blocSuite: 'Envois par étape jusqu’au 1er envoi payant', envoi: 'envoi', envois: 'envois',
+    voirScript: 'Voir le script', blocConseil: 'Conseil', blocFin: 'Une seule réparation à la fois, puis on compare après 2 semaines.',
+    conseil_prix: 'Baisser le prix ou refaire le message. Tester un seul changement à la fois.', conseil_message: 'Refaire le message.',
+    conseil_chute: 'Réduire le nombre d’envois gratuits ou écrire des messages qui donnent envie de répondre.',
+    conseil_hausse: 'Essayer un prix un peu plus haut.', conseil_attendre: 'Attendre, ne rien changer.',
     scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier OnlyChat', nouveau: 'Nouveau script',
     actif: 'Actif', allumeSur: 'Allumé ou éteint', actifOC: 'Allumé sur OnlyChat', nom: 'Nom', etapes: 'Étapes', sansDossier: 'Sans dossier', lesOC: 'Scripts ONLYCHAT', horsDossier: 'Pas dans un dossier OnlyChat',
     script: 'script', script_s: 'scripts', gratuit: 'Gratuit', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
@@ -69,6 +77,14 @@
     tauxDebut: 'Start', tauxFin: 'End', tauxDates: 'Monday to Sunday, Paris time', tauxLimite: 'Choose 1 to 366 days inclusive, Paris time.', tauxVoir: 'Apply',
     objectif: 'Target', evolution: 'Change', point: 'percentage point', points: 'percentage points', tauxCourbe: 'Last 8 weeks', tauxVide: 'No offers', tauxPanne: 'No data',
     achat: 'purchase', achats: 'purchases', offre: 'offer', offres: 'offers', tauxCompte: '{n} {achat} out of {m} {offre}', tauxPetit: 'Fewer than 10 offers', tauxBas: 'Below target', tauxHaut: 'Target met',
+    blocages: 'Where fans drop off', blocLecture: 'Loading…', blocRien: 'No issues detected during this period.',
+    blocPriorites: 'What to fix first', blocPeu: 'Too few messages sent to judge', blocMarche: 'What’s working',
+    blocPremier: 'First paid message', blocNumero: 'Step {n} on OnlyChat', blocJamais: '0 messages sent', blocSansOffre: '0 paid messages sent',
+    blocChute: '{n} out of {m} drop off', blocSuite: 'Messages sent at each step up to the first paid message', envoi: 'message sent', envois: 'messages sent',
+    voirScript: 'View script', blocConseil: 'Tip', blocFin: 'Make one change at a time, then compare results after 2 weeks.',
+    conseil_prix: 'Lower the price or rewrite the message. Test one change at a time.', conseil_message: 'Rewrite the message.',
+    conseil_chute: 'Send fewer free messages or write messages that invite a reply.',
+    conseil_hausse: 'Try a slightly higher price.', conseil_attendre: 'Wait and leave the script as it is.',
     scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New OnlyChat folder', nouveau: 'New script',
     actif: 'Active', allumeSur: 'On or off', actifOC: 'Turned on at OnlyChat', nom: 'Name', etapes: 'Steps', sansDossier: 'No folder', lesOC: 'ONLYCHAT scripts', horsDossier: 'Not in an OnlyChat folder',
     script: 'script', script_s: 'scripts', gratuit: 'Free', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
@@ -380,8 +396,8 @@
     // Ces dates sont déjà des jours de Paris, même si le téléphone est ailleurs.
     return (annee ? completTaux : jourTaux).format(new Date(j + 'T00:00:00Z'));
   }
-  function compteTaux(b) {
-    return dit(T.tauxCompte, { n: b.achats, m: b.offres, achat: (EN ? b.achats !== 1 : b.achats > 1) ? T.achats : T.achat, offre: b.offres === 1 ? T.offre : T.offres });
+  function compteTaux(b, unite) {
+    return dit(T.tauxCompte, { n: b.achats, m: b.offres, achat: (EN ? b.achats !== 1 : b.achats > 1) ? T.achats : T.achat, offre: unite || (b.offres === 1 ? T.offre : T.offres) });
   }
   function valeurTaux(b, attente, objectif) {
     if (!b || b.taux == null) {
@@ -425,6 +441,39 @@
       (l.some(function (c) { return !c.attente && !c.bilan; }) ? '<small>? ' + T.tauxPanne + '</small> ' : '') +
       (l.some(function (c) { return c.bilan && !c.bilan.offres; }) ? '<small>— ' + T.tauxVide + '</small>' : '') + '</div>';
   }
+  function blocages(d) {
+    var fer = ouverts.blocages === false, b = d.blocages, p = d.periode;
+    var titre = '<button class="pli tx-pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="blocages" aria-expanded="' + !fer + '">' +
+      ic('fleche') + '<b>' + T.blocages + '</b>' + (p ? '<small>' + dateTaux(p.debut, true) + ' – ' + dateTaux(p.fin, true) + '</small>' : '') + '</button>';
+    if (fer) { return titre; }
+    if (!b) { return titre + '<small role="status">' + (!lectureTaux.d || d.attente_scripts ? T.blocLecture : T.tauxPanne) + '</small>'; }
+    function groupe(lignes, nom, classe) {
+      var cartes = lignes.map(function (l) {
+        var s = trouver(l.cle);
+        // /etat peut déjà avoir reçu une extinction ou une suppression.
+        if (!s || !s.actif || !s.oc_id || s.etat === 'absent' || s.prive) { return ''; }
+        var lieu = h(s.nom), chiffre = '', detail = '', conseil = '';
+        if (l.numero) { lieu += ' · ' + (l.onlychat ? dit(T.blocNumero, { n: l.numero }) : T.etape + ' ' + l.numero); }
+        if (l.premiere) { lieu += ' · ' + T.blocPremier; }
+        if (l.suite) {
+          chiffre = dit(T.blocChute, { n: l.perdus, m: l.suite[0] });
+          detail = '<div>' + T.blocSuite + ' · <b>' + l.suite.join(' → ') + '</b></div>';
+        } else if (l.code === 'jamais') { chiffre = T.blocJamais; }
+        else if (l.code === 'sans_offre' || l.offres === 0) { chiffre = T.blocSansOffre; }
+        else if (l.code) { chiffre = compteTaux(l, l.offres === 1 ? T.envoi : T.envois); }
+        if (l.code) {
+          conseil = '<div class="tx-conseil"><b>' + T.blocConseil + '</b> · ' + (classe === 'peu' ? T.conseil_attendre : T['conseil_' + l.code]) + '</div>';
+        }
+        return '<div class="carte tx-ligne ' + classe + '"><div><strong>' + chiffre + '</strong><small>' + lieu + '</small></div>' +
+          '<div>' + detail + conseil + '</div><button class="bt' + (classe === 'priorite' ? ' p' : '') + '" data-a="' + (D.admin ? 'ouvrir' : 'lire') +
+          '" data-k="' + h(s.cle) + '">' + T.voirScript + '</button></div>';
+      }).join('');
+      return cartes ? '<div class="tx-groupe"><b>' + nom + '</b>' + cartes + '</div>' : '';
+    }
+    var alertes = groupe(b.priorites, T.blocPriorites, 'priorite') + groupe(b.inconnus, T.tauxPanne, 'inconnu');
+    return titre + (alertes || '<div>' + (b.inconnus.length || b.priorites.length ? T.tauxPanne : T.blocRien) + '</div>') +
+      groupe(b.attendre, T.blocPeu, 'peu') + groupe(b.marche, T.blocMarche, 'succes') + '<small class="tx-fin">' + T.blocFin + '</small>';
+  }
   function bilansTaux() {
     var d = lectureTaux.d || {}, p = choixTaux.periode, x = d.evolution, a = d.periode, b = d.precedente;
     function carte(titre, c) {
@@ -434,7 +483,7 @@
     var manque = !lectureTaux.d || (a && a.attente) || (b && b.attente) ? T.litCourt : !a || !b || !a.bilan || !b.bilan ? T.tauxPanne : T.tauxVide;
     var delta = x == null ? '<b>—</b><span>' + manque + '</span>' : '<b>' + (x > 0 ? '+' : '') + nombreTaux(x) + '</b><span>' + (nombreTaux(Math.abs(x)) === '1' ? T.point : T.points) + '</span>';
     return '<div class="tx-cartes">' + carte(p === 'dates' ? T.periode : T[p], a) + carte(p === 'semaine' ? T.derniere : p === 'mois' ? T.moisAvant : T.tauxAvant, b) +
-      '<div class="carte tx-val">' + T.evolution + delta + '</div></div>' + courbeTaux(d);
+      '<div class="carte tx-val">' + T.evolution + delta + '</div></div>' + courbeTaux(d) + blocages(d);
   }
   function suivreTaux(l) {
     if (lectureTaux !== l || !document.contains(root) || vue !== 'liste') { return; }

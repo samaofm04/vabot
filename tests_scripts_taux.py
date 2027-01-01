@@ -106,6 +106,63 @@ class Compteurs(unittest.TestCase):
             self.assertEqual(faux.call_args.args[1]["params"]["arguments"], {"creatorIds": ["deux"]})
 
 
+def mesures(*lignes):
+    return [{"stepId": str(i), "order": i, "price": prix, "discountedPrice": 0,
+             "messagesSent": n, "paidCount": p if prix else n}
+            for i, (prix, n, p) in enumerate(lignes)]
+
+
+class Blocages(unittest.TestCase):
+    def calcul(self, *lignes, objectif=15):
+        etapes = mesures(*lignes)
+        s = dict(cle="a", oc_id="s", actif=True, etapes=[{"id": e["stepId"]} for e in etapes])
+        d, ecarts = taux.blocages([s], {"s": taux._etapes(reversed(etapes))}, objectif)
+        self.assertFalse(ecarts)
+        return d
+
+    def test_ordre_prix_et_premier_payant(self):
+        d = self.calcul((0, 27, 0), (0, 23, 0), (0, 19, 0), (0, 16, 0),
+                        (500, 14, 0), (800, 10, 1), (501, 10, 0))
+        p = d["priorites"]
+        self.assertEqual([x["code"] for x in p], ["message", "prix", "prix", "chute"])
+        self.assertEqual([x["numero"] for x in p], [5, 7, 6, 5])
+        self.assertEqual([x["premiere"] for x in p[:-1]], [True, False, False])
+        self.assertEqual((p[0]["achats"], p[0]["offres"]), (0, 14))
+        self.assertEqual((p[-1]["perdus"], p[-1]["suite"]), (13, [27, 23, 19, 16, 14]))
+        self.assertFalse(d["marche"] or d["attendre"])
+
+    def test_chute_seuils(self):
+        for debut, fin in [(19, 10), (20, 12), (20, 13)]:
+            self.assertFalse(self.calcul((0, debut, 0), (600, fin, 2))["priorites"])
+        chute, = self.calcul((0, 20, 0), (600, 11, 2))["priorites"]
+        self.assertEqual(chute["perdus"], 9)
+
+    def test_objectif_et_hausse(self):
+        d = self.calcul((800, 20, 3), (800, 10, 4), (800, 20, 7), (800, 9, 5))
+        self.assertFalse(d["priorites"])
+        self.assertEqual([l["numero"] for l in d["marche"]], [2])
+        self.assertEqual([l["numero"] for l in d["attendre"]], [4])
+
+    def test_priorite_entre_scripts(self):
+        scripts = [dict(cle=k, oc_id=k, actif=True, etapes=[{"id": "0"}]) for k in ("a", "b", "c")]
+        details = {k: taux._etapes(mesures((400, n, p))) for k, n, p in (("a", 16, 1), ("b", 10, 0), ("c", 16, 0))}
+        d, _ = taux.blocages(scripts, details, 15)
+        self.assertEqual([l["cle"] for l in d["priorites"]], ["c", "b", "a"])
+        self.assertTrue(all(l["code"] == "message" for l in d["priorites"]))
+
+    def test_onlyfans(self):
+        d = self.calcul((900, 20, 1), (800, 10, 4), (800, 10, 0), objectif=None)
+        self.assertEqual([l["numero"] for l in d["priorites"]], [3])
+        self.assertFalse(d["marche"])
+
+    def test_pas_assez(self):
+        for lignes, code in [([(500, 0, 0)], "jamais"), ([(0, 6, 6)], "sans_offre"),
+                             ([(0, 6, 6), (800, 0, 0)], "peu"), ([(500, 9, 0)], "peu")]:
+            d = self.calcul(*lignes)
+            self.assertEqual([l["code"] for l in d["attendre"]], [code])
+            self.assertFalse(d["priorites"] or d["marche"])
+
+
 class Route(unittest.TestCase):
     def remplacer(self, obj, nom, valeur):
         p = patch.object(obj, nom, valeur)
@@ -118,9 +175,11 @@ class Route(unittest.TestCase):
         self.appels = []
         self.ici = threading.get_ident()
         self.reponse = {"aiOffersSent": 29, "aiOffersPaid": 1, "unlockRatio": 3.4}
-        self.scripts = [{"id": k, "steps": [{"price": 600, "messagesSent": 14, "paidCount": 0}]} for k in ("s", "efface", "autre")]
-        self.fiche = {"scripts": {"a": dict(cle="a", oc_id="s"), "b": dict(cle="b", oc_id=""),
-                                  "c": dict(cle="c", oc_id="efface", absent=True)}}
+        self.scripts = [{"canonicalScriptId": k, "steps": mesures((600, 14, 0))} for k in ("s", "efface", "autre")]
+        self.fiche = {"scripts": {"a": dict(cle="a", oc_id="s", actif=True, etapes=[{"id": "0"}]),
+                                  "b": dict(cle="b", oc_id="", actif=True),
+                                  "c": dict(cle="c", oc_id="efface", actif=True, absent=True),
+                                  "d": dict(cle="d", oc_id="autre", actif=True, prive=True)}}
         self.remplacer(site, "_CLE", None)
         self.remplacer(site, "models", lambda cs: [self.model])
         self.remplacer(site, "lire", lambda cle: self.fiche)
@@ -180,6 +239,7 @@ class Route(unittest.TestCase):
 
     def test_lecture(self):
         d = self.fin()
+        self.assertEqual([l["cle"] for l in d["blocages"]["priorites"]], ["a"])
         self.assertEqual(d["scripts"], {"a": {"offres": 14, "achats": 0, "taux": 0}})
         self.assertEqual(d["periode"]["bilan"]["taux"], 100 / 29)
         self.assertEqual(d["evolution"], 0)
@@ -191,6 +251,37 @@ class Route(unittest.TestCase):
             self.assertEqual(set(a), {"creatorIds", "platform", "startDate", "endDate", "timezone"})
             self.assertEqual((a["creatorIds"], a["platform"], a["timezone"]), (["oc1"], "mym", "Europe/Paris"))
         self.assertIn("no-store", self.c.get(self.url).headers["Cache-Control"])
+
+    def test_cache_etat_et_numero_onlychat(self):
+        s = self.fiche["scripts"]["a"]
+        s["actif"] = False
+        self.assertFalse(any(self.fin()["blocages"].values()))
+        s["actif"] = True
+        ligne, = self.fin()["blocages"]["priorites"]
+        self.assertFalse(ligne["onlychat"])
+        s["etapes"].insert(0, {"id": "nouvelle"})
+        with self.assertLogs("scripts_taux") as journal:
+            ligne, = self.fin()["blocages"]["priorites"]
+        self.assertTrue(ligne["onlychat"])
+        self.assertEqual(ligne["numero"], 1)
+        self.assertIn("numéros OnlyChat", str(journal.output))
+        self.assertEqual(len(self.appels), 9)
+
+    def test_periode_sans_envoi(self):
+        self.assertTrue(self.fin()["blocages"]["priorites"])
+        self.scripts = []
+        with self.assertLogs("scripts_taux"):
+            d = self.fin("&periode=derniere")
+        self.assertEqual(d["blocages"]["attendre"], [{"cle": "a", "code": "jamais"}])
+        self.assertEqual(len(self.appels), 10)
+
+    def test_etapes_incompletes(self):
+        self.scripts[0]["steps"] = [{"price": 0, "order": 0}, *mesures((500, 10, 0))]
+        with self.assertLogs("scripts_taux"):
+            d = self.fin()
+        self.assertEqual(d["scripts"]["a"]["offres"], 10)
+        self.assertEqual(d["blocages"]["inconnus"], [{"cle": "a"}])
+        self.assertFalse(d["blocages"]["attendre"])
 
     def test_separation_etat(self):
         import marche
@@ -246,6 +337,8 @@ class Route(unittest.TestCase):
         with patch.object(oc, "appeler", panne), self.assertLogs("scripts_taux") as journal:
             d = self.fin()
         self.assertNotIn("confidentiel", str(d) + str(journal.output))
+        self.assertIsNone(d["blocages"])
+        self.assertFalse(d["attente_scripts"])
         self.assertIsNone(d["periode"]["bilan"])
         self.assertIsNone(d["evolution"])
         self.assertFalse(d["scripts"])
@@ -269,7 +362,9 @@ class Route(unittest.TestCase):
 
         with patch.object(oc, "appeler", lent):
             try:
-                self.assertTrue(self.c.get(self.url).get_json()["en_cours"])
+                d = self.c.get(self.url).get_json()
+                self.assertTrue(d["en_cours"] and d["attente_scripts"])
+                self.assertIsNone(d["blocages"])
                 self.assertTrue(entre.wait(1))
                 self.assertFalse(taux._VERROU.locked())
                 self.assertTrue(self.c.get(self.url).get_json()["en_cours"])
@@ -293,6 +388,8 @@ class Route(unittest.TestCase):
     def test_rendu(self):
         # Exécuter le vrai fichier avec un écran en mémoire : ni navigateur,
         # ni requête. Une semaine vide entre deux mesures coupe les deux traits.
+        self.scripts[0]["steps"] = mesures((0, 27, 0), (0, 20, 0), (500, 14, 0), (600, 10, 4), (600, 3, 0))
+        self.fiche["scripts"]["a"]["etapes"] = [{"id": str(i)} for i in range(5)]
         d = self.fin()
         d["semaines"][3]["bilan"] = taux._bilan(0, 0)
         d["semaines"][6]["bilan"] = None
@@ -305,6 +402,7 @@ class Route(unittest.TestCase):
                 self.assertIn(".sco .tx-axe svg", html)
                 self.assertIn("body.light .sco", html)
                 self.assertIn("@container(max-width:620px)", html)
+                self.assertIn(".sco .tx-ligne .bt", html)
                 node = subprocess.run(["node", "-e", _RENDU, langue], input=json.dumps(d), text=True,
                                       capture_output=True, cwd=site.BOT_DIR, timeout=10)
                 self.assertEqual(node.returncode, 0, node.stderr)
@@ -316,7 +414,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const langue = process.argv[1], fr = langue === 'fr', d = JSON.parse(fs.readFileSync(0,'utf8'));
 const model = {cle:'emma', nom:'Emma', relie:true, onlychat:true, plateforme:'mym'};
 const etat = {ok:true, model:'emma', models:[model], cle:true, synchro:{}, dossiers:[],
-  scripts:['a','ok','peu','local'].map(cle=>({cle, nom:cle, marque:true, oc_id:cle==='local'?'':cle, etapes:[]}))};
+  scripts:['a','ok','peu','local'].map(cle=>({cle, nom:'<Lit> '+cle, actif:true, marque:true, oc_id:cle==='local'?'':cle, etapes:[]}))};
 const table = {}, cartes = {}, cases = Object.keys(d.scripts).map(taux=>({dataset:{taux}}));
 const root = {dataset:{langue}, addEventListener:(n,f)=>{if(n==='click')root.clic=f;},
   querySelector:s=>s==='.sco-c'?table:s==='[data-bilans]'?cartes:null,
@@ -325,14 +423,14 @@ const appels = [];
 const fetch = async url=>{
   appels.push(url);
   if(url.startsWith('/scripts/etat?'))return {json:()=>etat};
-  if(url.endsWith('periode=derniere'))return {json:()=>({...d, objectif:null})};
+  if(url.endsWith('periode=derniere'))return {json:()=>({...d, objectif:null, blocages:{priorites:[],marche:[],attendre:[],inconnus:[]}})};
   if(url.endsWith('periode=mois'))throw Error();
   return {json:()=>d};
 };
 const document = {getElementById:()=>root, contains:()=>true, addEventListener:()=>{}};
 const window = {scrollTo:()=>{},addEventListener:()=>{}};
 vm.runInNewContext(fs.readFileSync('scripts_app.js','utf8'), {window, document, fetch, setTimeout:()=>0, clearTimeout:()=>{}});
-function clic(k){root.clic({target:{closest:s=>s==='[data-a]'?{dataset:{a:'periode',k}}:null}});}
+function clic(k,a='periode'){root.clic({target:{closest:s=>s==='[data-a]'?{dataset:{a,k}}:null}});}
 const apres = ()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
   await apres();
@@ -341,6 +439,10 @@ const apres = ()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(appels[1],'/scripts/taux?m=emma&periode=semaine');
   assert(table.innerHTML.includes(fr?'chatteurs':'chatters'));
   assert(table.innerHTML.includes(fr?'Taux d’achat':'Purchase rate'));
+  const titre = fr?'Où les fans bloquent':'Where fans drop off', rien = fr?'Aucun blocage':'No issues detected';
+  assert(table.innerHTML.indexOf('tx-graphe') < table.innerHTML.indexOf(titre));
+  assert(table.innerHTML.indexOf(titre) < table.innerHTML.indexOf('data-filtre'));
+  assert(table.innerHTML.includes(fr?'Lecture en cours…':'Loading…'));
   assert(!table.innerHTML.includes('data-taux="local"'));
   assert(cartes.innerHTML.includes(fr?'1 achat sur 29 offres':'1 purchase out of 29 offers'));
   assert(cartes.innerHTML.includes(fr?'3,4 %':'3.4%'));
@@ -349,13 +451,41 @@ const apres = ()=>new Promise(resolve=>setImmediate(resolve));
   assert(cartes.innerHTML.includes('tx-cible'));
   assert.equal((cartes.innerHTML.match(/class="tx-point"/g)||[]).length,6);
   assert.equal((cartes.innerHTML.match(/<line /g)||[]).length,3);
-  assert(cases[0].innerHTML.includes('tx-bas') && cases[0].innerHTML.includes(fr?'0 achat sur 14':'0 purchases out of 14'));
+  assert(cases[0].innerHTML.includes('tx-bas') && cases[0].innerHTML.includes(fr?'4 achats sur 27':'4 purchases out of 27'));
   assert(cases[1].innerHTML.includes('tx-haut'));
   assert(!/tx-haut|tx-bas/.test(cases[2].innerHTML));
+  const zone = cartes.innerHTML.split(titre)[1];
+  assert(zone.includes(fr?'0 achat sur 14 envois':'0 purchases out of 14 messages sent'));
+  assert(zone.includes(fr?'Étape 3 · 1er envoi payant':'Step 3 · First paid message'));
+  assert(zone.includes(fr?'Refaire le message':'Rewrite the message'));
+  assert(zone.includes(fr?'13 sur 27 n’y arrivent pas':'13 out of 27 drop off'));
+  assert(zone.includes('27 → 20 → 14') && zone.includes('&lt;Lit&gt; a'));
+  assert(zone.includes(fr?'Pas assez d’envois pour juger':'Too few messages sent to judge'));
+  assert(zone.includes(fr?'Ça marche':'What’s working'));
+  assert(zone.includes(fr?'après 2 semaines':'after 2 weeks'));
+  assert(!zone.includes(rien) && !zone.includes('fans') && !zone.includes('undefined'));
+  assert.equal(zone.split(fr?'Voir le script':'View script').length-1,4);
+  assert.equal(zone.split('data-a="lire" data-k="a"').length-1,4);
+  clic('blocages','pli');
+  assert(table.innerHTML.includes('data-k="blocages" aria-expanded="false"'));
+  assert(!table.innerHTML.includes('tx-conseil'));
+  etat.admin = true;
+  d.blocages.priorites[0].onlychat = true;
+  clic('blocages','pli');
+  const admin = table.innerHTML.split(titre)[1].split('data-filtre')[0];
+  assert(admin.includes(fr?'Étape 3 sur OnlyChat':'Step 3 on OnlyChat'));
+  assert.equal(admin.split('data-a="ouvrir" data-k="a"').length-1,4);
+  assert.equal(appels.length,2);
+  clic('blocages','pli');
   clic('derniere'); await apres();
+  assert(cartes.innerHTML.includes('data-k="blocages" aria-expanded="false"'));
+  clic('blocages','pli');
+  assert(table.innerHTML.includes(rien));
   assert(!/tx-cible|Target|Objectif/.test(cartes.innerHTML));
   assert(!/tx-haut|tx-bas/.test(cases[0].innerHTML));
   clic('mois'); await apres();
+  assert(!cartes.innerHTML.includes(rien));
+  assert(cartes.innerHTML.split(titre)[1].includes(fr?'Pas de chiffre':'No data'));
   assert(cartes.innerHTML.includes(fr?'Pas de chiffre':'No data'));
   assert(!cartes.innerHTML.includes('%') && !cases[0].innerHTML.includes('%'));
   console.log('OK');

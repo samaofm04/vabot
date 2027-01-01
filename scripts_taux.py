@@ -93,7 +93,7 @@ def _global(d):
     return bilan
 
 
-def _scripts(d):
+def _scripts(d, details=None):
     lignes = _contenu(d, "scripts", "scriptStats", "stats", "items", "results")
     if not isinstance(lignes, list):
         raise ValueError("liste des scripts")
@@ -104,6 +104,9 @@ def _scripts(d):
         ident = (s.get("canonicalScriptId") or s.get("scriptId") or s.get("id")) if isinstance(s, dict) else None
         if type(ident) not in (int, str) or not ident:
             _LOG.warning("get_script_stats : script sans identifiant")
+            if details is not None:
+                # Une ligne illisible pourrait appartenir à un script manquant.
+                details[None] = None
             continue
         ident = str(ident)
         try:
@@ -127,7 +130,75 @@ def _scripts(d):
         except ValueError as ex:
             _LOG.warning("get_script_stats : script sans chiffre (%s)", ex)
             bilans[ident] = None
+        if details is not None:
+            details[ident] = None
+            if bilans[ident] is not None:
+                try:
+                    details[ident] = _etapes(etapes)
+                except ValueError as ex:
+                    # Les envois gratuits et l'ordre n'entrent pas dans le taux.
+                    _LOG.warning("get_script_stats : étapes illisibles (%s)", ex)
     return bilans
+
+
+def _etapes(etapes):
+    mesures = []
+    for e in etapes:
+        prix = _nombre(e, "price")
+        mesures.append({"id": str(e.get("stepId") or ""), "numero": _nombre(e, "order") + 1,
+                        "prix": prix, "envois": _nombre(e, "messagesSent"),
+                        "achats": _nombre(e, "paidCount") if prix else 0})
+    mesures.sort(key=lambda e: e["numero"])
+    if len({e["numero"] for e in mesures}) != len(mesures):
+        raise ValueError("order en double")
+    return mesures
+
+
+def blocages(scripts, details, objectif):
+    """Classe les étapes de la période, sans modifier la fiche ni les mesures en cache."""
+    faibles, chutes, peu, succes, inconnus, ecarts = [], [], [], [], [], []
+    for s in scripts:
+        if not s.get("actif"):
+            continue
+        cle, ident = s["cle"], str(s["oc_id"])
+        etapes = details.get(ident, None if None in details else [])
+        if etapes is None:
+            inconnus.append({"cle": cle})
+            continue
+        if not any(e["envois"] for e in etapes):
+            peu.append({"cle": cle, "code": "jamais"})
+            continue
+
+        # L'éditeur numérote les étapes dans l'ordre local. Une version en
+        # préparation peut déjà avoir déplacé ou retiré une étape d'OnlyChat.
+        ids = {i: str(e.get("id") or "") for i, e in enumerate(s.get("etapes", []), 1)}
+        decalage = len(ids) != len(etapes) or any(not e["id"] or ids.get(e["numero"]) != e["id"] for e in etapes)
+        if decalage:
+            ecarts.append(cle)
+        payantes = [e for e in etapes if e["prix"]]
+        if not payantes:
+            peu.append({"cle": cle, "code": "sans_offre"})
+            continue
+        premiere = payantes[0]
+        suite = [e["envois"] for e in etapes if e["numero"] <= premiere["numero"]]
+        if etapes[0]["numero"] == 1 and suite[0] >= 20 and 100 * suite[-1] < 60 * suite[0]:
+            chutes.append({"cle": cle, "code": "chute", "suite": suite, "perdus": suite[0] - suite[-1],
+                           "numero": premiere["numero"], "onlychat": decalage})
+        for e in payantes:
+            n, p = e["envois"], e["achats"]
+            ligne = {"cle": cle, "numero": e["numero"], "onlychat": decalage, "premiere": e is premiere,
+                     "offres": n, "achats": p}
+            if n < 10:
+                if n or e is premiere:
+                    peu.append(dict(ligne, code="peu"))
+            elif not p or (objectif is not None and 100 * p < objectif * n):
+                faibles.append(dict(ligne, code="prix" if e["prix"] > 500 else "message"))
+            elif objectif is not None and 100 * p >= 40 * n:
+                succes.append(dict(ligne, code="hausse"))
+
+    faibles.sort(key=lambda x: (x["achats"] / x["offres"], -x["offres"]))
+    chutes.sort(key=lambda x: -x["perdus"])
+    return {"priorites": faibles + chutes, "attendre": peu, "marche": succes, "inconnus": inconnus}, ecarts
 
 
 def _charger(cle):
@@ -137,7 +208,11 @@ def _charger(cle):
         reponse = oc.appeler(outil, {"creatorIds": [createur], "platform": plateforme,
                                     "startDate": a.isoformat(), "endDate": b.isoformat(), "timezone": _PARIS.key})
         try:
-            resultat = _global(reponse) if outil == "get_stats" else _scripts(reponse)
+            if outil == "get_stats":
+                resultat = _global(reponse)
+            else:
+                details = {}
+                resultat = _scripts(reponse, details), details
         except ValueError as ex:
             _LOG.warning("%s : réponse incomplète (%s)", outil, ex)
     except Exception as ex:
@@ -181,7 +256,7 @@ def lire(cle, args):
         raise site.Refus("Model inconnue.")
     objectif = 15 if m["plateforme"] == "mym" else None
     if not m["onlychat"] or not m["oc"]:
-        return {"objectif": objectif, "en_cours": False, "scripts": {}}
+        return {"objectif": objectif, "en_cours": False, "scripts": {}, "blocages": None}
 
     compte = m["oc"], m["plateforme"]
     stats = {p: (*compte, "get_stats", p) for p in (periode, avant, *reversed(semaines))}
@@ -196,16 +271,20 @@ def lire(cle, args):
     actuel, precedent = carte(periode), carte(avant)
     x, y = ((c["bilan"] or {}).get("taux") for c in (actuel, precedent))
     # Un script supprimé ou simplement homonyme n'hérite jamais d'un taux.
-    par_script = {}
+    par_script, diagnostic = {}, None
     if lus.get(scripts) is not None:
-        manquants = 0
-        for s in site.lire(cle)["scripts"].values():
-            if s.get("oc_id") and not s.get("absent") and not s.get("prive"):
-                ident = str(s["oc_id"])
-                manquants += ident not in lus[scripts]
-                par_script[s["cle"]] = lus[scripts].get(ident)
-        if manquants and len(lus) == len(cles):
-            _LOG.warning("get_script_stats : %d script(s) relié(s) sans ligne dans la réponse", manquants)
+        bilans, details = lus[scripts]
+        relies = [s for s in site.lire(cle)["scripts"].values()
+                  if s.get("oc_id") and not s.get("absent") and not s.get("prive")]
+        par_script = {s["cle"]: bilans.get(str(s["oc_id"])) for s in relies}
+        diagnostic, ecarts = blocages(relies, details, objectif)
+        if len(lus) == len(cles):
+            manquants = sum(str(s["oc_id"]) not in bilans for s in relies)
+            if manquants:
+                _LOG.warning("get_script_stats : %d script(s) relié(s) sans ligne dans la réponse", manquants)
+            for k in ecarts:
+                _LOG.warning("get_script_stats : étapes différentes du site pour %s, numéros OnlyChat conservés", k)
     return {"objectif": objectif, "en_cours": len(lus) < len(cles), "periode": actuel, "precedente": precedent,
             "evolution": x - y if x is not None and y is not None else None,
-            "semaines": [carte(p) for p in semaines], "scripts": par_script, "attente_scripts": scripts not in lus}
+            "semaines": [carte(p) for p in semaines], "scripts": par_script, "attente_scripts": scripts not in lus,
+            "blocages": diagnostic}
