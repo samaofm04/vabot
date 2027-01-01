@@ -46,6 +46,13 @@ MAIL_BASE = "https://smsbower.page/api/mail"
 # l'URL. Seul le solde est branche ici -- voir l'en-tete du module.
 SMSPOOL_BALANCE_URL = "https://api.smspool.net/request/balance"
 MAIL_DOMAIN = "gmail.com"
+# Quand SMSBower n'a plus de Gmail pour ce service, les domaines essayes ensuite,
+# dans l'ordre. Releve le 01/01/2027 : « No mails yet » sous « 📧 Mail » du POLE IG,
+# 98 $ sur le compte et le Gmail Instagram en rupture ; Outlook (0,025 $) et iCloud
+# (0,04 $) y sont vendus aussi, moins cher que Gmail (0,05 $). Pas les domaines
+# jetables a 0,006 $ du meme catalogue : un compte Instagram n'y tient pas.
+MAIL_REPLIS = {"ig": ("outlook.com", "icloud.com")}
+MAIL_RUPTURE = "plus aucun mail en stock chez le fournisseur : réessaie dans quelques minutes"
 
 # Codes service -> nom attendu par chaque fournisseur (GetAText veut le nom long)
 GETATEXT_SERVICES = {
@@ -549,13 +556,32 @@ def _mail(endpoint, **params):
         return {"status": 0, "error": txt[:180]}
 
 
-def get_mail(service="ig", domain=MAIL_DOMAIN):
+def _rupture_mail(erreur) -> bool:
+    """SMSBower n'a plus d'adresse de ce domaine. Rien d'autre : apres un delai
+    depasse, l'achat a pu partir, en demander un deuxieme le paierait deux fois ;
+    un solde vide ou une cle refusee vaut pour tous les domaines."""
+    t = str(erreur or "").lower()
+    return not t.startswith("err:") and any(k in t for k in (
+        "no mails yet", "no mails", "no mail available", "out of stock", "pas de mail dispo"))
+
+
+def get_mail(service="ig", domain=None):
     """Commande une adresse mail. -> (True, {id, mail, stale}) ou (False, msg).
     `stale` = code déjà présent dans la boîte AVANT l'inscription : il doit être
-    ignoré au polling (SMSBower recycle des adresses)."""
-    d = _mail("getActivation", service=service, domain=domain)
-    if not d or d.get("status") == 0 or not d.get("mailId"):
-        return False, str(d.get("error") or "pas de mail dispo")
+    ignoré au polling (SMSBower recycle des adresses).
+    Sans `domain` : Gmail, puis MAIL_REPLIS si Gmail est en rupture."""
+    domaines = (domain,) if domain else (MAIL_DOMAIN, *MAIL_REPLIS.get(service, ()))
+    d, pris = {}, ""
+    for pris in domaines:
+        d = _mail("getActivation", service=service, domain=pris) or {}
+        if d.get("status") != 0 and d.get("mailId"):
+            break
+        erreur = str(d.get("error") or d.get("message") or "pas de mail dispo")
+        if domain or not _rupture_mail(erreur):
+            return False, erreur
+        print(f"[numgen] mail {service} : plus de {pris} chez SMSBower ({erreur[:80]})", flush=True)
+    else:
+        return False, MAIL_RUPTURE
     stale = ""
     chk = _mail("getCode", mailId=str(d["mailId"]))
     if isinstance(chk, dict):
