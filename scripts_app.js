@@ -49,6 +49,8 @@
     allumer: 'Allumer ce script ?', allumerTexte: 'L’IA l’utilisera tout de suite avec les vrais fans.', eteindre: 'Éteindre ce script ?', eteindreTexte: 'L’IA ne le proposera plus.', effacerTitre: 'Retirer ce script du site ?', effacerTexte: 'Il part dans la corbeille du site. OnlyChat n’est pas touché.',
     effacerOC: 'Ce script vit sur OnlyChat. Efface-le là-bas : il sera marqué effacé ici.', effacerMP: 'Ce script suit sa copie de MyPuls : retiré d’ici, il reviendrait à la prochaine lecture. Pour l’enlever, retire ONLYCHAT de son titre sur MyPuls, ou efface-le là-bas.', pasRelu: 'C’est fait sur OnlyChat, mais le site n’a pas pu le relire à l’instant : clique sur ⟳ dans une minute.',
     perdu: 'OnlyChat n’a pas répondu à temps : ton clic est peut-être passé quand même. Le site vient de relire : regarde l’état avant de recommencer.', perduPasRelu: 'OnlyChat n’a pas répondu à temps : ton clic est peut-être passé quand même. Clique sur ⟳ dans une minute pour voir le vrai état.',
+    descs: 'Descriptions', descsAide: 'Médias décrits chez OnlyChat : sa description est tout ce que l’IA sait d’une photo.', descsTout: 'Tous les médias sont décrits', descsN: '{n} médias décrits sur {t}', descs1: '1 média décrit sur {t}', descs0: 'Aucun média décrit sur {t}', descsLit: 'Pas encore lu chez OnlyChat', descsPas: 'Pas encore sur OnlyChat', descsVide: 'Aucun média dans ce script',
+    dejaEtape: 'Étape {n}', dejaScript: 'Script {n}', dejaLa: 'Déjà dans : {l}', dejaIci: 'Déjà dans cette étape',
     dosPlus: '+ {n} sans ONLYCHAT', dosCache1: 'Il contient aussi 1 script sans ONLYCHAT dans le titre, que cette liste ne montre pas : il suivra.', dosCaches: 'Il contient aussi {n} scripts sans ONLYCHAT dans le titre, que cette liste ne montre pas : ils suivront.', gardeIci: 'Garder seulement sur YouLab', gardePlus: 'Autoriser sur OnlyChat', nomDossier: 'Nom du dossier', renommer: 'Renommer', nomScript: 'Nom du script', creer: 'Créer', dossierToggle: 'Tout le dossier',
     choisirMedias: 'Choisir les médias', sourceVault: 'Vault MYM', sourceOC: 'Vault OnlyChat', pasDansOC: 'Je ne trouve pas ce dossier dans le vault OnlyChat : voici celui du vault MYM.', pasAutant: 'Ce dossier a {a} médias ici, et {b} dans le vault MYM.', change: 'Ce dossier a changé sur MYM depuis son import : ses nouveaux médias ne sont pas ici.', pasDeDossier: 'Ce script n’a pas de dossier à son nom dans le vault OnlyChat : choisis-en un.', choisirDossier: 'Choisir un dossier', verifie: 'MyPuls ne répond pas : vérifie que c’est bien le dossier de ce script.', dossier: 'Dossier', toutVault: 'Tout le vault', plus: 'Voir plus', ajouterN: 'Ajouter', aucunMedia: 'Rien dans ce dossier.', charge: 'Un instant…',
     descMedia: 'Description du média', descMediaAide: 'Ce qu’on voit : la tenue, la pose, le lieu.', descGardee: 'Description enregistrée', descAutre: 'Gardée ici seulement : OnlyChat a déjà un autre texte pour ce média. Il se change dans l’onglet Vault OnlyChat.', descOC: 'Description enregistrée, sur OnlyChat aussi', sansDesc: 'Sans description', tout: 'Tout importer', toutOui: 'Importer', toutTexte: 'Tous les scripts de MyPuls, avec leurs étapes, prix et messages, puis les dossiers de scripts du vault : {n}. Tout reste sur YouLab, rien ne part sur OnlyChat.', toutCours: '{m} ({i} sur {n})…', toutFini: 'C’est rangé', toutScripts: 'scripts MyPuls avec leurs étapes', toutDossiers: 'dossiers du vault, à répartir en étapes', toutMessages: 'listes de messages pour les chatteurs', toutDeja: 'déjà importés avant', toutDoubles: 'copies identiques laissées de côté', toutVides: 'vides, laissés de côté', msgPrets: 'Messages prêts pour les chatteurs', aFaire: 'À finir : textes, prix, étapes', montrer: 'Voir les images', cacher: 'Flouter', toucheVoir: 'Touche l’image pour la voir nette', lireVideo: 'Lire', vidArrive: 'Ça arrive…', vidPanne: 'La vidéo ne répond pas. Ferme et rouvre-la.', vidNav: 'Ce navigateur ne lit pas cette vidéo : ouvre le site dans Chrome à jour ou dans Safari.', vidMyPuls: 'Ici, le site n’a que l’image de cette vidéo. Elle se lit sur MyPuls.', lireMyPuls: 'La lire sur MyPuls', vidSans: 'Le site n’en a que l’image.', vidBloquee: 'Le navigateur a bloqué la fenêtre de la vidéo : autorise les fenêtres pour ce site.', decritMyPuls: 'MyPuls regarde les médias du script…', decritReste: 'Encore {n} médias à décrire…', decritOC: 'Description écrite. Relis-la avant d’enregistrer.', decritMP: 'Description faite avec celles de MyPuls. Relis-la avant d’enregistrer.', decritSans: '{n} médias n’ont pas de description.', lecture: 'Voir comme un chatteur', copie: 'Copié', apresS: 'après {n} s', horsLigne: 'Le site ne répond pas.', monter: 'Monter', descendre: 'Descendre', enlever: 'Enlever', secondes: 's', photo: 'photo', video: 'vidéo', audio: 'audio',
@@ -97,6 +99,8 @@
     allumer: 'Turn this script on?', allumerTexte: 'The AI will use it right away with real fans.', eteindre: 'Turn this script off?', eteindreTexte: 'The AI will stop offering it.', effacerTitre: 'Remove this script from the site?', effacerTexte: 'It goes to the site trash. OnlyChat is not touched.',
     effacerOC: 'This script lives on OnlyChat. Delete it there: it will be marked as deleted here.', effacerMP: 'This script follows its MyPuls copy: removed here, it would come back at the next read. To remove it, take ONLYCHAT out of its title on MyPuls, or delete it there.', pasRelu: 'Done on OnlyChat, but the site could not read it back just now: click ⟳ in a minute.',
     perdu: 'OnlyChat did not answer in time: your click may have gone through anyway. The site just read it again: check the state before trying again.', perduPasRelu: 'OnlyChat did not answer in time: your click may have gone through anyway. Click ⟳ in a minute to see the real state.',
+    descs: 'Descriptions', descsAide: 'Media described at OnlyChat: its description is all the AI knows about a photo.', descsTout: 'Every media is described', descsN: '{n} media described out of {t}', descs1: '1 media described out of {t}', descs0: 'No media described out of {t}', descsLit: 'Not read from OnlyChat yet', descsPas: 'Not on OnlyChat yet', descsVide: 'No media in this script',
+    dejaEtape: 'Step {n}', dejaScript: 'Script {n}', dejaLa: 'Already in: {l}', dejaIci: 'Already in this step',
     dosPlus: '+ {n} without ONLYCHAT', dosCache1: 'It also holds 1 script without ONLYCHAT in its title, not shown in this list: it will follow.', dosCaches: 'It also holds {n} scripts without ONLYCHAT in their title, not shown in this list: they will follow.', gardeIci: 'Keep on YouLab only', gardePlus: 'Allow on OnlyChat', nomDossier: 'Folder name', renommer: 'Rename', nomScript: 'Script name', creer: 'Create', dossierToggle: 'Whole folder',
     choisirMedias: 'Pick the medias', sourceVault: 'MYM vault', sourceOC: 'OnlyChat vault', pasDansOC: 'I cannot find this folder in the OnlyChat vault: here is the one from the MYM vault.', pasAutant: 'This folder has {a} medias here, and {b} in the MYM vault.', change: 'This folder changed on MYM since its import: its new medias are not here.', pasDeDossier: 'No folder in the OnlyChat vault has the name of this script: pick one.', choisirDossier: 'Pick a folder', verifie: 'MyPuls is not answering: check that this is the right folder for this script.', dossier: 'Folder', toutVault: 'Whole vault', plus: 'Show more', ajouterN: 'Add', aucunMedia: 'Nothing in this folder.', charge: 'One moment…',
     descMedia: 'Media description', descMediaAide: 'What is visible: outfit, pose, place.', descGardee: 'Description saved', descAutre: 'Saved here only: OnlyChat already has another text for this media. Change it in the OnlyChat vault tab.', descOC: 'Description saved, on OnlyChat too', sansDesc: 'No description', tout: 'Import everything', toutOui: 'Import', toutTexte: 'All the MyPuls scripts, with their steps, prices and messages, then the script folders of the vault: {n}. Everything stays on YouLab, nothing goes to OnlyChat.', toutCours: '{m} ({i} of {n})…', toutFini: 'All set', toutScripts: 'MyPuls scripts with their steps', toutDossiers: 'vault folders, to split into steps', toutMessages: 'lists of messages for the chatters', toutDeja: 'already imported before', toutDoubles: 'identical copies left out', toutVides: 'empty, left out', msgPrets: 'Ready messages for the chatters', aFaire: 'To finish: texts, prices, steps', montrer: 'Show images', cacher: 'Blur', toucheVoir: 'Tap the image to see it clearly', lireVideo: 'Play', vidArrive: 'Coming…', vidPanne: 'The video is not answering. Close it and open it again.', vidNav: 'This browser cannot play this video: open the site in an up-to-date Chrome or in Safari.', vidMyPuls: 'The site only has the picture of this video here. It plays on MyPuls.', lireMyPuls: 'Play it on MyPuls', vidSans: 'The site only has its picture.', vidBloquee: 'The browser blocked the video window: allow pop-ups for this site.', decritMyPuls: 'MyPuls is looking at the medias…', decritReste: '{n} medias left to describe…', decritOC: 'Description written. Read it before saving.', decritMP: 'Description made from the MyPuls ones. Read it before saving.', decritSans: '{n} medias have no description.', lecture: 'View as a chatter', copie: 'Copied', apresS: 'after {n} s', horsLigne: 'The site is not answering.', monter: 'Move up', descendre: 'Move down', enlever: 'Remove', secondes: 's', photo: 'photo', video: 'video', audio: 'audio',
@@ -356,11 +360,18 @@
     var la = s.oc_id && s.etat !== 'absent', ad = D.admin, p = pastilles(s);
     return '<div class="l' + (horsOC() ? ' us' : '') + '" data-n="' + h(norme(s.nom)) + '"' + (la && ad && D.dossiers.length ? ' draggable="true" data-range="' + s.cle + '"' : '') + '>' + (horsOC() ? '' : allume(s)) +
       '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (p ? '<span class="pas">' + p + '</span>' : '') + (ad && s.porte && s.porte.etat === 'refus' && versMp(s) ? '<small class="de mal">MyPuls : ' + h(s.porte.raison) + '</small>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
-      '<div class="ps">' + puces(s) + '</div>' +
+      (horsOC() ? '' : decrits(s)) + '<div class="ps">' + puces(s) + '</div>' +
       '<div class="ac"><button class="cr" data-a="lire" data-k="' + s.cle + '" title="' + T.lecture + '" aria-label="' + T.lecture + '">' + ic('oeil') + '</button>' + (ad ?
         '<button class="cr" data-a="ouvrir" data-k="' + s.cle + '" title="' + T.modifier + '" aria-label="' + T.modifier + '">' + ic('crayon') + '</button><button class="cr" data-a="copier" data-k="' + s.cle + '" title="' + T.copier + '" aria-label="' + T.copier + '">' + ic('copie') + '</button>' +
         (la ? '<button class="cr" data-a="ranger" data-k="' + s.cle + '" title="' + T.ranger + '" aria-label="' + T.ranger + '">' + ic('dossier') + '</button><button class="cr et' + (s.premier ? ' on' : '') + '" data-a="premier" data-k="' + s.cle + '" title="' + T.premier + '" aria-label="' + T.premier + '" aria-pressed="' + !!s.premier + '">' + ic('etoile') + '</button>' : '') +
         '<button class="cr r" data-a="effacer" data-k="' + s.cle + '" title="' + T.effacer + '" aria-label="' + T.effacer + '">' + ic('corbeille') + '</button>' : '') + '</div></div>';
+  }
+  // combien de ses médias sont décrits chez OnlyChat : ✓, 5/46, 0/18 (compté par le serveur, scripts_site.decrits)
+  function decrits(s) {
+    var l = s.decrits, n = l && l[0], t = l && l[1], c = '', x = '—', d;
+    if (!l) { d = T.descsPas; } else if (!t) { d = T.descsVide; } else if (!(D.descs || {}).lu) { x = '…'; d = T.descsLit; }
+    else if (n === t) { c = ' ok'; x = '✓'; d = T.descsTout; } else { c = n ? ' en' : ' nul'; x = n + '/' + t; d = dit(n > 1 ? T.descsN : n ? T.descs1 : T.descs0, { n: n, t: t }); }
+    return '<div class="dc"><small>' + T.descs + '</small><span class="dsc' + c + '" title="' + h(d) + '" aria-label="' + h(d) + '" role="img">' + x + '</span></div>';
   }
   // venu d'un dossier du vault : des médias, encore aucun texte ni prix
   function aFaire(s) { return !s.oc_id && s.vault && s.etapes.length && s.etapes.every(function (e) { return !e.message.trim() && !e.prix; }); }
@@ -401,7 +412,7 @@
       t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos">' + (fixe ? '<div class="pli">' : '<button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche')) + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></' + (fixe ? 'div' : 'button') + '><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
-        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div><div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
+        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div>' + (us ? '' : '<div class="dc" title="' + h(T.descsAide) + '">' + T.descs + '</div>') + '<div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
       }
       t.push('</div>');
     });
@@ -691,6 +702,7 @@
     if ((x.description || '') === texte.trim()) { return Promise.resolve(); }
     return api('decrire', { m: D.model, src: src, id: id, texte: texte }).then(function (r) {
       x.description = texte.trim();
+      D.scripts.forEach(function (s) { if (r.decrits && r.decrits[s.cle]) { s.decrits = r.decrits[s.cle]; } });
       B.l.forEach(function (m) { if (m.src === src && m.id === id) { m.description = texte.trim(); } });
       mot(r.autre ? T.descAutre : r.onlychat ? T.descOC : T.descGardee, false, r.autre);
     }).catch(faux);
@@ -728,16 +740,39 @@
     if (!D.admin) { return; }
     f.querySelector('[data-ok]').onclick = function () { garderDesc(src, id, f.querySelector('textarea').value).then(function () { f.close(); if (vue === 'medias') { dessiner(); } }); };
   }
+  // Où chaque média est déjà posé, dans ce script et dans les autres de la model. Propriétaire, 01/01/2027 : « les photos
+  // qui sont déjà en place, comme sur OnlyChat, faut les griser, comme ça je ne mets pas les doublons ».
+  // (un script sans ONLYCHAT dans le titre n'est pas compté : l'ancien « 3 » a les photos du nouveau, tout serait gris)
+  function dejaPlaces() {
+    var p = {};
+    function noter(s, ou, k) {
+      s.etapes.forEach(function (e, i) {
+        [e].concat(e.apres || []).forEach(function (a) { a.medias.forEach(function (x) { var c = x.src + ':' + x.id, y = p[c] = p[c] || { e: [], s: [] }, n = k || i + 1; if (y[ou].indexOf(n) < 0) { y[ou].push(n); } }); });
+      });
+    }
+    noter(E, 'e');
+    enOrdre(D.scripts).forEach(function (s) { if (s.cle !== E.cle && (horsOC() || s.marque)) { noter(s, 's', numero(s) === null ? '« ' + s.nom.slice(0, 14) + ' »' : numero(s)); } });
+    return p;
+  }
+  // … pour ce média, reconnu aussi par son jumeau (la même photo dans l'autre vault) : { e: étapes, s: scripts } ou null
+  function dejaOu(p, x) {
+    var a = p[x.src + ':' + x.id], b = x.jumeau && p[(x.src === 'oc' ? 'mym:' : 'oc:') + x.jumeau];
+    function tous(k) { return (a ? a[k] : []).concat((b ? b[k] : []).filter(function (n) { return !a || a[k].indexOf(n) < 0; })); }
+    return a || b ? { e: tous('e'), s: tous('s') } : null;
+  }
   function choisir(chemin) {
     // `pour` : le script en cours, dont le dossier s'ouvre le premier
-    var o = { src: dabord(), l: [], suite: '', dossiers: null, pour: E, note: '' }, pris = [];
+    var o = { src: dabord(), l: [], suite: '', dossiers: null, pour: E, note: '' }, pris = [], places = dejaPlaces(), ici = lire(chemin);
     o.dossier = o.src === 'mym' ? dansVault(E) : '';
     var f = fenetre('<h2>' + T.choisirMedias + '</h2><div class="barre"></div><div class="gri"></div><div class="fp"><span class="nm"></span><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok></button></div>', true);
     function refais() {
       f.querySelector('.barre').innerHTML = sources(o) + '<select class="ch dossier" aria-label="' + T.dossier + '">' + options(o) + '</select>';
       f.querySelector('.gri').innerHTML = (o.erreur ? '<div class="info mal">' + h(o.erreur) + '</div>' : o.note ? '<div class="info">' + h(o.note) + '</div>' : '') + o.l.map(function (x) {
-        var n = pris.findIndex(function (y) { return meme(x, y); });
-        return '<div class="ckv"><button class="ck' + (n >= 0 ? ' on' : '') + '" data-s="' + x.src + '" data-k="' + h(x.id) + '" title="' + h(x.description) + '" aria-pressed="' + (n >= 0) + '">' + vign(x, n >= 0 ? '<em>' + (n + 1) + '</em>' : '') + '</button>' +
+        var n = pris.findIndex(function (y) { return meme(x, y); }), y = dejaOu(places, x), la = ici.some(function (z) { return meme(x, z); });
+        var e = y && y.e.length ? dit(T.dejaEtape, { n: y.e.join(', ') }) : '', s = y && y.s.length ? dit(T.dejaScript, { n: y.s.join(', ') }) : '';
+        // déjà dans cette étape : le reprendre n'ajouterait rien. Ailleurs : grisé, et il peut quand même le prendre.
+        var ou = la ? T.dejaIci : y ? dit(T.dejaLa, { l: [e, s].filter(Boolean).join(' · ') }) : '';
+        return '<div class="ckv' + (e ? ' pl' : s ? ' pl pl2' : '') + '"><button class="ck' + (n >= 0 ? ' on' : '') + '"' + (la ? ' disabled' : '') + ' data-s="' + x.src + '" data-k="' + h(x.id) + '" title="' + h([ou, x.description].filter(Boolean).join('\n')) + '" aria-pressed="' + (n >= 0) + '">' + vign(x, n >= 0 ? '<em>' + (n + 1) + '</em>' : '') + '</button>' + (y ? '<span class="pla">' + (la ? '✓ ' : '') + h(e || s) + '</span>' : '') +
           (anime(x) ? '<button class="vl" data-vl="' + h(x.id) + '" data-s="' + x.src + '" aria-label="' + T.lireVideo + '" title="' + T.lireVideo + '">▶</button>' : '') + '</div>';
       }).join('') + (o.charge ? '<p class="videl">' + T.charge + '</p>' : o.suite ? '<button class="bt aj" data-encore>' + T.plus + '</button>' : o.l.length || o.erreur || (o.src === 'oc' && !o.dossier) ? '' : '<p class="videl">' + T.aucunMedia + '</p>');
       f.querySelector('[data-ok]').textContent = T.ajouterN + (pris.length ? ' (' + pris.length + ')' : '');
@@ -821,14 +856,14 @@
       if (!cache && vue === 'edition' && E && mpEnRoute()) { suivreMp().then(veiller, veiller); return; }
       if (cache || touche || vue !== 'liste') { veiller(); return; }
       etat().catch(veiller);
-    }, !D ? 60000 : D.synchro.en_cours ? 3000 : mpEnRoute() ? 5000 : 60000);
+    }, !D ? 60000 : D.synchro.en_cours ? 3000 : mpEnRoute() || (D.descs || {}).en_cours ? 5000 : 60000);
   }
   // l'éditeur ouvert pendant que la copie MyPuls part : seules sa pastille et sa raison changent, jamais ce qu'on écrit
   function suivreMp() {
     var k = E.cle;
     return api('etat?' + q({ m: D.model })).then(function (d) {
       if (!E || E.cle !== k || d.model !== D.model || vue !== 'edition') { return; }
-      D.scripts = d.scripts; D.mypuls = d.mypuls;
+      D.scripts = d.scripts; D.mypuls = d.mypuls; D.descs = d.descs;
       var s = trouver(k);
       if (!s) { return; }
       E.porte = s.porte; E.mp = s.mp; E.choix_mp = s.choix_mp;

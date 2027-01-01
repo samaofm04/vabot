@@ -135,6 +135,15 @@ def _attendre(genre: str, cle_: str) -> None:
         time.sleep(min(reste, 5))
 
 
+def lectures(createur: str) -> int:
+    """Les lectures de la dernière minute avec la clé de cette model : un
+    travail de fond s'en sert pour laisser la place aux clics."""
+    k = _cle_de(createur)
+    with _VERROU:
+        t = time.time()
+        return sum(1 for x in _PASSAGES["lit", k] if t - x <= 60)
+
+
 def _poster(cle_: str, corps: Dict[str, Any]) -> Tuple[int, str]:
     """Le seul endroit qui sort sur le réseau : les tests le remplacent."""
     import requests
