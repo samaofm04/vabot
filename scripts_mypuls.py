@@ -96,14 +96,19 @@ def voulu(s: Dict[str, Any], inverse: Dict[str, str]) -> Dict[str, Any]:
     scripts_site._de_mypuls."""
     out: List[Dict[str, Any]] = []
 
-    def bleues(l: Any) -> None:
-        out.extend({"texte": _t(x), "prix": 0, "medias": []} for x in l or [] if _t(x))
-    bleues(s.get("debut"))
+    def bleues(l: Any, case: str, chauffe: Any = None) -> None:
+        # le titre n'est lu que par l'équipe : la case d'abord, pour savoir quand s'en servir
+        reste = collections.Counter(_t(x) for x in chauffe or [])
+        for x in filter(None, map(_t, l or [])):
+            la = "Chauffe" if reste[x] > 0 else case
+            reste[x] -= 1
+            out.append({"texte": x, "prix": 0, "medias": [], "titre": la + " · " + " ".join(x[:40].split())})
+    bleues(s.get("debut"), "Préchauffe")
     for n, e in enumerate(s["etapes"], 1):
         out.append({"cle": e["cle"], "mp_id": e.get("mp_id") or "", "titre": f"Étape {n}", "texte": _t(e["message"]), "prix": prix(e["prix"]),
                     "medias": [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]})
-        bleues(e.get("entre"))
-    bleues(s.get("fin"))
+        bleues(e.get("entre"), "Transition", e.get("chauffe"))
+    bleues(s.get("fin"), "Après le script")
     return {"nom": s["nom"].strip(), "lignes": out, "a_part": [_t(x) for x in s.get("orphelins") or []]}
 
 
@@ -251,7 +256,7 @@ def extrait(s: Dict[str, Any]) -> Dict[str, Any]:
     """Ce que MyPuls connaît d'une fiche, et le numéro de cette version : de
     quoi la porter encore quand la fiche, elle, a changé."""
     return copy.deepcopy({"v": s.get("v", 1), "nom": s["nom"], **{k: s.get(k) or [] for k in ("debut", "fin", "orphelins")},
-                          "etapes": [{"mp_id": "", "entre": [], **{k: e[k] for k in ("cle", "mp_id", "message", "prix", "medias", "entre") if k in e}} for e in s["etapes"]]})
+                          "etapes": [{"mp_id": "", "entre": [], **{k: e[k] for k in ("cle", "mp_id", "message", "prix", "medias", "entre", "chauffe") if k in e}} for e in s["etapes"]]})
 
 
 def _source(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -297,9 +302,11 @@ def _commence(cle: str, s: Dict[str, Any]) -> bool:
 
 def _dit_mp(s: Dict[str, Any], inverse: Dict[str, str]) -> Any:
     """Ce que MyPuls connaît de cette version, sans les numéros : deux versions
-    qui disent la même chose ici s'écrivent pareil là-bas."""
+    qui disent la même chose ici s'écrivent pareil là-bas. Ni le titre d'une
+    ligne bleue : il nomme sa case, et n'est posé qu'en l'ajoutant là-bas. Une
+    ligne passée de « Transition » à « Chauffe » n'est pas un changement à envoyer."""
     w = voulu(s, inverse)
-    return [w["nom"], w["a_part"], [{k: v for k, v in y.items() if k != "mp_id"} for y in w["lignes"]]]
+    return [w["nom"], w["a_part"], [{k: v for k, v in y.items() if k != "mp_id" and ("cle" in y or k != "titre")} for y in w["lignes"]]]
 
 
 def garde_ici(cle: str, vieux: Dict[str, Any], s: Dict[str, Any], inverse: Dict[str, str]) -> None:

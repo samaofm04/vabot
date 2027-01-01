@@ -400,8 +400,9 @@ r = envoie(sid)
 i = copie(sid)
 ok("envoyé à OnlyChat : la copie MyPuls est créée, tout y est, dans l'ordre, éteinte",
    r.get("envoye") and M.flat(i) == attendu(sid) and M.scripts[i]["active"] is False and len(M.scripts) == 1 and etat(sid)["etat"] == "pareil" and not M.fautes)
-ok("les titres : « Étape N » pour une étape, le début du texte pour une ligne bleue",
-   [e["title"] for e in M.scripts[i]["steps"]] == ["coucou", "Étape 1", "tu aimes ?", "Étape 2", "et ça ?", "alors ?", "Étape 3", "merci", "à demain"])
+ok("les titres : « Étape N » pour une étape, sa case puis le début du texte pour une ligne bleue",
+   [e["title"] for e in M.scripts[i]["steps"]] == ["Préchauffe · coucou", "Étape 1", "Transition · tu aimes ?", "Étape 2", "Transition · et ça ?", "Transition · alors ?", "Étape 3",
+                                                    "Après le script · merci", "Après le script · à demain"])
 ecr = M.ecritures()
 ok("créé, éteint, relu éteint et vide AVANT la première étape", [o for o, _ in ecr][:3] == ["create_script", "update_script", "add_script_step"]
    and ecr[1][1]["active"] is False and "get_script" in [o for o, _ in M.appels][[o for o, _ in M.appels].index("update_script"):][:2] and ecr[0][1]["sequence"] is True)
@@ -457,6 +458,42 @@ edite(sid, lambda s: s["etapes"].pop(1))
 envoie(sid)
 ok("étape retirée ici : retirée là-bas", M.flat(i) == attendu(sid) and len(le(sid)["etapes"]) == 2 and etat(sid)["etat"] == "pareil")
 ok("jamais de script entier supprimé", not any(o == "delete_script" for o, _ in M.appels))
+
+# --- la case « Chauffe » (01/01/2027) : nommée là-bas dans le titre, sans rien changer à la copie
+zero(creer=True)
+sid = fiche("51. CASES · ONLYCHAT", [("un", 9, ["1"], ["c1", "c2", "t1", "c1"]), ("deux", 20, ["2"])])
+edite(sid, lambda s: s["etapes"][0].update(chauffe=["c1", "c2"], nego=["SEULEMENT ICI"]))
+envoie(sid)
+i = copie(sid)
+ok("chaque ligne dit sa case là-bas, dans l'ordre ; la négociation reste ici",
+   [e["title"] for e in M.scripts[i]["steps"]] == ["Étape 1", "Chauffe · c1", "Chauffe · c2", "Transition · t1", "Transition · c1", "Étape 2"]
+   and M.flat(i) == attendu(sid) and "SEULEMENT ICI" not in json.dumps(M.scripts[i]))
+relit(); relit()
+ok("relu : les cases restent, rien n'est écrit de plus", le(sid)["etapes"][0]["chauffe"] == ["c1", "c2"] and le(sid)["etapes"][0]["nego"] == ["SEULEMENT ICI"] and etat(sid)["etat"] == "pareil")
+M.appels.clear()
+edite(sid, lambda s: s["etapes"][0].update(chauffe=["c1", "c2", "t1"]))
+ok("une ligne qui change seulement de case : gardée, et rien à envoyer", le(sid)["etapes"][0]["chauffe"] == ["c1", "c2", "t1"] and etat(sid)["etat"] == "pareil" and not le(sid).get("brouillon") and not M.ecritures())
+next(e for e in M.scripts[i]["steps"] if e["text"] == "c2")["text"] = "c2 réécrite là-bas"
+relit()
+ok("une ligne de chauffe réécrite sur MyPuls : suivie, à sa place et dans sa case (elle passait en dernier, et la copie remettait ce mauvais ordre là-bas)",
+   le(sid)["etapes"][0]["entre"] == ["c1", "c2 réécrite là-bas", "t1", "c1"] and le(sid)["etapes"][0]["chauffe"] == ["c1", "c2 réécrite là-bas", "t1"]
+   and etat(sid)["etat"] == "pareil" and not M.ecritures())
+L_ = M.scripts[i]["steps"]
+L_.insert(1, L_.pop(3))                                         # « t1 » passée en premier là-bas, à la main
+relit()
+ok("… l'ordre changé là-bas est suivi aussi, et chaque ligne garde sa case",
+   le(sid)["etapes"][0]["entre"] == ["t1", "c1", "c2 réécrite là-bas", "c1"] and le(sid)["etapes"][0]["chauffe"] == ["t1", "c1", "c2 réécrite là-bas"] and not M.ecritures())
+edite(sid, lambda s: s["etapes"][0].update(entre=["c1", "à moi", "t1"], chauffe=["c1"]))
+envoie(sid)
+M.appels.clear()
+next(e for e in M.scripts[i]["steps"] if e["text"] == "t1")["text"] = "t1 bis"
+relit()
+ok("… sans chauffe réécrite : la transition corrigée là-bas reste une transition",
+   le(sid)["etapes"][0]["entre"] == ["c1", "à moi", "t1 bis"] and le(sid)["etapes"][0]["chauffe"] == ["c1"] and not M.ecritures())
+# la version envoyée, gardée sous un brouillon, porte ses cases aussi : une ligne ajoutée alors dit la bonne
+ok("la version mise de côté pour l'envoi garde les cases", smp.extrait(le(sid))["etapes"][0]["chauffe"] == le(sid)["etapes"][0]["chauffe"])
+zero()
+i, sid = lie()
 
 # --- une ligne écrite après la dernière étape : pour MyPuls, c'est « la fin »
 edite(sid, lambda s: (s["etapes"][-1].update(entre=["dernière"]), s.update(fin=["fin"])))
@@ -586,7 +623,7 @@ edite(sid, lambda s: s["fin"].append("neuf"))
 M.pannes = [lambda o, a: {"erreur": "The text is invalid. https://x.y/z?sig=1"} if o == "add_script_step" else None]
 porte(sid)
 e = etat(sid)
-ok("un refus de MyPuls en route : dit en clair, sans adresse", e["etat"] == "refus" and "The text is invalid" in e["raison"] and "sig=1" not in e["raison"] and "« neuf »" in e["raison"])
+ok("un refus de MyPuls en route : dit en clair, sans adresse", e["etat"] == "refus" and "The text is invalid" in e["raison"] and "sig=1" not in e["raison"] and "« Après le script · neuf »" in e["raison"])
 n = len(M.appels)
 relit()
 ok("… et pas redemandé à chaque relecture", not [1 for o, _ in M.appels[n:] if o == "add_script_step"])

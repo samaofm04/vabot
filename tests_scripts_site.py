@@ -4872,6 +4872,88 @@ ok("… le gris n'enlève pas le flou des photos (posé sur le cadre, jamais sur
 ok("les textes de la colonne et du gris existent dans les deux langues",
    all(js_.count(f"{k_}: '") == 2 for k_ in "descs descsAide descsTout descsN descs1 descs0 descsLit descsPas descsVide dejaEtape dejaScript dejaLa dejaIci".split()))
 
+# --- trois cases par étape pour les chatteurs : négociation, chauffe, transition (sa demande du 01/01/2027)
+a_zero()
+F.appels.clear()
+s_, r = post("ajouter", m="emma", nom="130. CASES · ONLYCHAT")
+x = seul(etat(), cle=r["cle"])
+ETAPE_ = {"avant": "", "promo": False, "prix_promo": 0, "rythme": "normal", "suite": False, "attendre": True, "apres": []}
+x["etapes"] = [{**ETAPE_, "cle": "", "message": "un", "prix": 9, "medias": [{"src": "mym", "id": "77000001"}], "nego": ["SECRET N"],
+                "entre": ["SECRET C1", "SECRET C2", "SECRET T1", "SECRET C1"], "chauffe": ["SECRET C1", "SECRET C2", "PAS DANS ENTRE", "SECRET C2"]},
+               {**ETAPE_, "cle": "", "message": "deux", "prix": 20, "medias": [{"src": "mym", "id": "77000002"}], "nego": [], "entre": ["SECRET T2"]}]
+post("enregistrer", m="emma", cle=x["cle"], script=x)
+x = seul(etat(), cle=x["cle"])
+ok("la case « Chauffe » redit des lignes de `entre`, qui les garde toutes : une ligne qui n'y est pas, ou une fois de trop, n'y entre pas",
+   x["etapes"][0]["entre"] == ["SECRET C1", "SECRET C2", "SECRET T1", "SECRET C1"] and x["etapes"][0]["chauffe"] == ["SECRET C1", "SECRET C2"])
+ok("une étape sans chauffe s'écrit comme avant (les fiches déjà là ne changent pas de forme)", "chauffe" not in x["etapes"][1])
+s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
+ok("la chauffe ne part pas chez OnlyChat, comme les autres messages des chatteurs", s_ == 200 and bool(r.get("envoye")) and "SECRET" not in json.dumps([a for _, a in F.appels]))
+x = seul(etat(), cle=x["cle"])
+o = F.scripts[x["oc_id"]]
+o["steps"].insert(0, {**copy.deepcopy(o["steps"][1]), "id": "stCH", "message": "neuve", "order": -1})
+o["updatedAt"] = "2027-01-01T11:00:00Z"
+x = seul(relire(), cle=x["cle"])
+ok("une étape ajoutée chez OnlyChat : la chauffe suit la sienne", [e["message"] for e in x["etapes"]] == ["neuve", "un", "deux"] and [e.get("chauffe") for e in x["etapes"]] == [None, ["SECRET C1", "SECRET C2"], None])
+post("enregistrer", m="emma", cle=x["cle"], script={**x, "etapes": [x["etapes"][0], x["etapes"][2]]})
+d_ = sc.lire("emma")["corbeille"][0]["script"]["etapes"]
+ok("l'étape retirée : sa version d'avant, chauffe comprise, est à la corbeille", d_[1].get("chauffe") == ["SECRET C1", "SECRET C2"])
+
+
+# deux fiches du même script réunies (la copie de MyPuls portait une chauffe) : la case suit, sans ligne en double
+def reunis3_():
+    sm = sc._vide("131. CASES COPIE · ONLYCHAT")
+    sm["etapes"] = [{**sc._etape("bonsoir", 9, ["77000001"], ["chaud", "suite"]), "mp_id": "731"}, {**sc._etape("regarde", 20, ["77000002"]), "mp_id": "732"}]
+    c_ = copy.deepcopy(sm)
+    c_["mp"] = {"id": "16790", "titre": sm["nom"], "base": sc._vu(sm)}
+    c_["etapes"][0]["chauffe"] = ["chaud"]
+    s_ = {**sc._vide("131. CASES COPIE"), "oc_id": "scZ", "touche": 1, "etapes": [sc._etape("bonsoir", 9, ["77000001"]), sc._etape("regarde", 20, ["77000002"])]}
+    d_ = sc.lire("emma")
+    d_["scripts"] = {s_["cle"]: s_, c_["cle"]: c_}
+    sc._reunir(d_, s_, c_)
+    return s_
+
+
+a_zero()
+s_ = reunis3_()
+ok("deux fiches réunies : la chauffe de la copie reste une chauffe", s_["etapes"][0]["entre"] == ["chaud", "suite"] and s_["etapes"][0].get("chauffe") == ["chaud"] and "chauffe" not in s_["etapes"][1])
+if shutil.which("node"):
+    i_, k_ = js_.index("  var FR_T = {"), js_.index("  var T = EN ? EN_T : FR_T;")
+    r_ = subprocess.run(["node", "-e", js_[i_:k_] + "var T, r = [];\n" + fonctions_("h", "dit", "plat", "horsOC", "versMp", "bleu", "cadre", "entre", "lignes", "lecture", "cases", "propre") + """
+function ic() { return ''; } function vign() { return ''; } function sous(x) { return x + ' €'; }
+function e(m, nego, entre, chauffe) { return { message: m, avant: '', prix: 9, promo: false, prix_promo: 0, medias: [], apres: [], nego: nego, entre: entre, chauffe: chauffe }; }
+function neuf(mypuls) { D = { mypuls: mypuls, model: 'm', models: [{ cle: 'm', plateforme: 'mym', relie: true, onlychat: true }] };
+  E = { cle: 'k', nom: 'N', marque: true, debut: ['PRE'], fin: ['FIN'], etapes: [e('UN', ['NEG'], ['C1', 'C2', 'T1', 'C1'], ['C1', 'C2', 'PARTIE']), e('DEUX', ['NEG2'], ['RESTE'], undefined)] }; E.etapes.forEach(cases); }
+var D, E, clair = true;
+function lu(x) { return x.replace(/placeholder="[^"]*"/g, '').replace(/aria-label="[^"]*"/g, '').replace(/title="[^"]*"/g, '').replace(/<[^>]*>/g, '|').replace(/[|]+/g, '|'); }
+[FR_T, EN_T].forEach(function (x) { T = x; neuf({ ici: true, creer: true });
+  r.push([E.etapes[0].chauffe, E.etapes[0].entre, E.etapes[1].chauffe, propre().etapes[0].entre, propre().etapes[0].chauffe, lu(entre(E.etapes[0], 0, 2)), lu(entre(E.etapes[1], 1, 2)), lu(bleu('P', 'debut', E.debut, T.prechauffeVide)), lu(bleu('O', 'orphelins', ['x'])), lu(lecture())]);
+  neuf({ ici: true, creer: false }); r[r.length - 1].push(lu(entre(E.etapes[0], 0, 2)));
+  neuf({ ici: true, creer: true }); E.etapes[1].entre = []; r[r.length - 1].push(lu(entre(E.etapes[1], 1, 2))); });
+console.log(JSON.stringify(r));"""], capture_output=True, text=True)
+    if r_.returncode:
+        print(r_.stderr[-900:])
+    fr_, en_ = json.loads(r_.stdout or "[[],[]]") or [[], []]
+    fr_, en_ = (fr_ or [""] * 12), (en_ or [""] * 12)
+
+    def ordre_(texte, *mots):
+        places = [texte.find(m) for m in mots]
+        return -1 not in places and places == sorted(places)
+    ok("l'écran range chaque ligne dans sa case, et rend une seule liste à l'enregistrement : la chauffe d'abord, puis la transition",
+       fr_[:5] == [["C1", "C2"], ["T1", "C1"], [], ["C1", "C2", "T1", "C1"], ["C1", "C2"]])
+    ok("trois cases, dans l'ordre où le chatteur s'en sert, et chacune dit de quelle étape elle parle",
+       ordre_(fr_[5], "Entre l’étape 1 et l’étape 2", "Négociation", "S’il hésite sur l’étape 1", "NEG", "Chauffe", "avant l’étape 2", "C1", "C2", "Transition", "Pour amener l’étape 2", "T1")
+       and ordre_(en_[5], "Between step 1 and step 2", "Negotiation", "hesitates on step 1", "NEG", "Warm-up", "before step 2", "C1", "Transition", "lead into step 2", "T1"))
+    ok("après la dernière étape : la négociation seule ; des lignes y restent (l'étape d'après retirée), elles se voient",
+       ordre_(fr_[6], "Après l’étape 2", "Négociation", "NEG2", "Chauffe", "Transition", "RESTE") and "étape 3" not in fr_[6] + fr_[9]
+       and ordre_(fr_[11], "Après l’étape 2", "Négociation", "NEG2") and "Chauffe" not in fr_[11] and "Transition" not in fr_[11])
+    ok("copié sur MyPuls, l'écran ne dit plus « seulement sur YouLab » (sauf de ce qui n'y part pas)",
+       "aussi sur MyPuls, sauf la négociation" in fr_[5] and "aussi sur MyPuls, sauf la négociation" in fr_[6] and "seulement sur YouLab" in fr_[11] and "aussi sur MyPuls" in fr_[7] and "seulement sur YouLab" in fr_[8] and "seulement sur YouLab" in fr_[10])
+    ok("le chatteur lit tout dans l'ordre : préchauffe, étape 1, sa négociation, la chauffe, la transition, étape 2, la fin",
+       ordre_(fr_[9], "Préchauffe", "PRE", "Étape 1", "UN", "Négociation", "NEG", "Chauffe", "C1", "C2", "Transition", "T1", "Étape 2", "DEUX", "NEG2", "Après le script", "FIN")
+       and "undefined" not in " ".join(fr_[5:] + en_[5:]) and "{" not in " ".join(fr_[5:] + en_[5:]))
+ok("les textes des trois cases existent dans les deux langues",
+   all(len(re.findall(rf"\b{k_}: '", js_)) == 2 for k_ in "prechauffe prechauffeVide chauffe chauffeVide passage passageVide nego negoVide negoIci chauffeIci passageIci bleuPour bleuMp bleuMpSauf".split()))
+
 # --- le JavaScript de l'écran se lit (une apostrophe mal fermée casse toute la page, en silence)
 if shutil.which("node"):
     r_ = subprocess.run(["node", "--check", str(Path(sc.__file__).with_name("scripts_app.js"))], capture_output=True, text=True)

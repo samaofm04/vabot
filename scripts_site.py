@@ -390,6 +390,8 @@ def _greffer(s: Dict[str, Any], r: Dict[str, Any], par_place: bool = False) -> N
         v = par_id.get(e["id"]) or (vieux[i] if par_place and i < len(vieux) else None)
         if v is not None and v["cle"] not in repris:
             e["cle"], e["nego"], e["entre"] = v["cle"], v.get("nego") or [], v.get("entre") or []
+            if v.get("chauffe"):
+                e["chauffe"] = v["chauffe"]
             e["mp_id"] = v.get("mp_id") or ""       # l'étape de MyPuls qu'elle copie, si elle en copie une
             repris.add(v["cle"])
         else:
@@ -568,6 +570,8 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
                 # deux fois à une étape de la copie arrive deux fois)
                 _meler(a, "entre", sienne.get("entre") or [], a)
                 a["nego"] = (a.get("nego") or []) + _en_plus(sienne.get("nego") or [], [], a.get("nego") or [])[1]
+                if sienne.get("chauffe"):
+                    a["chauffe"] = _chauffe((a.get("chauffe") or []) + sienne["chauffe"], a["entre"])
     if not ne_la_bas:
         ailleurs = collections.Counter() if memes else collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])])
         # … ni celle qu'il tient à l'autre bout (au début ici, à la fin là-bas)
@@ -1018,12 +1022,15 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     du_tour: List[str] = []                                 # mis à part par cette lecture : ce que le site avait écrit à une étape disparue là-bas
     # (où, champ, [(ligne, MyPuls l'a de plus qu'avant à cette place)])
     a_poser: List[Tuple[Dict[str, Any], str, List[Tuple[str, bool]]]] = []
+    intactes: List[Tuple[Dict[str, Any], str, List[str], List[str]]] = []       # les places où le site porte ce que MyPuls portait, rien de plus
 
     def du_vault(e: Dict[str, Any]) -> List[str]:
         return [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]
 
     def lignes(ou: Dict[str, Any], k: str, la: List[str], connues: List[str]) -> None:
         ici = list(ou.get(k) or [])
+        if [x.strip() for x in ici] == [x.strip() for x in connues]:
+            intactes.append((ou, k, la, connues))
         n_ici, n_p = collections.Counter(ici), collections.Counter(la)
         for x, c in collections.Counter(connues).items():
             # Ce que MyPuls a retiré de CETTE place part d'ici aussi, exemplaire
@@ -1189,6 +1196,15 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
                 mis[j] = True
     for (ou, k, cand), mis in zip(a_poser, poses):
         ou[k] = ou[k] + [x for (x, _), oui in zip(cand, mis) if oui]
+    # Une place que le site n'avait pas touchée suit MyPuls telle quelle, l'ordre
+    # aussi. Une ligne corrigée là-bas passait en dernier, derrière la transition
+    # qu'elle devait préparer, sortait de la case « Chauffe », et la copie
+    # automatique remettait ce mauvais ordre sur MyPuls.
+    for ou, k, la, connues in intactes:
+        if collections.Counter(ou[k]) == collections.Counter(la):
+            if k == "entre" and ou.get("chauffe"):
+                ou["chauffe"] = _chauffe_suit(ou["chauffe"], connues, la)
+            ou[k] = list(la)
     s["orphelins"] = attendaient + du_tour
 
 
@@ -1705,6 +1721,40 @@ def _lignes(l: Any) -> List[str]:
     return [t for t in (_texte(x, 2000) for x in (l if isinstance(l, list) else [])[:60]) if t.strip()]
 
 
+def _chauffe(l: Any, entre: List[str]) -> List[str]:
+    """Les lignes de la case « Chauffe » d'une étape (elles la précèdent dans le
+    fil : chauffer, puis amener la suite). Elles restent AUSSI dans `entre`, qui
+    garde toutes les lignes bleues de l'étape dans l'ordre : ni la copie MyPuls,
+    ni les relectures, ni le choix entre deux versions n'ont à connaître la case.
+    Une ligne réécrite ailleurs n'y est plus reconnue : elle passe dans la
+    transition, jamais perdue."""
+    reste, out = collections.Counter(entre), []
+    for x in _lignes(l):
+        if reste[x] > 0:
+            reste[x] -= 1
+            out.append(x)
+    return out
+
+
+def _chauffe_suit(chauffe: List[str], connues: List[str], la: List[str]) -> List[str]:
+    """La case « Chauffe » quand MyPuls a changé les lignes de l'étape (`connues`
+    -> `la`) : chaque ligne garde la sienne, et celle réécrite sur place prend
+    celle de la ligne qu'elle remplace."""
+    c, partis = collections.Counter(x.strip() for x in chauffe), collections.Counter(connues) - collections.Counter(la)
+    tenait = []
+    for x in connues:
+        tenait.append(c[x.strip()] > 0)
+        c[x.strip()] -= 1
+    c, out = collections.Counter(x.strip() for x in chauffe), []
+    for j, x in enumerate(la):
+        if c[x.strip()] > 0:
+            c[x.strip()] -= 1
+            out.append(x)
+        elif len(la) == len(connues) and tenait[j] and partis[connues[j]] > 0:
+            out.append(x)
+    return out
+
+
 def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict[str, Any]:
     """Garde sur le site ce que l'éditeur envoie. Rien ne part ailleurs."""
     filtre = model(cle)["onlychat"]         # avant le verrou : model() peut relire OnlyChat
@@ -1725,14 +1775,16 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
             v = vieilles.get(str(e.get("cle") or "")) or {}
             va = {p.get("id"): p for p in v.get("apres") or [] if p.get("id")}
             prix, promo = round(_nombre(e.get("prix"), 0, 100000, 0), 2), bool(e.get("promo"))
+            entre = _lignes(e.get("entre"))
+            chauffe = _chauffe(e.get("chauffe"), entre)
             etapes.append({
                 "cle": v.get("cle") or uuid.uuid4().hex[:8], "id": v.get("id") or "", "mp_id": v.get("mp_id") or "",
                 "message": _texte(e.get("message"), 3000), "avant": _texte(e.get("avant"), 1000), "prix": prix, "promo": promo,
                 "prix_promo": round(_nombre(e.get("prix_promo"), 0, 100000, 0), 2),
                 "medias": _medias_propres(e.get("medias")), "rythme": e.get("rythme") if e.get("rythme") in oc.RYTHMES else "normal",
                 "suite": bool(e.get("suite")), "attendre": bool(e.get("attendre")), 
-                # pour les chatteurs seulement : négocier l'étape, puis amener la suivante
-                "nego": _lignes(e.get("nego")), "entre": _lignes(e.get("entre")),
+                # pour les chatteurs seulement : négocier l'étape, puis chauffer le fan et amener la suivante
+                "nego": _lignes(e.get("nego")), "entre": entre, **({"chauffe": chauffe} if chauffe else {}),
                 "apres": [{"id": p.get("id") if p.get("id") in va else "", "texte": _texte(p.get("texte"), 1000),
                            "delai": int(_nombre(p.get("delai"), 0, 86400, 30)), "medias": _medias_propres(p.get("medias"))}
                           for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]]})
