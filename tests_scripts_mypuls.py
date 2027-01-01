@@ -2604,6 +2604,13 @@ M.pannes = [lambda o, a: "perdue-apres" if o == "create_script" else None]
 M.autre = lambda faux, k: (setattr(faux, "autre", None), next(iter(faux.scripts.values())).update(name="Renommé ONLYCHAT"))
 envoie(sid)
 ok("création renommée avant la réponse perdue, aucun deuxième script", len(M.scripts) == 1 and len(M.ecritures()) == 1 and etat(sid)["raison"])
+H.t += 3600
+redemarre()
+muet(smp.demarrer)
+porte(sid, essai=True)
+relit()
+ok("après le délai, la fiche demande de vérifier le titre et attend un vrai clic",
+   etat(sid)["etat"] == "refus" and "Vérifie" in etat(sid)["raison"] and not etat(sid)["attend"] and len(M.ecritures()) == 1)
 
 zero(creer=True)
 sid = fiche(NUIT, TROIS)
@@ -2748,18 +2755,29 @@ f.reste = True
 porte(sid)
 js_mp = Path(smp.__file__).with_name("scripts_app.js").read_text()
 fonctions_mp = "\n".join(re.search(r"^  function " + nom + r"\([^\n]*?(?:\}$|\n.*?^  \}$)", js_mp, re.M | re.S)[0]
-                         for nom in ("versMp", "attenteMp"))
-def affiche_mp(p, active):
-    programme = fonctions_mp + """
+                         for nom in ("versMp", "attenteMp", "pastilleMp"))
+def affiche_mp(p, active, pastilles=False):
+    programme = js_mp[js_mp.index("  var FR_T"):js_mp.index("  var T = EN")] + fonctions_mp + """
 function horsOC() { return false; }
 function h(x) { return x; }
-var D = {mypuls: {ici: true, creer: %s}}, T = {};
+var D = {mypuls: {ici: true, creer: %s}}, T = FR_T;
 var s = {marque: true, mp: {}, oc_id: "o", porte: %s};
-console.log(JSON.stringify([versMp(s), attenteMp(s)]));
-""" % (json.dumps(active), json.dumps(p))
+var fr = pastilleMp(s);
+T = EN_T;
+console.log(JSON.stringify(%s ? [fr, pastilleMp(s)] : [versMp(s), attenteMp(s)]));
+""" % (json.dumps(active), json.dumps(p), json.dumps(pastilles))
     return json.loads(subprocess.check_output(["node", "-e", programme], text=True))
 ok("écran, copie éteinte même sur une fiche liée", affiche_mp(coupee, False) == [False, ""])
 ok("écran, la raison de l'attente se lit dans la fiche", "limite le nombre" in affiche_mp(etat(sid), True)[1])
+
+zero()
+i, sid = lie()
+smp.reglage("emma", False)
+edite(sid, lambda s: s["fin"].append("à suivre"))
+envoie(sid)
+fr, en = affiche_mp(etat(sid), False, pastilles=True)
+ok("fiche liée modifiée, la pastille dit que la copie est éteinte dans les deux langues",
+   "Copie vers MyPuls éteinte" in fr and "Copying to MyPuls is off" in en and affiche_mp(etat(sid), False) == [False, ""])
 
 zero(creer=True)
 i, sid = lie()
@@ -2913,6 +2931,75 @@ i, sid = lie()
 edite(sid, lambda s: s["etapes"][0].update(medias=[{"src": "mym", "id": str(k)} for k in range(1, 61)]))
 porte(sid)
 ok("60 médias sur une seule étape, refus avant toute écriture", not M.ecritures() and "60 médias" in etat(sid)["raison"])
+
+# 1. La copie éteinte juste après create_script : le script vide, né allumé, ne doit pas rester allumé.
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+M.autre = lambda faux, k: (setattr(faux, "autre", None), smp.reglage("emma", False))
+envoie(sid)
+relit()
+redemarre()
+muet(smp.demarrer)
+relit()
+x = next(iter(M.scripts.values()))
+ok("copie éteinte juste après une création, le script vide ne reste pas allumé là-bas", not x["active"] and not x["steps"])
+
+for changement in ("renommé", "rempli"):
+    zero(creer=True)
+    sid = fiche(NUIT, TROIS)
+    def modifie_et_coupe(faux, k):
+        faux.autre = None
+        x = next(iter(faux.scripts.values()))
+        if changement == "renommé":
+            x["name"] = "Autre ONLYCHAT"
+        else:
+            x["steps"].append(faux.etape("à elle"))
+        smp.reglage("emma", False)
+    M.autre = modifie_et_coupe
+    envoie(sid)
+    ok(f"copie éteinte, le script neuf {changement} reste intact et l'écran dit pourquoi",
+       M.scripts[copie(sid)]["active"] and len(M.ecritures()) == 1 and changement in affiche_mp(etat(sid), False)[1])
+
+for changement in ("vide", "renommé", "rempli", "numéro incertain"):
+    zero(creer=True)
+    sid = fiche(NUIT, TROIS)
+    _r, smp.REESSAIS = smp.REESSAIS, 0
+    M.autre = lambda faux, k: (setattr(faux, "autre", None), smp.reglage("emma", False))
+    M.pannes = [lambda o, a: "perdue-apres" if o == "create_script" else None]
+    envoie(sid)
+    x = next(iter(M.scripts.values()))
+    if changement == "renommé":
+        x["name"] = "Autre ONLYCHAT"
+    elif changement == "rempli":
+        x["steps"].append(M.etape("à elle"))
+    elif changement == "numéro incertain":
+        M.pannes = [lambda o, a: {"script": {**x, "id": 999}, "steps": []} if o == "get_script" else None] * 2
+    H.t += 3600
+    redemarre()
+    muet(smp.demarrer)
+    smp.REESSAIS = _r
+    if changement == "vide":
+        ok("réponse perdue et copie éteinte, seule l'extinction part au redémarrage",
+           not x["active"] and not x["steps"] and M.ecritures()[1:] == [("update_script", {"creator_id": 1733, "script_id": x["id"], "active": False})])
+    else:
+        ok(f"réponse perdue et copie éteinte, script {changement} laissé intact et signalé",
+           x["active"] and len(M.ecritures()) == 1 and etat(sid)["etat"] == "refus" and etat(sid)["raison"])
+
+# 2. La création n'est pas passée (réponse perdue) et une collègue crée le sien dans la même minute.
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+def perdue_et_collegue(o, a):
+    if o == "create_script":
+        M.pose("Relance du soir", [("salut", 0, [])])
+        return "perdue-avant"
+M.pannes = [perdue_et_collegue]
+envoie(sid)
+H.t += 3600
+porte(sid)
+relit()
+ok("création perdue pendant qu'une collègue crée le sien, renvoyer le script le débloque", etat(sid)["etat"] == "pareil")
+ok("la relance de la collègue reste intacte", len(M.scripts) == 2 and M.flat(101) == [("salut", 0, [])]
+   and all(a.get("script_id") != 101 for o, a in M.ecritures()))
 
 # =============================================================== le hasard ====
 # Des suites qui mêlent : écrire sur le site, envoyer, relire, changer là-bas,

@@ -9,6 +9,7 @@
   var EN = root.dataset.langue === 'en';
 
   var FR_T = {
+    po_coupee: 'Copie vers MyPuls éteinte',
     taux: 'Taux d’achat', tauxIA: 'Taux d’achat de l’IA', tauxSource: 'Seules les ventes de l’IA sont comptées, pas celles des chatteurs.',
     semaine: 'Cette semaine', derniere: 'Semaine dernière', mois: 'Ce mois', dates: 'Choisir les dates', moisAvant: 'Mois dernier', tauxAvant: 'Période précédente', periode: 'Période choisie',
     tauxDebut: 'Début', tauxFin: 'Fin', tauxDates: 'Du lundi au dimanche, heure de Paris', tauxLimite: 'Choisis de 1 à 366 jours inclus, heure de Paris.', tauxVoir: 'Afficher',
@@ -72,6 +73,7 @@
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: '{p} le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
   };
   var EN_T = {
+    po_coupee: 'Copying to MyPuls is off',
     taux: 'Purchase rate', tauxIA: 'AI purchase rate', tauxSource: 'Only AI sales are counted. Sales by chatters are excluded.',
     semaine: 'This week', derniere: 'Last week', mois: 'This month', dates: 'Choose dates', moisAvant: 'Last month', tauxAvant: 'Previous period', periode: 'Selected period',
     tauxDebut: 'Start', tauxFin: 'End', tauxDates: 'Monday to Sunday, Paris time', tauxLimite: 'Choose 1 to 366 days inclusive, Paris time.', tauxVoir: 'Apply',
@@ -357,6 +359,7 @@
     var p = s.porte;
     if (!p || horsOC()) { return s.mp && s.mp.etat ? '<span class="es ' + s.mp.etat + '">' + T['mp_' + s.mp.etat] + '</span>' : ''; }
     var e = p.attend ? 'en_cours' : p.etat;             // (dans la file : rien à cliquer)
+    if (p.coupee && e === 'a_porter') { return '<span class="es">' + T.po_coupee + '</span>'; }
     return e === 'sans_copie' && !versMp(s) ? '' : '<span class="es ' + e + '"' + (p.raison ? ' title="' + h(p.raison) + '"' : '') + '>' + T['po_' + e] + '</span>';
   }
   // ce script part-il aussi sur MyPuls ? (`ici` : seul le site en ligne y écrit)
@@ -372,7 +375,7 @@
     // le choix entre les deux versions est ici aussi : il peut apparaître pendant la copie, l'éditeur ouvert (suivreMp),
     // et seul un rechargement de la page donnait alors le bouton pour trancher
     if (s.choix_mp) { return '<div class="info choix"><b>' + T.choixMpTitre + '</b> ' + T.choixMpTexte + ' <button class="bt" data-a="choix-mp">' + T.voirChoix + '</button></div>'; }
-    if (p && p.raison && (p.panne || p.etat === 'pareil') && versMp(s)) { return '<div class="info choix"><b>MyPuls</b> ' + h(p.raison) + '</div>'; }
+    if (p && p.raison && ((p.panne || p.etat === 'pareil') && versMp(s) || p.coupee && p.etat === 'refus')) { return '<div class="info choix"><b>MyPuls</b> ' + h(p.raison) + '</div>'; }
     if (!p || p.attend || !versMp(s) || !s.oc_id || !(ici || p.etat === 'refus' || p.etat === 'allume')) { return ''; }
     // (OnlyChat n'a pas encore cette version : le bouton du bas envoie aux deux)
     if (ici && s.etat !== 'pareil') { return ''; }
