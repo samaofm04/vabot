@@ -51,6 +51,15 @@ class Dates(unittest.TestCase):
 
 
 class Compteurs(unittest.TestCase):
+    def test_echec_garde_une_minute(self):
+        maintenant = time.monotonic()
+        with patch.object(taux, "_CACHE", {"rate": (maintenant - 61, None), "recent": (maintenant - 30, None),
+                                           "zero": (maintenant - 61, 0.0), "lu": (maintenant - 61, {"offres": 1})}), \
+             patch.object(taux, "_EN_COURS", set()), patch.object(taux._FILS, "submit") as relu:
+            lus = taux._demander(["rate", "recent", "zero", "lu"])
+        self.assertEqual(lus, {"recent": None, "zero": 0.0, "lu": {"offres": 1}})
+        relu.assert_called_once_with(taux._charger, "rate")
+
     def test_gratuites_payees(self):
         etapes = [{"price": 0, "messagesSent": n, "paidCount": n} for n in (27, 23, 19, 16)]
         etapes.append({"price": 500, "messagesSent": 14, "paidCount": 0})
@@ -131,7 +140,7 @@ class Blocages(unittest.TestCase):
     def calcul(self, *lignes, objectif=15):
         etapes = mesures(*lignes)
         s = dict(cle="a", oc_id="s", actif=True, etapes=[{"id": e["stepId"]} for e in etapes])
-        d, ecarts = taux.blocages([s], {"s": taux._etapes(reversed(etapes))}, objectif)
+        d, ecarts = taux.blocages([s], {"s": taux._etapes(reversed(etapes), objectif is None)}, objectif)
         self.assertFalse(ecarts)
         return d
 
@@ -168,7 +177,7 @@ class Blocages(unittest.TestCase):
     def test_onlyfans(self):
         d = self.calcul((900, 20, 1), (800, 10, 4), (800, 10, 0), objectif=None)
         self.assertEqual([l["numero"] for l in d["priorites"]], [3])
-        self.assertEqual(d["priorites"][0]["code"], "message")
+        self.assertEqual(d["priorites"][0]["code"], "prix")
         self.assertFalse(d["marche"])
 
     def test_pas_assez(self):
@@ -287,7 +296,12 @@ class OnlyFans(_Lecture):
         self.scripts[0]["steps"] = mesures((9.86, 18, 0))
         d = self.fin()
         self.assertEqual(d["periode"]["bilan"], taux._bilan(18, 0))
-        self.assertEqual(d["blocages"]["priorites"][0]["code"], "message")
+        self.assertEqual(d["blocages"]["priorites"][0]["code"], "prix")
+
+    def test_seuil_en_unites(self):
+        # 49 et 5 sont des dollars ici, pas des centimes comme sur MYM.
+        for prix, code in ((49, "prix"), (5.5, "prix"), (5, "message")):
+            self.assertEqual(Blocages.calcul(self, (prix, 12, 0), objectif=None)["priorites"][0]["code"], code)
 
     def test_pas_de_total_partiel(self):
         self.scripts.append({"canonicalScriptId": "autre", "steps": mesures((-1, 10, 0))})

@@ -17,6 +17,8 @@ _JOUR = timedelta(days=1)
 _SEMAINE = 7 * _JOUR
 _LOG = logging.getLogger(__name__)
 _DUREE = 600
+# Une coupure d'une seconde laissait « Pas de chiffre » dix minutes.
+_DUREE_ECHEC = 60
 _CACHE = {}
 _EN_COURS = set()
 _VERROU = threading.Lock()
@@ -193,6 +195,8 @@ def _etapes(etapes, onlyfans=False):
 def blocages(scripts, details, objectif):
     """Classe les étapes de la période, sans modifier la fiche ni les mesures en cache."""
     faibles, chutes, peu, succes, inconnus, ecarts = [], [], [], [], [], []
+    # MYM (le seul à avoir un objectif) donne des centimes, OnlyFans des unités.
+    plancher = 5 if objectif is None else 500
     for s in scripts:
         if not s.get("actif"):
             continue
@@ -228,7 +232,7 @@ def blocages(scripts, details, objectif):
                 if n or e is premiere:
                     peu.append(dict(ligne, code="peu"))
             elif not p or (objectif is not None and 100 * p < objectif * n):
-                faibles.append(dict(ligne, code="prix" if objectif is not None and e["prix"] > 500 else "message"))
+                faibles.append(dict(ligne, code="prix" if e["prix"] > plancher else "message"))
             elif objectif is not None and 100 * p >= 40 * n:
                 succes.append(dict(ligne, code="hausse"))
 
@@ -269,8 +273,8 @@ def _demander(cles):
     # demandée dans un autre onglet. Une seule lecture, y compris en panne.
     with _VERROU:
         maintenant = time.monotonic()
-        for k, (instant, _) in list(_CACHE.items()):
-            if maintenant - instant >= _DUREE:
+        for k, (instant, v) in list(_CACHE.items()):
+            if maintenant - instant >= (_DUREE_ECHEC if v is None else _DUREE):
                 del _CACHE[k]
         lus = {k: _CACHE[k][1] for k in cles if k in _CACHE}
         nouveaux = [k for k in cles if k not in lus and k not in _EN_COURS]
