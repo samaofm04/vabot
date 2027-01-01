@@ -110,6 +110,8 @@ verifier("quatre alertes : ce qu'il dit, le groupe, la fiche, l'acheteur d'avant
 verifier("un nouvel acheteur, un fan coupe, un fan muet depuis l'IA : rien", not any(x in t for t in titres() for x in ("nouvelacheteur", "Autre", "vieux")))
 verifier("lien direct", any("follows/fan/a)" in e["embeds"][0]["description"] for e in ENVOIS)
          and any("mypuls.app/c/HC1Up5EGd2hn/chat#77" in e["embeds"][0]["description"] for e in ENVOIS))
+e = am.composer({"id": "x", "username": "jean_du__38", "aiEnabled": True}, "groupe")["embeds"][0]
+verifier("le pseudo exact, tirets bas compris", "`jean_du__38`" in e["description"] and "jean\\_du\\_\\_38" in e["title"])
 verifier("lui seul est notifie", all(e["allowed_mentions"] == {"parse": [], "users": ["42"]} for e in ENVOIS))
 tour(1)
 verifier("une seule fois, et rien n'est relu", ENVOIS == [] and LECTURES == [])

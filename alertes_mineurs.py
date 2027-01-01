@@ -304,6 +304,8 @@ def _propre(t: str) -> str:
 def composer(f: Dict[str, Any], raison: str, vu: Optional[Dict[str, str]] = None, mypuls_id: str = "",
              notifier: str = "", essai: bool = False) -> Dict[str, Any]:
     allumee = ia_allumee(f)
+    # le pseudo exact, a recopier : l'essai du 01/01 affichait « faninvente »
+    nom = re.sub(r"[`\s]+", " ", pseudo(f)).strip()
     if raison == "dit":
         quand = ""
         try:
@@ -321,8 +323,8 @@ def composer(f: Dict[str, Any], raison: str, vu: Optional[Dict[str, str]] = None
     if mypuls_id:
         import alertes_fans as af
         liens.append(f"[dans MyPuls]({af.lien(COMPTE, 'mym', mypuls_id)})")
-    embed = {"title": ("🧪 ESSAI · " if essai else "") + TITRES[raison].format(p=_propre(pseudo(f)) or "fan")[:220],
-             "description": f"{texte}\nIA pour lui : **{'allumée' if allumee else 'déjà coupée'}**\n{' · '.join(liens)}"[:4000],
+    embed = {"title": ("🧪 ESSAI · " if essai else "") + TITRES[raison].format(p=nom.replace("_", "\\_") or "fan")[:220],
+             "description": f"Pseudo : `{nom}`\n{texte}\nIA pour lui : **{'allumée' if allumee else 'déjà coupée'}**\n{' · '.join(liens)}"[:4000],
              "color": 0x3B82F6 if essai else 0xEF4444 if allumee else 0x6B7280,
              "footer": {"text": "Emma MYM · rien n’est coupé tout seul"}}
     ping = bool(notifier) and not essai and allumee
@@ -509,7 +511,7 @@ def essai(salon: str) -> bool:
     faux = {"id": "essai", "username": "fan_invente", "aiEnabled": True}
     corps = composer(faux, "dit", {"extrait": "j'ai 16 ans ça te dérange pas ?", "le": ""}, essai=True)
     corps["embeds"][0]["description"] = ("Ceci est un essai, ce fan n’existe pas. Une vraie alerte ressemble à ça :\n\n"
-                                         "Il a écrit : « j'ai 16 ans ça te dérange pas ? »\nIA pour lui : **allumée**\n"
+                                         "Pseudo : `fan_invente`\nIl a écrit : « j'ai 16 ans ça te dérange pas ? »\nIA pour lui : **allumée**\n"
                                          "Ouvrir la conversation (ici, le lien direct)")
     return _envoyer(salon)(corps)
 
