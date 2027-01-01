@@ -98,11 +98,9 @@ def voulu(s: Dict[str, Any], inverse: Dict[str, str]) -> Dict[str, Any]:
 
     def bleues(l: Any, case: str, chauffe: Any = None) -> None:
         # le titre n'est lu que par l'équipe : la case d'abord, pour savoir quand s'en servir
-        reste = collections.Counter(_t(x) for x in chauffe or [])
-        for x in filter(None, map(_t, l or [])):
-            la = "Chauffe" if reste[x] > 0 else case
-            reste[x] -= 1
-            out.append({"texte": x, "prix": 0, "medias": [], "titre": la + " · " + " ".join(x[:40].split())})
+        l = [x for x in map(_t, l or []) if x]
+        n = len(ss._chauffe(chauffe, l)) if chauffe else 0
+        out.extend({"texte": x, "prix": 0, "medias": [], "titre": ("Chauffe" if k < n else case) + " · " + " ".join(x[:40].split())} for k, x in enumerate(l))
     bleues(s.get("debut"), "Préchauffe")
     for n, e in enumerate(s["etapes"], 1):
         out.append({"cle": e["cle"], "mp_id": e.get("mp_id") or "", "titre": f"Étape {n}", "texte": _t(e["message"]), "prix": prix(e["prix"]),

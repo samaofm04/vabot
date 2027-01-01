@@ -451,15 +451,16 @@
 
   /* --- l'éditeur, champ par champ comme « Edit Script » */
   function bleu(titre, chemin, l, quand) { return cadre(titre, (quand ? '<p class="ai">' + quand + '</p>' : '') + lignes(chemin, l, quand || T.bleuVide), chemin === 'orphelins' ? T.bleuPour : T.bleuMp); }
-  // (`mp` : ce qu'on dit quand ce script est copié sur MyPuls, où ces messages partent aussi)
-  function cadre(titre, dedans, mp) { return '<div class="ent"><div class="eh">' + ic('bulle') + '<b>' + h(titre) + '</b><em>' + (versMp(E) ? mp : T.bleuPour) + '</em></div>' + dedans + '</div>'; }
-  // dans l'ordre où le chatteur s'en sert : la négociation, la chauffe, puis le passage à la suivante. Après la dernière étape,
+  // (`mp` : ce qu'on dit quand ce script est copié sur MyPuls, où ces messages partent aussi ; effacé là-bas, il n'y est plus)
+  function cadre(titre, dedans, mp) { return '<div class="ent"><div class="eh">' + ic('bulle') + '<b>' + h(titre) + '</b><em>' + (versMp(E) && !(E.porte && E.porte.etat === 'absent') ? mp : T.bleuPour) + '</em></div>' + dedans + '</div>'; }
+  // dans l'ordre où le chatteur s'en sert : la négociation (rien à négocier sur une étape gratuite), la chauffe, puis le passage à la suivante. Après la dernière étape,
   // la négociation seule, sauf s'il y reste des lignes (l'étape d'après a été retirée) : cachées ici, le chatteur les lisait quand même
   function entre(e, i, n) {
-    var p = 'etapes.' + i, fin = i === n - 1, suite = !fin || e.chauffe.length || e.entre.length;
+    var p = 'etapes.' + i, fin = i === n - 1, suite = !fin || e.chauffe.length || e.entre.length, nego = e.nego.length || Number(String(e.prix).replace(',', '.')) > 0;
+    if (!suite && !nego) { return ''; }
     // la négociation est celle de l'étape d'avant (ses remises sont les siennes), les deux autres vont vers la suivante : dit à chaque case
     function g(nom, quoi, quand) { quand = dit(quand, { a: i + 1, b: i + 2 }); return '<div class="eg"><b>' + nom + '</b><p class="ai">' + quand + '</p>' + lignes(p + '.' + quoi, e[quoi], quand) + '</div>'; }
-    return cadre(dit(fin ? T.bleuApres : T.bleuEntre, { a: i + 1, b: i + 2 }), '<div class="egs">' + g(T.nego, 'nego', T.negoIci) + (suite ? g(T.chauffe, 'chauffe', fin ? T.chauffeVide : T.chauffeIci) + g(T.passage, 'entre', fin ? T.passageVide : T.passageIci) : '') + '</div>', suite ? T.bleuMpSauf : T.bleuPour);
+    return cadre(dit(fin ? T.bleuApres : T.bleuEntre, { a: i + 1, b: i + 2 }), '<div class="egs">' + (nego ? g(T.nego, 'nego', T.negoIci) : '') + (suite ? g(T.chauffe, 'chauffe', fin ? T.chauffeVide : T.chauffeIci) + g(T.passage, 'entre', fin ? T.passageVide : T.passageIci) : '') + '</div>', !suite ? T.bleuPour : nego ? T.bleuMpSauf : T.bleuMp);
   }
   function lignes(chemin, l, vide) {
     return l.map(function (x, i) {
@@ -501,7 +502,7 @@
       '<div class="rg cadre"><div><b>' + T.strict + '</b><p class="ai">' + T.strictAide + '</p></div>' + inter(E.strict, 'bascule', 'data-c="strict"', T.strict) + '</div>' +
       '<label><span>' + T.heures + ' : <b data-h>' + heures(E.heures) + '</b></span><input type="range" min="0.5" max="48" step="0.5" data-num data-p="heures" value="' + E.heures + '"></label><p class="ai">' + T.heuresAide + '</p></div>' +
       '<h2 class="ti">' + T.etapesTitre + '</h2>' + (n || !E.prive ? bleu(T.prechauffe, 'debut', E.debut, T.prechauffeVide) : bleu(T.msgPrets, 'debut', E.debut)) +
-      E.etapes.map(function (e, i) { return etape(e, i) + entre(e, i, n); }).join('') +
+      E.etapes.map(function (e, i) { return etape(e, i) + '<div data-ent="' + i + '">' + entre(e, i, n) + '</div>'; }).join('') +
       '<button class="bt aj" data-a="etape">' + ic('plus') + T.ajoutEtape + '</button>' + bleu(T.bleuFin, 'fin', E.fin) + ((E.orphelins || []).length ? bleu(T.orphelins, 'orphelins', E.orphelins) : '') +
       '<div class="pied"><span class="nm" data-nm>' + (touche ? T.nonEnregistre : '') + '</span><span class="sp"></span>' + (neuf || E.etat === 'absent' ? '<button class="bt" data-a="prive">' + (E.prive ? T.gardePlus : T.gardeIci) + '</button>' : '') +
       '<button class="bt" data-a="modele">' + ic('copie') + T.modele + '</button><button class="bt" data-a="garder">' + (versMp(E) ? T.garderIci : T.garder) + '</button>' + (D.cle && plat().relie && !E.prive && E.etat !== 'absent' ? '<button class="bt p" data-a="envoyer"' + (versMp(E) ? ' title="' + T.envoyerPartoutAide + '">' + T.envoyerPartout : '>' + T.envoyer) + '</button>' : '') + '</div>';
@@ -814,13 +815,9 @@
     E.etapes.forEach(function (e) { e.nego = e.nego || []; e.entre = e.entre || []; cases(e); });
     dessiner(); if (!surPlace) { root.scrollIntoView({ block: 'start' }); }
   }
-  // `entre` porte toutes les lignes entre deux étapes, `chauffe` redit celles de la chauffe (scripts_site._chauffe) :
-  // deux cases à l'écran, une seule liste partout ailleurs (voir propre)
-  function cases(e) {
-    var c = (e.chauffe || []).slice(), ch = [];
-    e.entre = e.entre.filter(function (x) { var i = c.indexOf(x); if (i >= 0) { c.splice(i, 1); ch.push(x); } return i < 0; });
-    e.chauffe = ch;
-  }
+  // `entre` porte toutes les lignes entre deux étapes, `chauffe` en redit le début (scripts_site._chauffe) : deux cases
+  // à l'écran, une seule liste partout ailleurs (voir propre). Coupée, jamais triée : son ordre est celui de MyPuls
+  function cases(e) { var n = (e.chauffe || []).length; e.chauffe = e.entre.slice(0, n); e.entre = e.entre.slice(n); }
   function propre() {
     var x = JSON.parse(JSON.stringify(E));
     function n(v) { return Number(String(v).replace(',', '.')) || 0; }
@@ -1167,6 +1164,9 @@
     // propre() le convertit à l'enregistrement
     poser(t.dataset.p, 'bool' in t.dataset ? !!t.value : t.type === 'range' ? Number(t.value) : t.value);
     if (t.dataset.p === 'heures') { root.querySelector('[data-h]').textContent = heures(t.value); }
+    // gratuite ou payante : sa case « Négociation » suit, sans redessiner la page (le curseur est dans le prix)
+    var k = /^etapes\.(\d+)\.prix$/.exec(t.dataset.p), c = k && root.querySelector('[data-ent="' + k[1] + '"]');
+    if (c) { c.innerHTML = entre(E.etapes[k[1]], Number(k[1]), E.etapes.length); }
     change();
   });
   root.addEventListener('change', function (e) {

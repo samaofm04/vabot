@@ -4886,6 +4886,18 @@ x = seul(etat(), cle=x["cle"])
 ok("la case « Chauffe » redit des lignes de `entre`, qui les garde toutes : une ligne qui n'y est pas, ou une fois de trop, n'y entre pas",
    x["etapes"][0]["entre"] == ["SECRET C1", "SECRET C2", "SECRET T1", "SECRET C1"] and x["etapes"][0]["chauffe"] == ["SECRET C1", "SECRET C2"])
 ok("une étape sans chauffe s'écrit comme avant (les fiches déjà là ne changent pas de forme)", "chauffe" not in x["etapes"][1])
+post("enregistrer", m="emma", cle=x["cle"], script={**x, "etapes": [{**x["etapes"][0], "entre": ["  C1 ", "C2\n", "\n ", "T1"], "chauffe": ["  C1 ", "C2\n", ""], "nego": [" N "]}], "debut": ["D "]})
+y = seul(etat(), cle=x["cle"])
+ok("une espace ou un retour à la ligne au bord d'une ligne n'est pas gardé : MyPuls l'enlève, et la ligne n'était plus reconnue",
+   [y["etapes"][0][k_] for k_ in ("entre", "chauffe", "nego")] == [["C1", "C2", "T1"], ["C1", "C2"], ["N"]] and y["debut"] == ["D"])
+d_ = sc.lire("emma")
+d_["scripts"][x["cle"]]["etapes"] = [{**x["etapes"][0], "entre": ["mise devant sur MyPuls", "C1", "C2", "T1"], "chauffe": ["C1", "C2", "partie"]}, {**x["etapes"][1], "chauffe": ["partie"]}]
+sc._ecrire("emma", d_)
+y = seul(etat(), cle=x["cle"])
+ok("à chaque écriture, la case est le début de ses lignes : l'ordre ne bouge pas, et une case vide ne reste pas",
+   y["etapes"][0]["entre"] == ["mise devant sur MyPuls", "C1", "C2", "T1"] and y["etapes"][0]["chauffe"] == ["mise devant sur MyPuls", "C1", "C2"] and "chauffe" not in y["etapes"][1])
+post("enregistrer", m="emma", cle=x["cle"], script={**x, "v": y["v"]})
+x = seul(etat(), cle=x["cle"])
 s_, r = post("envoyer", m="emma", cle=x["cle"], v=x["v"], essai=False)
 ok("la chauffe ne part pas chez OnlyChat, comme les autres messages des chatteurs", s_ == 200 and bool(r.get("envoye")) and "SECRET" not in json.dumps([a for _, a in F.appels]))
 x = seul(etat(), cle=x["cle"])
@@ -4922,18 +4934,21 @@ if shutil.which("node"):
 function ic() { return ''; } function vign() { return ''; } function sous(x) { return x + ' €'; }
 function e(m, nego, entre, chauffe) { return { message: m, avant: '', prix: 9, promo: false, prix_promo: 0, medias: [], apres: [], nego: nego, entre: entre, chauffe: chauffe }; }
 function neuf(mypuls) { D = { mypuls: mypuls, model: 'm', models: [{ cle: 'm', plateforme: 'mym', relie: true, onlychat: true }] };
-  E = { cle: 'k', nom: 'N', marque: true, debut: ['PRE'], fin: ['FIN'], etapes: [e('UN', ['NEG'], ['C1', 'C2', 'T1', 'C1'], ['C1', 'C2', 'PARTIE']), e('DEUX', ['NEG2'], ['RESTE'], undefined)] }; E.etapes.forEach(cases); }
+  E = { cle: 'k', nom: 'N', marque: true, debut: ['PRE'], fin: ['FIN'], etapes: [e('UN', ['NEG'], ['C1', 'C2', 'T1', 'C1'], ['C1', 'C2']), e('DEUX', ['NEG2'], ['RESTE'], undefined)] }; E.etapes.forEach(cases); }
 var D, E, clair = true;
 function lu(x) { return x.replace(/placeholder="[^"]*"/g, '').replace(/aria-label="[^"]*"/g, '').replace(/title="[^"]*"/g, '').replace(/<[^>]*>/g, '|').replace(/[|]+/g, '|'); }
 [FR_T, EN_T].forEach(function (x) { T = x; neuf({ ici: true, creer: true });
   r.push([E.etapes[0].chauffe, E.etapes[0].entre, E.etapes[1].chauffe, propre().etapes[0].entre, propre().etapes[0].chauffe, lu(entre(E.etapes[0], 0, 2)), lu(entre(E.etapes[1], 1, 2)), lu(bleu('P', 'debut', E.debut, T.prechauffeVide)), lu(bleu('O', 'orphelins', ['x'])), lu(lecture())]);
   neuf({ ici: true, creer: false }); r[r.length - 1].push(lu(entre(E.etapes[0], 0, 2)));
-  neuf({ ici: true, creer: true }); E.etapes[1].entre = []; r[r.length - 1].push(lu(entre(E.etapes[1], 1, 2))); });
+  neuf({ ici: true, creer: true }); E.mp = { id: '1' }; E.porte = { etat: 'absent' }; r[r.length - 1][10] += lu(entre(E.etapes[0], 0, 2));
+  neuf({ ici: true, creer: true }); E.etapes[1].entre = []; r[r.length - 1].push(lu(entre(E.etapes[1], 1, 2)));
+  E.etapes[0].prix = 0; E.etapes[0].nego = []; E.etapes[1].prix = '0'; E.etapes[1].nego = []; var l = [lu(entre(E.etapes[0], 0, 2)), entre(E.etapes[1], 1, 2)];
+  E.etapes[1].prix = '9,5'; l.push(lu(entre(E.etapes[1], 1, 2))); E.etapes[1].prix = ''; E.etapes[1].nego = ['GARDEE']; l.push(lu(entre(E.etapes[1], 1, 2))); r[r.length - 1].push(l); });
 console.log(JSON.stringify(r));"""], capture_output=True, text=True)
     if r_.returncode:
         print(r_.stderr[-900:])
     fr_, en_ = json.loads(r_.stdout or "[[],[]]") or [[], []]
-    fr_, en_ = (fr_ or [""] * 12), (en_ or [""] * 12)
+    fr_, en_ = (fr_ or [""] * 12 + [[""] * 4]), (en_ or [""] * 12 + [[""] * 4])
 
     def ordre_(texte, *mots):
         places = [texte.find(m) for m in mots]
@@ -4946,11 +4961,15 @@ console.log(JSON.stringify(r));"""], capture_output=True, text=True)
     ok("après la dernière étape : la négociation seule ; des lignes y restent (l'étape d'après retirée), elles se voient",
        ordre_(fr_[6], "Après l’étape 2", "Négociation", "NEG2", "Chauffe", "Transition", "RESTE") and "étape 3" not in fr_[6] + fr_[9]
        and ordre_(fr_[11], "Après l’étape 2", "Négociation", "NEG2") and "Chauffe" not in fr_[11] and "Transition" not in fr_[11])
+    ok("étape gratuite : rien à négocier, la case n'est pas là (ni le cadre vide après la dernière) ; un prix tapé la ramène, et des lignes déjà écrites se voient toujours",
+       "Négociation" not in fr_[12][0] and ordre_(fr_[12][0], "aussi sur MyPuls", "Chauffe", "Transition") and "sauf la négociation" not in fr_[12][0]
+       and fr_[12][1] == "" and ordre_(fr_[12][2], "Après l’étape 2", "Négociation") and ordre_(fr_[12][3], "Négociation", "GARDEE"))
     ok("copié sur MyPuls, l'écran ne dit plus « seulement sur YouLab » (sauf de ce qui n'y part pas)",
-       "aussi sur MyPuls, sauf la négociation" in fr_[5] and "aussi sur MyPuls, sauf la négociation" in fr_[6] and "seulement sur YouLab" in fr_[11] and "aussi sur MyPuls" in fr_[7] and "seulement sur YouLab" in fr_[8] and "seulement sur YouLab" in fr_[10])
+       "aussi sur MyPuls, sauf la négociation" in fr_[5] and "aussi sur MyPuls, sauf la négociation" in fr_[6] and "seulement sur YouLab" in fr_[11] and "aussi sur MyPuls" in fr_[7] and "seulement sur YouLab" in fr_[8]
+       and fr_[10].count("seulement sur YouLab") == 2 and "aussi sur MyPuls" not in fr_[10])
     ok("le chatteur lit tout dans l'ordre : préchauffe, étape 1, sa négociation, la chauffe, la transition, étape 2, la fin",
        ordre_(fr_[9], "Préchauffe", "PRE", "Étape 1", "UN", "Négociation", "NEG", "Chauffe", "C1", "C2", "Transition", "T1", "Étape 2", "DEUX", "NEG2", "Après le script", "FIN")
-       and "undefined" not in " ".join(fr_[5:] + en_[5:]) and "{" not in " ".join(fr_[5:] + en_[5:]))
+       and "undefined" not in " ".join(fr_[5:12] + en_[5:12] + fr_[12] + en_[12]) and "{" not in " ".join(fr_[5:12] + en_[5:12] + fr_[12] + en_[12]))
 ok("les textes des trois cases existent dans les deux langues",
    all(len(re.findall(rf"\b{k_}: '", js_)) == 2 for k_ in "prechauffe prechauffeVide chauffe chauffeVide passage passageVide nego negoVide negoIci chauffeIci passageIci bleuPour bleuMp bleuMpSauf".split()))
 

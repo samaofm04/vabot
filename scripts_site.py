@@ -30,6 +30,7 @@ from __future__ import annotations
 import collections
 import copy
 import datetime
+import difflib
 import html
 import json
 import re
@@ -303,7 +304,20 @@ def lire(cle: str) -> Dict[str, Any]:
     return d
 
 
+def _cases(d: Dict[str, Any]) -> None:
+    """La case « Chauffe » de chaque étape, remise d'accord avec ses lignes. À
+    chaque écriture de la fiche, d'où qu'elle vienne : les fonctions qui
+    déplacent des lignes n'ont pas à y penser."""
+    for s in (d.get("scripts") or {}).values():
+        for e in s.get("etapes") or []:
+            if "chauffe" in e:
+                e["chauffe"] = _chauffe(e["chauffe"], e.get("entre") or [])
+                if not e["chauffe"]:
+                    del e["chauffe"]
+
+
 def _ecrire(cle: str, d: Dict[str, Any]) -> None:
+    _cases(d)
     DOSSIER.mkdir(parents=True, exist_ok=True)
     if not safe_json.write(_fichier(cle), d):
         raise Refus("Écriture impossible sur le serveur : rien n'est enregistré.")
@@ -571,7 +585,7 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
                 _meler(a, "entre", sienne.get("entre") or [], a)
                 a["nego"] = (a.get("nego") or []) + _en_plus(sienne.get("nego") or [], [], a.get("nego") or [])[1]
                 if sienne.get("chauffe"):
-                    a["chauffe"] = _chauffe((a.get("chauffe") or []) + sienne["chauffe"], a["entre"])
+                    a["chauffe"] = (a.get("chauffe") or []) + sienne["chauffe"]     # (rangée par _cases à l'écriture)
     if not ne_la_bas:
         ailleurs = collections.Counter() if memes else collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])])
         # … ni celle qu'il tient à l'autre bout (au début ici, à la fin là-bas)
@@ -1018,6 +1032,7 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     manque = n_base - collections.Counter([x for e in vieux for x in (e.get("entre") or []) + (e.get("nego") or [])]
                                           + list(s.get("debut") or []) + list(s.get("fin") or []) + list(s.get("orphelins") or []))
     otees: collections.Counter = collections.Counter()      # ôtés d'ici de la place où `base` les tenait
+    chauffes = [x for e in vieux for x in e.get("chauffe") or []]
     attendaient = list(s.get("orphelins") or [])            # déjà à part avant cette lecture
     du_tour: List[str] = []                                 # mis à part par cette lecture : ce que le site avait écrit à une étape disparue là-bas
     # (où, champ, [(ligne, MyPuls l'a de plus qu'avant à cette place)])
@@ -1205,6 +1220,9 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
             if k == "entre" and ou.get("chauffe"):
                 ou["chauffe"] = _chauffe_suit(ou["chauffe"], connues, la)
             ou[k] = list(la)
+    for e in neuves:
+        if e["cle"] not in repris and chauffes:
+            e["chauffe"] = _chauffe(chauffes, e["entre"])   # étape refaite ou ajoutée là-bas : ses lignes gardent leur case
     s["orphelins"] = attendaient + du_tour
 
 
@@ -1718,41 +1736,45 @@ def _medias_propres(l: Any) -> List[Dict[str, str]]:
 
 
 def _lignes(l: Any) -> List[str]:
-    return [t for t in (_texte(x, 2000) for x in (l if isinstance(l, list) else [])[:60]) if t.strip()]
+    # Sans blanc au bord, comme MyPuls les rend : avec une espace ou un retour à
+    # la ligne de trop, la ligne n'était plus reconnue quand l'équipe la
+    # corrigeait là-bas. L'ancienne restait, et y était réécrite à côté de la neuve.
+    return [t for t in (_texte(x, 2000).strip() for x in (l if isinstance(l, list) else [])[:60]) if t]
+
+
+def _coupe(chaudes: List[Optional[bool]]) -> int:
+    """Combien de lignes, depuis le début, sont de la chauffe, quand on sait pour
+    chacune si elle en était (None : on ne sait pas). La coupure qui en change le
+    moins de case ; à égalité, la plus haute."""
+    return max(range(len(chaudes) + 1), key=lambda n: (chaudes[:n].count(True) + chaudes[n:].count(False), -n))
 
 
 def _chauffe(l: Any, entre: List[str]) -> List[str]:
-    """Les lignes de la case « Chauffe » d'une étape (elles la précèdent dans le
-    fil : chauffer, puis amener la suite). Elles restent AUSSI dans `entre`, qui
-    garde toutes les lignes bleues de l'étape dans l'ordre : ni la copie MyPuls,
-    ni les relectures, ni le choix entre deux versions n'ont à connaître la case.
-    Une ligne réécrite ailleurs n'y est plus reconnue : elle passe dans la
-    transition, jamais perdue."""
-    reste, out = collections.Counter(entre), []
-    for x in _lignes(l):
-        if reste[x] > 0:
-            reste[x] -= 1
-            out.append(x)
-    return out
+    """La case « Chauffe » d'une étape (chauffer, puis amener la suite) : toujours
+    le DÉBUT de `entre`, qui garde toutes les lignes bleues de l'étape dans
+    l'ordre. Ni la copie MyPuls, ni les relectures, ni le choix entre deux
+    versions n'ont donc à connaître la case, et ranger les lignes n'en change
+    jamais l'ordre : une ligne que l'équipe avait mise en premier sur MyPuls
+    passait derrière la chauffe dès qu'on enregistrait une description. `l` : les
+    lignes qu'on sait de la chauffe."""
+    reste, chaudes = collections.Counter(_lignes(l)), []
+    for x in entre:
+        chaudes.append(reste[x.strip()] > 0)
+        reste[x.strip()] -= 1
+    return entre[:_coupe(chaudes)]
 
 
 def _chauffe_suit(chauffe: List[str], connues: List[str], la: List[str]) -> List[str]:
     """La case « Chauffe » quand MyPuls a changé les lignes de l'étape (`connues`
-    -> `la`) : chaque ligne garde la sienne, et celle réécrite sur place prend
-    celle de la ligne qu'elle remplace."""
-    c, partis = collections.Counter(x.strip() for x in chauffe), collections.Counter(connues) - collections.Counter(la)
-    tenait = []
-    for x in connues:
-        tenait.append(c[x.strip()] > 0)
-        c[x.strip()] -= 1
-    c, out = collections.Counter(x.strip() for x in chauffe), []
-    for j, x in enumerate(la):
-        if c[x.strip()] > 0:
-            c[x.strip()] -= 1
-            out.append(x)
-        elif len(la) == len(connues) and tenait[j] and partis[connues[j]] > 0:
-            out.append(x)
-    return out
+    -> `la`) : une ligne réécrite sur place garde la sienne, une ligne ajoutée ou
+    déplacée prend celle où l'équipe l'a posée."""
+    n, chaudes = len(_chauffe(chauffe, connues)), [None] * len(la)
+    for quoi, i, i2, j, j2 in difflib.SequenceMatcher(None, connues, la, False).get_opcodes():
+        for k in range(j, j2 if quoi in ("equal", "replace") else j):
+            # (plus de lignes qu'avant, ou moins : celle d'avant qui lui ressemble le plus)
+            v = i + k - j if i2 - i == j2 - j else max(range(i, i2), key=lambda q: difflib.SequenceMatcher(None, connues[q], la[k]).ratio())
+            chaudes[k] = v < n
+    return la[:_coupe(chaudes)]
 
 
 def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict[str, Any]:

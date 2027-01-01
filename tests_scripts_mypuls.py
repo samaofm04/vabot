@@ -4,6 +4,7 @@ contre un faux MyPuls et un faux OnlyChat. Aucun réseau, le vrai data/ jamais
 touché (dossier temporaire), l'horloge est fausse : rien n'attend.
 
     python tests_scripts_mypuls.py            # les règles, puis 2 000 suites au hasard
+    python tests_scripts_mypuls.py 500-1000   # … celles-là seulement (plusieurs à la fois, chacune dans son processus)
     python tests_scripts_mypuls.py 300        # … 300 suites
     python tests_scripts_mypuls.py 1 7341     # la suite numéro 7341, seule
 """
@@ -490,8 +491,84 @@ next(e for e in M.scripts[i]["steps"] if e["text"] == "t1")["text"] = "t1 bis"
 relit()
 ok("… sans chauffe réécrite : la transition corrigée là-bas reste une transition",
    le(sid)["etapes"][0]["entre"] == ["c1", "à moi", "t1 bis"] and le(sid)["etapes"][0]["chauffe"] == ["c1"] and not M.ecritures())
+
+
+def cases_de(sid, n=0):
+    e = le(sid)["etapes"][n]
+    k = len(e.get("chauffe") or [])
+    return (e["entre"][:k], e["entre"][k:]) if e["entre"][:k] == (e.get("chauffe") or []) else ("la chauffe n'est pas le début", e)
+
+
+def bleues(i, n, *textes):
+    """Les lignes sous la n-ième étape, telles que l'équipe les refait à la main là-bas."""
+    l, deb = M.scripts[i]["steps"], [k for k, e in enumerate(M.scripts[i]["steps"]) if e["media_ids"]][n]
+    fin = next((k for k in range(deb + 1, len(l)) if l[k]["media_ids"]), len(l))
+    la = {e["text"]: e for e in l[deb + 1:fin]}
+    l[deb + 1:fin] = [la.get(t) or M.etape(t) for t in textes]
+
+
+def suivi(avant, chaud, *apres):
+    """Étape 1 avec ces lignes, envoyée ; refaites là-bas ; relues ici deux fois."""
+    edite(sid, lambda s: s["etapes"][0].update(entre=list(avant), chauffe=list(avant[:chaud])))
+    envoie(sid)
+    bleues(i, 0, *apres)
+    M.appels.clear()
+    relit(); relit()
+    return cases_de(sid)
+
+
+ok("une ligne ajoutée là-bas en premier, ou au milieu de la chauffe : dans la chauffe, sans changer l'ordre de MyPuls (enregistrer la fiche le changeait)",
+   suivi(["c1", "c2", "t1"], 2, "neuve", "c1", "c2", "t1") == (["neuve", "c1", "c2"], ["t1"]) and not M.ecritures()
+   and suivi(["c1", "c2", "t1"], 2, "c1", "neuve", "c2", "t1") == (["c1", "neuve", "c2"], ["t1"]) and not M.ecritures())
+ok("… entre les deux cases, ou en dernier : dans la transition",
+   suivi(["c1", "c2", "t1"], 2, "c1", "c2", "neuve", "t1") == (["c1", "c2"], ["neuve", "t1"]) and suivi(["c1", "t1"], 1, "c1", "t1", "neuve") == (["c1"], ["t1", "neuve"]))
+ok("une chauffe retirée là-bas et une ligne ajoutée à la fin, d'un coup : la transition reste une transition",
+   suivi(["c1", "t1"], 1, "t1", "t2") == ([], ["t1", "t2"]) and "chauffe" not in le(sid)["etapes"][0])
+ok("une chauffe descendue sous deux transitions : c'est elle qui change de case, pas les autres", suivi(["c1", "c2", "t1", "t2"], 2, "c1", "t1", "t2", "c2") == (["c1"], ["t1", "t2", "c2"]))
+ok("une chauffe réécrite et une ligne ajoutée à côté, d'un coup : la réécrite garde sa case",
+   suivi(["tu m'imaginais comment ?", "c2", "allez regarde"], 2, "tu m'imaginais comment, toi ?", "neuve", "c2", "allez regarde") == (["tu m'imaginais comment, toi ?", "neuve", "c2"], ["allez regarde"]))
+ok("… et la transition retirée en même temps que la chauffe est réécrite : pareil",
+   suivi(["c1", "tu m'imaginais comment ?", "allez regarde"], 2, "c1", "tu m'imaginais comment, toi ?") == (["c1", "tu m'imaginais comment, toi ?"], []))
+# une espace ou un retour à la ligne au bord : la ligne se reconnaît quand même (l'ancienne restait, et repartait à côté de la neuve)
+r_ = suivi(["tu aimes ? ", "c2\n", "t1"], 2, "tu aimes ça ?", "c2", "t1")
+ok("une espace au bord d'une ligne : corrigée là-bas, elle est suivie, rien ne repart", r_ == (["tu aimes ça ?", "c2"], ["t1"]) and not M.ecritures() and not le(sid)["orphelins"])
+r_ = suivi(["tu aimes ? ", "c2\n", "t1"], 2, "c2", "t1")
+ok("… retirée là-bas, elle n'y est pas remise", r_ == (["c2"], ["t1"]) and not M.ecritures())
+r_ = suivi(["tu aimes ? ", "c2\n", "t1"], 2, "c2", "tu aimes ?", "t1")
+ok("… déplacée là-bas, l'ordre de MyPuls reste", r_ == (["c2", "tu aimes ?"], ["t1"]) and not M.ecritures())
+# l'étape refaite là-bas sous un autre numéro, son message corrigé : ses lignes gardent leur case
+suivi(["c1", "t1"], 1, "c1", "t1")
+L_ = M.scripts[i]["steps"]
+L_[0] = M.etape("un corrigé", 9, ["1"])
+relit(); relit()
+ok("étape refaite là-bas : la chauffe y reste une chauffe", le(sid)["etapes"][0]["message"] == "un corrigé" and cases_de(sid) == (["c1"], ["t1"]) and etat(sid)["etat"] == "pareil")
+L_.insert(1, M.etape("neuve", 0, ["7"]))                        # une étape glissée juste après : les lignes sont maintenant sous elle
+relit(); relit()
+ok("… et sous une étape glissée là-bas juste avant elles aussi", [cases_de(sid, n) for n in (0, 1)] == [([], []), (["c1"], ["t1"])] and etat(sid)["etat"] == "pareil")
+
+
+def cases_au_hasard(n):
+    """Un seul geste là-bas entre deux lectures (réécrire, ajouter, retirer) : toutes les autres lignes gardent leur case, l'ordre est celui de MyPuls."""
+    for g in range(n):
+        r = random.Random(g)
+        avant = [f"ligne {k} {r.random()}" for k in range(r.randint(1, 8))]
+        chaud, la, k, geste = r.randint(0, len(avant)), list(avant), r.randrange(len(avant)), r.randrange(3)
+        if geste == 0:
+            la[k] = f"réécrite {r.random()}"
+        elif geste == 1:
+            la.insert(r.randint(0, len(la)), f"ajoutée {r.random()}")
+        else:
+            del la[k]
+        out = ss._chauffe_suit(avant[:chaud], avant, la)
+        bouge = [x for x in avant if x in la and (x in avant[:chaud]) != (x in out)]
+        if out != la[:len(out)] or bouge or (geste == 0 and (la[k] in out) != (k < chaud)) or ss._chauffe(out, la) != out:
+            return g, avant, chaud, la, out
+    return None
+
+
+ok("de 3 000 retouches au hasard sur MyPuls : aucune autre ligne ne change de case, et l'ordre est le sien", cases_au_hasard(3000) is None)
 # la version envoyée, gardée sous un brouillon, porte ses cases aussi : une ligne ajoutée alors dit la bonne
-ok("la version mise de côté pour l'envoi garde les cases", smp.extrait(le(sid))["etapes"][0]["chauffe"] == le(sid)["etapes"][0]["chauffe"])
+ok("la version mise de côté pour l'envoi garde les cases", smp.extrait(le(sid))["etapes"][1]["chauffe"] == le(sid)["etapes"][1]["chauffe"] == ["c1"])
 zero()
 i, sid = lie()
 
@@ -1961,6 +2038,7 @@ def _memoire(oui):
 
     def ecrire(cle, d):
         FIL()
+        ss._cases(d)
         _MEM[cle] = json.dumps(d)
         FIL()
     ss.lire = lambda cle: {**copy.deepcopy(vide), **json.loads(_MEM.get(cle) or "{}")}
@@ -2019,6 +2097,8 @@ class Suite:
                         l.pop(r.randrange(len(l)))
                 elif k == 8 and e and r.random() < .3:
                     e["message"] = r.choice(["", "x" * 501])
+            for e in s["etapes"]:               # (sans tirer un nombre de plus : les suites restent celles d'avant)
+                e["chauffe"] = e["entre"][:self.n % (len(e["entre"]) + 1)]
         self.nous |= {t for e in edite(sid, faire)["etapes"] for t in (e["message"], *e["entre"]) if t}
 
     def la_bas(self, faux=None, i=None):
@@ -2116,6 +2196,8 @@ class Suite:
             if t not in la_bas and t not in self.otes and json.dumps(t, ensure_ascii=False) not in texte:
                 faux.append(f"« {t} », écrit là-bas, a disparu")
         faux += [f"« {t[:20]} », écrit ici, a disparu" for t in self.nous if json.dumps(t)[1:-1] not in json.dumps(d)]
+        faux += [f"la chauffe n'est pas le début de ses lignes : {e}" for s in d["scripts"].values() for e in s["etapes"]
+                 if "chauffe" in e and (not e["chauffe"] or e["entre"][:len(e["chauffe"])] != e["chauffe"])]
         self.etats = []
         for sid in self.sids:
             s, e = d["scripts"].get(sid), etat(sid) if sid in d["scripts"] else {"etat": "?"}
@@ -2163,10 +2245,11 @@ class Suite:
 
 
 BOUT, RAISONS = {}, {}
-N, SEULE = int(sys.argv[1]) if len(sys.argv) > 1 else 2000, int(sys.argv[2]) if len(sys.argv) > 2 else None
+A, N = [int(x) for x in ("0-" + (sys.argv[1] if len(sys.argv) > 1 else "2000")).split("-")[-2:]]
+SEULE = int(sys.argv[2]) if len(sys.argv) > 2 else None
 debut, mauvais, compte, ecrits, coupes = vrai_temps.time(), [], {}, 0, 0
 _memoire(True)
-for g in range(N) if SEULE is None else [SEULE]:
+for g in range(A, N) if SEULE is None else [SEULE]:
     s = Suite(g)
     try:
         f = s.jouer()
@@ -2183,8 +2266,8 @@ for g in range(N) if SEULE is None else [SEULE]:
             print(f"   suite {g} :", *f[:4], sep="\n      ")
 _memoire(False)
 FIL.reste = None
-ok(f"{N} suites au hasard : rien en double, rien de perdu, rien d'allumé, rien touché hors de la marque, et l'état dit pourquoi ({len(mauvais)} mauvaises : {mauvais[:12]})", not mauvais)
-print(f"\n  hasard : {N} suites, {ecrits} écritures là-bas, états à la fin {compte}, tout tranché et renvoyé {BOUT}, {vrai_temps.time() - debut:.0f} s")
+ok(f"{N - A} suites au hasard : rien en double, rien de perdu, rien d'allumé, rien touché hors de la marque, et l'état dit pourquoi ({len(mauvais)} mauvaises : {mauvais[:12]})", not mauvais)
+print(f"\n  hasard : {N - A} suites, {ecrits} écritures là-bas, états à la fin {compte}, tout tranché et renvoyé {BOUT}, {vrai_temps.time() - debut:.0f} s")
 
 print(f"\n{OK} OK, {KO} ECHEC")
 sys.exit(1 if KO else 0)
