@@ -569,6 +569,16 @@ def cases_au_hasard(n):
 ok("de 3 000 retouches au hasard sur MyPuls : aucune autre ligne ne change de case, et l'ordre est le sien", cases_au_hasard(3000) is None)
 # la version envoyée, gardée sous un brouillon, porte ses cases aussi : une ligne ajoutée alors dit la bonne
 ok("la version mise de côté pour l'envoi garde les cases", smp.extrait(le(sid))["etapes"][1]["chauffe"] == le(sid)["etapes"][1]["chauffe"] == ["c1"])
+# un long script (5 chauffes après chacune de ses 13 premières étapes) : la 13e refaite là-bas garde les siennes aussi
+zero(creer=True)
+sid = fiche("56. LONG · ONLYCHAT", [(f"message {n}", 9, [str(n)], [f"chaud {n} {k}" for k in range(5)] + [f"suite {n}"]) for n in range(1, 14)] + [("fini", 9, ["14"])])
+edite(sid, lambda s: [e.update(chauffe=e["entre"][:5]) for e in s["etapes"]])
+envoie(sid)
+L_ = M.scripts[copie(sid)]["steps"]
+L_[next(k for k, e in enumerate(L_) if e["text"] == "message 13")] = M.etape("message 13 corrigé", 9, ["13"])
+relit(); relit()
+ok("étape refaite là-bas dans un long script : ses chauffes sont reconnues aussi (les 65, pas les 60 premières)",
+   le(sid)["etapes"][12]["message"] == "message 13 corrigé" and cases_de(sid, 12) == ([f"chaud 13 {k}" for k in range(5)], ["suite 13"]))
 zero()
 i, sid = lie()
 

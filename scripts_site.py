@@ -1749,15 +1749,15 @@ def _coupe(chaudes: List[Optional[bool]]) -> int:
     return max(range(len(chaudes) + 1), key=lambda n: (chaudes[:n].count(True) + chaudes[n:].count(False), -n))
 
 
-def _chauffe(l: Any, entre: List[str]) -> List[str]:
+def _chauffe(l: List[str], entre: List[str]) -> List[str]:
     """La case « Chauffe » d'une étape (chauffer, puis amener la suite) : toujours
     le DÉBUT de `entre`, qui garde toutes les lignes bleues de l'étape dans
     l'ordre. Ni la copie MyPuls, ni les relectures, ni le choix entre deux
     versions n'ont donc à connaître la case, et ranger les lignes n'en change
     jamais l'ordre : une ligne que l'équipe avait mise en premier sur MyPuls
     passait derrière la chauffe dès qu'on enregistrait une description. `l` : les
-    lignes qu'on sait de la chauffe."""
-    reste, chaudes = collections.Counter(_lignes(l)), []
+    lignes qu'on sait de la chauffe (celles de tout un script, parfois)."""
+    reste, chaudes = collections.Counter(_texte(x, 2000).strip() for x in l), []
     for x in entre:
         chaudes.append(reste[x.strip()] > 0)
         reste[x.strip()] -= 1
@@ -1798,7 +1798,7 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
             va = {p.get("id"): p for p in v.get("apres") or [] if p.get("id")}
             prix, promo = round(_nombre(e.get("prix"), 0, 100000, 0), 2), bool(e.get("promo"))
             entre = _lignes(e.get("entre"))
-            chauffe = _chauffe(e.get("chauffe"), entre)
+            chauffe = _chauffe(_lignes(e.get("chauffe")), entre)
             etapes.append({
                 "cle": v.get("cle") or uuid.uuid4().hex[:8], "id": v.get("id") or "", "mp_id": v.get("mp_id") or "",
                 "message": _texte(e.get("message"), 3000), "avant": _texte(e.get("avant"), 1000), "prix": prix, "promo": promo,
