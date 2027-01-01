@@ -38,7 +38,7 @@
     instant: 'Tout de suite (~0–1)', few: 'Peu (~2–3)', normal: 'Normal (~4–5)', many: 'Beaucoup (~6–9)',
     suite: 'Si c’est payé, passer à l’étape suivante', suiteAide: 'Si le fan paie sans répondre, le bot saute la relance habituelle et envoie l’étape suivante.',
     avant: 'Message avant le média (facultatif)', avantAide: 'Envoyé tout de suite quand l’étape a une vidéo ou un audio. Le message principal attend au moins la durée du média.',
-    apres: 'Messages d’après (facultatif)', apresAjout: 'Ajouter un message d’après', apresAide: 'Des messages après le média, chacun avec son délai et ses médias.', apresL: 'Message d’après',
+    apres: 'Messages d’après (facultatif)', apresAjout: 'Ajouter un message d’après', apresAide: 'Des messages après le média, chacun avec son délai et ses médias.', apresL: 'Message d’après', apresPlus: 'Message d’après ajouté', apresMoins: 'Message d’après retiré', apresOrdre: 'L’ordre des messages d’après change',
     delai: 'Délai (en secondes)', relatif: 'Après le précédent', ajoutEtape: 'Ajouter une étape', modele: 'Enregistrer comme modèle', garder: 'Enregistrer', envoyer: 'Enregistrer et envoyer sur OnlyChat',
     bleuDebut: 'Avant de commencer', bleuEntre: 'Entre l’étape {a} et l’étape {b}', bleuFin: 'Après le script', bleuPour: 'Pour les chatteurs · seulement sur YouLab', bleuMp: 'Pour les chatteurs · aussi sur MyPuls', bleuAjout: '+ Ajouter un message', bleuVide: 'Ce que le chatteur écrit à ce moment', apresMedia: 'Après le média', apresMediaIci: 'Juste après l’envoi, pour le faire réagir.', apresMediaOc: 'Les mêmes que sur OnlyChat.', nego: 'Négociation', negoVide: 'Le fan hésite ou discute le prix', prechauffe: 'Préchauffe, avant de commencer', prechauffeVide: 'Le faire parler avant la première étape', chauffe: 'Chauffe', chauffeVide: 'Le faire parler et l’exciter avant la suite', passage: 'Transition', passageVide: 'Pour amener l’étape suivante', negoIci: 'S’il hésite sur l’étape {a} ou discute son prix', chauffeIci: 'Le faire parler et l’exciter avant l’étape {b}', passageIci: 'Pour amener l’étape {b}', bleuApres: 'Après l’étape {a}',
     orphelins: 'Messages à replacer (leur étape a été effacée, ou MyPuls les a et pas ce script)', enregistre: 'Enregistré', envoye: 'Envoyé sur OnlyChat', memeChose: 'OnlyChat a déjà cette version.', nonEnregistre: 'Modifications non enregistrées', quitter: 'Quitter sans enregistrer ?', oui: 'Oui', annuler: 'Annuler', fermer: 'Fermer',
@@ -88,7 +88,7 @@
     instant: 'Instant (~0–1)', few: 'Few (~2–3)', normal: 'Normal (~4–5)', many: 'Many (~6–9)',
     suite: 'Skip media followup if paid (send next step)', suiteAide: 'If enabled and the fan pays this step’s media but doesn’t reply, the bot will skip the usual media-paid followup and directly send the next step.',
     avant: 'Pre-Media Teaser (Optional)', avantAide: 'Sent immediately when step contains video/audio. The main media message will be delayed at least by the media duration.',
-    apres: 'Post-Media Messages (Optional)', apresAjout: 'Add Post-Media Message', apresAide: 'Add multiple follow-up messages after the main media, each with its own delay and optional media.', apresL: 'Message Post Media',
+    apres: 'Post-Media Messages (Optional)', apresAjout: 'Add Post-Media Message', apresAide: 'Add multiple follow-up messages after the main media, each with its own delay and optional media.', apresL: 'Message Post Media', apresPlus: 'Post-media message added', apresMoins: 'Post-media message removed', apresOrdre: 'The order of the post-media messages changes',
     delai: 'Delay (in seconds)', relatif: 'Relative to previous', ajoutEtape: 'Add Step', modele: 'Save as template', garder: 'Save', envoyer: 'Save and update OnlyChat',
     bleuDebut: 'Before starting', bleuEntre: 'Between step {a} and step {b}', bleuFin: 'After the script', bleuPour: 'For the chatters · on YouLab only', bleuMp: 'For the chatters · on MyPuls too', bleuAjout: '+ Add a message', bleuVide: 'What the chatter writes at this moment', apresMedia: 'After the media', apresMediaIci: 'Right after it is sent, to get him to react.', apresMediaOc: 'The same ones as on OnlyChat.', nego: 'Negotiation', negoVide: 'The fan hesitates or haggles over the price', prechauffe: 'First warm-up, before starting', prechauffeVide: 'Get him talking before the first step', chauffe: 'Warm-up', chauffeVide: 'Get him talking and turned on before moving on', passage: 'Transition', passageVide: 'To lead into the next step', negoIci: 'If he hesitates on step {a} or haggles over its price', chauffeIci: 'Get him talking and turned on before step {b}', passageIci: 'To lead into step {b}', bleuApres: 'After step {a}',
     orphelins: 'Messages to place again (their step was deleted, or MyPuls has them and this script does not)', enregistre: 'Saved', envoye: 'Sent to OnlyChat', memeChose: 'OnlyChat already has this version.', nonEnregistre: 'Unsaved changes', quitter: 'Leave without saving?', oui: 'Yes', annuler: 'Cancel', fermer: 'Close',
@@ -312,11 +312,12 @@
       else if (D.admin && !m.relie && !D.synchro.erreur) { t.push('<div class="info">' + T.pasRelie + '</div>'); }
       t.push(vue === 'liste' ? liste() : vue === 'drive' ? drive() : biblio());
     } else { t.push(vue === 'edition' ? edition() : lecture()); }
-    var garde = [].slice.call(root.querySelectorAll('dialog,.sco-mot')), f = document.activeElement, fp = f && root.contains(f) && f.getAttribute('data-p');
+    var garde = [].slice.call(root.querySelectorAll('dialog,.sco-mot')), f = document.activeElement, fp = f && root.contains(f) && f.getAttribute('data-p'), fe = fp && f.closest('.ent');
     var corps = root.querySelector('.sco-c');
     if (!corps) { root.innerHTML = '<div class="sco-c"></div>'; garde.forEach(function (x) { root.appendChild(x); }); corps = root.firstChild; }
     corps.innerHTML = t.join('');
-    if (fp) { var n = corps.querySelector('[data-p="' + fp + '"]'); if (n) { n.focus({ preventScroll: true }); } }
+    // (un après-média a deux champs, celui de la carte et celui du cadre bleu : le curseur revient dans le sien)
+    if (fp) { fp = '[data-p="' + fp + '"]'; var n = (fe && corps.querySelector('.ent ' + fp)) || corps.querySelector(fp); if (n) { n.focus({ preventScroll: true }); } }
     window.scrollTo(0, y);
   }
 
@@ -925,6 +926,8 @@
       if (x.avant === x.apres) { return n + ' : ' + (x.neufs < 0 ? T.mediasFlous : !x.neufs ? T.memesMedias : x.neufs === 1 ? T.autreMedia : dit(T.autresMedias, { n: x.neufs })); }
       return n + (x.avant && x.neufs > 0 && x.neufs !== x.apres - x.avant ? ', ' + dit(T.dontNeufs, { n: x.neufs }) : '');
     }
+    // un message d'après, tel que l'IA l'enverra : son texte, son délai, ses médias
+    function message(a, autre) { return !a ? '' : (a.texte ? court(a.texte, autre && autre.texte) : T.vide) + ' · ' + dit(T.apresS, { n: a.delai }) + (a.medias ? ' · ' + val('medias', a.medias) : ''); }
     function apres(n) { return n ? dit(T.bleuApres, { a: n }) : T.bleuDebut; }
     function bloc(titre, moins, plus) { return '<div class="df"><b>' + titre + '</b>' + (moins === '' ? '' : '<del>' + h(moins) + '</del>') + (plus === '' ? '' : '<ins>' + h(plus) + '</ins>') + '</div>'; }
     return '<div class="dfs">' + l.map(function (x) {
@@ -932,6 +935,8 @@
       if (x.quoi === 'ajoutee' || x.quoi === 'retiree') { return '<div class="df"><b>' + ou + ' · ' + T[x.quoi] + '</b><' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '>' + h(court(x.avant || x.apres)) + '</' + (x.quoi === 'ajoutee' ? 'ins' : 'del') + '></div>'; }
       if (x.quoi === 'ordre') { return '<div class="df"><b>' + T.ordre + '</b></div>'; }
       if (x.quoi === 'bleue') { return bloc(apres(x.ou) + ' · ' + (!x.avant ? T.bleueAjout : !x.apres ? T.bleueRetrait : T.bleueChange), court(x.avant, x.apres), court(x.apres, x.avant)); }
+      if (x.quoi === 'apres') { return bloc(ou + ' · ' + (!x.avant ? T.apresPlus : !x.apres ? T.apresMoins : T.apresL), message(x.avant, x.apres), message(x.apres, x.avant) + (x.medias && x.medias.avant === x.medias.apres ? ' (' + med(x.medias) + ')' : '')); }
+      if (x.quoi === 'apres_ordre') { return '<div class="df"><b>' + ou + ' · ' + T.apresOrdre + '</b></div>'; }
       if (x.quoi === 'bleue_place') { return '<div class="df"><b>' + T.bleuePlace + '</b><p>' + h(court(x.texte)) + '</p><del>' + apres(x.avant) + '</del><ins>' + apres(x.apres) + '</ins></div>'; }
       return bloc(ou + ' · ' + nomme[x.quoi], val(x.quoi, x.avant, x.apres), x.quoi === 'medias' && x.neufs !== undefined ? med(x) : val(x.quoi, x.apres, x.avant));
     }).join('') + '</div>';

@@ -365,8 +365,38 @@ def differences(avant: Optional[Dict[str, Any]], apres: Dict[str, Any]) -> List[
                 if k == "medias":
                     out.append({"ou": i + 1, "quoi": k, **smp.ecart_medias(x[k], y[k])})
                     continue
-                n = k == "apres"
-                out.append({"ou": i + 1, "quoi": k, "avant": len(x[k]) if n else x[k], "apres": len(y[k]) if n else y[k]})
+                if k == "apres":
+                    out += _ecarts_apres(i + 1, x[k], y[k])
+                    continue
+                out.append({"ou": i + 1, "quoi": k, "avant": x[k], "apres": y[k]})
+    return out
+
+
+def _ecarts_apres(ou: int, a: List[Any], b: List[Any]) -> List[Dict[str, Any]]:
+    """Les après-médias d'une étape, un par ligne : ajouté (`avant` à None),
+    retiré (`apres` à None) ou changé. L'équipe les réécrit aussi, sur MyPuls :
+    la fenêtre disait « 2 → 2 », et un texte qu'il n'avait jamais vu partait à
+    l'IA sur son clic."""
+    paires: Dict[int, int] = {}                 # place dans `b` -> place dans `a`
+    for meme in (lambda x, y: x == y, lambda x, y: x[0] == y[0]):
+        for j, y in enumerate(b):
+            i = next((i for i, x in enumerate(a) if i not in paires.values() and meme(x, y)), None) if j not in paires else None
+            if i is not None:
+                paires[j] = i
+    paires.update(_reecrites([x[0] for x in a], [y[0] for y in b], set(range(len(a))) - set(paires.values()), set(range(len(b))) - set(paires)))
+
+    def dit(x):
+        return {"texte": x[0], "delai": x[1], "medias": len(x[2])}
+    out = [{"ou": ou, "quoi": "apres", "avant": dit(a[i]), "apres": None} for i in range(len(a)) if i not in paires.values()]
+    for j, y in enumerate(b):
+        if j not in paires:
+            out.append({"ou": ou, "quoi": "apres", "avant": None, "apres": dit(y)})
+        elif a[paires[j]] != y:
+            x = a[paires[j]]
+            out.append({"ou": ou, "quoi": "apres", "avant": dit(x), "apres": dit(y), **({"medias": smp.ecart_medias(x[2], y[2])} if x[2] != y[2] else {})})
+    suite = [paires[j] for j in sorted(paires)]
+    if suite != sorted(suite):
+        out.append({"ou": ou, "quoi": "apres_ordre"})
     return out
 
 
@@ -403,16 +433,25 @@ def _greffer(s: Dict[str, Any], r: Dict[str, Any], par_place: bool = False) -> N
     vieux = s["etapes"]
     par_id = {e["id"]: e for e in vieux if e.get("id")}
     neuves, repris = [], set()
+    la_mp = collections.Counter(x.strip() for x in _lignes_mp((s.get("mp") or {}).get("base")))
+    ici_mp = collections.Counter([x.strip() for e in vieux for x, _ in _lignes_de(e)] + [x.strip() for k in ("debut", "fin") for x in s.get(k) or []])
     for i, e in enumerate(copy.deepcopy(r["etapes"])):
         v = par_id.get(e["id"]) or (vieux[i] if par_place and i < len(vieux) else None)
         if v is not None and v["cle"] not in repris:
             e["cle"], e["nego"], e["entre"] = v["cle"], v.get("nego") or [], v.get("entre") or []
             if v.get("chauffe"):
                 e["chauffe"] = v["chauffe"]
-            if not s.get("base"):
-                # À la liaison, la copie venue de MyPuls porte déjà les après-médias
-                # en lignes des chatteurs : ils y seraient écrits une deuxième fois.
-                neufs = collections.Counter(_apres_dits(e)) - collections.Counter(_apres_dits(v))
+            # À la liaison, la copie venue de MyPuls porte déjà les après-médias
+            # en lignes des chatteurs : ils y seraient écrits une deuxième fois.
+            neufs = collections.Counter(_apres_dits(e)) - collections.Counter(_apres_dits(v))
+            if s.get("base"):
+                # Ensuite, seulement celui que l'équipe a passé aux chatteurs (il
+                # était un après-média) : « Garder celle d'OnlyChat » le rendait à
+                # l'étape et le laissait aussi là. Seulement s'ils l'avaient alors plus
+                # de fois que MyPuls : écrit exprès dans les deux cases, il y reste.
+                etaient = collections.Counter(_apres_dits(next((b for b in s["base"]["etapes"] if b.get("id") == e["id"]), {})))
+                neufs = collections.Counter({x: min(n, etaient[x], n + ici_mp[x] - la_mp[x]) for x, n in neufs.items() if la_mp[x]})
+            if +neufs:
                 for ou, k in [(e, "nego"), (e, "entre")] + ([(s, "fin")] if i == len(r["etapes"]) - 1 else []):
                     l = list(ou.get(k) or [])
                     for x in [x for x in l if x.strip() in neufs]:
@@ -1067,6 +1106,23 @@ def _plat(s: Dict[str, Any], replier: bool = True) -> Dict[str, Any]:
     return plan
 
 
+def _a_leur_rang(la: List[str], ici: List[str], a_soi: List[int]) -> List[str]:
+    """`la` (MyPuls), et les lignes d'`ici` qu'il n'a pas (`a_soi`, leurs places),
+    chacune derrière la dernière ligne qu'elle suivait ici, sans passer celles
+    qu'elle précédait."""
+    out = list(la)
+    for q in a_soi:
+        devant, derriere, j = collections.Counter(ici[:q]), set(ici[q + 1:]), 0
+        for i, x in enumerate(out):
+            if devant[x] > 0:
+                devant[x] -= 1
+                j = i + 1
+            elif x in derriere:
+                break
+        out.insert(j, ici[q])
+    return out
+
+
 def _reecrites(avant: List[str], apres: List[str], vieux: Any, neufs: Any) -> Dict[int, int]:
     """Quelle ligne d'`apres` est une ligne d'`avant` réécrite sur place (place
     neuve -> place d'avant), parmi les places `neufs` et `vieux` : celle qui lui
@@ -1198,10 +1254,27 @@ def _en_cases(s: Dict[str, Any], plan: Dict[str, Any], aussi: Optional[Dict[str,
                     c = next((c for c in par_texte.get(x, []) if c in libres and (c[0] == anciennes[z] or not chez_elle)), None)
                     if c:
                         tenir(z, j, *c)
+    # partie dans la préchauffe ou « à replacer » : elle n'est pas à la place d'une autre
+    for x in [x.strip() for k in ("debut", "orphelins") for x in (collections.Counter(s.get(k) or []) - collections.Counter(plan[k])).elements()]:
+        libres.discard(next((c for c in par_texte.get(x, []) if c in libres), None))
     for z, k in enumerate(anciennes):                       # réécrite sur place
         if k is not None:
             for j, i in _reecrites([x for x, _, _ in vieilles[k]], zones[z], {i for q, i in libres if q == k}, {j for j, c in enumerate(d_ou[z]) if c is None and zones[z][j] not in bleues}).items():
                 tenir(z, j, k, i)
+    # Réécrite ET changée de place entre deux lectures : la ligne disparue qui lui
+    # ressemble le plus, où que ce soit. Prise pour une ligne ajoutée, une
+    # négociation montée entre deux après-médias partait à l'IA, et un
+    # après-média y perdait son délai et ses médias.
+    proches = []
+    for z, j in [(z, j) for z, l in enumerate(d_ou) for j, c in enumerate(l) if c is None and zones[z][j] not in bleues]:
+        m = difflib.SequenceMatcher(None, "", zones[z][j])
+        for k, i in libres:
+            m.set_seq1(vieilles[k][i][0])
+            if m.real_quick_ratio() >= .6 and m.quick_ratio() >= .6 and m.ratio() >= .6:      # (les deux premiers : sans eux, un script entier réécrit prenait des secondes)
+                proches.append((-m.ratio(), k, i, z, j))
+    for _, k, i, z, j in sorted(proches):
+        if (k, i) in libres and d_ou[z][j] is None:
+            tenir(z, j, k, i)
     for z, (e, k) in enumerate(zip(s["etapes"], anciennes)):
         v = plan["etapes"][k] if k is not None else None
         lues = [vieilles[c[0]][c[1]] if c else None for c in d_ou[z]]
@@ -1271,8 +1344,11 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     elle est remise dans ses cases à la fin (_en_cases)."""
     inverse = {v: k for k, v in paires.items()}
     base = _corriger(s, sm, base)
-    plan = _plat(s, _finit(s, base, sm))
+    replie = _finit(s, base, sm)
+    plan = _plat(s, replie)
     vieux = s["etapes"]
+    # combien d'après-médias et de négociations en tête de chaque liste
+    tetes = {(id(s), "fin") if replie and e is vieux[-1] else (id(e), "entre"): sum(c in ("apres", "nego") for _, c in p["lignes"]) for p, e in zip(plan["etapes"], vieux)}
     par_mp = {e["mp_id"]: e for e in vieux if e.get("mp_id")}
     la_bas = {em.get("mp_id") for em in sm["etapes"] if em.get("mp_id")}
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
@@ -1288,15 +1364,24 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     du_tour: List[str] = []                                 # mis à part par cette lecture : ce que le site avait écrit à une étape disparue là-bas
     # (où, champ, [(ligne, MyPuls l'a de plus qu'avant à cette place)])
     a_poser: List[Tuple[Dict[str, Any], str, List[Tuple[str, bool]]]] = []
-    intactes: List[Tuple[Dict[str, Any], str, List[str], List[str]]] = []       # les places où le site porte ce que MyPuls portait, rien de plus
+    # les places où le site porte ce que MyPuls portait, rien de plus (sauf, en tête, ses après-médias et négociations : voir `lignes`)
+    intactes: List[Tuple[Dict[str, Any], str, List[str], List[str], List[str], int, List[int]]] = []
 
     def du_vault(e: Dict[str, Any]) -> List[str]:
         return [x["id"] if x["src"] == "mym" else inverse.get(x["id"], "oc:" + x["id"]) for x in e["medias"]]
 
     def lignes(ou: Dict[str, Any], k: str, la: List[str], connues: List[str]) -> None:
         ici = list(ou.get(k) or [])
-        if [x.strip() for x in ici] == [x.strip() for x in connues]:
-            intactes.append((ou, k, la, connues))
+        # Un après-média ou une négociation écrit, corrigé ou retiré ici et pas encore
+        # là-bas n'est pas « avoir touché » les chauffes et la transition : sans ça
+        # celle que l'équipe corrigeait passait en dernier, et l'envoi suivant
+        # réécrivait l'ordre de MyPuls.
+        n = tetes.get((id(ou), k), 0)
+        m = len(connues) - len(ici) + n
+        if m >= 0 and (n or not m) and [x.strip() for x in ici[n:]] == [x.strip() for x in connues[m:]]:
+            pareilles = difflib.SequenceMatcher(None, connues[:m], ici[:n], False).get_matching_blocks()
+            deja_la = {b.b + q for b in pareilles for q in range(b.size)}
+            intactes.append((ou, k, la, connues, list(ici), n, [q for q in range(n) if q not in deja_la]))
         n_ici, n_p = collections.Counter(ici), collections.Counter(la)
         for x, c in collections.Counter(connues).items():
             # Ce que MyPuls a retiré de CETTE place part d'ici aussi, exemplaire
@@ -1395,9 +1480,20 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     # elle ne serait plus jamais venue. Seulement sur ce clic : en suivant tout
     # seul, une ligne réécrite ailleurs avant de retirer son étape reviendrait à
     # côté de sa version réécrite.
+    # Celles de la dernière étape, MyPuls les tient dans « la fin ».
     revenues: collections.Counter = collections.Counter()
+    fin_revient = bool(choisi and avant and list(avant)[-1] not in tenues)
     if choisi:
-        revenues = collections.Counter([x for i, e in avant.items() if i not in tenues for x in e.get("entre") or []]) - a_leur_place
+        if fin_revient:
+            ici = collections.Counter(list(s["fin"]) + [x for x, _ in a_poser[-1][2]])
+            for x in sm["fin"]:
+                if ici[x] > 0:
+                    ici[x] -= 1
+                else:
+                    a_poser[-1][2].append((x, False))
+                    a_leur_place[x] += 1
+        revenues = collections.Counter([x for i, e in avant.items() if i not in tenues for x in e.get("entre") or []]
+                                       + (list(base["fin"]) if fin_revient else [])) - a_leur_place
     # Le tri. Un exemplaire que MyPuls a DE PLUS qu'avant à une place ne s'y pose
     # que s'il est neuf là-bas (MyPuls a ce message plus de fois qu'avant), ou
     # s'il cherche sa place ici : ôté à l'instant de celle où `base` le tenait
@@ -1466,11 +1562,18 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     # aussi. Une ligne corrigée là-bas passait en dernier, derrière la transition
     # qu'elle devait préparer, sortait de la case « Chauffe », et la copie
     # automatique remettait ce mauvais ordre sur MyPuls.
-    for ou, k, la, connues in intactes:
-        if collections.Counter(ou[k]) == collections.Counter(la):
+    for ou, k, la, connues, ici, n, a_soi in intactes:
+        la = list(la)
+        for x in (collections.Counter(la + [ici[q] for q in a_soi]) - collections.Counter(ou[k])).elements() if n else ():
+            if x in la:
+                la.remove(x)                # retirée ou réécrite ici, pas encore là-bas
+        suivie = _a_leur_rang(la, ici, a_soi)
+        if collections.Counter(ou[k]) == collections.Counter(suivie):
             if k == "entre" and ou.get("chauffe"):
                 ou["chauffe"] = _chauffe_suit(ou["chauffe"], connues, la)
-            ou[k] = list(la)
+            ou[k] = suivie
+    if fin_revient and not collections.Counter(sm["fin"]) - collections.Counter(s["fin"]):
+        _meler(s, "fin", sm["fin"], None)                   # (revenues en dernier : elles étaient avant « la fin »)
     for e in neuves:
         if e["cle"] not in repris and chauffes:
             e["chauffe"] = _chauffe(chauffes, e["entre"])   # étape refaite ou ajoutée là-bas : ses lignes gardent leur case
@@ -1512,7 +1615,9 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
     MyPuls), au début ou à la fin. Sinon — un script né de MyPuls dont on ne
     sait pas ce qu'il en avait reçu : une ligne qu'il n'a pas a pu être retirée
     ou réécrite ici exprès — toutes dans « orphelins », à replacer ou à retirer."""
-    plan = _plat(s, _finit(s, sm))
+    replie = _finit(s, base, sm)
+    plan = _plat(s, replie)
+    replie = replie and bool(plan["etapes"]) and any(c in ("apres", "nego") for _, c in plan["etapes"][-1]["lignes"])
     avant = {e.get("mp_id"): e for e in (base or {}).get("etapes") or [] if e.get("mp_id")}
     par_mp = {e["mp_id"]: e for e in s["etapes"] if e.get("mp_id")}
     # combien de fois le site porte déjà chaque message, où que ce soit (à part compris)
@@ -1532,6 +1637,8 @@ def _bleues_neuves(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[st
     lieux: List[Tuple[Optional[Dict[str, Any]], str, List[str], List[str]]] = [
         (par_mp.get(em.get("mp_id") or "") if en_place else None, "entre", em.get("entre") or [], (avant.get(em.get("mp_id")) or {}).get("entre") or [])
         for em in sm["etapes"]]
+    if replie:                              # (les lignes de la dernière étape sont dans la fin, ici et dans `base` : posée devant, une neuve passait pour un après-média)
+        lieux = [(s, "fin", la, (base or {}).get("fin") or []) if ou is s["etapes"][-1] else (ou, k, la, connues) for ou, k, la, connues in lieux]
     lieux += [(s if en_place else None, k, sm.get(k) or [], (base or {}).get(k) or []) for k in ("debut", "fin")]
     tri = [(ou, k, *_en_plus(la, connues, (ou.get(k) or []) if ou is not None else [])) for ou, k, la, connues in lieux]
     for _, _, deja, _ in tri:
@@ -2081,7 +2188,9 @@ def enregistrer(cle: str, sid: str, recu: Dict[str, Any], par: str = "") -> Dict
                 "nego": _lignes(e.get("nego")), "entre": entre, **({"chauffe": chauffe} if chauffe else {}),
                 "apres": [{"id": p.get("id") if p.get("id") in va else "", "texte": _texte(p.get("texte"), MAX_APRES),
                            "delai": int(_nombre(p.get("delai"), 0, 86400, 30)), "medias": _medias_propres(p.get("medias"))}
-                          for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]]})
+                          for p in (e.get("apres") if isinstance(e.get("apres"), list) else [])[:20]
+                          # (ajouté et laissé vide : il s'en va comme les lignes des autres cases, au lieu de bloquer l'envoi)
+                          if _texte(p.get("texte"), MAX_APRES).strip() or _medias_propres(p.get("medias"))]})
         _jeter(d, s, "avant l'enregistrement" + (f" de {par}" if par else ""))
         vieux = copy.deepcopy(s)
         s.update(nom=nom, description=_texte(recu.get("description"), 10000), strict=bool(recu.get("strict")),

@@ -4084,7 +4084,7 @@ async function joue(x, clics) {
     ok("… deux versions, ou effacé là-bas : rien ne part, l'écran le dit et ouvre le choix",
        vu_.get("conflit") == ["", "!po_conflit", "[]", 1] and vu_.get("efface") == ["", "!po_absent", "[]", 0] and vu_.get("allumePareil") == ["", "memeChoseMp", '[{"v":7}]', 0])
     ok("les textes de la copie MyPuls existent dans les deux langues",
-       all(js_.count(f"{k_}: '") == 2 for k_ in "po_pareil po_a_porter po_en_cours po_refus po_conflit po_absent po_sans_copie po_allume po_brouillon mpJamais mpCreer mpCreerAide mpCreerOui mpCrees mpMaj mpIncomplet mpVa mpCreerNon mpCreerNonTexte envoyerPartout garderIci envoyePartout memeChoseMp mpDeja mpParti mpCeQuiPart mpActif mpEnvoyer mpReessayer mpVoir ordre bleueAjout bleueRetrait bleueChange bleuePlace memesMedias autreMedia autresMedias mediasFlous dontNeufs".split()))
+       all(js_.count(f"{k_}: '") == 2 for k_ in "po_pareil po_a_porter po_en_cours po_refus po_conflit po_absent po_sans_copie po_allume po_brouillon mpJamais mpCreer mpCreerAide mpCreerOui mpCrees mpMaj mpIncomplet mpVa mpCreerNon mpCreerNonTexte envoyerPartout garderIci envoyePartout memeChoseMp mpDeja mpParti mpCeQuiPart mpActif mpEnvoyer mpReessayer mpVoir ordre bleueAjout bleueRetrait bleueChange bleuePlace memesMedias autreMedia autresMedias mediasFlous dontNeufs apresPlus apresMoins apresOrdre".split()))
     # les vrais textes, dans les deux langues : la fenêtre des différences, et celle de l'interrupteur
     i_, k_ = js_.index("  var FR_T = {"), js_.index("  var T = EN ? EN_T : FR_T;")
     creer_ = js_[js_.index("'mp-creer': function () {") + len("'mp-creer': "):js_.index("\n    prive: function () {")].rstrip().rstrip(",")
@@ -4100,15 +4100,26 @@ var long = Array(60).join('mot '), l = [
 var P = function (nom, porte, mp) { return { nom: nom, marque: true, oc_id: 'o', etat: 'pareil', mp: mp, porte: porte }; };
 var D = { mypuls: { creer: false }, scripts: [P('1. NEUF', { etat: 'sans_copie' }, null), P('2. DEJA', { etat: 'a_porter' }, { id: 1 }), P('3. BROUILLON', { etat: 'brouillon', brouillon: true }, { id: 2 }), P('4. BROUILLON NEUF', { etat: 'sans_copie', brouillon: true }, null)] };
 [FR_T, EN_T].forEach(function (x) { T = x; (""" + creer_ + """)(); r.push([l.map(function (y) { return lu(lignesDiff([y])); }), vu]); });
+l = sc_; r.push([FR_T, EN_T].map(function (x) { T = x; return l.map(function (y) { return lu(lignesDiff([y])); }); }));
 console.log(JSON.stringify(r));"""
+    # un après-média par ligne : ajouté, retiré, réécrit, retouché (délai, photo), changé de place
+    ap_ = lambda *l: {**sc._vide("x"), "etapes": [{**sc._etape("m", 5), "apres": [{"id": "", "texte": t_, "delai": n_, "medias": [{"src": "oc", "id": k_} for k_ in m_]} for t_, n_, m_ in l]}]}
+    sc_ = (sc.differences(ap_(("un", 10, ""), ("parti d'ici", 20, "a"), ("trois", 30, "b")), ap_(("un", 15, ""), ("trois", 30, "c"), ("quatre", 40, ""), ("cinq", 50, "")))
+           + sc.differences(ap_(("un", 10, ""), ("deux", 20, "")), ap_(("deux", 20, ""), ("un", 10, ""))) + sc.differences(ap_(("un", 10, "")), ap_(("tout autre chose", 10, ""))))
+    prog_ = prog_.replace("sc_;", json.dumps(sc_) + ";")
     r_ = subprocess.run(["node", "-e", prog_], capture_output=True, text=True)
-    fr_, en_ = json.loads(r_.stdout or "[[[],\"\"],[[],\"\"]]")
+    fr_, en_, ap_ = json.loads(r_.stdout or "[[[],\"\"],[[],\"\"],[[],[]]]")
     if r_.returncode:
         print(r_.stderr[-900:])
     ok("la fenêtre dit le texte des lignes bleues avec leur étape, celle qui change de place, l'ordre, et une photo remplacée ne se lit pas « 1 → 1 »", fr_[0][:9] == [
         "Après l’étape 1 · message changé|-tu aimes ?|+encore ?|||", "Avant de commencer · message ajouté|+hé|||", "Après l’étape 2 · message retiré|-parti|||",
         "message déplacé|bouge|-Après l’étape 1|+Après l’étape 2|||", "L’ordre des messages change|||", "Étape 1 · Médias|-1 média|+1 média : 1 remplacé par un autre|||",
         "Étape 1 · Médias|-2 médias|+2 médias : les mêmes, dans un autre ordre|||", "Étape 1 · Médias|-3 médias|+2 médias, dont 1 en plus ou à la place|||", "Étape 1 · Médias|-1 média|+2 médias|||"])
+    ok("… chaque message d'après en entier, avec son délai et ses médias : jamais un simple compte", ap_[0] == [
+        "Étape 1 · Message d’après retiré|-parti d&#39;ici · après 20 s · 1 média|||", "Étape 1 · Message d’après|-un · après 10 s|+un · après 15 s|||",
+        "Étape 1 · Message d’après|-trois · après 30 s · 1 média|+trois · après 30 s · 1 média (1 média : 1 remplacé par un autre)|||",
+        "Étape 1 · Message d’après ajouté|+quatre · après 40 s|||", "Étape 1 · Message d’après ajouté|+cinq · après 50 s|||", "Étape 1 · L’ordre des messages d’après change|||",
+        "Étape 1 · Message d’après|-un · après 10 s|+tout autre chose · après 10 s|||"] and len(ap_[1]) == 7 and not any(x_ in " ".join(ap_[1]) for x_ in ("undefined", "après", "média")))
     ok("… un long texte est coupé autour de ce qui change", len(fr_[0]) == 10 and len(fr_[0][9]) < 420 and "fin|" in fr_[0][9] and "autre|" in fr_[0][9] and fr_[0][9].count("…") == 2)
     ok("… et en anglais aussi", len(en_[0]) == 10 and not any(x_ in " ".join(en_[0]) for x_ in ("undefined", "étape", "Étape", "médias")))
     ok("la copie automatique : la phrase est vraie (un message retiré ici l'est aussi là-bas), ce qui est créé et ce qui est mis à jour sont séparés, sans les brouillons",
@@ -5000,6 +5011,16 @@ console.log(JSON.stringify(r));"""], capture_output=True, text=True)
     m_ = json.loads(r_.stdout or "null") or [[None] * 5] * 6
     ok("taper un après-média dans sa case ou dans la carte de l'étape : l'autre champ suit, sans redessiner la page (le curseur reste), et rien d'autre ne bouge",
        m_[0] == ["tapé en bleu", "tapé en bleu", "n", 0, True] and m_[1] == ["tapé dans la carte", "tapé dans la carte", 11, 0])
+    # la page redessinée pendant qu'il écrit : le curseur revient dans le champ où il était, pas dans son jumeau
+    r_ = subprocess.run(["node", "-e", fonctions_("dessiner") + """
+var D = {}, vue = 'edition', clair, window = { scrollY: 0, scrollTo: function () {} }, document = {}, r = [];
+function plat() { return {}; } function montrees() { return []; } function edition() { return ''; }
+function champ(nom, bleu) { return { nom: nom, getAttribute: function () { return 'etapes.0.apres.0.texte'; }, closest: function (q) { return q === '.ent' && bleu ? {} : null; }, focus: function () { r.push(nom); } }; }
+var carte = champ('carte', false), bleue = champ('bleue', true), corps = { querySelector: function (q) { return q.indexOf('.ent ') === 0 ? bleue : carte; } };
+var root = { querySelectorAll: function () { return []; }, contains: function () { return true; }, querySelector: function () { return corps; } };
+[carte, bleue].forEach(function (x) { document.activeElement = x; dessiner(); });
+console.log(JSON.stringify(r));"""], capture_output=True, text=True)
+    ok("la page redessinée : le curseur revient dans la case bleue s'il y était, dans la carte sinon", json.loads(r_.stdout or "0") == ["carte", "bleue"])
     neuf_ = {"id": "", "texte": "", "delai": 30, "medias": []}
     ok("… ajouté depuis la case : un vrai message d'après (même délai que le bouton de la carte), le curseur dans la case ; retiré aussi",
        m_[2] == [neuf_, '.ent [data-p="etapes.0.apres.1.texte"]'] and m_[3] == [["n", ""], '.ent [data-p="etapes.0.nego.1"]'] and m_[4] == 1 and m_[5] == neuf_)
