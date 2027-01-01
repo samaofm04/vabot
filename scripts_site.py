@@ -4369,6 +4369,11 @@ def register(app, deps: Dict[str, Any]) -> None:
         import marche
         return _repondre(lambda: etat(_m(), bool(deps["is_admin"]()), marche.choisi(), request.args.get("ouvre") == "1"), admin=False)
 
+    @app.route("/scripts/taux", methods=["GET"])
+    def scripts_taux():
+        import scripts_taux as taux
+        return _repondre(lambda: taux.lire(_m(), request.args), admin=False)
+
     @app.route("/scripts/vault")
     def scripts_vault():
         def faire():

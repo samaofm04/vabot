@@ -9,6 +9,11 @@
   var EN = root.dataset.langue === 'en';
 
   var FR_T = {
+    taux: 'Taux d’achat', tauxIA: 'Taux d’achat de l’IA', tauxSource: 'Seules les ventes de l’IA sont comptées, pas celles des chatteurs.',
+    semaine: 'Cette semaine', derniere: 'Semaine dernière', mois: 'Ce mois', dates: 'Choisir les dates', moisAvant: 'Mois dernier', tauxAvant: 'Période précédente', periode: 'Période choisie',
+    tauxDebut: 'Début', tauxFin: 'Fin', tauxDates: 'Du lundi au dimanche, heure de Paris', tauxLimite: 'Choisis de 1 à 366 jours inclus, heure de Paris.', tauxVoir: 'Afficher',
+    objectif: 'Objectif', evolution: 'Évolution', point: 'point', points: 'points', tauxCourbe: '8 dernières semaines', tauxVide: 'Aucune offre', tauxPanne: 'Pas de chiffre',
+    achat: 'achat', achats: 'achats', offre: 'offre', offres: 'offres', tauxCompte: '{n} {achat} sur {m} {offre}', tauxPetit: 'Moins de 10 offres', tauxBas: 'Sous l’objectif', tauxHaut: 'Objectif atteint',
     scripts: 'Scripts', medias: 'Médias', filtre: 'Filtrer par nom…', nouveauDossier: 'Nouveau dossier OnlyChat', nouveau: 'Nouveau script',
     actif: 'Actif', allumeSur: 'Allumé ou éteint', actifOC: 'Allumé sur OnlyChat', nom: 'Nom', etapes: 'Étapes', sansDossier: 'Sans dossier', lesOC: 'Scripts ONLYCHAT', horsDossier: 'Pas dans un dossier OnlyChat',
     script: 'script', script_s: 'scripts', gratuit: 'Gratuit', modifier: 'Modifier', copier: 'Copier', ranger: 'Ranger dans un dossier',
@@ -59,6 +64,11 @@
     drEnCours: 'Envoi vers {d}', drFini: 'Envoi fini vers {d}', drArretE: 'Envoi arrêté', drSur: '{a} sur {b}', drLaisse: '{n} pas envoyés', drRange: '{p} le range…', drStop: 'Arrêter', drStopE: 'Arrêt après ce fichier', drReprendre: 'Réessayer', drSauter: 'Passer celui-ci', drScript: 'Créer le script'
   };
   var EN_T = {
+    taux: 'Purchase rate', tauxIA: 'AI purchase rate', tauxSource: 'Only AI sales are counted. Sales by chatters are excluded.',
+    semaine: 'This week', derniere: 'Last week', mois: 'This month', dates: 'Choose dates', moisAvant: 'Last month', tauxAvant: 'Previous period', periode: 'Selected period',
+    tauxDebut: 'Start', tauxFin: 'End', tauxDates: 'Monday to Sunday, Paris time', tauxLimite: 'Choose 1 to 366 days inclusive, Paris time.', tauxVoir: 'Apply',
+    objectif: 'Target', evolution: 'Change', point: 'percentage point', points: 'percentage points', tauxCourbe: 'Last 8 weeks', tauxVide: 'No offers', tauxPanne: 'No data',
+    achat: 'purchase', achats: 'purchases', offre: 'offer', offres: 'offers', tauxCompte: '{n} {achat} out of {m} {offre}', tauxPetit: 'Fewer than 10 offers', tauxBas: 'Below target', tauxHaut: 'Target met',
     scripts: 'Scripts', medias: 'Medias', filtre: 'Filter by name…', nouveauDossier: 'New OnlyChat folder', nouveau: 'New script',
     actif: 'Active', allumeSur: 'On or off', actifOC: 'Turned on at OnlyChat', nom: 'Name', etapes: 'Steps', sansDossier: 'No folder', lesOC: 'ONLYCHAT scripts', horsDossier: 'Not in an OnlyChat folder',
     script: 'script', script_s: 'scripts', gratuit: 'Free', modifier: 'Edit', copier: 'Copy', ranger: 'Move to a folder',
@@ -357,11 +367,124 @@
     return '<div class="al">' + (!la ? '<span class="rien" title="' + T.site + '">—</span>' : (D.admin ? inter(s.actif, 'actif', 'data-k="' + s.cle + '"', T.actifOC) : '<span class="pt' + (s.actif ? ' on' : '') + '"></span>') + '<span>OnlyChat</span>') +
       interMp(s) + '</div>';
   }
+  // Les réponses de /etat redessinent la liste pendant la lecture. On garde
+  // le choix des dates, jamais les chiffres d'une autre model ou période.
+  var choixTaux = { periode: 'semaine' }, lectureTaux = null;
+  var langueTaux = EN ? 'en-GB' : 'fr-FR';
+  var formatTaux = new Intl.NumberFormat(langueTaux, { maximumFractionDigits: 1 });
+  var jourTaux = new Intl.DateTimeFormat(langueTaux, { timeZone: 'UTC', day: 'numeric', month: 'short' });
+  var completTaux = new Intl.DateTimeFormat(langueTaux, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  function nombreTaux(n) { return formatTaux.format(n); }
+  function pourcent(n) { return nombreTaux(n) + (EN ? '%' : ' %'); }
+  function dateTaux(j, annee) {
+    // Ces dates sont déjà des jours de Paris, même si le téléphone est ailleurs.
+    return (annee ? completTaux : jourTaux).format(new Date(j + 'T00:00:00Z'));
+  }
+  function compteTaux(b) {
+    return dit(T.tauxCompte, { n: b.achats, m: b.offres, achat: (EN ? b.achats !== 1 : b.achats > 1) ? T.achats : T.achat, offre: b.offres === 1 ? T.offre : T.offres });
+  }
+  function valeurTaux(b, attente, objectif) {
+    if (!b || b.taux == null) {
+      return '<b>—</b><span>' + (attente ? T.litCourt : b ? T.tauxVide : T.tauxPanne) + '</span>';
+    }
+    var juge = objectif != null && b.offres >= 10, atteint = b.taux >= objectif;
+    var aide = juge ? (atteint ? T.tauxHaut : T.tauxBas) : b.offres < 10 ? T.tauxPetit : '';
+    return '<b class="' + (juge ? atteint ? 'tx-haut' : 'tx-bas' : '') + '" title="' + aide + '">' + pourcent(b.taux) + '</b><span>' + compteTaux(b) + '</span>';
+  }
+  function tauxScript(cle) {
+    var d = lectureTaux && lectureTaux.d;
+    return valeurTaux(d && d.scripts && d.scripts[cle], !d || d.attente_scripts, d && d.objectif);
+  }
+  function celluleTaux(s) {
+    var lie = plat().relie && D.cle && s.oc_id && !s.prive && s.etat !== 'absent';
+    return '<div class="dc tx-col"><small>' + T.taux + '</small>' + (lie ? '<div data-taux="' + h(s.cle) + '">' + tauxScript(s.cle) + '</div>' : '—') + '</div>';
+  }
+  function courbeTaux(d) {
+    var l = d.semaines || [], cible = d.objectif, haut = Math.max(10, cible || 0);
+    l.forEach(function (c) { if (c.bilan) { haut = Math.max(haut, c.bilan.taux); } });
+    function y(n) { return 100 - 86 * n / haut; }
+    var traits = '', points = '', dernier = null;
+    l.forEach(function (c, i) {
+      var x = (i + 0.5) * 100 / l.length, b = c.bilan, t = b && b.taux;
+      var aide = dateTaux(c.debut, true) + ' – ' + dateTaux(c.fin, true) + ' · ' + (c.attente ? T.litCourt : !b ? T.tauxPanne : !b.offres ? T.tauxVide : compteTaux(b));
+      points += '<span class="tx-jour" style="left:' + x + '%" title="' + h(aide) + '">' + dateTaux(c.debut) + '</span>';
+      // Un trait traversant une semaine vide suggérerait une mesure ce jour-là.
+      if (t == null) {
+        dernier = null;
+        points += '<span class="tx-manque" style="left:' + x + '%" title="' + h(aide) + '">' + (c.attente ? '…' : b ? '—' : '?') + '</span>';
+        return;
+      }
+      if (dernier) { traits += '<line x1="' + dernier.x + '%" y1="' + dernier.y + '%" x2="' + x + '%" y2="' + y(t) + '%"/>'; }
+      dernier = { x: x, y: y(t) };
+      points += '<span class="tx-point" style="left:' + x + '%;top:' + y(t) + '%" title="' + h(aide) + '"><b>' + pourcent(t) + '</b></span>';
+    });
+    return '<div class="carte tx-graphe"><div class="tx-titre"><strong>' + T.tauxCourbe + '</strong>' +
+      (cible == null ? '' : '<span class="tx-haut">' + T.objectif + ' ' + pourcent(cible) + ' · MYM</span>') + '</div>' +
+      '<div class="tx-axe">' + (cible == null ? '' : '<div class="tx-cible" style="top:' + y(cible) + '%"></div>') +
+      '<svg aria-hidden="true">' + traits + '</svg>' + points + '</div>' +
+      (l.some(function (c) { return !c.attente && !c.bilan; }) ? '<small>? ' + T.tauxPanne + '</small> ' : '') +
+      (l.some(function (c) { return c.bilan && !c.bilan.offres; }) ? '<small>— ' + T.tauxVide + '</small>' : '') + '</div>';
+  }
+  function bilansTaux() {
+    var d = lectureTaux.d || {}, p = choixTaux.periode, x = d.evolution, a = d.periode, b = d.precedente;
+    function carte(titre, c) {
+      return '<div class="carte tx-val">' + titre + valeurTaux(c && c.bilan, !lectureTaux.d || (c && c.attente), d.objectif) +
+        (c ? '<small>' + dateTaux(c.debut, true) + ' – ' + dateTaux(c.fin, true) + '</small>' : '') + '</div>';
+    }
+    var manque = !lectureTaux.d || (a && a.attente) || (b && b.attente) ? T.litCourt : !a || !b || !a.bilan || !b.bilan ? T.tauxPanne : T.tauxVide;
+    var delta = x == null ? '<b>—</b><span>' + manque + '</span>' : '<b>' + (x > 0 ? '+' : '') + nombreTaux(x) + '</b><span>' + (nombreTaux(Math.abs(x)) === '1' ? T.point : T.points) + '</span>';
+    return '<div class="tx-cartes">' + carte(p === 'dates' ? T.periode : T[p], a) + carte(p === 'semaine' ? T.derniere : p === 'mois' ? T.moisAvant : T.tauxAvant, b) +
+      '<div class="carte tx-val">' + T.evolution + delta + '</div></div>' + courbeTaux(d);
+  }
+  function suivreTaux(l) {
+    if (lectureTaux !== l || !document.contains(root) || vue !== 'liste') { return; }
+    api('taux?' + q(Object.assign({ m: l.model }, choixTaux))).then(function (d) { l.d = d; }, function () { l.d = {}; }).then(function () {
+      if (lectureTaux !== l || !document.contains(root)) { return; }
+      l.lu = Date.now();
+      if (vue !== 'liste') { return; }
+      // Le filtre, son curseur et les dossiers ouverts restent en place.
+      var zone = root.querySelector('[data-bilans]');
+      if (zone) { zone.innerHTML = bilansTaux(); }
+      root.querySelectorAll('[data-taux]').forEach(function (el) { el.innerHTML = tauxScript(el.dataset.taux); });
+      if (l.d.en_cours) { l.timer = setTimeout(function () { suivreTaux(l); }, 1500); }
+    });
+  }
+  function tableauTaux() {
+    if (!plat().relie || !D.cle) { lectureTaux = null; return ''; }
+    var l = lectureTaux;
+    if (!l || l.model !== D.model || (l.lu && Date.now() - l.lu >= 60000)) {
+      if (l) { clearTimeout(l.timer); }
+      lectureTaux = { model: D.model, d: l && l.model === D.model ? l.d : null };
+      suivreTaux(lectureTaux);
+    }
+    return '<section class="tx"><div class="tx-titre"><strong>' + h(plat().nom) + ' · ' + T.tauxIA + '</strong><small>' + T.tauxSource + '</small></div>' +
+      '<div class="tabs">' + ['semaine', 'derniere', 'mois', 'dates'].map(function (p) {
+        var actif = choixTaux.periode === p;
+        return '<button data-a="periode" data-k="' + p + '" aria-pressed="' + actif + '" class="' + (actif ? 'on' : '') + '">' + T[p] + '</button>';
+      }).join('') + '</div><small>' + T.tauxDates + '</small><div data-bilans>' + bilansTaux() + '</div></section>';
+  }
+  function choisirTaux(p) {
+    function appliquer(o) {
+      if (lectureTaux) { clearTimeout(lectureTaux.timer); }
+      lectureTaux = null; choixTaux = o; dessiner();
+    }
+    if (p !== 'dates') { appliquer({ periode: p }); return; }
+    var c = (lectureTaux.d && lectureTaux.d.periode) || choixTaux;
+    var f = fenetre('<h2>' + T.dates + '</h2><p>' + T.tauxLimite + '</p><label>' + T.tauxDebut + '<input type="date" required class="ch" value="' + h(c.debut) + '"></label>' +
+      '<label>' + T.tauxFin + '<input type="date" required class="ch" value="' + h(c.fin) + '"></label><div class="fp"><button class="bt" data-ferme>' + T.annuler + '</button><button class="bt p" data-ok>' + T.tauxVoir + '</button></div>');
+    var dates = f.querySelectorAll('input');
+    f.querySelector('[data-ok]').onclick = function () {
+      var jours = (dates[1].valueAsNumber - dates[0].valueAsNumber) / 86400000;
+      if (!(jours >= 0 && jours < 366)) { mot(T.tauxLimite, true); return; }
+      f.close(); appliquer({ periode: 'dates', debut: dates[0].value, fin: dates[1].value });
+    };
+  }
+
   function ligne(s) {
     var la = s.oc_id && s.etat !== 'absent', ad = D.admin, p = pastilles(s);
     return '<div class="l' + (horsOC() ? ' us' : '') + '" data-n="' + h(norme(s.nom)) + '"' + (la && ad && D.dossiers.length ? ' draggable="true" data-range="' + s.cle + '"' : '') + '>' + (horsOC() ? '' : allume(s)) +
       '<button class="n" data-a="' + (ad ? 'ouvrir' : 'lire') + '" data-k="' + s.cle + '" title="' + h(s.nom) + '">' + h(s.nom) + (p ? '<span class="pas">' + p + '</span>' : '') + (ad && s.porte && s.porte.etat === 'refus' && versMp(s) ? '<small class="de mal">MyPuls : ' + h(s.porte.raison) + '</small>' : '') + (s.description ? '<small class="de">' + h(s.description.slice(0, 160)) + '</small>' : '') + '</button>' +
-      (horsOC() ? '' : decrits(s)) + '<div class="ps">' + puces(s) + '</div>' +
+      (horsOC() ? '' : decrits(s) + celluleTaux(s)) + '<div class="ps">' + puces(s) + '</div>' +
       '<div class="ac"><button class="cr" data-a="lire" data-k="' + s.cle + '" title="' + T.lecture + '" aria-label="' + T.lecture + '">' + ic('oeil') + '</button>' + (ad ?
         '<button class="cr" data-a="ouvrir" data-k="' + s.cle + '" title="' + T.modifier + '" aria-label="' + T.modifier + '">' + ic('crayon') + '</button><button class="cr" data-a="copier" data-k="' + s.cle + '" title="' + T.copier + '" aria-label="' + T.copier + '">' + ic('copie') + '</button>' +
         (la ? '<button class="cr" data-a="ranger" data-k="' + s.cle + '" title="' + T.ranger + '" aria-label="' + T.ranger + '">' + ic('dossier') + '</button><button class="cr et' + (s.premier ? ' on' : '') + '" data-a="premier" data-k="' + s.cle + '" title="' + T.premier + '" aria-label="' + T.premier + '" aria-pressed="' + !!s.premier + '">' + ic('etoile') + '</button>' : '') +
@@ -413,7 +536,7 @@
       t.push('<div class="carte tab"' + (depot ? ' data-dos="' + h(d.id) + '"' : '') + '><div class="dos">' + (fixe ? '<div class="pli">' : '<button class="pli' + (fer ? ' fer' : '') + '" data-a="pli" data-k="' + h(k) + '" aria-expanded="' + !fer + '">' + ic('fleche')) + (d.id ? ic('dossier') : '') + '<b>' + h(d.nom) + '</b><small>' + l.length + ' ' + (l.length > 1 ? T.script_s : T.script) + (vrai && dosCaches(d.id) ? ' ' + dit(T.dosPlus, { n: dosCaches(d.id) }) : '') + '</small></' + (fixe ? 'div' : 'button') + '><span class="sp"></span>' +
         (vrai && D.admin ? '<button class="cr" data-a="dossier-nom" data-k="' + h(d.id) + '" title="' + T.renommer + '" aria-label="' + T.renommer + '">' + ic('crayon') + '</button>' + inter(d.actif, 'dossier-actif', 'data-k="' + h(d.id) + '"', T.dossierToggle) : '') + '</div>');
       if (!fer) {
-        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div>' + (us ? '' : '<div class="dc" title="' + h(T.descsAide) + '">' + T.descs + '</div>') + '<div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
+        t.push(l.length ? '<div class="l h' + (us ? ' us' : '') + '">' + (us ? '' : '<div>' + T.allumeSur + '</div>') + '<div>' + T.nom + '</div>' + (us ? '' : '<div class="dc" title="' + h(T.descsAide) + '">' + T.descs + '</div><div class="dc tx-col">' + T.taux + '</div>') + '<div class="ps">' + T.etapes + '</div><div></div></div>' + l.map(ligne).join('') : '<div class="videl">' + (us ? T.rien : rienVu()) + '</div>');
       }
       t.push('</div>');
     });
@@ -421,6 +544,7 @@
   }
   function liste() {
     var t = [], relie = plat().relie && D.cle, tri = !horsOC(), ad = D.admin;
+    if (tri) { t.push(tableauTaux()); }
     var vus = D.scripts.filter(function (s) { return !tri || s.marque; }), reste = tri ? D.scripts.filter(function (s) { return !s.marque; }) : [];
     var tout = ad ? '<button class="bt" data-a="tout">' + ic('plus') + T.tout + '</button>' : '';
     t.push('<div class="barre"><input class="ch filtre" data-filtre placeholder="' + T.filtre + '" value="' + h(filtre) + '">' + boutonOrdre(vus) + '<span class="sp"></span>' + (ad ? (tri ? '' : tout) + (relie ? '<button class="bt" data-a="dossier-creer">' + ic('dossier') + T.nouveauDossier + '</button>' : '') + '<button class="bt p" data-a="nouveau">' + ic('plus') + T.nouveau + '</button>' : '') + '</div>');
@@ -1019,6 +1143,7 @@
   }
 
   var A = {
+    periode: function (b) { choisirTaux(b.dataset.k); },
     model: function (b) { sortir(function () { try { localStorage.setItem('sco-model', b.dataset.k); } catch (e) {} E = null; V = null; var med = vue === 'medias', dr = vue === 'drive'; vue = med || dr ? vue : 'liste'; seul(function () { return etat(b.dataset.k).then(function () { chercherVault(); if (dr && !plat().drive) { vue = 'liste'; dr = false; dessiner(); } if (med) { ouvrirBiblio(); dessiner(); } if (dr) { chargerDr(); dessiner(); } }); }); }); },
     vue: function (b) { vue = b.dataset.k; if (vue === 'medias') { ouvrirBiblio(); } if (vue === 'drive') { chargerDr(); } dessiner(); },
     nsfw: function () { clair = !clair; try { localStorage.setItem('sco-nsfw', clair ? '1' : ''); } catch (e) {} dessiner(); },
@@ -1217,7 +1342,17 @@
   window.addEventListener('beforeunload', function (e) { if (touche && document.contains(root)) { e.preventDefault(); e.returnValue = ''; } });
 
   var dessin = dessiner;
-  dessiner = function () { var b = root.querySelector('.drl'), x = b ? b.scrollLeft : 0; dessin(); b = root.querySelector('.drl'); if (b) { b.scrollLeft = x; } if (filtre && vue === 'liste') { filtrer(); } };
+  dessiner = function () {
+    // Au retour de l'éditeur, reprendre même si la dernière réponse disait
+    // « en cours » et que son minuteur s'est arrêté entre-temps.
+    if (lectureTaux && (vue !== 'liste' || lectureTaux.model !== D.model || !plat().relie || !D.cle)) {
+      clearTimeout(lectureTaux.timer); lectureTaux = null;
+    }
+    var b = root.querySelector('.drl'), x = b ? b.scrollLeft : 0;
+    dessin();
+    b = root.querySelector('.drl'); if (b) { b.scrollLeft = x; }
+    if (filtre && vue === 'liste') { filtrer(); }
+  };
   etat().then(chercherVault).then(suivreMarche).catch(function (e) { root.innerHTML = '<div class="info mal">' + h(e.message) + '</div>'; });
   window.__scoMarche = function () { if (D && document.contains(root)) { dessiner(); suivreMarche(); } };
   if (!window.__scoMarcheEcoute) {

@@ -166,7 +166,11 @@ def _json_du_texte(t: str) -> Any:
 
 
 def appeler(outil: str, args: Dict[str, Any], cle_: Optional[str] = None) -> Any:
-    k = cle_ or _cle_de(str(args.get("creatorId") or ""))
+    # Les statistiques demandent une liste, même pour une seule créatrice.
+    # Sans son id on interrogeait toujours la première organisation.
+    ids = args.get("creatorIds")
+    createur = args.get("creatorId") or (ids[0] if isinstance(ids, list) and len(ids) == 1 else "")
+    k = cle_ or _cle_de(str(createur or ""))
     if not k:
         raise Erreur("La clé OnlyChat n'est pas encore posée.", 401)
     lecture = outil.startswith(_LIT)
