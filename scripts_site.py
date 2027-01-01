@@ -570,10 +570,15 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
                 a["nego"] = (a.get("nego") or []) + _en_plus(sienne.get("nego") or [], [], a.get("nego") or [])[1]
     if not ne_la_bas:
         ailleurs = collections.Counter() if memes else collections.Counter([x for e in s["etapes"] for x in (e.get("entre") or []) + (e.get("nego") or [])])
+        # … ni celle qu'il tient à l'autre bout (au début ici, à la fin là-bas)
+        bout = {k: collections.Counter() if memes else collections.Counter(s.get(o) or []) - collections.Counter(c.get(o) or [])
+                for k, o in (("debut", "fin"), ("fin", "debut"))}
         for k in ("debut", "fin"):
             la = []
             for x in c.get(k) or []:        # (étapes différentes : la ligne que le site tient dans une étape n'est pas doublée ici)
-                if ailleurs[x] > 0 and x not in (s.get(k) or []):
+                if bout[k][x] > 0 and x not in (s.get(k) or []):
+                    bout[k][x] -= 1
+                elif ailleurs[x] > 0 and x not in (s.get(k) or []):
                     ailleurs[x] -= 1
                 else:
                     la.append(x)
@@ -605,6 +610,7 @@ def _reunir(d: Dict[str, Any], s: Dict[str, Any], c: Dict[str, Any]) -> None:
         s["mp"]["conflit"] = {**_du_connu(connu), "reuni": True, **({} if ne_la_bas else {"jamais": True})}
     elif memes:
         smp.a_comparer(s, connu, inverse)
+    smp.perimer(s)                      # (une version envoyée avant la réunion n'a pas les lignes bleues de la copie)
     s["vault"] = s.get("vault") or c.get("vault") or ""
     del d["scripts"][c["cle"]]
 
@@ -646,6 +652,7 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
     n = {"nouveaux": 0, "suivis": 0, "conflits": 0, "absents": 0, "relies": 0, "ambigus": 0}
     ambigus: List[str] = []
     separes: List[str] = []
+    prises: List[Tuple[str, Any]] = []
 
     def parti(s: Dict[str, Any]) -> bool:
         return bool(depuis and float(s.get("envoye") or 0) >= depuis)
@@ -765,11 +772,28 @@ def recevoir(cle: str, distants: List[Dict[str, Any]], dossiers: List[Dict[str, 
                 s["absent"] = time.time()
                 n["absents"] += 1
         entiere = not any(r.get("leger") for r in distants)
+        # Un envoi dont le site n'a pas su la fin (réponse perdue, site coupé) :
+        # OnlyChat porte cette version, alors MyPuls la reçoit aussi ; sinon elle
+        # n'est pas passée, et ne part nulle part. Avant : OnlyChat à jour, MyPuls
+        # resté à l'ancienne version, et « pas encore envoyé » à l'écran.
+        for s in d["scripts"].values():
+            p = s.get("part")
+            if not p or (cle, s["cle"]) in _ENVOIS or (depuis and float(p["ecrit"]) >= depuis):
+                continue                # (encore en route, ou partie pendant cette lecture)
+            r = next((r for r in distants if s.get("oc_id") and r["oc_id"] == s["oc_id"]), None)
+            if (r or {}).get("leger") or (r is None and (not entiere or _cle_nom(s["nom"]) in attente)):
+                continue                # (pas relue cette fois-ci)
+            if r and forme(r) == p["forme"]:
+                prises.append((s["cle"], (float(p["le"]), p["envoi"])))
+            else:
+                s.pop("part")
         d["dossiers"] = dossiers
         if entiere:
             # (une relecture légère n'a relu aucun script : pas de « Relu à l'instant »)
             d["lu"] = time.time()
         _ecrire(cle, d)
+        for sid, avec in prises:
+            smp.demander(cle, sid, parti=avec)      # (`part` s'efface là : coupé avant, la relecture suivante recommence)
     if entiere:
         # Une relecture légère ne compte pas les noms (ses lignes sortent avant) :
         # elle ne dit rien, et n'efface pas ce qui a été dit — sinon la ligne
@@ -1578,12 +1602,8 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
             mp.update(titre=str(x.get("name") or ""), maj=str(x.get("updated_at") or ""), actif=bool(x.get("active")), ligne="")
         for k, s in par_mp.items():
             mp = s["mp"]
-            if mp.get("base") != connues.get(k, mp.get("base")):
-                # MyPuls a changé : ce qu'il a confirmé ne montrait pas cette version-là,
-                # et une version envoyée avant la défairait
-                (s.get("porte") or {}).pop("confirme", None)
-                if (s.get("porte") or {}).get("envoi"):
-                    smp.oublier(s)
+            if k not in connues or mp.get("base") != connues[k]:
+                smp.perimer(s)          # MyPuls a changé, ou la fiche vient de lui être reliée
             smp.plus_brouillon(s, inverse)
             if k not in laisses and smp.contredit(s, paires):
                 n["conflits"] += 1
@@ -2217,6 +2237,7 @@ def _acter(x: Dict[str, Any], r: Dict[str, Any], greffer: bool = True) -> None:
 
 def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     m = _relier(cle)
+    t0 = time.time()
     s = lire(cle)["scripts"].get(sid)
     if not s or int(v or 0) != int(s.get("v", 1)):
         raise Refus("Ce script a changé entre-temps : recharge la page.")
@@ -2224,7 +2245,7 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
         raise Refus("Ce script est gardé seulement sur YouLab.")
     if s.get("absent"):
         raise Refus("Ce script a été effacé sur OnlyChat. Fais-en une copie pour le renvoyer.")
-    s = copy.deepcopy(s)
+    s, telle = copy.deepcopy(s), smp.extrait(s)
     souci = controler(m, s)
     if souci:
         return {"souci": souci}
@@ -2312,6 +2333,15 @@ def _envoyer(cle: str, sid: str, v: int, essai: bool) -> Dict[str, Any]:
     corps = oc.pour_envoi(s, m["plateforme"])
     if s["depensiers"] != bool(la and la["depensiers"]):
         corps["hiddenBelowFirstTier"] = s["depensiers"]
+    if smp.ACTIF:
+        with _VERROU:
+            # Notée avant de partir, comme elle s'écrira sur MyPuls et comme OnlyChat
+            # la rendra : si le site ne sait pas la fin de cet envoi, la relecture
+            # dira s'il est passé, et la copie MyPuls suivra (voir recevoir).
+            d = lire(cle)
+            if sid in d["scripts"]:
+                d["scripts"][sid]["part"] = {"le": t0, "ecrit": time.time(), "envoi": telle, "forme": forme(s)}
+                _ecrire(cle, d)
     if s["oc_id"]:
         oc.appeler("update_script", {**qui, "scriptId": s["oc_id"], **corps})
         oid = s["oc_id"]
@@ -2464,7 +2494,7 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             n.update(cle=uuid.uuid4().hex[:12], oc_id="", nom=s["nom"][:190] + " (copie)", actif=False, premier=False, ordre=None,
                      groupe="", maj="", vault="", v=1, cree=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
             # la copie n'est ni le script d'OnlyChat ni celui de MyPuls : elle ne suit aucun des deux
-            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente", "porte", "brouillon"):
+            for k in ("base", "conflit", "absent", "envoye", "mp", "mypuls", "tente", "porte", "brouillon", "part"):
                 n.pop(k, None)
             for e in n["etapes"]:
                 e.update(id="", cle=uuid.uuid4().hex[:8], mp_id="")
@@ -2493,6 +2523,7 @@ def _agir_ici(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
             mp["base"] = _vu(sm)
             mp.pop("conflit")
             mp.pop("a_comparer", None)      # (il a vu les deux : plus rien à découvrir)
+            s.pop("part", None)
             smp.plus_brouillon(s, {v: k for k, v in d["paires"].items()})
             if (s.get("porte") or {}).get("envoi"):
                 smp.oublier(s)              # une version envoyée avant ce choix ne le défait pas ; le brouillon attend toujours
@@ -3452,7 +3483,7 @@ def etat(cle: str, admin: bool, choisi: str = "", ouvre: bool = False) -> Dict[s
     d = lire(m["cle"])
     scripts, inverse, r_mp = [], {v: k for k, v in d["paires"].items()}, smp.reglage(m["cle"])
     for s in d["scripts"].values():
-        x = {k: v for k, v in s.items() if k not in ("base", "conflit", "mp", "tente", "brouillon")}
+        x = {k: v for k, v in s.items() if k not in ("base", "conflit", "mp", "tente", "brouillon", "part")}
         x["etat"], x["porte"] = etat_de(s), smp.etat(m["cle"], s, inverse, r_mp["creer"], m["onlychat"])
         # sur le marché d'OnlyChat, l'écran ne montre que les titres qui
         # portent ONLYCHAT ; les autres sont comptés et rangés derrière un lien

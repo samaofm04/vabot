@@ -1525,7 +1525,7 @@ M.pannes = [f := lambda o, a: {"erreur": "Script limit reached for this account.
 f.reste = True
 envoie(sid)
 e = etat(sid)
-ok("création refusée pour de bon : un refus, avec la raison de MyPuls, pas « en cours »", e["etat"] == "refus" and "Script limit reached" in e["raison"] and not e["attend"] and not le(sid)["porte"].get("creer"))
+ok("création refusée pour de bon : un refus, avec la raison de MyPuls, pas « en cours »", e["etat"] == "refus" and "Script limit reached" in e["raison"] and not e["attend"] and (le(sid)["porte"].get("creer") or {}).get("refus"))
 t = H.t
 while H.t - t < 5 * 3600:
     H.sleep(120)
@@ -1692,6 +1692,218 @@ ok("deux photos trop pareilles, deux heures page ouverte : aucune vignette reté
    n == 6 and len(vues_) == 6 and etat(sid)["etat"] == "refus" and sum(o == "list_media" for o, _ in M.appels[m_:]) <= 4)
 ss._empreinte = _image
 
+# --- 13. les sept scènes de la dernière relecture (01/01/2027)
+# a. OnlyChat a pris la version, et le site ne l'a pas su ; ou ne l'a pas prise
+
+
+def finit_mal(sid, comment):
+    """Un envoi dont le site ne connaît pas la fin."""
+    vrai, vus = F, []
+
+    def faux(outil, a, *_, **__):
+        if comment == "pas passée" and outil == "update_script":
+            raise oc.Erreur("OnlyChat ne répond pas", 0)
+        vus.append(outil)
+        if outil == "get_script" and "update_script" in vus:
+            if comment == "coupé":
+                raise Coupure()
+            raise oc.Erreur("OnlyChat ne répond pas", 0)
+        return vrai(outil, a)
+    oc.appeler = faux
+    try:
+        envoie(sid)
+    except Coupure:
+        redemarre()
+    oc.appeler = vrai
+
+
+for comment in ("réponse perdue", "coupé"):
+    zero(creer=True)
+    i, sid = lie()
+    edite(sid, lambda s: s["etapes"][0].update(message="envoyé partout"))
+    finit_mal(sid, comment)
+    edite(sid, lambda s: s["fin"].append("brouillon d'après"))
+    H.sleep(300)
+    relit(); relit()
+    ok(f"OnlyChat a pris l'envoi, le site ne l'a pas su ({comment}) : MyPuls reçoit cette version, pas le brouillon d'après",
+       textes(i) == ["salut toi", "envoyé partout", "tu aimes ?", "deux", "bisous"] and etat(sid)["etat"] == "brouillon" and "part" not in le(sid))
+zero(creer=True)
+i, sid = lie()
+edite(sid, lambda s: s["etapes"][0].update(message="jamais arrivée"))
+finit_mal(sid, "pas passée")
+a_ = bool(le(sid).get("part"))
+H.sleep(300)
+relit(); relit()
+ok("… pas prise par OnlyChat : elle est oubliée, rien ne part sur MyPuls", a_ and "part" not in le(sid) and textes(i)[1] == "un" and not M.ecritures())
+
+# b. la version en attente n'a pas les lignes bleues qu'une collègue a écrites là-bas
+EUX = [("bonjour à eux", 0, []), ("un", 0, ["1"]), ("transition à eux", 0, []), ("deux", 10, ["2"])]
+zero(creer=True)
+_r, smp.REESSAIS = smp.REESSAIS, 0
+sid = fiche(NUIT, [("un", 0, ["1"]), ("deux", 10, ["2"])])
+M.pannes = [f := lambda o, a: {"erreur": "MyPuls ne répond pas"}]
+f.reste = True
+envoie(sid)
+edite(sid, lambda s: s["fin"].append("brouillon"))
+M.pannes = []
+i = M.pose(NUIT, EUX)
+M.appels.clear()
+a_ = bool(le(sid)["porte"].get("envoi"))
+for _ in range(3):
+    relit()
+smp.REESSAIS = _r
+ok("reliée par son nom avec une version en attente sous un brouillon : les lignes bleues de là-bas y restent",
+   a_ and M.flat(i) == EUX and not M.ecritures() and "transition à eux" in le(sid)["etapes"][0]["entre"])
+zero(creer=True)
+smp.ACTIF = False
+i = M.pose(NUIT, EUX)
+relit()
+sid = fiche("50. NUIT", [("un", 0, ["1"]), ("deux", 10, ["2"])])
+envoie(sid)
+d = ss.lire("emma")
+s = d["scripts"][sid]
+s["nom"], s["brouillon"] = NUIT, H.time()
+s["porte"] = {"demande": H.time(), "envoi": smp.extrait(s)}
+s["fin"] = ["brouillon"]
+ss._ecrire("emma", d)
+smp.ACTIF = True
+for _ in range(3):
+    relit()
+ok("… pareil quand ce sont deux fiches qui se réunissent", list(ss.lire("emma")["scripts"]) == [sid] and M.flat(i) == EUX and not M.ecritures())
+
+# c. MyPuls dit non à la création, et le script apparaît plus tard
+NON = lambda o, a: {"erreur": "Something went wrong."} if o == "create_script" else None
+NON.reste = True
+
+
+def refusee():
+    zero(creer=True)
+    sid = fiche(NUIT, TROIS)
+    M.pannes = [NON]
+    envoie(sid)
+    M.pannes = []
+    M.appels.clear()
+    return sid
+
+
+sid = refusee()
+H.sleep(30)
+relit()
+e = etat(sid)
+i = M.pose(NUIT, [], True)
+H.sleep(30)
+relit()
+ok("création refusée, mais faite en retard : le refus reste à l'écran, puis le script vide est repris, éteint et rempli",
+   e["etat"] == "refus" and "Something went wrong" in e["raison"] and list(M.scripts) == [i] and not M.scripts[i]["active"] and M.flat(i) == attendu(sid))
+sid = refusee()
+i = M.pose(NUIT, [("à eux", 5, ["7"])], True)
+for _ in range(4):
+    H.sleep(100)
+    relit()
+ok("… déjà rempli par quelqu'un : pas touché", M.scripts[i]["active"] and M.flat(i) == [("à eux", 5, ["7"])] and not M.ecritures() and len(M.scripts) == 1)
+sid = refusee()
+edite(sid, lambda s: s["fin"].append("brouillon"))
+e = etat(sid)
+i = M.pose(NUIT, [], True)
+relit()
+ok("… gardée ici entre-temps : éteint, et rien du refus ni du brouillon n'y est écrit", e["etat"] == "brouillon" and not M.scripts[i]["active"] and M.flat(i) == [])
+sid = refusee()
+t = H.t
+porte(sid)
+ok("… « Réessayer » aussitôt : redemandée, mais pas avant d'être sûr qu'elle n'arrive pas", M.flat(copie(sid)) == attendu(sid) and len(M.scripts) == 1 and H.t - t >= smp.DELAI_CREER_S - 5)
+
+# d. création arrêtée après sa première ligne, puis un brouillon
+zero(creer=True)
+sid = fiche(NUIT, TROIS)
+veut_ = attendu(sid)
+
+
+def allumer(m, k):
+    if len(m.scripts[k]["steps"]) == 1 and not m.scripts[k]["active"]:
+        m.scripts[k]["active"], m.autre = True, None
+
+
+M.autre = allumer
+envoie(sid)
+i = copie(sid)
+n = len(M.flat(i))
+edite(sid, lambda s: s["fin"].append("brouillon"))
+M.scripts[i]["active"] = False
+for _ in range(2):
+    H.sleep(3700)
+    relit()
+ok("création arrêtée après sa première ligne, puis un brouillon : la version envoyée finit", n == 1 and M.flat(i) == veut_ and etat(sid)["etat"] == "brouillon"
+   and not any("avant d'y écrire" in x["motif"] for x in ss.lire("emma")["corbeille"]))
+
+# e. confirmé, coupé au milieu, puis un champ que MyPuls ne connaît pas
+zero()
+i, sid = lie()
+M.scripts[i]["active"] = True
+relit()
+edite(sid, lambda s: (s["etapes"][0].update(message="A"), s["etapes"][1].update(message="B")))
+envoie(sid)
+v, n = porte(sid, essai=True)["v"], []
+M.confirmes.add(i)
+M.pannes = [f := lambda o, a: (n.append(1) or ("debit" if len(n) > 1 else None)) if o in M.ECRIT else None]
+f.reste = True
+porte(sid, confirme=True, v=v)
+a_ = textes(i)
+edite(sid, lambda s: s.update(description="une note"))
+M.pannes = []
+H.sleep(700)
+relit()
+ok("allumé, confirmé, coupé au milieu, puis la description seule change : la confirmation tient, l'envoi finit",
+   a_[1::2] == ["A", "deux"] and textes(i)[1::2] == ["A", "B"] and etat(sid)["etat"] == "pareil")
+zero()
+i, sid = lie()
+M.scripts[i]["active"] = True
+relit()
+edite(sid, lambda s: (s["etapes"][0].update(message="A"), s["etapes"][1].update(message="B")))
+envoie(sid)
+M.confirmes.add(i)
+M.autre = lambda m, k: (setattr(m, "autre", None), edite(sid, lambda s: s.update(description="pendant l'écriture")))
+porte(sid, confirme=True, v=le(sid)["v"])
+ok("… enregistrée pendant l'écriture même : elle finit d'un trait", textes(i)[1::2] == ["A", "B"] and etat(sid)["etat"] == "pareil")
+edite(sid, lambda s: s["etapes"][0].update(message="pas montrée"))
+envoie(sid)
+ok("… un texte changé, lui, demande toujours une nouvelle confirmation", textes(i)[1] == "A" and etat(sid)["etat"] == "allume")
+
+# f. la fiche dit ce que MyPuls porte, et l'envoi d'avant est refusé
+zero()
+i, sid = lie()
+_r, smp.REESSAIS = smp.REESSAIS, 0
+M.pannes = [f := lambda o, a: {"erreur": "MyPuls ne répond pas"}]
+f.reste = True
+edite(sid, lambda s: s["etapes"][0].update(message="x" * 501))
+envoie(sid)
+edite(sid, lambda s: s["etapes"][0].update(message="un"))
+M.pannes = []
+a_ = bool(le(sid)["porte"].get("envoi"))
+for _ in range(2):
+    H.sleep(3700)
+    relit()
+smp.REESSAIS = _r
+ok("retapée comme sur MyPuls, l'envoi d'avant refusé : « pareil », plus « pas encore envoyé »", a_ and etat(sid)["etat"] == "pareil" and not M.ecritures())
+
+# g. deux fiches aux étapes différentes, la même ligne bleue à un bout ici et à l'autre là-bas
+zero()
+smp.ACTIF = False
+i = M.pose(NUIT, [("p", 0, []), ("autre", 5, ["5"]), ("j", 0, [])])
+relit()
+sid = fiche("50. NUIT", [("un", 0, ["1"])], ["j", "k"], ["p"])
+envoie(sid)
+d = ss.lire("emma")
+d["scripts"][sid]["nom"] = NUIT
+ss._ecrire("emma", d)
+smp.ACTIF = True
+relit()
+s = le(sid)
+a_ = (s["debut"], s["fin"], s["orphelins"])
+muet(ss.agir, "emma", "garder_mp", sid, "mypuls")
+envoie(sid)
+ok("réunies : la ligne n'est pas doublée, et « Prendre celle de MyPuls » ne l'écrit pas deux fois",
+   a_ == (["j", "k"], ["p"], []) and sorted(textes(i)) == ["autre", "j", "k", "p"])
+
 # =============================================================== le hasard ====
 # Des suites qui mêlent : écrire sur le site, envoyer, relire, changer là-bas,
 # trancher un choix, couper, redémarrer ; pendant ce temps MyPuls limite, perd
@@ -1796,7 +2008,11 @@ class Suite:
         elif k == 6:
             r.shuffle(x["steps"])
         elif k == 7 and r.random() < .3:
-            x["name"] = x["name"].replace(" · ONLYCHAT", "") if r.random() < .5 else re.sub(r"( BIS)?( · ONLYCHAT)?$", " BIS · ONLYCHAT", x["name"], count=1)
+            nom = x["name"].replace(" · ONLYCHAT", "") if r.random() < .5 else re.sub(r"( BIS)?( · ONLYCHAT)?$", " BIS · ONLYCHAT", x["name"], count=1)
+            # (sauf un script encore vide que le site vient de créer sans en connaître le numéro :
+            # rebaptisé à cet instant, plus rien ne dit que c'est le sien, il en crée un autre)
+            if x["steps"] or str(x["id"]) in {(s.get("mp") or {}).get("id") for s in ss.lire("emma")["scripts"].values()}:
+                x["name"] = nom
 
     def panne(self, outil, a):
         x = self.r.random()
