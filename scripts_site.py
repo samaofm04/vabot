@@ -591,6 +591,8 @@ def _a_sa_place(s: Dict[str, Any], lieux: List[Tuple[Dict[str, Any], str, List[s
 def _du_connu(connu: Dict[str, Any]) -> Dict[str, Any]:
     """La version connue de MyPuls (`_vu`), remise en script : pour la proposer au choix."""
     sm = _vide(connu["nom"])
+    if connu.get("lignes_mp"):
+        sm["lignes_mp"] = connu["lignes_mp"]
     sm["debut"], sm["fin"] = list(connu["debut"]), list(connu["fin"])
     for e in connu["etapes"]:
         sm["etapes"].append({**_etape(e["message"], e["prix"], e["medias"], e["entre"]), "mp_id": e.get("mp_id") or ""})
@@ -1015,9 +1017,16 @@ def _ligne(x: Dict[str, Any]) -> str:
 def _vu(sm: Dict[str, Any]) -> Dict[str, Any]:
     """Ce que MyPuls dit d'un script (déjà mis dans la forme du site) : gardé
     pour savoir, à la lecture suivante, s'il a changé là-bas."""
-    return {"nom": sm["nom"], "debut": list(sm["debut"]), "fin": list(sm["fin"]),
+    return {**({"lignes_mp": sm["lignes_mp"]} if sm.get("lignes_mp") else {}),
+            "nom": sm["nom"], "debut": list(sm["debut"]), "fin": list(sm["fin"]),
             "etapes": [{"mp_id": e.get("mp_id") or "", "message": e["message"], "prix": e["prix"],
                         "medias": [x["id"] for x in e["medias"]], "entre": list(e["entre"])} for e in sm["etapes"]]}
+
+
+def _meme_vue(base: Optional[Dict[str, Any]], neuf: Dict[str, Any]) -> bool:
+    # La première lecture des numéros des lignes bleues sur une ancienne
+    # fiche ne doit ni déclencher de conflit, ni périmer l'envoi en attente.
+    return base == neuf or bool(base and "lignes_mp" not in base and base == {k: v for k, v in neuf.items() if k != "lignes_mp"})
 
 
 def _la(b: Dict[str, Any]) -> List[Any]:
@@ -1140,7 +1149,7 @@ def _reecrites(avant: List[str], apres: List[str], vieux: Any, neufs: Any) -> Di
     return out
 
 
-def _corriger(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _corriger(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, Any]], privees: set) -> Optional[Dict[str, Any]]:
     """Un après-média ou une négociation que l'équipe a réécrit sur MyPuls l'est
     aussi ici, sur place, avant de suivre le reste ; rend la version connue,
     corrigée pareil. Avec un brouillon en cours, _suivre ôte l'ancienne ligne et
@@ -1174,6 +1183,8 @@ def _corriger(s: Dict[str, Any], sm: Dict[str, Any], base: Optional[Dict[str, An
             if partis[a] <= 0 or venus[b] <= 0 or b in ici or k >= len(dits) + len(nego) or (k < len(dits) and len(b) > MAX_APRES):
                 continue
             if k < len(dits):
+                if b in privees:
+                    continue
                 dits[k]["texte"] = b
             else:
                 nego[k - len(dits)] = b
@@ -1233,6 +1244,7 @@ def _en_cases(s: Dict[str, Any], plan: Dict[str, Any], aussi: Optional[Dict[str,
     vieilles.append([(x.strip(), "hors", None) for x in hors + ((aussi["debut"] + aussi["fin"] + aussi["orphelins"]) if aussi else [])])
     # un texte des chatteurs, même un exemplaire de plus : jamais un après-média
     bleues = {x for l in vieilles for x, c, _ in l if c != "apres"} | {x.strip() for x in plan["debut"] + plan["orphelins"]}
+    privees = plan.get("privees") or set()
     libres = {(k, i) for k, l in enumerate(vieilles) for i in range(len(l))}
     d_ou: List[List[Optional[Tuple[int, int]]]] = [[None] * len(z) for z in zones]
 
@@ -1290,7 +1302,7 @@ def _en_cases(s: Dict[str, Any], plan: Dict[str, Any], aussi: Optional[Dict[str,
         siens = (v or {"avant": {}})["avant"].get("apres") or []
         n, muets = 0, [p for p in siens if not _texte(p.get("texte"), 3000).strip()]    # (sans texte, MyPuls ne les connaît pas)
         for j, q in enumerate(lues):
-            if q[1] != "apres" if q else zones[z][j] in bleues:
+            if zones[z][j] in privees or (q[1] != "apres" if q else zones[z][j] in bleues):
                 break
             if q and any(q[2] is p for p in siens):
                 n = j + 1
@@ -1343,9 +1355,23 @@ def _suivre(s: Dict[str, Any], sm: Dict[str, Any], paires: Dict[str, str], base:
     Tout se joue sur la liste entière de chaque étape, celle de MyPuls (_plat) ;
     elle est remise dans ses cases à la fin (_en_cases)."""
     inverse = {v: k for k, v in paires.items()}
-    base = _corriger(s, sm, base)
+    # Même entièrement réécrite et déplacée, une négociation garde son
+    # numéro. Par le texte seul elle pouvait devenir un message OnlyChat.
+    publics = {x for e in s["etapes"] for x in _apres_dits(e)}
+    anciens = (base or {}).get("lignes_mp") or {}
+    # Même texte dans deux cases : quand l'ordre connu et celui de la
+    # fiche coïncident, on peut distinguer les exemplaires par leur numéro.
+    lignes = ([(x, "debut") for x in s.get("debut") or []]
+              + [ligne for e in s["etapes"] for ligne in _lignes_de(e)]
+              + [(x, "fin") for x in s.get("fin") or []])
+    secrets = {i for i, x in anciens.items() if x not in publics}
+    if list(anciens.values()) == [x for x, _ in lignes]:
+        secrets = {i for i, (_, case) in zip(anciens, lignes) if case != "apres"}
+    privees = {x for i, x in (sm.get("lignes_mp") or {}).items() if i in secrets and x not in publics}
+    base = _corriger(s, sm, base, privees)
     replie = _finit(s, base, sm)
     plan = _plat(s, replie)
+    plan["privees"] = privees
     vieux = s["etapes"]
     # combien d'après-médias et de négociations en tête de chaque liste
     tetes = {(id(s), "fin") if replie and e is vieux[-1] else (id(e), "entre"): sum(c in ("apres", "nego") for _, c in p["lignes"]) for p, e in zip(plan["etapes"], vieux)}
@@ -1886,9 +1912,9 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
                     if v:
                         v["nom"] = sm["nom"]
                 renomme = True
-                if neuf == base:
+                if _meme_vue(base, neuf):
                     n["suivis"] += 1
-            if neuf == base:
+            if _meme_vue(base, neuf):
                 mp["base"] = neuf
                 # MyPuls est revenu à la version connue : plus de choix à faire —
                 # sauf si le choix porte sur cette version-là (posé à la réunion
@@ -2001,7 +2027,7 @@ def _ranger_mypuls(cle: str, tous: List[Dict[str, Any]], lus: List[Any], compte:
             mp.update(titre=str(x.get("name") or ""), maj=str(x.get("updated_at") or ""), actif=bool(x.get("active")), ligne="")
         for k, s in par_mp.items():
             mp = s["mp"]
-            if k not in connues or mp.get("base") != connues[k]:
+            if k not in connues or not _meme_vue(connues[k], mp["base"]):
                 smp.perimer(s)          # MyPuls a changé, ou la fiche vient de lui être reliée
             smp.plus_brouillon(s, inverse)
             if k not in laisses and smp.contredit(s, paires):
@@ -2273,6 +2299,8 @@ def _de_mypuls(x: Dict[str, Any], r: Dict[str, Any]) -> Optional[Dict[str, Any]]
             s["etapes"][-1]["mp_id"] = str(e.get("id") or "")
             ou = s["etapes"][-1]["entre"]
         elif texte:
+            if e.get("id"):
+                s.setdefault("lignes_mp", {})[str(e["id"])] = texte
             ou.append(texte)
     if s["etapes"]:
         s["fin"], s["etapes"][-1]["entre"] = s["etapes"][-1]["entre"], []

@@ -62,7 +62,7 @@ REFUS_S, REFUS_MAX_S = 600, 3600
 #: Après une panne, le fil réessaie de lui-même : 1 min, 2, 3… puis attend la prochaine relecture.
 REESSAIS = 5
 _PERDU = re.compile(r"ne répond pas|illisible|HTTP 5", re.I)
-_DEBIT = re.compile(r"rate limit", re.I)
+_DEBIT = re.compile(r"rate limit|HTTP 429", re.I)
 
 _FILS: set = set()                              # les models dont un fil écrit
 _ENCORE: set = set()                            # … et à qui une demande est arrivée entre-temps
@@ -335,7 +335,8 @@ def garde_ici(cle: str, vieux: Dict[str, Any], s: Dict[str, Any], inverse: Dict[
         else:
             oublier(s)
     s["brouillon"] = time.time()
-    plus_brouillon(s, inverse)
+    if (cle, s["cle"]) not in ss._ENVOIS:
+        plus_brouillon(s, inverse)
 
 
 def plus_brouillon(s: Dict[str, Any], inverse: Dict[str, str]) -> None:
@@ -345,7 +346,9 @@ def plus_brouillon(s: Dict[str, Any], inverse: Dict[str, str]) -> None:
     alors oubliée : elle gardait « pas encore envoyé » sur une fiche pareille."""
     mp, p = s.get("mp") or {}, s.get("porte") or {}
     arrete = p.get("genre") in ("refus", "allume", "confirmer") and not mp.get("en_vol") and not mp.get("neuf")
-    if s.get("brouillon") and mp and (not p.get("envoi") or arrete) and _porte_tout(s, inverse):
+    # Pendant l'envoi à OnlyChat, revenir à la copie actuelle est aussi
+    # un brouillon : la version qui arrive va justement remplacer cette copie.
+    if s.get("brouillon") and not s.get("part") and mp and (not p.get("envoi") or arrete) and _porte_tout(s, inverse):
         if p.get("envoi"):
             oublier(s)
         s.pop("brouillon")
@@ -568,7 +571,9 @@ def _ecrire_la_bas(compte: int, mp_id: str, op: Dict[str, Any]) -> None:
         "ajouter": lambda: ("add_script_step", {"title": op["titre"], "position": op["place"] + 1, **{noms[k]: v for k, v in op["ligne"].items()}}),
         "oter": lambda: ("delete_script_step", {"step_id": _natif(op["id"])}),
         "ranger": lambda: ("reorder_script_steps", {"step_ids": [_natif(i) for i in op["ids"]]})}[op["quoi"]]()
-    ss._mp_patient(outil, {**qui, **a}, PATIENCE)
+    # Après une limite de débit, repartir de la lecture : une collègue a pu
+    # corriger précisément cette ligne pendant la pause.
+    ss._mp(outil, {**qui, **a})
 
 
 def _ou(op: Dict[str, Any]) -> str:
@@ -613,6 +618,8 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
     v0, ecritures, rates, cherche = 0, 0, 0, False
     erreur: Optional[ss.Refus] = None
     for _ in range(1000):
+        if not reglage(cle)["creer"]:
+            return
         s = ss.lire(cle)["scripts"].get(sid)
         if not s:
             return
@@ -623,14 +630,26 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
         mp = s["mp"]
         if mp.get("absent") or (mp.get("conflit") and not mp.get("en_vol")):
             return
+        # Vérifier le nom avant le détail : la liste peut prendre plusieurs
+        # minutes et une collègue peut renommer le script pendant ce temps.
+        liste = None
+        if (_source(s) or s)["nom"].strip() != mp.get("titre"):
+            liste = ss._mp_patient("list_scripts", {"creator_id": compte}, PATIENCE).get("scripts")
+            if not isinstance(liste, list):
+                raise Attendre("MyPuls n’a pas rendu la liste de ses scripts. Le nom reste inchangé.")
         try:
             r = ss._mp_patient("get_script", {"creator_id": compte, "script_id": _natif(mp["id"])}, PATIENCE)
-        except ss.Refus:
-            if _efface(cle, sid, compte, mp["id"]):
+        except ss.Refus as e:
+            if not (_PERDU.search(str(e)) or _DEBIT.search(str(e))) and _efface(cle, sid, compte, mp["id"]):
                 return
             raise
         if not isinstance(r.get("steps"), list) or not isinstance((r.get("script") or {}).get("active"), bool) or not r["script"].get("name"):
             raise Attendre("MyPuls n'a pas rendu le nom, les étapes ou l'interrupteur de ce script : rien n'est écrit.")
+        if str(r["script"].get("id")) != mp["id"]:
+            raise Attendre("MyPuls n’a pas confirmé le numéro du script. Rien n’est écrit.")
+        ids = [str(x.get("id") or "") for x in r["steps"]]
+        if not all(ids) or len(set(ids)) != len(ids):
+            raise Attendre("MyPuls a rendu des numéros d’étapes manquants ou en double. Rien n’est écrit.")
         la, allume = _la_bas(r), r["script"]["active"]
         sm = ss._de_mypuls({"id": mp["id"], "name": la["nom"]}, r) or ss._vide(la["nom"])
         op, chercher, eteindre = None, [], False
@@ -666,6 +685,8 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                 return _raison(cle, sid, "arret", f"quelqu'un a changé ce script sur MyPuls pendant l'écriture, ou MyPuls a gardé autrement {_ou(vol['op'])}")
             elif vol:
                 rates += 1
+                if rates >= 3 and erreur and _PERDU.search(str(erreur)):
+                    raise Attendre(_dit(erreur))
                 if rates >= 3 or (erreur and not _PERDU.search(str(erreur))):
                     ss._ecrire(cle, d)
                     return _raison(cle, sid, "refus", f"{_ou(vol['op'])} : {_dit(erreur) if erreur else 'MyPuls dit que c’est fait, et rien n’a changé là-bas'}")
@@ -674,11 +695,11 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
             if mp.get("neuf"):
                 # Créé ALLUMÉ et vide par create_script : éteint, et relu éteint
                 # et vide, avant la première étape.
-                if not ss.marque(la["nom"]):
+                if la["nom"] != mp["titre"] or not ss.marque(la["nom"]):
                     mp.pop("neuf")              # quelqu'un l'a renommé aussitôt : il est à lui
                     mp.update(lu=0, ligne="")
                     ss._ecrire(cle, d)
-                    return _raison(cle, sid, "refus", "le script que le site vient de créer sur MyPuls a perdu ONLYCHAT dans son titre avant d'être éteint : "
+                    return _raison(cle, sid, "refus", "le script que le site vient de créer sur MyPuls a été renommé avant d'être éteint : "
                                                       "le site n'y touche plus. " + ("Éteins-le là-bas." if allume else ""))
                 if la["lignes"]:
                     # Quelqu'un l'a rempli avant que le site ait pu l'éteindre : il
@@ -695,7 +716,7 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                     rates = 0
             if eteindre:
                 ss._ecrire(cle, d)
-            elif ss._vu(sm) != mp.get("base"):
+            elif not ss._meme_vue(mp.get("base"), ss._vu(sm)):
                 # Changé là-bas depuis la dernière lecture : rien n'est écrit. La
                 # relecture suivante le prend (lue en entier, même si la ligne de
                 # list_scripts n'a pas bougé), puis ce script repart.
@@ -739,6 +760,13 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
                     souci = ["sur MyPuls, ce script n'a plus ONLYCHAT dans son titre : le site n'y touche pas."]
                 elif any(e.get("branch_id") or e.get("path_id") for e in r["steps"]) or r.get("branches") or r["script"].get("branches"):
                     souci = ["ce script a des branches sur MyPuls : le site ne sait pas les écrire."]
+                if not souci and op["quoi"] == "nom":
+                    if liste is None:           # une nouvelle demande pendant la lecture
+                        ss._ecrire(cle, d)
+                        veut = None
+                        continue
+                    if any(str(x.get("id")) != mp["id"] and ss.marque(x.get("name")) and ss._cle_nom(x["name"]) == ss._cle_nom(op["nom"]) for x in liste):
+                        souci = ["Un autre script porte déjà ce nom sur MyPuls."]
                 genre = "refus"
                 if not souci and not chercher and p.get("confirme") != v0:
                     if allume:
@@ -764,10 +792,12 @@ def _porter(m: Dict[str, Any], sid: str) -> None:
             _retrouver(m, s, chercher)
             cherche, veut = True, None
             continue
+        if not reglage(cle)["creer"]:
+            return
         _ECRIT[(cle, mp["id"])] = time.time()
         try:
             if eteindre:
-                ss._mp_patient("update_script", {"creator_id": compte, "script_id": _natif(mp["id"]), "active": False}, PATIENCE)
+                ss._mp("update_script", {"creator_id": compte, "script_id": _natif(mp["id"]), "active": False})
             elif op:
                 _ecrire_la_bas(compte, mp["id"], op)
         except ss.Refus as e:
@@ -834,9 +864,19 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
         raise Attendre("MyPuls n'a pas rendu la liste de ses scripts : rien n'est créé.")
     suivis = {str(x) for y in ss.lire(cle)["scripts"].values() for x in ((y.get("mp") or {}).get("id"), y.get("mypuls")) if x}
     if intention:
+        # Un numéro apparu sous un autre nom peut être notre création renommée
+        # pendant la coupure. La refaire après trois minutes la doublait.
+        autres = {y["mp"]["id"] for y in ss.lire(cle)["scripts"].values() if (y.get("mp") or {}).get("cree_ici")}
         eux = [x for x in la if str(x.get("name") or "").strip() == intention["nom"] and str(x.get("id")) not in suivis]
+        if not eux and "avant" in intention and any(str(x["id"]) not in autres and str(x["id"]) not in intention["avant"] for x in la):
+            # Une autre fiche du lot attend peut-être elle aussi sa réponse.
+            # Au tour suivant son numéro sera connu, ou l'ambiguïté restera.
+            raise Attendre("Un autre titre est apparu sur MyPuls pendant la création. Vérifie si le script a été renommé.")
         if len(eux) > 1:
             _raison(cle, sid, "refus", f"MyPuls a {len(eux)} scripts nommés « {intention['nom']} » : le site ne choisit pas. Efface celui qui est en trop là-bas.")
+            return False
+        if eux and str(eux[0]["id"]) in intention.get("avant", []):
+            _raison(cle, sid, "refus", "Ce numéro existait avant la création. Vérifie le titre sur MyPuls.")
             return False
         if eux:
             r = ss._mp_patient("get_script", {"creator_id": compte, "script_id": eux[0]["id"]}, PATIENCE)
@@ -868,10 +908,32 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
         s = d["scripts"].get(sid)
         if not s or s.get("mp"):
             return bool(s)
-        s.setdefault("porte", {})["creer"] = {"nom": veut["nom"], "le": time.time()}
+        s.setdefault("porte", {})["creer"] = {"nom": veut["nom"], "le": time.time(), "avant": [str(x["id"]) for x in la]}
         ss._ecrire(cle, d)
     try:
-        r = ss._mp_patient("create_script", {"creator_id": compte, "name": veut["nom"], "sequence": True}, PATIENCE)
+        for k in range(PATIENCE):
+            if k:
+                ss._pause(4 * k)
+                liste = ss._mp_patient("list_scripts", {"creator_id": compte}, PATIENCE).get("scripts")
+                if not isinstance(liste, list):
+                    raise Attendre("MyPuls a limité le débit. Le site vérifie le nom avant de créer le script.")
+                if _deja_la(d, {**s, "nom": veut["nom"]}, liste, suivis):
+                    # Débit refusé, pas une réponse perdue : l'homonyme, même vide,
+                    # n'est pas à nous. Il sera relié par la lecture normale.
+                    with ss._VERROU:
+                        d = ss.lire(cle)
+                        d["scripts"][sid]["porte"].pop("creer", None)
+                        ss._ecrire(cle, d)
+                    _raison(cle, sid, "refus", "Un script de ce nom est apparu pendant la pause de débit.")
+                    return False
+            if not reglage(cle)["creer"]:
+                return False
+            try:
+                r = ss._mp("create_script", {"creator_id": compte, "name": veut["nom"], "sequence": True})
+                break
+            except ss.Refus as e:
+                if not _DEBIT.search(str(e)) or k == PATIENCE - 1:
+                    raise
     except ss.Refus as e:
         with ss._VERROU:                        # le délai compte depuis le dernier essai : le débit a pu prendre des minutes
             d = ss.lire(cle)
@@ -899,6 +961,9 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
         _raison(cle, sid, "refus", f"MyPuls a refusé de le créer : {_dit(e)}")
         return False
     i = (r.get("script") or r).get("id") or r.get("script_id")
+    if i and any(str(x["id"]) == str(i) for x in la):
+        _raison(cle, sid, "refus", "MyPuls a rendu le numéro d’un script déjà existant. Vérifie le titre sur MyPuls.")
+        return False
     if not i:
         raise Attendre("MyPuls n'a pas donné le numéro du script créé : le site le retrouve par son nom.")
     return _adopter(cle, compte, sid, str(i), veut["nom"])
@@ -907,6 +972,12 @@ def _creer(m: Dict[str, Any], compte: int, sid: str) -> bool:
 def _deja_la(d: Dict[str, Any], s: Dict[str, Any], la: List[Dict[str, Any]], suivis: set) -> str:
     """Pourquoi ce script ne se crée pas : il est déjà sur MyPuls. "" sinon."""
     k = ss._cle_nom(s["nom"])
+    # Une autre fiche attend encore sa réponse. La liste peut ne pas
+    # montrer sa création avant plusieurs minutes.
+    for y in d["scripts"].values():
+        demande = (y.get("porte") or {}).get("creer")
+        if demande and y["cle"] != s["cle"] and ss._cle_nom(demande["nom"]) == k:
+            return "Une autre fiche de ce nom est en cours de création sur MyPuls."
     eux = [x for x in la if ss.marque(x.get("name")) and ss._cle_nom(x["name"]) == k]
     if len(eux) > 1:
         return f"MyPuls a {len(eux)} scripts de ce nom : renomme ou efface là-bas celui qui est en trop."
@@ -929,7 +1000,7 @@ def _adopter(cle: str, compte: int, sid: str, i: str, nom: str) -> bool:
         s = d["scripts"].get(sid)
         if s:
             s["mypuls"], s["porte"] = i, {k: v for k, v in (s.get("porte") or {}).items() if k != "creer"}
-            s["mp"] = {"id": i, "titre": nom, "maj": "", "actif": True, "base": ss._vu(ss._vide(nom)), "ligne": "", "lu": 0, "neuf": True}
+            s["mp"] = {"id": i, "titre": nom, "maj": "", "actif": True, "base": ss._vu(ss._vide(nom)), "ligne": "", "lu": 0, "neuf": True, "cree_ici": True}
             for e in s["etapes"] + ((s["porte"].get("envoi") or {}).get("etapes") or []):
                 e["mp_id"] = ""                 # les numéros d'une copie d'avant, effacée là-bas
             # sinon « Tout importer » le reprenait comme un script de plus
@@ -951,9 +1022,9 @@ def _eteindre_perdu(cle: str, compte: int, i: str, nom: str) -> None:
         try:
             r = ss._mp_patient("get_script", qui, PATIENCE)
             allume = (r.get("script") or {}).get("active") is not False
-            if not allume or r.get("steps") != [] or not ss.marque(r["script"].get("name")):
+            if not allume or r.get("steps") != [] or r["script"].get("name") != nom or not ss.marque(nom) or not reglage(cle)["creer"]:
                 break
-            ss._mp_patient("update_script", {**qui, "active": False}, PATIENCE)
+            ss._mp("update_script", {**qui, "active": False})
         except ss.Refus:
             ss._pause(20)
     print(f"[scripts] {cle} « {nom} » : la fiche a disparu du site pendant sa création sur MyPuls ; le script vide y reste, "
@@ -969,7 +1040,7 @@ def _reglages() -> Dict[str, Any]:
 
 
 def reglage(cle: str, creer: Optional[bool] = None) -> Dict[str, Any]:
-    """« creer » : fabriquer sur MyPuls la copie d'un script qui n'en a pas.
+    """« creer » commande les créations et les mises à jour sur MyPuls.
     Éteint par défaut, model par model. Avec `creer`, le change."""
     with ss._VERROU:
         d = _reglages()
@@ -1013,7 +1084,7 @@ def _a_porter(s: Dict[str, Any], creer: bool, inverse: Dict[str, str]) -> bool:
 
 def _a_faire(cle: str, d: Dict[str, Any]) -> List[str]:
     creer, inverse = reglage(cle)["creer"], {b: a for a, b in d["paires"].items()}
-    return [sid for sid, s in d["scripts"].items() if _a_porter(s, creer, inverse)]
+    return [sid for sid, s in d["scripts"].items() if _a_porter(s, creer, inverse)] if creer else []
 
 
 def _tourner(cle: str) -> None:
@@ -1089,9 +1160,18 @@ def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None, parti:
         s = d["scripts"].get(sid)
         if not s:
             return
-        if vue is not None and vue != s.get("v", 1):
+        if (confirme or vue is not None) and vue != s.get("v", 1):
             raise ss.Refus("Ce script a changé entre-temps : recharge la page.")
+        active = reglage(cle)["creer"]
+        if not active and not parti:
+            return
         p = s.setdefault("porte", {})
+        # La réponse d’OnlyChat peut arriver après un envoi direct plus récent.
+        # Même terminé (demande effacée), celui-ci ne doit jamais être défait.
+        if parti and float(p.get("dernier") or 0) > parti[0]:
+            s.pop("part", None)
+            return ss._ecrire(cle, d)
+        p["dernier"] = parti[0] if parti else time.time()
         for k in ("raison", "genre", "v", "essais"):
             p.pop(k, None)
         s.pop("part", None)                     # (OnlyChat l'a prise, et c'est su : voir scripts_site._envoyer)
@@ -1101,7 +1181,8 @@ def demander(cle: str, sid: str, confirme: bool = False, vue: Any = None, parti:
         else:
             s.pop("brouillon", None)
             p.pop("envoi", None)
-        p["demande"] = time.time()
+        if active:
+            p["demande"] = time.time()
         if confirme:
             p["confirme"] = s.get("v", 1)
         try:
@@ -1181,18 +1262,20 @@ def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, only
 
     def dire(e: str, raison: str = "") -> Dict[str, Any]:
         # `attend` : son tour vient sans rien cliquer ; l'écran suit, au lieu de demander de l'envoyer
-        attend = ACTIF and (bool(envoi) and not arrete if e == "brouillon" else e in ("a_porter", "sans_copie") and not s.get("brouillon")
+        attend = ACTIF and creer and (bool(envoi) and not arrete if e == "brouillon" else e in ("a_porter", "sans_copie") and not s.get("brouillon")
                             and bool(p.get("demande") or (_part_seul(s, creer) and p.get("genre") != "arret")))
-        return {"etat": e, "raison": raison, "le": p.get("le") or 0, "attend": attend, "brouillon": bool(s.get("brouillon")),
+        return {"etat": e, "coupee": not creer, "panne": bool(dite and p.get("genre") == "attente"), "raison": raison, "le": p.get("le") or 0, "attend": attend, "brouillon": bool(s.get("brouillon")),
                 "confirmer": e == "refus" and p.get("genre") == "confirmer" and raison == dite}
     dite = str(p.get("raison") or "") if p.get("v") in (None, (envoi or s).get("v", 1)) else ""
     if mp.get("absent"):
         return dire("absent", "effacé sur MyPuls : le site ne le refait pas tout seul")
     if mp.get("conflit"):
         return dire("conflit", dite or "changé ici et sur MyPuls : choisis la version à garder")
+    if not creer and mp and (mp.get("en_vol") or mp.get("neuf")):
+        return dire("a_porter", "La copie MyPuls est éteinte pour cette model.")
     if p.get("creer") and p.get("genre") == "refus":
         return dire("refus", dite)
-    if (cle, s["cle"]) in _EN_COURS or mp.get("en_vol") or mp.get("neuf") or _se_cree(p):
+    if creer and ((cle, s["cle"]) in _EN_COURS or mp.get("en_vol") or mp.get("neuf") or _se_cree(p)):
         return dire("en_cours", dite)
     non = _empeche({"onlychat": onlychat}, s)
     if not mp and (non or not creer):
@@ -1200,7 +1283,7 @@ def etat(cle: str, s: Dict[str, Any], inverse: Dict[str, str], creer: bool, only
     if non:                             # (sans la marque, sa copie n'est plus relue : « pareil » ne serait pas su)
         return dire("refus", non + " ; sa copie sur MyPuls n'est plus suivie")
     if mp and not envoi and _porte_tout(s, inverse):
-        return dire("pareil")
+        return dire("pareil", "MyPuls ne reçoit que le prix normal. Le prix réduit reste sur OnlyChat." if any(e.get("promo") for e in s["etapes"]) else "")
     if s.get("brouillon") and (mp or envoi or ss.etat_de(s) == "pareil"):
         return dire("brouillon", dite or ("la version envoyée finit de partir ; celle-ci attend d'être envoyée" if envoi else "changé ici, pas encore envoyé"))
     veut = voulu(s, inverse)
@@ -1220,7 +1303,7 @@ def agir(cle: str, action: str, sid: str, val: Any) -> Dict[str, Any]:
     et `confirmer` s'il faut la montrer avant d'envoyer ; {confirme: true, v: …}
     l'envoie même si le script est allumé là-bas ; {annule: true, v: …} l'oublie)."""
     if action == "reglage_mypuls":
-        r = reglage(cle, None if val is None else bool(val))
+        r = reglage(cle, val if isinstance(val, bool) else None)
         passage(cle)
         return {"mypuls": r}
     val = val if isinstance(val, dict) else {}
@@ -1288,7 +1371,7 @@ def voir(cle: str) -> None:
             dit.append("allumé" if r["script"].get("active") else "éteint")
             if not isinstance(r["script"].get("active"), bool) or r["script"].get("name") != x["name"] or not all(str(e.get("id") or "") for e in r["steps"]):
                 dit.append("ATTENTION : get_script ne rend pas le nom, l'interrupteur ou les numéros, le site refuserait d'écrire")
-            dit.append("connu" if ss._vu(sm) == mp.get("base") else "A BOUGÉ LÀ-BAS depuis la dernière lecture")
+            dit.append("connu" if ss._meme_vue(mp.get("base"), ss._vu(sm)) else "A BOUGÉ LÀ-BAS depuis la dernière lecture")
             dit.append("là-bas : " + (", ".join(f"{n} {k}" for k, n in compter(_la_bas(r), veut).items()) or "rien à changer"))
         elif not mp:
             eux = [y for y in la if ss.marque(y["name"]) and ss._cle_nom(y["name"]) == ss._cle_nom(s["nom"])]
