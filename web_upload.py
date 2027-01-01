@@ -74927,6 +74927,22 @@ def create_app():
                 time.sleep(max(20, 60 - (time.time() - debut)))
         _th.Thread(target=_boucle_fans, daemon=True, name="alertes-fans").start()
 
+        # « Un fan d'Emma a l'air mineur, et l'IA lui parle » (alertes_mineurs,
+        # 01/01/2027), chaque minute. Son propre fil : une lecture d'OnlyChat
+        # peut attendre son tour une minute, les alertes fans ne doivent pas.
+        def _boucle_mineurs():
+            import alertes_mineurs as _am
+            time.sleep(90)
+            while True:
+                debut = time.time()
+                try:
+                    _am.un_tour()
+                    _am._dire("tour", "")
+                except Exception as e:                  # noqa: BLE001
+                    _am._dire("tour", f"passage en erreur : {type(e).__name__}: {e}")
+                time.sleep(max(20, _am.TOUR_S - (time.time() - debut)))
+        _th.Thread(target=_boucle_mineurs, daemon=True, name="alertes-mineurs").start()
+
         # Le tableau « connecté / pas connecté » de chaque horaire
         # (connexions_shifts, 23/12/2026), chaque minute.
         def _equipe_du_shift(marche, jour, shift, avec_repos=False):
