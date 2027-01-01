@@ -111,6 +111,7 @@ nom inconnu, un fichier sans miniature : compter et remonter. La plupart des
 | `tenues_site.py` | onglet « Tenues » (menu Vault) : montre ce que `tenues_drive.py` a rangé, lecture seule |
 | `scripts_site.py`, `onlychat_mcp.py` | onglet « Scripts » (menu Vault) : la page Scripts d'OnlyChat sur le site, par son connecteur MCP ; les messages en bleu, pour les chatteurs, ne partent jamais là-bas (JS et CSS dans `scripts_app.*`) |
 | `scripts_mypuls.py` | écrit chez MyPuls les scripts ONLYCHAT du site (lignes bleues comprises), une écriture à la fois, relue avant et après ; création éteinte par défaut, model par model ; jamais un script allumé sans confirmer. `python scripts_mypuls.py voir emma` : ce qui changerait, lecture seule |
+| `scripts_taux.py` | taux d'achat de l'IA sur l'écran Scripts, par model, par script et par semaine, et les étapes où les fans bloquent, avec un conseil calculé (aucune IA) ; lit OnlyChat seulement, garde 10 minutes en mémoire, rien sur le disque |
 | `scripts_drive.py` | vue « Drive » de l'écran Scripts : les dossiers Drive d'une model (lecture seule), envoyés un par un dans un dossier de son vault MYM par la file de `tenues_envoi.py` |
 | `tenues_proches.py` | photos presque pareilles d'une model (calcul local) : l'écran Tenues les met côte à côte, rien n'est retiré |
 | `tenues_envoi.py`, `tenues_mypuls.py` | file d'envoi des photos de l'écran Tenues vers un dossier MyPuls d'Emma, une par une, la suivante quand la précédente est visible |
