@@ -8555,6 +8555,27 @@ try:
         check("infloww : une creatrice deja chez MyPuls sous un autre id n est pas doublee",
               "Luna" not in [x["nom"] for x in _c4["creatrices"]] and _c4["a_rattacher"] == ["Luna"],
               str(_c4["a_rattacher"]))
+        # Lexie : listee « active » par MyPuls, qui refuse de la lire (HTTP 402) ;
+        # ses ventes n'etaient comptees nulle part (766 $ le 01/01/2027)
+        _CO_RI.append({"id": "x1", "userName": "u608336519", "name": "LexieW", "nickName": ""})
+        _mpX = [(4729, "𝓁𝑒𝓍𝒾𝑒")]
+        _cX = _riRI.complement(_VUS + [4729], _J, _J, of_mypuls=_mpX, recentes={4729: "𝓁𝑒𝓍𝒾𝑒"})
+        check("infloww : Lexie, listee par MyPuls mais lue chez Infloww, est comptee une fois en OF US",
+              [(x["nom"], x["id_mypuls"], x["segment"]) for x in _cX["creatrices"] if x["pseudo_of"] == "u608336519"]
+              == [("Lexie", 4729, "of_us")] and not _cX["a_rattacher"]
+              and not any("exie" in str(m) for m in _cX["manquantes"]), str(_cX))
+        check("infloww : Lexie, la Facture lit la meme source",
+              (_riRI.net_hors_mypuls(4729, _J, _J, _VUS + [4729]) or {}).get("net") == 7.0)
+        _tX = _riRI._trier(_CO_RI[-1], set(_VUS), set(), [("lexie", None)])
+        check("infloww : si MyPuls rend de nouveau ses ventes, Lexie n est pas doublee", _tX[0] == "a_rattacher", str(_tX))
+        _CO_RI.pop()
+        _riRI.ATTENDUES_INFLOWW["lex"] = "of_us"
+        try:
+            _cX = _riRI.complement(_VUS + [4729], _J, _J, of_mypuls=_mpX, recentes={4729: "𝓁𝑒𝓍𝒾𝑒"})
+        finally:
+            del _riRI.ATTENDUES_INFLOWW["lex"]
+        check("infloww : Lexie disparue d Infloww est NOMMEE, une seule fois (total partiel)",
+              [m["nom"] for m in _cX["manquantes"]] == ["Lex"], str(_cX["manquantes"]))
         _CO_RI.pop()
         _CO_RI[2] = dict(_CO_RI[2], id="boom")
         _c5 = _riRI.complement(_VUS, _J, _J)
@@ -8596,7 +8617,7 @@ try:
                                  _dtRI.date(2026, 12, 19), _dtRI.date(2026, 12, 19))
         check("infloww : Lex en OF US (proprietaire, 19/12), sans avertissement de marche",
               _cLex["a_classer"] == []
-              and [x["segment"] for x in _cLex["creatrices"] if x["nom"] == "Lex"] == ["of_us"],
+              and [x["segment"] for x in _cLex["creatrices"] if x["nom"] == "Lexie"] == ["of_us"],
               str(_cLex))
         # Seren (retiree le 03/11) et le compte 4126 (plus rien apres le 14/11) :
         # plus reclames sur une periode d apres leur depart, encore nommes sur

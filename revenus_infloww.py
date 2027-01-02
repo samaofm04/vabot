@@ -29,7 +29,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import infloww
-from revenus_segments import ATTENDUES_INFLOWW, COMPTES_OF, RETIREES, creator_segment
+from revenus_segments import ATTENDUES_INFLOWW, COMPTES_OF, LUES_CHEZ_INFLOWW, RETIREES, creator_segment
 
 PARIS = ZoneInfo("Europe/Paris")
 CHEMIN = "/v1/transactions"
@@ -44,9 +44,19 @@ def _norm(s: Any) -> str:
     return re.sub(r"[^a-z0-9]", "", t.lower())
 
 
+def _compte(cid: int) -> Optional[Tuple[str, str]]:
+    return LUES_CHEZ_INFLOWW.get(cid) or COMPTES_OF.get(cid)
+
+
+def _comptees(vus: Iterable[Any]) -> set:
+    """Les ids que MyPuls COMPTE : ceux qu'il liste, sauf les créatrices dont
+    les revenus se lisent chez Infloww (LUES_CHEZ_INFLOWW)."""
+    return {int(v) for v in vus if str(v).lstrip("-").isdigit()} - set(LUES_CHEZ_INFLOWW)
+
+
 def _id_mypuls(pseudo_of: str) -> Optional[int]:
     p = str(pseudo_of or "").strip().lower()
-    for cid, (_nom, ps) in COMPTES_OF.items():
+    for cid, (_nom, ps) in [*LUES_CHEZ_INFLOWW.items(), *COMPTES_OF.items()]:
         if ps == p:
             return cid
     return None
@@ -193,11 +203,11 @@ def net_hors_mypuls(cid: Any, debut: dt.date, fin: dt.date, vus: Iterable[Any]
         cid = int(cid)
     except (TypeError, ValueError):
         return None
-    if cid not in COMPTES_OF or cid in {int(v) for v in vus if str(v).lstrip("-").isdigit()}:
+    if not _compte(cid) or cid in _comptees(vus):
         return None
     if not infloww.configure():
         return None
-    pseudo = COMPTES_OF[cid][1]
+    pseudo = _compte(cid)[1]
     c = next((x for x in infloww.creatrices()
               if str(x.get("userName") or "").strip().lower() == pseudo), None)
     return ventes_paris(str(c.get("id")), debut, fin) if c else None
@@ -229,9 +239,13 @@ def _trier(c: Dict[str, Any], vus, excl, noms_mp
     pseudo = str(c.get("userName") or "").strip().lower()
     cid = _id_mypuls(pseudo)
     if cid is not None and cid in vus:
-        return "mypuls", COMPTES_OF[cid][0], cid, pseudo, "", False
-    nom = COMPTES_OF[cid][0] if cid is not None else str(
+        return "mypuls", _compte(cid)[0], cid, pseudo, "", False
+    nom = _compte(cid)[0] if cid is not None else str(
         c.get("name") or c.get("nickName") or pseudo).strip()
+    if cid in LUES_CHEZ_INFLOWW and any(i is None and m.startswith(_norm(nom)) for m, i in noms_mp):
+        # Si MyPuls se remet à rendre ses ventes (Revenus chatteurs passe alors
+        # leur nom, sans id), elles sont déjà là : les relire les doublerait.
+        return "a_rattacher", nom, cid, pseudo, "", False
     if cid is None:
         # Une créatrice que la table ne connaît pas, mais dont MyPuls a un
         # compte OnlyFans du même nom : la compter ici la doublerait.
@@ -268,7 +282,7 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
     manquantes: [{nom, segment, raison}] (absence durable), a_classer: [nom]
     (marché inconnu, comptée en OF FR), a_rattacher: [nom]}.
     """
-    vus = {int(v) for v in vus if str(v).lstrip("-").isdigit()}
+    vus = _comptees(vus)
     excl = {e for e in exclure if e}
     out: Dict[str, Any] = {"creatrices": [], "erreurs": [], "manquantes": [],
                            "a_classer": [], "a_rattacher": []}
@@ -282,7 +296,7 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
         except infloww.ErreurInfloww as e:
             panne = f"Infloww injoignable ({str(e)[:60]})"
     pseudos = {str(c.get("userName") or "").strip().lower() for c in connectees or []}
-    noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p)]
+    noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p) and cid not in LUES_CHEZ_INFLOWW]
     couvertes = set()          # ids MyPuls que l'une ou l'autre source compte
     for c in connectees or []:
         sort, nom, cid, pseudo, seg, a_classer = _trier(c, vus, excl, noms_mp)
@@ -315,7 +329,8 @@ def complement(vus: Iterable[Any], debut: dt.date, fin: dt.date, segment: str = 
     for cid, (nom, _ps) in COMPTES_OF.items():
         attendues_ids.setdefault(cid, nom)
     for cid, nom in sorted(attendues_ids.items()):
-        if cid in vus or cid in couvertes:
+        # (LUES_CHEZ_INFLOWW : son absence est dite plus bas, par ATTENDUES_INFLOWW)
+        if cid in vus or cid in couvertes or cid in LUES_CHEZ_INFLOWW:
             continue
         if any(_norm(nom).startswith(e) for e in excl):
             continue
@@ -467,7 +482,7 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
     été lu quand la période remonte plus loin que son historique}.
     """
     import mypuls
-    vus = {int(v) for v in vus if str(v).lstrip("-").isdigit()}
+    vus = _comptees(vus)
     excl = {e for e in exclure if e}
     out: Dict[str, Any] = {"transactions": [], "creatrices": [], "erreurs": [],
                            "a_rattacher": [], "a_classer": [], "exclues": 0, "ecartees": 0,
@@ -488,7 +503,7 @@ def ventes_chatteurs(vus: Iterable[Any], debut: dt.date, fin: dt.date,
         out["depuis"] = plancher.isoformat()
     if fin < debut:
         return out
-    noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p)]
+    noms_mp = [(_norm(p), cid) for cid, p in of_mypuls if _norm(p) and cid not in LUES_CHEZ_INFLOWW]
     a_lire = []
     for c in connectees or []:
         sort, nom, cid, pseudo, seg, a_classer = _trier(c, vus, excl, noms_mp)

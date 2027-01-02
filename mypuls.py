@@ -911,9 +911,9 @@ def api_overview(date_from: str, date_to: str, eur_usd: float = 1.14,
     def _retenue(c) -> bool:
         """Créatrice à compter. Un seul point de décision : le préchargement et
         la boucle doivent porter EXACTEMENT sur le même ensemble."""
-        if not c.get("active"):
+        from revenus_segments import LUES_CHEZ_INFLOWW, creator_segment
+        if not c.get("active") or c.get("id") in LUES_CHEZ_INFLOWW:
             return False
-        from revenus_segments import creator_segment
         if segment != "all" and creator_segment(c.get("id"), c.get("platform")) != segment:
             return False
         _ps = re.sub(r"[^a-z0-9]", "", str(c.get("pseudo") or "").lower())
@@ -1069,11 +1069,11 @@ def api_revenue_series(date_from: str, date_to: str, eur_usd: float = 1.14, segm
     sums_mym: Dict[str, float] = {}   # dashboard de calculer un BRUT par jour
     order: List[str] = []          # ordre des jours du 1er retour OK (même
     errors = []                    # période partout -> mêmes labels)
-    from revenus_segments import creator_segment
+    from revenus_segments import LUES_CHEZ_INFLOWW, creator_segment
     for c in creators:
         if segment != "all" and creator_segment(c.get("id"), c.get("platform")) != segment:
             continue
-        if not c.get("active"):
+        if not c.get("active") or c.get("id") in LUES_CHEZ_INFLOWW:
             continue
         r = api_revenue_by_day(c["id"], date_from, date_to)
         if not r.get("ok"):

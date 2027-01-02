@@ -23,6 +23,17 @@ COMPTES_OF = {
     3992: ("Lia", "liasxcret"),
 }
 
+# REVENUS LUS CHEZ INFLOWW, MEME SI MYPULS LISTE ENCORE LE COMPTE.
+# Lexie, 01/01/2027 : MyPuls la donne « active » mais repond HTTP 402
+# « subscription_inactive » a chaque lecture. Le site la croyait chez MyPuls et
+# ne la cherchait pas chez Infloww : 766 $ bruts absents du dashboard ce
+# jour-la, et toutes ses ventes absentes de Revenus chatteurs. Proprietaire,
+# 02/01/2027 : « met lexie pour les revenus avec Infloww ».
+# LES REVENUS SEULEMENT : il garde MyPuls pour ses medias, elle reste donc dans
+# toutes les listes de comptes. A part de COMPTES_OF, que les liens des VA lisent
+# aussi : y mettre ce pseudo chiffre changerait le controle de leurs liens.
+LUES_CHEZ_INFLOWW = {4729: ("Lexie", "u608336519")}
+
 # Creatrices annoncees chez Infloww mais pas encore lisibles par la cle du
 # site : tant qu'elles manquent, le total est PARTIEL et le bandeau le dit.
 # Valeur : leur marche ('of_us' / 'of_fr'), None tant qu'il n'est pas confirme
