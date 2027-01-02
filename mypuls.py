@@ -1064,16 +1064,21 @@ def api_revenue_series(date_from: str, date_to: str, eur_usd: float = 1.14, segm
     creators = api_creators_cached()
     if not creators:
         return {"ok": False, "error": "Aucun creator renvoyé par l'API"}
+    # Retirées ICI, pas dans la boucle plus bas : un patch local du serveur
+    # (dashboard-performance) réécrit cette boucle. La toucher le faisait
+    # sauter, lui et les trois patchs du dashboard qui le suivent (02/01/2027).
+    from revenus_segments import LUES_CHEZ_INFLOWW
+    creators = [c for c in creators if c.get("id") not in LUES_CHEZ_INFLOWW]
     sums: Dict[str, float] = {}
     sums_of: Dict[str, float] = {}    # split par plateforme : permet au
     sums_mym: Dict[str, float] = {}   # dashboard de calculer un BRUT par jour
     order: List[str] = []          # ordre des jours du 1er retour OK (même
     errors = []                    # période partout -> mêmes labels)
-    from revenus_segments import LUES_CHEZ_INFLOWW, creator_segment
+    from revenus_segments import creator_segment
     for c in creators:
         if segment != "all" and creator_segment(c.get("id"), c.get("platform")) != segment:
             continue
-        if not c.get("active") or c.get("id") in LUES_CHEZ_INFLOWW:
+        if not c.get("active"):
             continue
         r = api_revenue_by_day(c["id"], date_from, date_to)
         if not r.get("ok"):

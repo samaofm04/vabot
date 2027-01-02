@@ -8648,6 +8648,9 @@ try:
         _mpRI.api_creators_cached = lambda force=False: [
             {"id": 3352, "pseudo": "Emy ♡", "active": True, "platform": "onlyfans", "currency": "USD"},
             {"id": 3867, "pseudo": "Seren ♡", "active": True, "platform": "onlyfans", "currency": "USD"},
+            # Lexie, lue chez Infloww : ni le total ni la courbe ne doivent la
+            # demander a MyPuls (HTTP 402). Lue quand meme, elle leve ici.
+            {"id": 4729, "pseudo": "𝓁𝑒𝓍𝒾𝑒", "active": True, "platform": "onlyfans", "currency": "USD"},
             {"id": 1733, "pseudo": "Emmabrn", "active": True, "platform": "mym", "currency": "EUR"}]
         _mpRI.api_creator_stats_cached = lambda cid, d1, d2: {"ok": True, "data": {"revenue": {
             "total": {3352: 100.0, 3867: 7.2, 1733: 50.0}[cid],
